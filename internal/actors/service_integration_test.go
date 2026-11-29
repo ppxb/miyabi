@@ -876,3 +876,150 @@ func TestReconcileIdentitiesAddsNameZhtAlias(t *testing.T) {
 		t.Fatalf("search by Chinese name = %+v, %v", page, err)
 	}
 }
+
+// A provider alias learned on a detail view folds the matching profile into
+// the viewed one, so the open page keeps its id.
+func TestEnrichMergesAliasCollision(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("ENRICH-MERGE-001").SaveX(ctx)
+	viewed := db.ActorProfile.Create().SetMatchKey("kannaseto").SetName("Kanna Seto").SaveX(ctx)
+	matched := db.ActorProfile.Create().SetMatchKey("瀬戸環奈").SetName("瀬戸環奈").SaveX(ctx)
+	db.Actor.Create().SetProvider("duga").SetSourceID("e1").SetName("Kanna Seto").SetProfileID(viewed.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	a2 := db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("瀬戸環奈").SetProfileID(matched.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(viewed.ID).SetAlias("Kanna Seto").SetNormalized("kannaseto").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(matched.ID).SetAlias("瀬戸環奈").SetNormalized("瀬戸環奈").SaveX(ctx)
+	// Another overlapping pair must stay untouched by the targeted merge.
+	otherA := db.ActorProfile.Create().SetMatchKey("other-a").SetName("Other A").SaveX(ctx)
+	otherB := db.ActorProfile.Create().SetMatchKey("other-b").SetName("Other B").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(otherA.ID).SetAlias("shared").SetNormalized("shared").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(otherB.ID).SetAlias("shared").SetNormalized("shared").SaveX(ctx)
+
+	provider := &fixedProvider{name: "av-league", profile: &Profile{Name: "Kanna Seto", Aliases: []string{"瀬戸環奈"}}}
+	svc := New(db, nil, "", nil, provider)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
+		{ID: "av-league", Enabled: true},
+		{ID: "minnano-av", Enabled: false},
+		{ID: "gfriends", Enabled: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.enrichProfile(ctx, viewed.ID, "Kanna Seto"); err != nil {
+		t.Fatal(err)
+	}
+	if db.ActorProfile.Query().Where(actorprofile.ID(matched.ID)).ExistX(ctx) {
+		t.Fatal("alias-matched profile still exists")
+	}
+	if pidOf(t, db, a2.ID) != viewed.ID {
+		t.Fatal("matched actor did not move to the viewed profile")
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(viewed.ID)), actoralias.NormalizedEQ("瀬戸環奈")).ExistX(ctx) {
+		t.Fatal("learned alias missing")
+	}
+	if p := db.ActorProfile.GetX(ctx, viewed.ID); p.EnrichedAt == nil || p.Name != "Kanna Seto" {
+		t.Fatalf("surviving profile = %q enriched=%v", p.Name, p.EnrichedAt != nil)
+	}
+	if !db.ActorProfile.Query().Where(actorprofile.IDIn(otherA.ID, otherB.ID)).ExistX(ctx) {
+		t.Fatal("targeted merge touched an unrelated identity group")
+	}
+}
+
+// Detail reflects a merge completed during enrichment instead of returning
+// the pre-merge snapshot.
+func TestDetailRefreshesAfterEnrichMerge(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("ENRICH-MERGE-002").SaveX(ctx)
+	viewed := db.ActorProfile.Create().SetMatchKey("kannaseto").SetName("Kanna Seto").SaveX(ctx)
+	matched := db.ActorProfile.Create().SetMatchKey("瀬戸環奈").SetName("瀬戸環奈").SaveX(ctx)
+	db.Actor.Create().SetProvider("duga").SetSourceID("e2").SetName("Kanna Seto").SetProfileID(viewed.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("j2").SetName("瀬戸環奈").SetProfileID(matched.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(viewed.ID).SetAlias("Kanna Seto").SetNormalized("kannaseto").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(matched.ID).SetAlias("瀬戸環奈").SetNormalized("瀬戸環奈").SaveX(ctx)
+
+	provider := &fixedProvider{name: "av-league", profile: &Profile{Name: "Kanna Seto", Aliases: []string{"瀬戸環奈"}}}
+	svc := New(db, nil, "", nil, provider)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
+		{ID: "av-league", Enabled: true},
+		{ID: "minnano-av", Enabled: false},
+		{ID: "gfriends", Enabled: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := svc.Detail(ctx, viewed.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Key != strconv.Itoa(viewed.ID) || detail.MovieCount != 1 {
+		t.Fatalf("detail summary = %+v", detail.Summary)
+	}
+	if !slices.Contains(detail.Names, "瀬戸環奈") || !slices.Contains(detail.Aliases, "瀬戸環奈") {
+		t.Fatalf("merged spellings missing: names=%v aliases=%v", detail.Names, detail.Aliases)
+	}
+	if db.ActorProfile.Query().Where(actorprofile.ID(matched.ID)).ExistX(ctx) {
+		t.Fatal("alias-matched profile still exists")
+	}
+}
+
+// profileByNames resolves the survivor when the requested profile was merged
+// away between the initial load and the reload.
+func TestProfileByNamesFindsMergedProfile(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MERGE-LOOKUP-001").SaveX(ctx)
+	viewed := db.ActorProfile.Create().SetMatchKey("kannaseto").SetName("Kanna Seto").SaveX(ctx)
+	matched := db.ActorProfile.Create().SetMatchKey("瀬戸環奈").SetName("瀬戸環奈").SaveX(ctx)
+	db.Actor.Create().SetProvider("duga").SetSourceID("e3").SetName("Kanna Seto").SetProfileID(viewed.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("j3").SetName("瀬戸環奈").SetProfileID(matched.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(viewed.ID).SetAlias("Kanna Seto").SetNormalized("kannaseto").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(matched.ID).SetAlias("瀬戸環奈").SetNormalized("瀬戸環奈").SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	if err := svc.mergeProfiles(ctx, matched.ID, viewed.ID); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := svc.profileByNames(ctx, "Kanna Seto", []string{"Kanna Seto"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.ID != matched.ID {
+		t.Fatalf("resolved profile = %d, want %d", profile.ID, matched.ID)
+	}
+}
+
+// Profiles enriched before provider aliases were captured are retried once;
+// the settings marker keeps the pass from repeating.
+func TestBackfillActorAliases(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	now := time.Now()
+	stale := db.ActorProfile.Create().SetMatchKey("miru").SetName("miru").SetEnrichedAt(now).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(stale.ID).SetAlias("miru").SetNormalized("miru").SaveX(ctx)
+	withAlias := db.ActorProfile.Create().SetMatchKey("坂道みる").SetName("坂道みる").SetEnrichedAt(now).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(withAlias.ID).SetAlias("坂道みる").SetNormalized("坂道みる").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(withAlias.ID).SetAlias("miru").SetNormalized("miru").SaveX(ctx)
+	fresh := db.ActorProfile.Create().SetMatchKey("新人").SetName("新人").SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	reset, err := svc.BackfillActorAliases(ctx)
+	if err != nil || reset != 2 {
+		t.Fatalf("reset=%d err=%v", reset, err)
+	}
+	if db.ActorProfile.GetX(ctx, stale.ID).EnrichedAt != nil {
+		t.Fatal("stale enrichment was not cleared")
+	}
+	if db.ActorProfile.GetX(ctx, withAlias.ID).EnrichedAt != nil {
+		t.Fatal("pre-alias enrichment was not cleared")
+	}
+	if db.ActorProfile.GetX(ctx, fresh.ID).EnrichedAt != nil {
+		t.Fatal("unenriched profile was touched")
+	}
+
+	db.ActorProfile.UpdateOneID(stale.ID).SetEnrichedAt(now).ExecX(ctx)
+	if reset, err := svc.BackfillActorAliases(ctx); err != nil || reset != 0 {
+		t.Fatalf("second reset=%d err=%v", reset, err)
+	}
+	if db.ActorProfile.GetX(ctx, stale.ID).EnrichedAt == nil {
+		t.Fatal("second pass cleared a profile")
+	}
+}

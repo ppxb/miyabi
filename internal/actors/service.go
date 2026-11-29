@@ -105,6 +105,9 @@ type Service struct {
 	imageHTTP *http.Client
 	providers []Provider
 	persistMu sync.Mutex
+	// reconcileMu serializes profile identity merges, including the targeted
+	// merge after enrichment; mergeProfiles itself only serializes one tx.
+	reconcileMu sync.Mutex
 	// enriching shares one provider lookup between concurrent first views.
 	enriching singleflight.Group
 }
@@ -113,7 +116,10 @@ func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *http.Cli
 	return &Service{db: db, gfriends: g, dataDir: dataDir, imageHTTP: imageHTTP, providers: providers}
 }
 
-const actorSourcesSetting = "metadata.actor_sources"
+const (
+	actorSourcesSetting       = "metadata.actor_sources"
+	actorAliasBackfillSetting = "metadata.actor_alias_backfill"
+)
 
 var actorSourceIDs = map[string]bool{"av-league": true, "minnano-av": true, "gfriends": true}
 
@@ -377,11 +383,42 @@ func (s *Service) loadProfile(ctx context.Context, id int) (*ent.ActorProfile, e
 	p, err := s.db.ActorProfile.Query().
 		Where(actorprofile.ID(id), actorprofile.HasSources()).
 		WithSources(withSourceMovies).
+		WithAliases().
 		Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil, ErrNotFound
 	}
 	return p, err
+}
+
+// profileByNames finds the profile that now owns any of the given spellings.
+// A detail view uses it when enrichment merged the requested profile into
+// another one.
+func (s *Service) profileByNames(ctx context.Context, primary string, names []string) (*ent.ActorProfile, error) {
+	norms := make([]string, 0, len(names)+1)
+	for _, name := range append([]string{primary}, names...) {
+		if norm := normalizeName(name); norm != "" {
+			norms = append(norms, norm)
+		}
+	}
+	if len(norms) == 0 {
+		return nil, ErrNotFound
+	}
+	ids, err := s.db.ActorProfile.Query().
+		Where(actorprofile.Or(
+			actorprofile.MatchKeyIn(norms...),
+			actorprofile.HasAliasesWith(actoralias.NormalizedIn(norms...)),
+		)).
+		Order(ent.Asc(actorprofile.FieldID)).
+		Limit(1).
+		IDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, ErrNotFound
+	}
+	return s.loadProfile(ctx, ids[0])
 }
 
 // Detail returns one canonical actor with aliases, images and biography. The
@@ -404,16 +441,28 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 	}
 	enriching := s.enrichIfNeeded(ctx, id, p.Name)
 
-	// Reload: enrichment may have filled the biography.
-	bio, err := s.db.ActorProfile.Query().Where(actorprofile.ID(id)).WithAliases().Only(ctx)
-	if err != nil {
+	// Enrichment can fold this profile into another one. Reload so the
+	// response uses the surviving profile, including its aliases and sources.
+	fresh, err := s.loadProfile(ctx, id)
+	switch {
+	case err == nil:
+		p = fresh
+	case errors.Is(err, ErrNotFound):
+		survivor, resolveErr := s.profileByNames(ctx, p.Name, names)
+		if resolveErr != nil {
+			return Detail{}, resolveErr
+		}
+		p = survivor
+	default:
 		return Detail{}, err
 	}
+	names = sourceNames(p)
+
 	aliases := make(map[string]bool)
 	for _, name := range names {
 		aliases[name] = true
 	}
-	for _, alias := range bio.Edges.Aliases {
+	for _, alias := range p.Edges.Aliases {
 		aliases[alias.Alias] = true
 	}
 	delete(aliases, p.Name)
@@ -421,20 +470,20 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		Summary:      summaryOf(p),
 		Names:        names,
 		Aliases:      slices.Sorted(maps.Keys(aliases)),
-		ImageCount:   len(s.imageSources(ctx, id, names)),
-		SummaryText:  deref(bio.Summary),
-		Birthday:     deref(bio.Birthday),
-		Height:       derefInt(bio.Height),
-		CupSize:      deref(bio.CupSize),
-		Measurements: deref(bio.Measurements),
-		BloodType:    deref(bio.BloodType),
-		Nationality:  deref(bio.Nationality),
-		Hobby:        deref(bio.Hobby),
-		Skill:        deref(bio.Skill),
-		DebutDate:    deref(bio.DebutDate),
-		SourceURL:    deref(bio.SourceURL),
+		ImageCount:   len(s.imageSources(ctx, p.ID, names)),
+		SummaryText:  deref(p.Summary),
+		Birthday:     deref(p.Birthday),
+		Height:       derefInt(p.Height),
+		CupSize:      deref(p.CupSize),
+		Measurements: deref(p.Measurements),
+		BloodType:    deref(p.BloodType),
+		Nationality:  deref(p.Nationality),
+		Hobby:        deref(p.Hobby),
+		Skill:        deref(p.Skill),
+		DebutDate:    deref(p.DebutDate),
+		SourceURL:    deref(p.SourceURL),
 		Enriching:    enriching,
-		SourceLinks:  s.sourceLinks(bio),
+		SourceLinks:  s.sourceLinks(p),
 	}, nil
 }
 
@@ -1102,8 +1151,16 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 		found = append(found, providerProfile{name: provider.Name(), profile: profile})
 	}
 	if len(found) > 0 {
-		if err := s.applyProfiles(ctx, pid, found); err != nil {
+		added, err := s.applyProfiles(ctx, pid, found)
+		if err != nil {
 			return err
+		}
+		// A new provider alias can name another existing profile; fold it in
+		// now, keeping this profile's id so the open detail view survives.
+		if added > 0 {
+			if err := s.mergeAliasCollisions(ctx, pid); err != nil {
+				return err
+			}
 		}
 	}
 	if lookupErr != nil {
@@ -1112,6 +1169,14 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 	// With every provider switched off nothing was tried; a provider enabled
 	// later still gets its first attempt.
 	if !consulted {
+		return nil
+	}
+	// A concurrent reconcile may have merged this profile into another one.
+	exists, err := s.db.ActorProfile.Query().Where(actorprofile.ID(pid)).Exist(ctx)
+	if err != nil {
+		return err
+	}
+	if !exists {
 		return nil
 	}
 	return s.db.ActorProfile.UpdateOneID(pid).SetEnrichedAt(time.Now()).Exec(ctx)
@@ -1124,16 +1189,16 @@ type providerProfile struct {
 }
 
 // applyProfiles writes the merged provider biography and each provider's
-// images atomically. It takes persistMu before the transaction to keep the
-// global lock order (persistMu -> db tx) consistent with the other image
-// writers.
-func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerProfile) error {
+// images atomically, and reports how many aliases were new. It takes persistMu
+// before the transaction to keep the global lock order (persistMu -> db tx)
+// consistent with the other image writers.
+func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerProfile) (int, error) {
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
 
 	tx, err := s.db.Tx(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -1177,7 +1242,7 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 		// providers reached now replace their own entry.
 		cur, err := tx.ActorProfile.Get(ctx, pid)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		merged := maps.Clone(cur.SourceUrls)
 		if merged == nil {
@@ -1189,33 +1254,39 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 		update.SetSourceUrls(merged)
 	}
 	if err := update.Exec(ctx); err != nil {
-		return err
+		return 0, err
 	}
-	if err := appendProfileAliases(ctx, tx, pid, p.Aliases); err != nil {
-		return err
+	added, err := appendProfileAliases(ctx, tx, pid, p.Aliases)
+	if err != nil {
+		return 0, err
 	}
 	for _, item := range found {
 		if err := s.appendProfileImages(ctx, tx, pid, item.name, item.profile.Images); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return added, nil
 }
 
 // appendProfileAliases adds provider aliases to a profile, skipping spellings
-// it already knows. The caller must hold persistMu.
-func appendProfileAliases(ctx context.Context, tx *ent.Tx, pid int, aliases []string) error {
+// it already knows, and reports how many were new. The caller must hold
+// persistMu.
+func appendProfileAliases(ctx context.Context, tx *ent.Tx, pid int, aliases []string) (int, error) {
 	if len(aliases) == 0 {
-		return nil
+		return 0, nil
 	}
 	existing, err := tx.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid))).All(ctx)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	seen := make(map[string]bool, len(existing))
 	for _, alias := range existing {
 		seen[alias.Normalized] = true
 	}
+	added := 0
 	for _, alias := range aliases {
 		normalized := normalizeName(alias)
 		if normalized == "" || seen[normalized] {
@@ -1223,10 +1294,11 @@ func appendProfileAliases(ctx context.Context, tx *ent.Tx, pid int, aliases []st
 		}
 		seen[normalized] = true
 		if err := tx.ActorAlias.Create().SetActorID(pid).SetAlias(alias).SetNormalized(normalized).Exec(ctx); err != nil {
-			return err
+			return added, err
 		}
+		added++
 	}
-	return nil
+	return added, nil
 }
 
 // profileSourceURLs maps each provider to the page its profile came from.
@@ -1741,6 +1813,22 @@ type profileIdentity struct {
 // renamed to its current spelling and keeps the other spellings as aliases. It
 // is idempotent, DB-only, and returns how many profiles were merged away.
 func (s *Service) ReconcileIdentities(ctx context.Context) (int, error) {
+	return s.reconcileIdentities(ctx, 0)
+}
+
+// mergeAliasCollisions folds every profile that shares a spelling with pid
+// into pid. Keeping pid alive means the detail view that triggered the
+// enrichment never loses its id.
+func (s *Service) mergeAliasCollisions(ctx context.Context, pid int) error {
+	_, err := s.reconcileIdentities(ctx, pid)
+	return err
+}
+
+// reconcileIdentities merges the group holding survivor when survivor is
+// nonzero, and every overlapping group otherwise.
+func (s *Service) reconcileIdentities(ctx context.Context, survivor int) (int, error) {
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
 	profiles, err := s.db.ActorProfile.Query().WithAliases().All(ctx)
 	if err != nil {
 		return 0, err
@@ -1824,6 +1912,21 @@ func (s *Service) ReconcileIdentities(ctx context.Context) (int, error) {
 	for _, root := range roots {
 		group := byRoot[root]
 		canonical := chooseProfilePrimary(group)
+		if survivor != 0 {
+			// A targeted merge keeps the enriched profile's row and name: its
+			// detail view is open on it, and a plain provider alias does not
+			// say which spelling is current.
+			canonical = nil
+			for _, entry := range group {
+				if entry.profile.ID == survivor {
+					canonical = entry
+					break
+				}
+			}
+			if canonical == nil {
+				continue
+			}
+		}
 		for _, other := range group {
 			if other.profile.ID == canonical.profile.ID {
 				continue
@@ -1838,6 +1941,37 @@ func (s *Service) ReconcileIdentities(ctx context.Context) (int, error) {
 		}
 	}
 	return merged, nil
+}
+
+// BackfillActorAliases clears enriched_at once for every profile enriched
+// before provider aliases were captured, so its next detail view learns them.
+// A settings marker keeps the pass one-shot even when a provider has no
+// aliases to add.
+func (s *Service) BackfillActorAliases(ctx context.Context) (int, error) {
+	done, found, err := database.LoadSetting[bool](ctx, s.db, actorAliasBackfillSetting)
+	if err != nil {
+		return 0, err
+	}
+	if found && done {
+		return 0, nil
+	}
+	ids, err := s.db.ActorProfile.Query().
+		Where(actorprofile.EnrichedAtNotNil()).
+		IDs(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if len(ids) > 0 {
+		if err := s.db.ActorProfile.Update().
+			Where(actorprofile.IDIn(ids...)).
+			ClearEnrichedAt().Exec(ctx); err != nil {
+			return 0, err
+		}
+	}
+	if err := database.SaveSetting(ctx, s.db, actorAliasBackfillSetting, true); err != nil {
+		return 0, err
+	}
+	return len(ids), nil
 }
 
 // chooseProfilePrimary picks the profile whose current spelling should survive.
@@ -1928,7 +2062,7 @@ func (s *Service) normalizeProfileIdentity(ctx context.Context, canonical *profi
 			return err
 		}
 	}
-	if err := appendProfileAliases(ctx, tx, canonical.profile.ID, aliases); err != nil {
+	if _, err := appendProfileAliases(ctx, tx, canonical.profile.ID, aliases); err != nil {
 		return err
 	}
 	return tx.Commit()

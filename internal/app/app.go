@@ -186,6 +186,14 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 		actors.NewAVLeague(networkSvc.ProxyManager()),
 		actors.NewMinNano(networkSvc.ProxyManager()),
 	)
+	// Re-fetch provider aliases once for profiles enriched before aliases were
+	// captured; their next detail view then merges any profile they identify.
+	// Run this before reconciliation, which adds aliases of its own.
+	if reset, err := actorsSvc.BackfillActorAliases(ctx); err != nil {
+		logger.Warn("queue actor alias backfill failed", "error", err)
+	} else if reset > 0 {
+		logger.Info("queued actor alias backfill", "profiles", reset)
+	}
 	// Split compound provider names and merge profiles whose spellings overlap
 	// before any scrape can link new actors to a stale duplicate.
 	if merged, err := actorsSvc.ReconcileIdentities(ctx); err != nil {
