@@ -20,6 +20,14 @@ type ActorManager interface {
 	FetchAvatar(context.Context, int) ([]byte, error)
 	Settings(context.Context) ([]domain.SourceToggle, error)
 	UpdateSettings(context.Context, []domain.SourceToggle) error
+	RebuildIdentities(context.Context) (int, error)
+}
+
+func actorRebuildHandler(manager ActorManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		profiles, err := manager.RebuildIdentities(c.Request.Context())
+		respond(c, gin.H{"profiles": profiles}, err)
+	}
 }
 
 func actorSourceSettingsHandler(manager ActorManager) gin.HandlerFunc {

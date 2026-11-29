@@ -1962,22 +1962,24 @@ type profileIdentity struct {
 // renamed to its current spelling and keeps the other spellings as aliases. It
 // is idempotent, DB-only, and returns how many profiles were merged away.
 func (s *Service) ReconcileIdentities(ctx context.Context) (int, error) {
-	return s.reconcileIdentities(ctx, 0)
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	return s.reconcileIdentitiesLocked(ctx, 0)
 }
 
 // mergeAliasCollisions folds every profile that shares a spelling with pid
 // into pid. Keeping pid alive means the detail view that triggered the
 // enrichment never loses its id.
 func (s *Service) mergeAliasCollisions(ctx context.Context, pid int) error {
-	_, err := s.reconcileIdentities(ctx, pid)
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	_, err := s.reconcileIdentitiesLocked(ctx, pid)
 	return err
 }
 
-// reconcileIdentities merges the group holding survivor when survivor is
-// nonzero, and every overlapping group otherwise.
-func (s *Service) reconcileIdentities(ctx context.Context, survivor int) (int, error) {
-	s.reconcileMu.Lock()
-	defer s.reconcileMu.Unlock()
+// reconcileIdentitiesLocked merges the group holding survivor when survivor is
+// nonzero, and every overlapping group otherwise. The caller holds reconcileMu.
+func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (int, error) {
 	profiles, err := s.db.ActorProfile.Query().WithAliases().All(ctx)
 	if err != nil {
 		return 0, err
@@ -2143,6 +2145,96 @@ func (s *Service) BackfillActorAliases(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	return len(ids), nil
+}
+
+const rebuildBatchSize = 500
+
+// RebuildIdentities clears every actor profile, alias, image and actor follow,
+// then recreates profiles from the existing actor rows. It never re-scrapes
+// movies: provider spellings already stored on actor rows are the only input,
+// so a later scrape is still what refreshes a changed source name.
+func (s *Service) RebuildIdentities(ctx context.Context) (int, error) {
+	return s.rebuildIdentities(ctx, rebuildBatchSize)
+}
+
+func (s *Service) rebuildIdentities(ctx context.Context, batchSize int) (int, error) {
+	if batchSize < 1 {
+		batchSize = 1
+	}
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+
+	// Keep the clear and every relink batch in one transaction: a failure or a
+	// cancelled request rolls the whole rebuild back instead of leaving a
+	// half-populated catalog.
+	if err := s.clearAndRelinkActors(ctx, batchSize); err != nil {
+		return 0, err
+	}
+	// LinkProfiles groups one batch at a time; a final reconcile folds
+	// identities that only meet across batch boundaries.
+	if _, err := s.reconcileIdentitiesLocked(ctx, 0); err != nil {
+		slog.WarnContext(ctx, "reconcile rebuilt actor identities failed", "error", err)
+	}
+	return s.db.ActorProfile.Query().Count(ctx)
+}
+
+func (s *Service) clearAndRelinkActors(ctx context.Context, batchSize int) error {
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+
+	tx, err := s.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ActorAlias.Delete().Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.ActorImage.Delete().Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.Subscription.Delete().
+		Where(subscription.KindEQ(subscription.KindActor)).Exec(ctx); err != nil {
+		return err
+	}
+	if err := tx.Actor.Update().ClearProfile().Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.ActorProfile.Delete().Exec(ctx); err != nil {
+		return err
+	}
+
+	ids, err := tx.Actor.Query().Order(ent.Asc(actor.FieldID)).IDs(ctx)
+	if err != nil {
+		return err
+	}
+	for start := 0; start < len(ids); start += batchSize {
+		end := min(start+batchSize, len(ids))
+		if err := LinkProfiles(ctx, tx, ids[start:end]); err != nil {
+			return err
+		}
+	}
+
+	// A cast-only row can precede the trusted profile it belongs to; retry
+	// those rows now that every trusted group has written its aliases.
+	providers := slices.Sorted(maps.Keys(translationOnlyProviders))
+	castRows, err := tx.Actor.Query().
+		Where(actor.ProviderIn(providers...)).
+		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+		All(ctx)
+	if err != nil {
+		return err
+	}
+	unlinked := make([]*ent.Actor, 0, len(castRows))
+	for _, row := range castRows {
+		if row.Edges.Profile == nil {
+			unlinked = append(unlinked, row)
+		}
+	}
+	if err := linkCastOnly(ctx, tx, unlinked); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // chooseProfilePrimary picks the profile whose current spelling should survive.

@@ -1199,3 +1199,136 @@ func TestBackfillActorAliases(t *testing.T) {
 		t.Fatal("second pass cleared a profile")
 	}
 }
+
+// RebuildIdentities recreates profiles from stored actor rows without
+// re-scraping movies; freejavbt rows stay cast-only.
+func TestRebuildIdentitiesFromExistingActors(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("REBUILD-001").SaveX(ctx)
+	movieSub := db.Subscription.Create().SetKind(subscription.KindMovie).SetTargetID("REBUILD-002").SaveX(ctx)
+	tagRow := db.Tag.Create().SetProvider("javdb").SetSourceID("tag-1").SetName("Tag").
+		SetNameZht("标签").SetCategoryID("category-1").SaveX(ctx)
+
+	trusted := db.Actor.Create().SetProvider("fanza").SetSourceID("a1").SetName("X").AddMovieIDs(m.ID).SaveX(ctx)
+	cast := db.Actor.Create().SetProvider("freejavbt").SetSourceID("c1").SetName("田中寧寧").AddMovieIDs(m.ID).SaveX(ctx)
+	old := db.ActorProfile.Create().SetMatchKey("x").SetName("X").SaveX(ctx)
+	cn := db.ActorProfile.Create().SetMatchKey("田中寧寧").SetName("田中寧寧").SaveX(ctx)
+	trusted.Update().SetProfileID(old.ID).ExecX(ctx)
+	cast.Update().SetProfileID(cn.ID).ExecX(ctx)
+	db.ActorAlias.Create().SetActorID(old.ID).SetAlias("X").SetNormalized("x").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(cn.ID).SetAlias("田中寧寧").SetNormalized("田中寧寧").SaveX(ctx)
+	db.ActorImage.Create().SetActorID(old.ID).SetURL("https://example.invalid/x.jpg").
+		SetProvider("gfriends").SetRole("portrait").SetPosition(0).SaveX(ctx)
+	db.Subscription.Create().SetKind(subscription.KindActor).SetTargetID(strconv.Itoa(old.ID)).SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	profiles, err := svc.RebuildIdentities(ctx)
+	if err != nil || profiles != 1 {
+		t.Fatalf("profiles=%d err=%v", profiles, err)
+	}
+	if n := db.Actor.Query().CountX(ctx); n != 2 {
+		t.Fatalf("actor rows = %d, want 2", n)
+	}
+	if n := db.ActorProfile.Query().CountX(ctx); n != 1 {
+		t.Fatalf("profiles = %d, want 1", n)
+	}
+	if n := db.ActorAlias.Query().CountX(ctx); n != 1 {
+		t.Fatalf("aliases = %d, want 1", n)
+	}
+	if n := db.ActorImage.Query().CountX(ctx); n != 0 {
+		t.Fatalf("images = %d, want 0", n)
+	}
+	if db.Subscription.Query().Where(subscription.KindEQ(subscription.KindActor)).ExistX(ctx) {
+		t.Fatal("actor follows were not removed")
+	}
+	if !db.Subscription.Query().Where(subscription.IDEQ(movieSub.ID)).ExistX(ctx) {
+		t.Fatal("movie subscription was removed")
+	}
+	db.Movie.GetX(ctx, m.ID)
+	db.Tag.GetX(ctx, tagRow.ID)
+	pid := pidOf(t, db, trusted.ID)
+	if pid == 0 {
+		t.Fatal("trusted actor was not relinked")
+	}
+	if pid == cn.ID || pid == old.ID {
+		t.Fatal("an old profile survived the rebuild")
+	}
+	if p := db.ActorProfile.GetX(ctx, pid); p.Name != "X" {
+		t.Fatalf("profile name = %q", p.Name)
+	}
+	if pidOf(t, db, cast.ID) != 0 {
+		t.Fatal("freejavbt row was relinked")
+	}
+	if profiles, err := svc.RebuildIdentities(ctx); err != nil || profiles != 1 {
+		t.Fatalf("second profiles=%d err=%v", profiles, err)
+	}
+}
+
+// The rebuild folds an identity whose spellings land in different batches.
+func TestRebuildIdentitiesMergesAcrossBatches(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("REBUILD-002").SaveX(ctx)
+	first := db.Actor.Create().SetProvider("fanza").SetSourceID("a1").SetName("X").AddMovieIDs(m.ID).SaveX(ctx)
+	second := db.Actor.Create().SetProvider("javbus").SetSourceID("a2").SetName("Z").AddMovieIDs(m.ID).SaveX(ctx)
+	third := db.Actor.Create().SetProvider("fanza").SetSourceID("a3").SetName("X（Z）").AddMovieIDs(m.ID).SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	profiles, err := svc.rebuildIdentities(ctx, 1)
+	if err != nil || profiles != 1 {
+		t.Fatalf("profiles=%d err=%v", profiles, err)
+	}
+	pid := pidOf(t, db, first.ID)
+	if pid == 0 || pidOf(t, db, second.ID) != pid || pidOf(t, db, third.ID) != pid {
+		t.Fatalf("actors not merged across batches: %d %d %d", pid, pidOf(t, db, second.ID), pidOf(t, db, third.ID))
+	}
+	if p := db.ActorProfile.GetX(ctx, pid); p.Name != "X" {
+		t.Fatalf("profile name = %q", p.Name)
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid)), actoralias.NormalizedEQ("z")).ExistX(ctx) {
+		t.Fatal("cross-batch alias missing")
+	}
+}
+
+// A cast-only row in an earlier batch joins the trusted profile created later.
+func TestRebuildIdentitiesLinksEarlierCastOnlyRow(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("REBUILD-003").SaveX(ctx)
+	cast := db.Actor.Create().SetProvider("freejavbt").SetSourceID("c1").SetName("Z").AddMovieIDs(m.ID).SaveX(ctx)
+	trusted := db.Actor.Create().SetProvider("fanza").SetSourceID("a1").SetName("X（Z）").AddMovieIDs(m.ID).SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	profiles, err := svc.rebuildIdentities(ctx, 1)
+	if err != nil || profiles != 1 {
+		t.Fatalf("profiles=%d err=%v", profiles, err)
+	}
+	pid := pidOf(t, db, trusted.ID)
+	if pid == 0 || pidOf(t, db, cast.ID) != pid {
+		t.Fatalf("earlier cast-only row not linked: trusted=%d cast=%d", pid, pidOf(t, db, cast.ID))
+	}
+}
+
+// A cancelled rebuild leaves the old actor identity model untouched.
+func TestRebuildIdentitiesRollsBackOnCancelledContext(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("REBUILD-004").SaveX(ctx)
+	profile := db.ActorProfile.Create().SetMatchKey("x").SetName("X").SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("a1").SetName("X").SetProfileID(profile.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(profile.ID).SetAlias("X").SetNormalized("x").SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := svc.rebuildIdentities(cancelled, 1); err == nil {
+		t.Fatal("cancelled rebuild succeeded")
+	}
+	if n := db.ActorProfile.Query().CountX(ctx); n != 1 {
+		t.Fatalf("profiles = %d, want the old profile", n)
+	}
+	if n := db.ActorAlias.Query().CountX(ctx); n != 1 {
+		t.Fatalf("aliases = %d, want the old alias", n)
+	}
+}

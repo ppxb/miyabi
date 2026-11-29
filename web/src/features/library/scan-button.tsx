@@ -37,7 +37,7 @@ export function LibraryScanButton({
 
   return (
     <Button
-      variant={rebuild ? 'outline' : 'default'}
+      variant={rebuild ? 'destructive' : 'default'}
       disabled={scanning || pending || blocked}
       onClick={() => onSubmit(rebuild)}
     >

@@ -1,6 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { apiGet } from '@/api/client'
+import { apiGet, apiPost } from '@/api/client'
 import type { LibraryPage } from '@/api/library'
 
 export type ActorSource = {
@@ -56,6 +56,22 @@ export const actorKeys = {
   detail: (key: string) => ['actors', 'detail', key] as const,
   // Actor pages embed library cards, so playback and subtitle changes refresh them.
   details: ['actors', 'detail'] as const
+}
+
+// Rebuilds canonical profiles from the stored actor rows; it never re-scrapes
+// movies. The returned count is the number of profiles after the rebuild.
+export function useRebuildActorIdentities() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiPost<{ profiles: number }>('/api/actors/rebuild'),
+    // The rebuild clears actor follows too, so refresh both views even when the
+    // request half-fails and the user retries.
+    onSettled: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: actorKeys.all }),
+        queryClient.invalidateQueries({ queryKey: ['subscriptions'] })
+      ])
+  })
 }
 
 export function useActorCatalog(params: { q?: string; follow?: ActorFollowFilter; page: number }) {
