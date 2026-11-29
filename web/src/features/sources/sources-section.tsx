@@ -8,7 +8,6 @@ import {
   PlusIcon,
   QrCodeIcon,
   SaveIcon,
-  SmartphoneIcon,
   UserRoundIcon
 } from 'lucide-react'
 
@@ -304,7 +303,7 @@ function PanSourceCard({
             <span className="text-xs text-muted-foreground">未绑定账号</span>
             {login(
               <Button size="icon" aria-label={`登录${providerLabel}`}>
-                {provider === 'guangya' ? <SmartphoneIcon /> : <QrCodeIcon />}
+                <QrCodeIcon />
               </Button>
             )}
           </div>
