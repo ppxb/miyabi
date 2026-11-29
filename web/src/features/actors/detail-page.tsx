@@ -161,23 +161,6 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
 
       <ActorStats actor={actor} />
 
-      {actor.hobby || actor.skill ? (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          {actor.hobby ? (
-            <>
-              <dt className="text-muted-foreground">爱好</dt>
-              <dd>{actor.hobby}</dd>
-            </>
-          ) : null}
-          {actor.skill ? (
-            <>
-              <dt className="text-muted-foreground">特长</dt>
-              <dd>{actor.skill}</dd>
-            </>
-          ) : null}
-        </dl>
-      ) : null}
-
       {actor.summary ? (
         <p className="text-sm leading-6 whitespace-pre-line text-muted-foreground">
           {actor.summary}
