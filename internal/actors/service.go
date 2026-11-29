@@ -1400,15 +1400,18 @@ type actorNameEntry struct {
 	primary   string
 	former    []string
 	spellings []string
+	idKey     string
 }
 
 // actorNameGroup is one identity among newly written actors: rows whose
-// spellings overlap, resolved to the current (primary) spelling.
+// spellings or shared provider ids overlap, resolved to the current (primary)
+// spelling.
 type actorNameGroup struct {
 	actors    []*ent.Actor
 	primary   string
 	former    map[string]bool
 	spellings []string
+	idKeys    map[string]bool
 }
 
 // groupActorNames folds actor rows that share a spelling into one identity. A
@@ -1433,12 +1436,18 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 		}
 	}
 	owner := make(map[string]int)
+	idOwner := make(map[string]int)
 	for _, row := range rows {
 		primary, former := domain.SplitActorName(row.Name)
 		if normalizeName(primary) == "" {
 			continue
 		}
-		entry := &actorNameEntry{actor: row, primary: primary, former: former}
+		entry := &actorNameEntry{
+			actor:   row,
+			primary: primary,
+			former:  former,
+			idKey:   sharedActorID(row.Provider, row.SourceID, row.Gender),
+		}
 		entry.spellings = append(entry.spellings, row.Name, primary)
 		entry.spellings = append(entry.spellings, former...)
 		if zht := deref(row.NameZht); zht != "" {
@@ -1456,6 +1465,13 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 				union(index, other)
 			} else {
 				owner[norm] = index
+			}
+		}
+		if entry.idKey != "" {
+			if other, ok := idOwner[entry.idKey]; ok {
+				union(index, other)
+			} else {
+				idOwner[entry.idKey] = index
 			}
 		}
 	}
@@ -1477,8 +1493,12 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 	for root, group := range byRoot {
 		group.primary = chooseActorPrimary(members[root])
 		group.former = make(map[string]bool)
+		group.idKeys = make(map[string]bool)
 		seen := make(map[string]bool)
 		for _, entry := range members[root] {
+			if entry.idKey != "" {
+				group.idKeys[entry.idKey] = true
+			}
 			for _, alias := range entry.former {
 				group.former[normalizeName(alias)] = true
 			}
@@ -1581,6 +1601,44 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	}
 	groups := groupActorNames(unlinked)
 
+	// Rows from providers that share an id space (FANZA and r18.dev) are the
+	// same person even when their names are in different scripts.
+	pidByIDKey := make(map[string]int)
+	for _, row := range linked {
+		if key := sharedActorID(row.Provider, row.SourceID, row.Gender); key != "" {
+			pidByIDKey[key] = row.Edges.Profile.ID
+		}
+	}
+	idSet := make(map[string]bool)
+	for _, group := range groups {
+		for key := range group.idKeys {
+			if _, id, ok := strings.Cut(key, ":"); ok && id != "" {
+				idSet[id] = true
+			}
+		}
+	}
+	if len(idSet) > 0 {
+		rows, err := tx.Actor.Query().
+			Where(actor.ProviderIn(actorIDProviders()...), actor.SourceIDIn(slices.Sorted(maps.Keys(idSet))...)).
+			WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+			All(ctx)
+		if err != nil {
+			return err
+		}
+		for _, row := range rows {
+			if row.Edges.Profile == nil {
+				continue
+			}
+			key := sharedActorID(row.Provider, row.SourceID, row.Gender)
+			if key == "" {
+				continue
+			}
+			if current := pidByIDKey[key]; current == 0 || row.Edges.Profile.ID < current {
+				pidByIDKey[key] = row.Edges.Profile.ID
+			}
+		}
+	}
+
 	normSet := make(map[string]bool)
 	for _, group := range groups {
 		for _, spelling := range group.spellings {
@@ -1653,10 +1711,37 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	}
 
 	groupPID := make([]int, len(groups))
+	conflicts := make(map[int]bool)
 	var creates []*ent.ActorProfileCreate
 	var created []int
 	for i, group := range groups {
-		pid := pidBySpelling[normalizeName(group.primary)]
+		namePID := pidBySpelling[normalizeName(group.primary)]
+		idPID := 0
+		idCandidates := make(map[int]bool, len(group.idKeys))
+		for key := range group.idKeys {
+			if candidate := pidByIDKey[key]; candidate != 0 {
+				idCandidates[candidate] = true
+				if idPID == 0 || candidate < idPID {
+					idPID = candidate
+				}
+			}
+		}
+		if len(idCandidates) > 1 {
+			slog.WarnContext(ctx, "actor group has conflicting shared ids",
+				"name", group.primary, "profiles", slices.Sorted(maps.Keys(idCandidates)))
+		}
+		if idPID != 0 && namePID != 0 && idPID != namePID {
+			// The name and the hard id disagree; trust the id, and do not
+			// record the name as an alias below or reconcile would treat the
+			// two profiles as one person.
+			slog.WarnContext(ctx, "actor name and shared id point at different profiles",
+				"name", group.primary, "name_profile", namePID, "id_profile", idPID)
+			conflicts[i] = true
+		}
+		pid := idPID
+		if pid == 0 {
+			pid = namePID
+		}
 		if pid == 0 {
 			counts := make(map[int]int, len(group.spellings))
 			for _, spelling := range group.spellings {
@@ -1706,7 +1791,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	renamedFrom := make(map[int]string)
 	for i, group := range groups {
 		pid := groupPID[i]
-		if pid == 0 || pidCount[pid] != 1 {
+		if pid == 0 || pidCount[pid] != 1 || conflicts[i] {
 			continue
 		}
 		name := newerGroupName(group, profileNames[pid])
@@ -1773,8 +1858,10 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 		}
 	}
 	for i, group := range groups {
-		for _, spelling := range group.spellings {
-			addAlias(groupPID[i], spelling)
+		if !conflicts[i] {
+			for _, spelling := range group.spellings {
+				addAlias(groupPID[i], spelling)
+			}
 		}
 		if old := renamedFrom[groupPID[i]]; old != "" {
 			addAlias(groupPID[i], old)
@@ -1833,6 +1920,29 @@ func (s *Service) reconcileIdentities(ctx context.Context, survivor int) (int, e
 	if err != nil {
 		return 0, err
 	}
+	// Actors from providers that share an id space identify the same person
+	// even when every spelling differs.
+	idRows, err := s.db.Actor.Query().
+		Where(actor.ProviderIn(actorIDProviders()...), actor.HasProfile()).
+		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+		All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	idKeysByProfile := make(map[int]map[string]bool)
+	for _, row := range idRows {
+		if row.Edges.Profile == nil {
+			continue
+		}
+		key := sharedActorID(row.Provider, row.SourceID, row.Gender)
+		if key == "" {
+			continue
+		}
+		if idKeysByProfile[row.Edges.Profile.ID] == nil {
+			idKeysByProfile[row.Edges.Profile.ID] = make(map[string]bool)
+		}
+		idKeysByProfile[row.Edges.Profile.ID][key] = true
+	}
 	entries := make([]*profileIdentity, 0, len(profiles))
 	parent := make([]int, 0, len(profiles))
 	var find func(int) int
@@ -1882,6 +1992,9 @@ func (s *Service) reconcileIdentities(ctx context.Context, survivor int) (int, e
 			entry.spellings = append(entry.spellings, aliasFormer...)
 			entry.index = append(entry.index, aliasPrimary)
 			entry.index = append(entry.index, aliasFormer...)
+		}
+		for key := range idKeysByProfile[p.ID] {
+			entry.index = append(entry.index, key)
 		}
 		index := len(entries)
 		entries = append(entries, entry)

@@ -961,6 +961,150 @@ func TestDetailRefreshesAfterEnrichMerge(t *testing.T) {
 	}
 }
 
+// FANZA and r18.dev share the DMM actress id, so a later row with the same id
+// joins the existing profile even when its name is a different script.
+func TestLinkProfilesBridgesSharedActorID(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("DMM-ID-001").SaveX(ctx)
+	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("1060480").SetName("田中ねね").
+		SetGender(actor.GenderFemale).AddMovieIDs(m.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("r18dev").SetSourceID("1060480").SetName("Nene Tanaka").
+		AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, ja)
+	link(t, db, en)
+
+	if n := db.ActorProfile.Query().CountX(ctx); n != 1 {
+		t.Fatalf("profiles = %d, want 1", n)
+	}
+	pid := pidOf(t, db, ja.ID)
+	if pidOf(t, db, en.ID) != pid {
+		t.Fatal("shared DMM id did not join the profile")
+	}
+	if p := db.ActorProfile.GetX(ctx, pid); p.Name != "田中ねね" {
+		t.Fatalf("profile name = %q", p.Name)
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid)), actoralias.AliasEQ("Nene Tanaka")).ExistX(ctx) {
+		t.Fatal("cross-script spelling missing")
+	}
+}
+
+// Both rows in one write are grouped by the shared DMM id even though their
+// names are in different scripts; the id itself is not stored as an alias.
+func TestLinkProfilesGroupsSameBatchBySharedActorID(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("DMM-ID-005").SaveX(ctx)
+	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("1060480").SetName("田中ねね").
+		SetGender(actor.GenderFemale).AddMovieIDs(m.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("r18dev").SetSourceID("1060480").SetName("Nene Tanaka").
+		AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, ja, en)
+
+	if n := db.ActorProfile.Query().CountX(ctx); n != 1 {
+		t.Fatalf("profiles = %d, want 1", n)
+	}
+	pid := pidOf(t, db, ja.ID)
+	if pidOf(t, db, en.ID) != pid {
+		t.Fatal("same-batch shared id did not group the rows")
+	}
+	if p := db.ActorProfile.GetX(ctx, pid); p.Name != "田中ねね" {
+		t.Fatalf("profile name = %q", p.Name)
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid)), actoralias.AliasEQ("Nene Tanaka")).ExistX(ctx) {
+		t.Fatal("cross-script spelling missing")
+	}
+	if db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid)), actoralias.NormalizedEQ("dmm:1060480")).ExistX(ctx) {
+		t.Fatal("shared id leaked into the alias table")
+	}
+}
+
+// When a row's name and shared id point at different profiles, the hard id
+// wins and the conflicting name is not recorded as an alias, so reconciliation
+// does not merge the two people through it.
+func TestLinkProfilesPrefersSharedActorIDOverConflictingName(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("DMM-ID-004").SaveX(ctx)
+	nameProfile := db.ActorProfile.Create().SetMatchKey("x").SetName("X").SaveX(ctx)
+	idProfile := db.ActorProfile.Create().SetMatchKey("y").SetName("Y").SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("111").SetName("X").
+		SetGender(actor.GenderFemale).SetProfileID(nameProfile.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("222").SetName("Y").
+		SetGender(actor.GenderFemale).SetProfileID(idProfile.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(nameProfile.ID).SetAlias("X").SetNormalized("x").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(idProfile.ID).SetAlias("Y").SetNormalized("y").SaveX(ctx)
+
+	// The r18.dev row shares actress X's name but carries actress Y's DMM id.
+	r18 := db.Actor.Create().SetProvider("r18dev").SetSourceID("222").SetName("X").AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, r18)
+	if pidOf(t, db, r18.ID) != idProfile.ID {
+		t.Fatal("shared id did not win over the conflicting name")
+	}
+	if db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(idProfile.ID)), actoralias.NormalizedEQ("x")).ExistX(ctx) {
+		t.Fatal("conflicting name was recorded as an alias")
+	}
+	svc := New(db, nil, "", nil)
+	if merged, err := svc.ReconcileIdentities(ctx); err != nil || merged != 0 {
+		t.Fatalf("merged=%d err=%v", merged, err)
+	}
+	if n := db.ActorProfile.Query().CountX(ctx); n != 2 {
+		t.Fatalf("profiles = %d, want 2", n)
+	}
+}
+
+// A known male performer is never bridged to an r18.dev actress row.
+func TestLinkProfilesDoesNotBridgeMaleActorID(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("DMM-ID-002").SaveX(ctx)
+	male := db.Actor.Create().SetProvider("fanza").SetSourceID("1060480").SetName("男優").
+		SetGender(actor.GenderMale).AddMovieIDs(m.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("r18dev").SetSourceID("1060480").SetName("Nene Tanaka").
+		AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, male)
+	link(t, db, en)
+
+	if n := db.ActorProfile.Query().CountX(ctx); n != 2 {
+		t.Fatalf("profiles = %d, want 2", n)
+	}
+}
+
+func TestReconcileIdentitiesBridgesSharedActorID(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("DMM-ID-003").SaveX(ctx)
+	jaProfile := db.ActorProfile.Create().SetMatchKey("田中ねね").SetName("田中ねね").SaveX(ctx)
+	enProfile := db.ActorProfile.Create().SetMatchKey("nenetanaka").SetName("Nene Tanaka").SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("1060480").SetName("田中ねね").
+		SetGender(actor.GenderFemale).SetProfileID(jaProfile.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("r18dev").SetSourceID("1060480").SetName("Nene Tanaka").
+		SetProfileID(enProfile.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(jaProfile.ID).SetAlias("田中ねね").SetNormalized("田中ねね").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(enProfile.ID).SetAlias("Nene Tanaka").SetNormalized("nenetanaka").SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	merged, err := svc.ReconcileIdentities(ctx)
+	if err != nil || merged != 1 {
+		t.Fatalf("merged=%d err=%v", merged, err)
+	}
+	if db.ActorProfile.Query().Where(actorprofile.ID(enProfile.ID)).ExistX(ctx) {
+		t.Fatal("r18.dev profile still exists")
+	}
+	if pidOf(t, db, en.ID) != jaProfile.ID {
+		t.Fatal("r18.dev actor did not move")
+	}
+	if p := db.ActorProfile.GetX(ctx, jaProfile.ID); p.Name != "田中ねね" {
+		t.Fatalf("profile name = %q", p.Name)
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(jaProfile.ID)), actoralias.AliasEQ("Nene Tanaka")).ExistX(ctx) {
+		t.Fatal("cross-script spelling missing")
+	}
+	if merged, err := svc.ReconcileIdentities(ctx); err != nil || merged != 0 {
+		t.Fatalf("repeat merged=%d err=%v", merged, err)
+	}
+}
+
 // profileByNames resolves the survivor when the requested profile was merged
 // away between the initial load and the reload.
 func TestProfileByNamesFindsMergedProfile(t *testing.T) {
