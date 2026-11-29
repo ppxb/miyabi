@@ -139,13 +139,15 @@ func (s *FANZA) cards(ctx context.Context, actressID, keyword string) ([]fanzaCa
 }
 
 // fanzaNameMatches compares a normalized name with a FANZA actress name and
-// the former names it lists in brackets.
+// the former names it lists in parentheses. Names the splitter refuses (for
+// example a trailing annotation after the closing bracket) still match by the
+// part before the first opening bracket, as they did before the split.
 func fanzaNameMatches(full, want string) bool {
-	full = strings.NewReplacer("（", "(", "）", ")").Replace(full)
-	current, former, _ := strings.Cut(full, "(")
-	names := append([]string{current}, strings.FieldsFunc(strings.TrimSuffix(former, ")"), func(r rune) bool {
-		return r == '、' || r == ','
-	})...)
+	primary, aliases := domain.SplitActorName(full)
+	names := append([]string{primary}, aliases...)
+	if i := strings.IndexAny(full, "（("); i > 0 {
+		names = append(names, strings.TrimSpace(full[:i]))
+	}
 	for _, name := range names {
 		if domain.NormalizeActorName(name) == want {
 			return true

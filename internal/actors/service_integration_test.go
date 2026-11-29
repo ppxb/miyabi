@@ -16,6 +16,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
+	"github.com/ppxb/miyabi/internal/ent/actoralias"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 	"github.com/ppxb/miyabi/internal/gfriends"
@@ -683,5 +684,195 @@ func TestFetchAvatarUsesProviderPhotoWithoutGFriends(t *testing.T) {
 	data, err = svc.FetchAvatar(ctx, pid)
 	if err != nil || string(data) != "/league.jpg" {
 		t.Fatalf("avatar = %q, err = %v", data, err)
+	}
+}
+
+// A provider name that appends the former name in parentheses joins both the
+// current and former spelling into one profile.
+func TestLinkProfilesSplitsFormerName(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("SPLIT-001").SaveX(ctx)
+	compound := db.Actor.Create().SetProvider("fanza").SetSourceID("s1").SetName("小日向みゆう（清原みゆう）").AddMovieIDs(m.ID).SaveX(ctx)
+	former := db.Actor.Create().SetProvider("javbus").SetSourceID("s2").SetName("清原みゆう").AddMovieIDs(m.ID).SaveX(ctx)
+	current := db.Actor.Create().SetProvider("avmoo").SetSourceID("s3").SetName("小日向みゆう").AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, compound, former, current)
+
+	if n := db.ActorProfile.Query().CountX(ctx); n != 1 {
+		t.Fatalf("profiles = %d, want 1", n)
+	}
+	pid := pidOf(t, db, compound.ID)
+	if p1, p2 := pidOf(t, db, former.ID), pidOf(t, db, current.ID); p1 != pid || p2 != pid {
+		t.Fatalf("spellings on different profiles: %d %d %d", pid, p1, p2)
+	}
+	p := db.ActorProfile.GetX(ctx, pid)
+	if p.Name != "小日向みゆう" || p.MatchKey != "小日向みゆう" {
+		t.Fatalf("profile identity = %q/%q", p.Name, p.MatchKey)
+	}
+	for _, want := range []string{"小日向みゆう（清原みゆう）", "清原みゆう"} {
+		if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid)), actoralias.AliasEQ(want)).ExistX(ctx) {
+			t.Fatalf("alias %q missing", want)
+		}
+	}
+	page, err := New(db, nil, "", nil).Catalog(ctx, CatalogFilter{Query: "清原", Page: 1, Limit: 10})
+	if err != nil || page.Total != 1 {
+		t.Fatalf("search by former name = %+v, %v", page, err)
+	}
+}
+
+// When the former name was scraped first, a later compound spelling renames the
+// profile to the current name and keeps the former spelling searchable.
+func TestLinkProfilesRenamesFormerNameProfile(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("SPLIT-002").SaveX(ctx)
+	former := db.Actor.Create().SetProvider("javbus").SetSourceID("r1").SetName("清原みゆう").AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, former)
+	pid := pidOf(t, db, former.ID)
+
+	compound := db.Actor.Create().SetProvider("fanza").SetSourceID("r2").SetName("小日向みゆう（清原みゆう）").AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, compound)
+	if n := db.ActorProfile.Query().CountX(ctx); n != 1 {
+		t.Fatalf("profiles = %d, want 1", n)
+	}
+	if pidOf(t, db, compound.ID) != pid {
+		t.Fatal("compound spelling moved to another profile")
+	}
+	p := db.ActorProfile.GetX(ctx, pid)
+	if p.Name != "小日向みゆう" || p.MatchKey != "小日向みゆう" {
+		t.Fatalf("profile identity = %q/%q", p.Name, p.MatchKey)
+	}
+	for _, want := range []string{"清原みゆう", "小日向みゆう（清原みゆう）"} {
+		if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid)), actoralias.AliasEQ(want)).ExistX(ctx) {
+			t.Fatalf("alias %q missing", want)
+		}
+	}
+}
+
+// ReconcileIdentities repairs profiles written before compound names were
+// split, moving actors, aliases and follows to the current-name profile.
+func TestReconcileIdentitiesMergesLegacyDuplicates(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("LEGACY-001").SaveX(ctx)
+	stale := db.ActorProfile.Create().SetMatchKey("汐世（有栖花あか）").SetName("汐世（有栖花あか）").
+		SetSourceUrls(map[string]string{"javdb": "https://javdb.test/actor/1"}).SaveX(ctx)
+	former := db.ActorProfile.Create().SetMatchKey("有栖花あか").SetName("有栖花あか").
+		SetSourceUrls(map[string]string{"fanza": "https://fanza.test/actress/2"}).SaveX(ctx)
+	a1 := db.Actor.Create().SetProvider("fanza").SetSourceID("l1").SetName("汐世（有栖花あか）").SetProfileID(stale.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	a2 := db.Actor.Create().SetProvider("javbus").SetSourceID("l2").SetName("有栖花あか").SetProfileID(former.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(stale.ID).SetAlias("汐世（有栖花あか）").SetNormalized("汐世（有栖花あか）").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(former.ID).SetAlias("有栖花あか").SetNormalized("有栖花あか").SaveX(ctx)
+	db.Subscription.Create().SetKind(subscription.KindActor).SetTargetID(strconv.Itoa(stale.ID)).SetFanzaID("canon").SaveX(ctx)
+	mergedFollow := db.Subscription.Create().SetKind(subscription.KindActor).SetTargetID(strconv.Itoa(former.ID)).
+		SetFanzaID("merged").SetJavdbID("merged-javdb").SaveX(ctx)
+	discovered := db.Subscription.Create().SetKind(subscription.KindMovie).SetTargetID("DISC-001").
+		SetOriginID(mergedFollow.ID).SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	merged, err := svc.ReconcileIdentities(ctx)
+	if err != nil || merged != 1 {
+		t.Fatalf("merged=%d err=%v", merged, err)
+	}
+	pid := pidOf(t, db, a1.ID)
+	if pidOf(t, db, a2.ID) != pid {
+		t.Fatal("actors not merged")
+	}
+	if db.ActorProfile.Query().Where(actorprofile.ID(former.ID)).ExistX(ctx) {
+		t.Fatal("former profile still exists")
+	}
+	p := db.ActorProfile.GetX(ctx, pid)
+	if p.Name != "汐世" || p.MatchKey != "汐世" {
+		t.Fatalf("profile identity = %q/%q", p.Name, p.MatchKey)
+	}
+	if len(p.SourceUrls) != 2 || p.SourceUrls["javdb"] == "" || p.SourceUrls["fanza"] == "" {
+		t.Fatalf("source urls = %#v", p.SourceUrls)
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid)), actoralias.NormalizedEQ("有栖花あか")).ExistX(ctx) {
+		t.Fatal("former-name alias missing")
+	}
+	follow, err := db.Subscription.Query().
+		Where(subscription.KindEQ(subscription.KindActor), subscription.TargetIDEQ(strconv.Itoa(pid))).Only(ctx)
+	if err != nil {
+		t.Fatalf("surviving follow: %v", err)
+	}
+	if follow.FanzaID != "canon" || follow.JavdbID != "merged-javdb" {
+		t.Fatalf("follow ids = %q/%q", follow.FanzaID, follow.JavdbID)
+	}
+	if db.Subscription.Query().Where(subscription.IDEQ(mergedFollow.ID)).ExistX(ctx) {
+		t.Fatal("merged follow still exists")
+	}
+	if db.Subscription.Query().Where(subscription.KindEQ(subscription.KindActor), subscription.TargetIDEQ(strconv.Itoa(former.ID))).ExistX(ctx) {
+		t.Fatal("orphan actor follow left behind")
+	}
+	if origin := db.Subscription.GetX(ctx, discovered.ID).OriginID; origin == nil || *origin != follow.ID {
+		t.Fatalf("discovered movie origin = %v, want %d", origin, follow.ID)
+	}
+
+	before := db.ActorProfile.GetX(ctx, pid)
+	aliasesBefore := db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid))).CountX(ctx)
+	if merged, err := svc.ReconcileIdentities(ctx); err != nil || merged != 0 {
+		t.Fatalf("repeat merged=%d err=%v", merged, err)
+	}
+	after := db.ActorProfile.GetX(ctx, pid)
+	if !after.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatal("second reconcile wrote the profile")
+	}
+	if aliasesAfter := db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid))).CountX(ctx); aliasesAfter != aliasesBefore {
+		t.Fatalf("second reconcile changed aliases: %d -> %d", aliasesBefore, aliasesAfter)
+	}
+}
+
+// An alias written before the split ("X（Y）") still joins the profile it
+// renamed and the profile created for Y.
+func TestReconcileIdentitiesSplitsLegacyAlias(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("LEGACY-002").SaveX(ctx)
+	current := db.ActorProfile.Create().SetMatchKey("小日向みゆう").SetName("小日向みゆう").SaveX(ctx)
+	former := db.ActorProfile.Create().SetMatchKey("清原みゆう").SetName("清原みゆう").SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("la1").SetName("小日向みゆう").SetProfileID(current.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.Actor.Create().SetProvider("javbus").SetSourceID("la2").SetName("清原みゆう").SetProfileID(former.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(current.ID).SetAlias("小日向みゆう").SetNormalized("小日向みゆう").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(current.ID).SetAlias("小日向みゆう（清原みゆう）").SetNormalized("小日向みゆう（清原みゆう）").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(former.ID).SetAlias("清原みゆう").SetNormalized("清原みゆう").SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	merged, err := svc.ReconcileIdentities(ctx)
+	if err != nil || merged != 1 {
+		t.Fatalf("merged=%d err=%v", merged, err)
+	}
+	if db.ActorProfile.Query().Where(actorprofile.ID(former.ID)).ExistX(ctx) {
+		t.Fatal("former profile still exists")
+	}
+	p := db.ActorProfile.GetX(ctx, current.ID)
+	if p.Name != "小日向みゆう" || p.MatchKey != "小日向みゆう" {
+		t.Fatalf("profile identity = %q/%q", p.Name, p.MatchKey)
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(current.ID)), actoralias.NormalizedEQ("清原みゆう")).ExistX(ctx) {
+		t.Fatal("former name alias missing")
+	}
+}
+
+// A Chinese provider name stored only in name_zht becomes a searchable alias.
+func TestReconcileIdentitiesAddsNameZhtAlias(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("ZHT-001").SaveX(ctx)
+	const zht = "田中寧寧"
+	p := db.ActorProfile.Create().SetMatchKey("田中ねね").SetName("田中ねね").SetNameZht(zht).SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("z1").SetName("田中ねね").SetProfileID(p.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(p.ID).SetAlias("田中ねね").SetNormalized("田中ねね").SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	if merged, err := svc.ReconcileIdentities(ctx); err != nil || merged != 0 {
+		t.Fatalf("merged=%d err=%v", merged, err)
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(p.ID)), actoralias.AliasEQ(zht)).ExistX(ctx) {
+		t.Fatal("name_zht alias missing")
+	}
+	page, err := svc.Catalog(ctx, CatalogFilter{Query: zht, Page: 1, Limit: 10})
+	if err != nil || page.Total != 1 {
+		t.Fatalf("search by Chinese name = %+v, %v", page, err)
 	}
 }

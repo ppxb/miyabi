@@ -632,13 +632,53 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 		return err
 	}
 	// Keep a follow on the merged profile attached to the surviving profile.
-	// If the canonical profile is already followed, the update conflicts; that
-	// follow still identifies the merged actor through its actor source rows.
-	if err := tx.Subscription.Update().
-		Where(subscription.KindEQ(subscription.KindActor), subscription.TargetIDEQ(strconv.Itoa(merged))).
-		SetTargetID(strconv.Itoa(canonical)).
-		Exec(ctx); err != nil && !ent.IsConstraintError(err) {
+	// When both profiles were followed, fold the merged follow into the
+	// canonical one instead of deleting it and leaving an orphan target.
+	canonicalFollow, err := tx.Subscription.Query().
+		Where(subscription.KindEQ(subscription.KindActor), subscription.TargetIDEQ(strconv.Itoa(canonical))).
+		Only(ctx)
+	if err != nil && !ent.IsNotFound(err) {
 		return err
+	}
+	mergedFollow, err := tx.Subscription.Query().
+		Where(subscription.KindEQ(subscription.KindActor), subscription.TargetIDEQ(strconv.Itoa(merged))).
+		Only(ctx)
+	if err != nil && !ent.IsNotFound(err) {
+		return err
+	}
+	switch {
+	case mergedFollow == nil:
+		// Nothing to move.
+	case canonicalFollow == nil:
+		if err := tx.Subscription.UpdateOneID(mergedFollow.ID).
+			SetTargetID(strconv.Itoa(canonical)).Exec(ctx); err != nil {
+			return err
+		}
+	default:
+		follow := tx.Subscription.UpdateOneID(canonicalFollow.ID)
+		updateFollow := false
+		if canonicalFollow.FanzaID == "" && mergedFollow.FanzaID != "" {
+			follow.SetFanzaID(mergedFollow.FanzaID)
+			updateFollow = true
+		}
+		if canonicalFollow.JavdbID == "" && mergedFollow.JavdbID != "" {
+			follow.SetJavdbID(mergedFollow.JavdbID)
+			updateFollow = true
+		}
+		if updateFollow {
+			if err := follow.Exec(ctx); err != nil {
+				return err
+			}
+		}
+		// Movies discovered by the merged follow keep their origin row.
+		if err := tx.Subscription.Update().
+			Where(subscription.OriginIDEQ(mergedFollow.ID)).
+			SetOriginID(canonicalFollow.ID).Exec(ctx); err != nil {
+			return err
+		}
+		if err := tx.Subscription.DeleteOneID(mergedFollow.ID).Exec(ctx); err != nil {
+			return err
+		}
 	}
 	if err := tx.ActorProfile.DeleteOneID(merged).Exec(ctx); err != nil {
 		return err
@@ -685,6 +725,22 @@ func (s *Service) fillProfileFrom(ctx context.Context, tx *ent.Tx, pid int, from
 	}
 	if empty(cur.SourceURL) && !empty(from.SourceURL) {
 		update.SetSourceURL(*from.SourceURL)
+	}
+	if len(from.SourceUrls) > 0 {
+		urls := maps.Clone(cur.SourceUrls)
+		if urls == nil {
+			urls = make(map[string]string, len(from.SourceUrls))
+		}
+		changed := false
+		for provider, url := range from.SourceUrls {
+			if urls[provider] == "" {
+				urls[provider] = url
+				changed = true
+			}
+		}
+		if changed {
+			update.SetSourceUrls(urls)
+		}
 	}
 	if empty(cur.NameZht) && !empty(from.NameZht) {
 		update.SetNameZht(*from.NameZht)
@@ -1117,7 +1173,20 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 		update.SetSourceURL(p.SourceURL)
 	}
 	if urls := profileSourceURLs(found); len(urls) > 0 {
-		update.SetSourceUrls(urls)
+		// Keep links from providers that were disabled or failed this run; the
+		// providers reached now replace their own entry.
+		cur, err := tx.ActorProfile.Get(ctx, pid)
+		if err != nil {
+			return err
+		}
+		merged := maps.Clone(cur.SourceUrls)
+		if merged == nil {
+			merged = make(map[string]string, len(urls))
+		}
+		for provider, url := range urls {
+			merged[provider] = url
+		}
+		update.SetSourceUrls(merged)
 	}
 	if err := update.Exec(ctx); err != nil {
 		return err
@@ -1253,12 +1322,168 @@ func derefInt(v *int) int {
 	return *v
 }
 
+// actorNameEntry is one actor row split into its current name and spellings.
+type actorNameEntry struct {
+	actor     *ent.Actor
+	primary   string
+	former    []string
+	spellings []string
+}
+
+// actorNameGroup is one identity among newly written actors: rows whose
+// spellings overlap, resolved to the current (primary) spelling.
+type actorNameGroup struct {
+	actors    []*ent.Actor
+	primary   string
+	former    map[string]bool
+	spellings []string
+}
+
+// groupActorNames folds actor rows that share a spelling into one identity. A
+// compound provider spelling "X（Y）" contributes its current name X and former
+// name Y, so it joins an actor listed as Y alone. The group's primary is the
+// most current spelling: a name that never appears as a former name wins, then
+// a compound name (which carries former names), then a CJK spelling, then the
+// row with the most evidence and the earliest id.
+func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
+	entries := make([]*actorNameEntry, 0, len(rows))
+	parent := make([]int, 0, len(rows))
+	var find func(int) int
+	find = func(i int) int {
+		if parent[i] != i {
+			parent[i] = find(parent[i])
+		}
+		return parent[i]
+	}
+	union := func(a, b int) {
+		if ra, rb := find(a), find(b); ra != rb {
+			parent[rb] = ra
+		}
+	}
+	owner := make(map[string]int)
+	for _, row := range rows {
+		primary, former := domain.SplitActorName(row.Name)
+		if normalizeName(primary) == "" {
+			continue
+		}
+		entry := &actorNameEntry{actor: row, primary: primary, former: former}
+		entry.spellings = append(entry.spellings, row.Name, primary)
+		entry.spellings = append(entry.spellings, former...)
+		if zht := deref(row.NameZht); zht != "" {
+			entry.spellings = append(entry.spellings, zht)
+		}
+		index := len(entries)
+		entries = append(entries, entry)
+		parent = append(parent, index)
+		for _, spelling := range entry.spellings {
+			norm := normalizeName(spelling)
+			if norm == "" {
+				continue
+			}
+			if other, ok := owner[norm]; ok {
+				union(index, other)
+			} else {
+				owner[norm] = index
+			}
+		}
+	}
+
+	members := make(map[int][]*actorNameEntry, len(entries))
+	byRoot := make(map[int]*actorNameGroup, len(entries))
+	groups := make([]*actorNameGroup, 0, len(entries))
+	for i, entry := range entries {
+		root := find(i)
+		group, ok := byRoot[root]
+		if !ok {
+			group = &actorNameGroup{}
+			byRoot[root] = group
+			groups = append(groups, group)
+		}
+		group.actors = append(group.actors, entry.actor)
+		members[root] = append(members[root], entry)
+	}
+	for root, group := range byRoot {
+		group.primary = chooseActorPrimary(members[root])
+		group.former = make(map[string]bool)
+		seen := make(map[string]bool)
+		for _, entry := range members[root] {
+			for _, alias := range entry.former {
+				group.former[normalizeName(alias)] = true
+			}
+			for _, spelling := range entry.spellings {
+				if spelling == "" || seen[spelling] {
+					continue
+				}
+				seen[spelling] = true
+				group.spellings = append(group.spellings, spelling)
+			}
+		}
+	}
+	return groups
+}
+
+// chooseActorPrimary picks the current spelling among overlapping names.
+func chooseActorPrimary(entries []*actorNameEntry) string {
+	former := make(map[string]bool)
+	for _, entry := range entries {
+		for _, alias := range entry.former {
+			former[normalizeName(alias)] = true
+		}
+	}
+	best := entries[0]
+	for _, entry := range entries[1:] {
+		if moreCurrentActor(entry, best, former) {
+			best = entry
+		}
+	}
+	return best.primary
+}
+
+// moreCurrentActor reports whether a is a better current-name candidate than b.
+func moreCurrentActor(a, b *actorNameEntry, former map[string]bool) bool {
+	if ac, bc := !former[normalizeName(a.primary)], !former[normalizeName(b.primary)]; ac != bc {
+		return ac
+	}
+	if compoundA, compoundB := len(a.former) > 0, len(b.former) > 0; compoundA != compoundB {
+		return compoundA
+	}
+	if cjkA, cjkB := scriptOf(a.primary) == "ja", scriptOf(b.primary) == "ja"; cjkA != cjkB {
+		return cjkA
+	}
+	if len(a.spellings) != len(b.spellings) {
+		return len(a.spellings) > len(b.spellings)
+	}
+	return a.actor.ID < b.actor.ID
+}
+
+// newerGroupName returns the group's current spelling when it is newer than the
+// matched profile's name, i.e. the profile is still named by one of the former
+// names the group spelling lists in parentheses. It returns "" when the profile
+// name is already current or the two names are former names of each other.
+func newerGroupName(group *actorNameGroup, profileName string) string {
+	profilePrimary, profileFormer := domain.SplitActorName(profileName)
+	if !group.former[normalizeName(profilePrimary)] {
+		return ""
+	}
+	for _, alias := range profileFormer {
+		if normalizeName(alias) == normalizeName(group.primary) {
+			return ""
+		}
+	}
+	if normalizeName(group.primary) == normalizeName(profilePrimary) {
+		return ""
+	}
+	return group.primary
+}
+
 // LinkProfiles attaches the given actors that have no profile yet to the
-// canonical ActorProfile of their normalized name, found by match_key or by an
+// canonical ActorProfile of their current name, found by match_key or by an
 // alias (so a Latin name merged into a CJK profile keeps joining it), and
-// creates the profile when none claims the name. Every linked spelling is
-// recorded as an alias for catalog search. It only touches the database, so it
-// runs in the transaction that writes the actors and none is left unlinked.
+// creates the profile when none claims the name. Provider spellings that append
+// former names in parentheses are split, so "X（Y）" joins the profile of X or Y
+// and every spelling becomes an alias for catalog search. It only touches the
+// database, so it runs in the transaction that writes the actors and none is
+// left unlinked.
 func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	if len(actorIDs) == 0 {
 		return nil
@@ -1272,60 +1497,120 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 		return err
 	}
 	// Already linked actors keep their profile; a rename by the upsert only
-	// adds the new spelling as an alias so it stays searchable.
-	byNorm := make(map[string][]*ent.Actor)
+	// adds the new spellings as aliases so they stay searchable.
 	var linked []*ent.Actor
-	for _, r := range rows {
-		if r.Edges.Profile != nil {
-			linked = append(linked, r)
-		} else if norm := normalizeName(r.Name); norm != "" {
-			byNorm[norm] = append(byNorm[norm], r)
+	var unlinked []*ent.Actor
+	for _, row := range rows {
+		if row.Edges.Profile != nil {
+			linked = append(linked, row)
+		} else {
+			unlinked = append(unlinked, row)
 		}
 	}
-	norms := slices.Sorted(maps.Keys(byNorm))
+	groups := groupActorNames(unlinked)
 
-	pidByNorm := make(map[string]int, len(norms))
-	profiles, err := tx.ActorProfile.Query().Where(actorprofile.MatchKeyIn(norms...)).Select(actorprofile.FieldMatchKey).All(ctx)
-	if err != nil {
-		return err
-	}
-	for _, p := range profiles {
-		pidByNorm[p.MatchKey] = p.ID
-	}
-	var unmatched []string
-	for _, norm := range norms {
-		if pidByNorm[norm] == 0 {
-			unmatched = append(unmatched, norm)
+	normSet := make(map[string]bool)
+	for _, group := range groups {
+		for _, spelling := range group.spellings {
+			if norm := normalizeName(spelling); norm != "" {
+				normSet[norm] = true
+			}
 		}
 	}
-	if len(unmatched) > 0 {
-		aliases, err := tx.ActorAlias.Query().
-			Where(actoralias.NormalizedIn(unmatched...)).
-			WithActor(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+	norms := slices.Sorted(maps.Keys(normSet))
+	pidBySpelling := make(map[string]int, len(norms))
+	profileNames := make(map[int]string)
+	if len(norms) > 0 {
+		profiles, err := tx.ActorProfile.Query().
+			Where(actorprofile.MatchKeyIn(norms...)).
+			Select(actorprofile.FieldID, actorprofile.FieldMatchKey, actorprofile.FieldName).
 			All(ctx)
 		if err != nil {
 			return err
 		}
-		for _, alias := range aliases {
-			if alias.Edges.Actor != nil && pidByNorm[alias.Normalized] == 0 {
-				pidByNorm[alias.Normalized] = alias.Edges.Actor.ID
+		for _, p := range profiles {
+			profileNames[p.ID] = p.Name
+			if current := pidBySpelling[p.MatchKey]; current == 0 || p.ID < current {
+				pidBySpelling[p.MatchKey] = p.ID
+			}
+		}
+		var unmatched []string
+		for _, norm := range norms {
+			if pidBySpelling[norm] == 0 {
+				unmatched = append(unmatched, norm)
+			}
+		}
+		if len(unmatched) > 0 {
+			aliases, err := tx.ActorAlias.Query().
+				Where(actoralias.NormalizedIn(unmatched...)).
+				WithActor(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+				All(ctx)
+			if err != nil {
+				return err
+			}
+			for _, alias := range aliases {
+				if alias.Edges.Actor == nil {
+					continue
+				}
+				if current := pidBySpelling[alias.Normalized]; current == 0 || alias.Edges.Actor.ID < current {
+					pidBySpelling[alias.Normalized] = alias.Edges.Actor.ID
+				}
 			}
 		}
 	}
-
-	var creates []*ent.ActorProfileCreate
-	var created []string
-	for _, norm := range norms {
-		if pidByNorm[norm] != 0 {
+	var unnamed []int
+	seenName := make(map[int]bool, len(pidBySpelling))
+	for _, pid := range pidBySpelling {
+		if _, ok := profileNames[pid]; ok || seenName[pid] {
 			continue
 		}
-		first := byNorm[norm][0]
-		creates = append(creates, tx.ActorProfile.Create().
-			SetMatchKey(norm).
-			SetName(first.Name).
-			SetNillableNameZht(nonEmpty(first.NameZht)).
-			SetNillableAvatar(nonEmpty(first.Avatar)))
-		created = append(created, norm)
+		seenName[pid] = true
+		unnamed = append(unnamed, pid)
+	}
+	if len(unnamed) > 0 {
+		named, err := tx.ActorProfile.Query().
+			Where(actorprofile.IDIn(unnamed...)).
+			Select(actorprofile.FieldID, actorprofile.FieldName).
+			All(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range named {
+			profileNames[p.ID] = p.Name
+		}
+	}
+
+	groupPID := make([]int, len(groups))
+	var creates []*ent.ActorProfileCreate
+	var created []int
+	for i, group := range groups {
+		pid := pidBySpelling[normalizeName(group.primary)]
+		if pid == 0 {
+			counts := make(map[int]int, len(group.spellings))
+			for _, spelling := range group.spellings {
+				if candidate := pidBySpelling[normalizeName(spelling)]; candidate != 0 {
+					counts[candidate]++
+				}
+			}
+			best, bestCount := 0, 0
+			for candidate, count := range counts {
+				if count > bestCount || (count == bestCount && (best == 0 || candidate < best)) {
+					best, bestCount = candidate, count
+				}
+			}
+			pid = best
+		}
+		if pid == 0 {
+			first := group.actors[0]
+			creates = append(creates, tx.ActorProfile.Create().
+				SetMatchKey(normalizeName(group.primary)).
+				SetName(group.primary).
+				SetNillableNameZht(nonEmpty(first.NameZht)).
+				SetNillableAvatar(nonEmpty(first.Avatar)))
+			created = append(created, i)
+			continue
+		}
+		groupPID[i] = pid
 	}
 	if len(creates) > 0 {
 		saved, err := tx.ActorProfile.CreateBulk(creates...).Save(ctx)
@@ -1333,13 +1618,46 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 			return err
 		}
 		for i, p := range saved {
-			pidByNorm[created[i]] = p.ID
+			groupPID[created[i]] = p.ID
 		}
 	}
 
-	pids := slices.Collect(maps.Values(pidByNorm))
-	for _, r := range linked {
-		pids = append(pids, r.Edges.Profile.ID)
+	// A compound spelling can reach a profile still named by its former name.
+	// Rename it when the group is the only claim on that profile and no other
+	// profile owns the new spelling; ambiguous claims keep the stored name.
+	pidCount := make(map[int]int, len(groupPID))
+	for _, pid := range groupPID {
+		if pid != 0 {
+			pidCount[pid]++
+		}
+	}
+	renamedFrom := make(map[int]string)
+	for i, group := range groups {
+		pid := groupPID[i]
+		if pid == 0 || pidCount[pid] != 1 {
+			continue
+		}
+		name := newerGroupName(group, profileNames[pid])
+		if name == "" {
+			continue
+		}
+		if owner := pidBySpelling[normalizeName(name)]; owner != 0 && owner != pid {
+			continue
+		}
+		if err := tx.ActorProfile.UpdateOneID(pid).SetName(name).SetMatchKey(normalizeName(name)).Exec(ctx); err != nil {
+			return err
+		}
+		renamedFrom[pid] = profileNames[pid]
+	}
+
+	pids := make([]int, 0, len(groupPID)+len(linked))
+	for _, pid := range groupPID {
+		if pid != 0 {
+			pids = append(pids, pid)
+		}
+	}
+	for _, row := range linked {
+		pids = append(pids, row.Edges.Profile.ID)
 	}
 	if len(pids) == 0 {
 		return nil
@@ -1361,31 +1679,259 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 		}
 	}
 	var aliases []*ent.ActorAliasCreate
-	for _, r := range linked {
-		pid := r.Edges.Profile.ID
-		if norm := normalizeName(r.Name); norm != "" && !have[pid][r.Name] {
-			have[pid][r.Name] = true
-			aliases = append(aliases, tx.ActorAlias.Create().SetActorID(pid).SetAlias(r.Name).SetNormalized(norm))
+	addAlias := func(pid int, spelling string) {
+		spelling = strings.TrimSpace(spelling)
+		norm := normalizeName(spelling)
+		if pid == 0 || norm == "" || have[pid][spelling] {
+			return
+		}
+		have[pid][spelling] = true
+		aliases = append(aliases, tx.ActorAlias.Create().SetActorID(pid).SetAlias(spelling).SetNormalized(norm))
+	}
+	for _, row := range linked {
+		pid := row.Edges.Profile.ID
+		primary, former := domain.SplitActorName(row.Name)
+		addAlias(pid, row.Name)
+		addAlias(pid, primary)
+		for _, alias := range former {
+			addAlias(pid, alias)
+		}
+		if zht := deref(row.NameZht); zht != "" {
+			addAlias(pid, zht)
 		}
 	}
-	for _, norm := range norms {
-		pid := pidByNorm[norm]
-		ids := make([]int, 0, len(byNorm[norm]))
-		for _, r := range byNorm[norm] {
-			ids = append(ids, r.ID)
-			if !have[pid][r.Name] {
-				have[pid][r.Name] = true
-				aliases = append(aliases, tx.ActorAlias.Create().SetActorID(pid).SetAlias(r.Name).SetNormalized(norm))
-			}
+	for i, group := range groups {
+		for _, spelling := range group.spellings {
+			addAlias(groupPID[i], spelling)
 		}
-		if err := tx.Actor.Update().Where(actor.IDIn(ids...)).SetProfileID(pid).Exec(ctx); err != nil {
-			return err
+		if old := renamedFrom[groupPID[i]]; old != "" {
+			addAlias(groupPID[i], old)
 		}
 	}
 	if len(aliases) > 0 {
-		return tx.ActorAlias.CreateBulk(aliases...).Exec(ctx)
+		if err := tx.ActorAlias.CreateBulk(aliases...).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	for i, group := range groups {
+		ids := make([]int, 0, len(group.actors))
+		for _, row := range group.actors {
+			ids = append(ids, row.ID)
+		}
+		if err := tx.Actor.Update().Where(actor.IDIn(ids...)).SetProfileID(groupPID[i]).Exec(ctx); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// profileIdentity is one stored profile with every spelling it knows. index
+// holds the spellings that prove identity; spellings additionally holds names
+// that are only aliases to record.
+type profileIdentity struct {
+	profile   *ent.ActorProfile
+	primary   string
+	former    []string
+	spellings []string
+	index     []string
+}
+
+// ReconcileIdentities repairs profiles written before compound names were
+// split and merges profiles whose spellings overlap. Each surviving profile is
+// renamed to its current spelling and keeps the other spellings as aliases. It
+// is idempotent, DB-only, and returns how many profiles were merged away.
+func (s *Service) ReconcileIdentities(ctx context.Context) (int, error) {
+	profiles, err := s.db.ActorProfile.Query().WithAliases().All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	entries := make([]*profileIdentity, 0, len(profiles))
+	parent := make([]int, 0, len(profiles))
+	var find func(int) int
+	find = func(i int) int {
+		if parent[i] != i {
+			parent[i] = find(parent[i])
+		}
+		return parent[i]
+	}
+	union := func(a, b int) {
+		if ra, rb := find(a), find(b); ra != rb {
+			parent[rb] = ra
+		}
+	}
+	owner := make(map[string]int)
+	for _, p := range profiles {
+		primary, former := domain.SplitActorName(p.Name)
+		entry := &profileIdentity{profile: p, primary: primary, former: former}
+		entry.spellings = append(entry.spellings, p.Name, primary)
+		entry.index = append(entry.index, p.Name, primary)
+		entry.spellings = append(entry.spellings, former...)
+		entry.index = append(entry.index, former...)
+		known := map[string]bool{
+			normalizeName(p.Name):  true,
+			normalizeName(primary): true,
+		}
+		if p.MatchKey != "" {
+			known[p.MatchKey] = true
+			entry.index = append(entry.index, p.MatchKey)
+		}
+		if p.NameZht != nil && *p.NameZht != "" {
+			entry.spellings = append(entry.spellings, *p.NameZht)
+			entry.index = append(entry.index, *p.NameZht)
+		}
+		for _, alias := range p.Edges.Aliases {
+			entry.spellings = append(entry.spellings, alias.Alias)
+			entry.index = append(entry.index, alias.Alias)
+			// Aliases learned before the split were stored whole, as in
+			// "X（Y）" added when a linked actor was renamed. Split them when
+			// their outer name is one this profile already answers to.
+			aliasPrimary, aliasFormer := domain.SplitActorName(alias.Alias)
+			if len(aliasFormer) == 0 || !known[normalizeName(aliasPrimary)] {
+				continue
+			}
+			entry.former = append(entry.former, aliasFormer...)
+			entry.spellings = append(entry.spellings, aliasPrimary)
+			entry.spellings = append(entry.spellings, aliasFormer...)
+			entry.index = append(entry.index, aliasPrimary)
+			entry.index = append(entry.index, aliasFormer...)
+		}
+		index := len(entries)
+		entries = append(entries, entry)
+		parent = append(parent, index)
+		for _, spelling := range entry.index {
+			norm := normalizeName(spelling)
+			if norm == "" {
+				continue
+			}
+			if other, ok := owner[norm]; ok {
+				union(index, other)
+			} else {
+				owner[norm] = index
+			}
+		}
+	}
+
+	byRoot := make(map[int][]*profileIdentity, len(entries))
+	var roots []int
+	for i, entry := range entries {
+		root := find(i)
+		if _, ok := byRoot[root]; !ok {
+			roots = append(roots, root)
+		}
+		byRoot[root] = append(byRoot[root], entry)
+	}
+	merged := 0
+	for _, root := range roots {
+		group := byRoot[root]
+		canonical := chooseProfilePrimary(group)
+		for _, other := range group {
+			if other.profile.ID == canonical.profile.ID {
+				continue
+			}
+			if err := s.mergeProfiles(ctx, canonical.profile.ID, other.profile.ID); err != nil {
+				return merged, err
+			}
+			merged++
+		}
+		if err := s.normalizeProfileIdentity(ctx, canonical, group); err != nil {
+			return merged, err
+		}
+	}
+	return merged, nil
+}
+
+// chooseProfilePrimary picks the profile whose current spelling should survive.
+func chooseProfilePrimary(group []*profileIdentity) *profileIdentity {
+	former := make(map[string]bool)
+	for _, entry := range group {
+		for _, alias := range entry.former {
+			former[normalizeName(alias)] = true
+		}
+	}
+	best := group[0]
+	for _, entry := range group[1:] {
+		if moreCurrentProfile(entry, best, former) {
+			best = entry
+		}
+	}
+	return best
+}
+
+// moreCurrentProfile reports whether a is a better surviving profile than b.
+func moreCurrentProfile(a, b *profileIdentity, former map[string]bool) bool {
+	if ac, bc := !former[normalizeName(a.primary)], !former[normalizeName(b.primary)]; ac != bc {
+		return ac
+	}
+	if compoundA, compoundB := len(a.former) > 0, len(b.former) > 0; compoundA != compoundB {
+		return compoundA
+	}
+	if cjkA, cjkB := scriptOf(a.primary) == "ja", scriptOf(b.primary) == "ja"; cjkA != cjkB {
+		return cjkA
+	}
+	if len(a.spellings) != len(b.spellings) {
+		return len(a.spellings) > len(b.spellings)
+	}
+	return a.profile.ID < b.profile.ID
+}
+
+// normalizeProfileIdentity renames a profile to its current spelling and adds
+// every other known spelling as an alias. It skips the write when nothing
+// changed.
+func (s *Service) normalizeProfileIdentity(ctx context.Context, canonical *profileIdentity, group []*profileIdentity) error {
+	primaryNorm := normalizeName(canonical.primary)
+	aliases := make([]string, 0, len(canonical.spellings))
+	seen := make(map[string]bool)
+	for _, entry := range group {
+		for _, spelling := range entry.spellings {
+			spelling = strings.TrimSpace(spelling)
+			if spelling == "" || normalizeName(spelling) == primaryNorm || seen[spelling] {
+				continue
+			}
+			seen[spelling] = true
+			aliases = append(aliases, spelling)
+		}
+	}
+	rename := canonical.profile.Name != canonical.primary || canonical.profile.MatchKey != primaryNorm
+	if !rename && len(group) == 1 {
+		have := make(map[string]bool, len(canonical.profile.Edges.Aliases))
+		for _, alias := range canonical.profile.Edges.Aliases {
+			have[alias.Normalized] = true
+		}
+		missing := false
+		for _, alias := range aliases {
+			if !have[normalizeName(alias)] {
+				missing = true
+				break
+			}
+		}
+		if !missing {
+			return nil
+		}
+	}
+
+	s.persistMu.Lock()
+	defer s.persistMu.Unlock()
+	tx, err := s.db.Tx(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if rename {
+		update := tx.ActorProfile.UpdateOneID(canonical.profile.ID)
+		if canonical.profile.Name != canonical.primary {
+			update.SetName(canonical.primary)
+		}
+		if canonical.profile.MatchKey != primaryNorm {
+			update.SetMatchKey(primaryNorm)
+		}
+		if err := update.Exec(ctx); err != nil {
+			return err
+		}
+	}
+	if err := appendProfileAliases(ctx, tx, canonical.profile.ID, aliases); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func nonEmpty(v *string) *string {

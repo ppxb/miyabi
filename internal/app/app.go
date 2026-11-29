@@ -186,6 +186,13 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 		actors.NewAVLeague(networkSvc.ProxyManager()),
 		actors.NewMinNano(networkSvc.ProxyManager()),
 	)
+	// Split compound provider names and merge profiles whose spellings overlap
+	// before any scrape can link new actors to a stale duplicate.
+	if merged, err := actorsSvc.ReconcileIdentities(ctx); err != nil {
+		logger.Warn("reconcile actor identities failed", "error", err)
+	} else if merged > 0 {
+		logger.Info("merged duplicate actor profiles", "count", merged)
+	}
 	monitorSvc := monitor.New(store.Client, catalogueSvc, fanza, followedActor(actorsSvc), taskSvc)
 	syncActors := cfg.EmbySyncActors
 	embySvc, err := emby.NewService(ctx, store.Client, emby.Config{

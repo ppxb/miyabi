@@ -77,3 +77,22 @@ func TestFANZAListsActressWorksNewestFirst(t *testing.T) {
 		t.Fatalf("mapped work: %+v", m)
 	}
 }
+
+func TestFANZANameMatchesParentheses(t *testing.T) {
+	cases := []struct {
+		full, want string
+		match      bool
+	}{
+		{"河北彩花（河北彩伽）", "河北彩花", true},
+		{"河北彩花（河北彩伽）", "河北彩伽", true},
+		{"A（B）(C)", "a", true},
+		{"A（B）※", "a", true},
+		{"A（B）", "b", true},
+		{"A（B）", "c", false},
+	}
+	for _, test := range cases {
+		if got := fanzaNameMatches(test.full, domain.NormalizeActorName(test.want)); got != test.match {
+			t.Errorf("fanzaNameMatches(%q, %q) = %v, want %v", test.full, test.want, got, test.match)
+		}
+	}
+}
