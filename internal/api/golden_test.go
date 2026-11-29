@@ -46,7 +46,7 @@ func goldenMovie() domain.Movie {
 		PreviewVideo:  "https://media.example/preview.m3u8",
 		MagnetsCount:  3, HasSubtitle: true, HasPreview: true,
 		Actors: []domain.Actor{
-			{ID: "actor-1", Name: "Actor", NameZHT: "演員", Gender: "female", Avatar: "https://media.example/actor.jpg"},
+			{ID: "actor-1", Name: "Actor", Gender: "female", Avatar: "https://media.example/actor.jpg"},
 			{ID: "actor-2", Name: "Actor Two", Gender: "male", Avatar: "https://media.example/actor-two.jpg"},
 		},
 		Tags:     []domain.Tag{{ID: "tag-1", Name: "Tag", NameZHT: "標籤", CategoryID: "category-1"}},

@@ -22,14 +22,12 @@
     {
       "id": "actor-1",
       "name": "Actor",
-      "name_zht": "演員",
       "gender": "female",
       "avatar": "https://media.example/actor.jpg"
     },
     {
       "id": "actor-2",
       "name": "Actor Two",
-      "name_zht": "",
       "gender": "male",
       "avatar": "https://media.example/actor-two.jpg"
     }

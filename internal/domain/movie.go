@@ -109,12 +109,12 @@ type PreviewImage struct {
 	Original  string `json:"original"`
 }
 
-// Actor is an actor attached to a movie.
+// Actor is an actor attached to a movie. Actor names are kept in their
+// provider spelling only; translated names are not identity or display data.
 type Actor struct {
 	Provider string `json:"provider,omitempty"`
 	ID       string `json:"id"`
 	Name     string `json:"name"`
-	NameZHT  string `json:"name_zht"`
 	Gender   string `json:"gender"`
 	Avatar   string `json:"avatar"`
 }

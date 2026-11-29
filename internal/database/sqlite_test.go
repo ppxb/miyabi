@@ -2,6 +2,7 @@ package database
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,6 +10,84 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/nfo"
 )
+
+func TestOpenDropsLegacyActorNameColumns(t *testing.T) {
+	directory := t.TempDir()
+	store, err := Open(t.Context(), directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := store.Client.ActorProfile.Create().SetMatchKey("legacy").SetName("Legacy Actor").SaveX(t.Context())
+	actor := store.Client.Actor.Create().SetProvider("fanza").SetSourceID("legacy-1").SetName("Legacy Actor").
+		SetProfileID(profile.ID).SaveX(t.Context())
+	for _, table := range []string{"actors", "actor_profiles"} {
+		if _, err := store.db.ExecContext(t.Context(), "ALTER TABLE "+table+" ADD COLUMN name_zht TEXT"); err != nil {
+			_ = store.Close()
+			t.Fatal(err)
+		}
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err = Open(t.Context(), directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasColumn(t, store, "actors", "name_zht") || hasColumn(t, store, "actor_profiles", "name_zht") {
+		_ = store.Close()
+		t.Fatal("legacy actor name_zht columns were not dropped")
+	}
+	if !hasColumn(t, store, "tags", "name_zht") {
+		_ = store.Close()
+		t.Fatal("tags.name_zht must survive")
+	}
+	if got := store.Client.ActorProfile.GetX(t.Context(), profile.ID); got.Name != "Legacy Actor" {
+		_ = store.Close()
+		t.Fatalf("profile data changed: %q", got.Name)
+	}
+	if got := store.Client.Actor.GetX(t.Context(), actor.ID); got.Name != "Legacy Actor" {
+		_ = store.Close()
+		t.Fatalf("actor data changed: %q", got.Name)
+	}
+	// The table rewrite must keep the profile edge's foreign key.
+	store.Client.Actor.Create().SetProvider("javdb").SetSourceID("legacy-2").SetName("Another Actor").
+		SetProfileID(profile.ID).SaveX(t.Context())
+	var foreignKeys int
+	if err := store.db.QueryRowContext(t.Context(),
+		`SELECT count(*) FROM pragma_foreign_key_list('actors') WHERE "table" = 'actor_profiles'`).
+		Scan(&foreignKeys); err != nil {
+		_ = store.Close()
+		t.Fatal(err)
+	}
+	if foreignKeys == 0 {
+		_ = store.Close()
+		t.Fatal("actors -> actor_profiles foreign key was lost")
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// The cleanup is idempotent and keeps a clean database clean.
+	store, err = Open(t.Context(), directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if hasColumn(t, store, "actors", "name_zht") {
+		t.Fatal("second open reintroduced name_zht")
+	}
+}
+
+func hasColumn(t *testing.T, store *Store, table, column string) bool {
+	t.Helper()
+	var count int
+	query := fmt.Sprintf("SELECT count(*) FROM pragma_table_info('%s') WHERE name = ?", table)
+	if err := store.db.QueryRowContext(t.Context(), query, column).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	return count > 0
+}
 
 func TestLibraryIndexesAndRecordsSurviveReopen(t *testing.T) {
 	directory := t.TempDir()

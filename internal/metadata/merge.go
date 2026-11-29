@@ -105,9 +105,6 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 			}
 			if index, found := actors[key]; found {
 				existing := &out.Actors[index]
-				if existing.NameZHT == "" {
-					existing.NameZHT = person.NameZHT
-				}
 				// Avatars are downloaded through the provider that owns the URL, so
 				// the source supplying the avatar must also own the merged identity.
 				if existing.Avatar == "" && person.Avatar != "" {

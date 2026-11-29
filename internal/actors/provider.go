@@ -11,7 +11,6 @@ var ErrProviderNotFound = errors.New("actor provider not found")
 // Profile is the richer actor record an ActorProvider can supply.
 type Profile struct {
 	Name         string
-	NameZHT      string
 	Summary      string
 	Birthday     string
 	Height       int

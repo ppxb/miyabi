@@ -65,26 +65,6 @@ func (_u *ActorProfileUpdate) SetNillableName(v *string) *ActorProfileUpdate {
 	return _u
 }
 
-// SetNameZht sets the "name_zht" field.
-func (_u *ActorProfileUpdate) SetNameZht(v string) *ActorProfileUpdate {
-	_u.mutation.SetNameZht(v)
-	return _u
-}
-
-// SetNillableNameZht sets the "name_zht" field if the given value is not nil.
-func (_u *ActorProfileUpdate) SetNillableNameZht(v *string) *ActorProfileUpdate {
-	if v != nil {
-		_u.SetNameZht(*v)
-	}
-	return _u
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (_u *ActorProfileUpdate) ClearNameZht() *ActorProfileUpdate {
-	_u.mutation.ClearNameZht()
-	return _u
-}
-
 // SetGender sets the "gender" field.
 func (_u *ActorProfileUpdate) SetGender(v actorprofile.Gender) *ActorProfileUpdate {
 	_u.mutation.SetGender(v)
@@ -568,12 +548,6 @@ func (_u *ActorProfileUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(actorprofile.FieldName, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.NameZht(); ok {
-		_spec.SetField(actorprofile.FieldNameZht, field.TypeString, value)
-	}
-	if _u.mutation.NameZhtCleared() {
-		_spec.ClearField(actorprofile.FieldNameZht, field.TypeString)
-	}
 	if value, ok := _u.mutation.Gender(); ok {
 		_spec.SetField(actorprofile.FieldGender, field.TypeEnum, value)
 	}
@@ -850,26 +824,6 @@ func (_u *ActorProfileUpdateOne) SetNillableName(v *string) *ActorProfileUpdateO
 	if v != nil {
 		_u.SetName(*v)
 	}
-	return _u
-}
-
-// SetNameZht sets the "name_zht" field.
-func (_u *ActorProfileUpdateOne) SetNameZht(v string) *ActorProfileUpdateOne {
-	_u.mutation.SetNameZht(v)
-	return _u
-}
-
-// SetNillableNameZht sets the "name_zht" field if the given value is not nil.
-func (_u *ActorProfileUpdateOne) SetNillableNameZht(v *string) *ActorProfileUpdateOne {
-	if v != nil {
-		_u.SetNameZht(*v)
-	}
-	return _u
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (_u *ActorProfileUpdateOne) ClearNameZht() *ActorProfileUpdateOne {
-	_u.mutation.ClearNameZht()
 	return _u
 }
 
@@ -1385,12 +1339,6 @@ func (_u *ActorProfileUpdateOne) sqlSave(ctx context.Context) (_node *ActorProfi
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(actorprofile.FieldName, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.NameZht(); ok {
-		_spec.SetField(actorprofile.FieldNameZht, field.TypeString, value)
-	}
-	if _u.mutation.NameZhtCleared() {
-		_spec.ClearField(actorprofile.FieldNameZht, field.TypeString)
 	}
 	if value, ok := _u.mutation.Gender(); ok {
 		_spec.SetField(actorprofile.FieldGender, field.TypeEnum, value)

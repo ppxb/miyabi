@@ -53,7 +53,6 @@ type Source struct {
 type Summary struct {
 	Key        string   `json:"key"`
 	Name       string   `json:"name"`
-	NameZHT    string   `json:"name_zht,omitempty"`
 	Avatar     string   `json:"avatar,omitempty"`
 	MovieCount int      `json:"movie_count"`
 	Sources    []Source `json:"sources"`
@@ -168,6 +167,12 @@ func (s *Service) sourceEnabled(ctx context.Context, id string) bool {
 func normalizeName(name string) string {
 	return domain.NormalizeActorName(name)
 }
+
+// translationOnlyProviders list actor sources whose names are third-party
+// translations rather than identity. Their rows stay attached to the movie for
+// display, join an existing profile only by an exact spelling, and never create
+// a profile or add an alias.
+var translationOnlyProviders = map[string]bool{"freejavbt": true}
 
 // CatalogFilter controls the actor catalog query. Following is nil for all
 // actors, true for followed actors, and false for actors without a follow.
@@ -349,15 +354,11 @@ func summaryOf(p *ent.ActorProfile) Summary {
 	summary := Summary{
 		Key:     key,
 		Name:    p.Name,
-		NameZHT: deref(p.NameZht),
 		Avatar:  "/api/actors/" + key + "/avatar",
 		Sources: make([]Source, 0, len(p.Edges.Sources)),
 	}
 	movies := make(map[int]bool)
 	for _, r := range p.Edges.Sources {
-		if summary.NameZHT == "" {
-			summary.NameZHT = deref(r.NameZht)
-		}
 		summary.Sources = append(summary.Sources, Source{Provider: r.Provider, SourceID: r.SourceID, Name: r.Name, Avatar: deref(r.Avatar)})
 		for _, m := range r.Edges.Movies {
 			movies[m.ID] = true
@@ -790,9 +791,6 @@ func (s *Service) fillProfileFrom(ctx context.Context, tx *ent.Tx, pid int, from
 		if changed {
 			update.SetSourceUrls(urls)
 		}
-	}
-	if empty(cur.NameZht) && !empty(from.NameZht) {
-		update.SetNameZht(*from.NameZht)
 	}
 	if empty(cur.Avatar) && !empty(from.Avatar) {
 		update.SetAvatar(*from.Avatar)
@@ -1322,9 +1320,6 @@ func mergeProfiles(found []providerProfile) *Profile {
 		if merged.Name == "" {
 			merged.Name = p.Name
 		}
-		if merged.NameZHT == "" {
-			merged.NameZHT = p.NameZHT
-		}
 		if merged.Summary == "" {
 			merged.Summary = p.Summary
 		}
@@ -1450,9 +1445,6 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 		}
 		entry.spellings = append(entry.spellings, row.Name, primary)
 		entry.spellings = append(entry.spellings, former...)
-		if zht := deref(row.NameZht); zht != "" {
-			entry.spellings = append(entry.spellings, zht)
-		}
 		index := len(entries)
 		entries = append(entries, entry)
 		parent = append(parent, index)
@@ -1573,9 +1565,10 @@ func newerGroupName(group *actorNameGroup, profileName string) string {
 // alias (so a Latin name merged into a CJK profile keeps joining it), and
 // creates the profile when none claims the name. Provider spellings that append
 // former names in parentheses are split, so "X（Y）" joins the profile of X or Y
-// and every spelling becomes an alias for catalog search. It only touches the
-// database, so it runs in the transaction that writes the actors and none is
-// left unlinked.
+// and every spelling becomes an alias for catalog search. Translation-only
+// providers may join an existing profile by an exact spelling but stay unlinked
+// otherwise. It only touches the database, so it runs in the transaction that
+// writes the actors.
 func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	if len(actorIDs) == 0 {
 		return nil
@@ -1590,12 +1583,14 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	}
 	// Already linked actors keep their profile; a rename by the upsert only
 	// adds the new spellings as aliases so they stay searchable.
-	var linked []*ent.Actor
-	var unlinked []*ent.Actor
+	var linked, unlinked, castOnly []*ent.Actor
 	for _, row := range rows {
-		if row.Edges.Profile != nil {
+		switch {
+		case row.Edges.Profile != nil:
 			linked = append(linked, row)
-		} else {
+		case translationOnlyProviders[row.Provider]:
+			castOnly = append(castOnly, row)
+		default:
 			unlinked = append(unlinked, row)
 		}
 	}
@@ -1762,7 +1757,6 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 			creates = append(creates, tx.ActorProfile.Create().
 				SetMatchKey(normalizeName(group.primary)).
 				SetName(group.primary).
-				SetNillableNameZht(nonEmpty(first.NameZht)).
 				SetNillableAvatar(nonEmpty(first.Avatar)))
 			created = append(created, i)
 			continue
@@ -1817,7 +1811,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 		pids = append(pids, row.Edges.Profile.ID)
 	}
 	if len(pids) == 0 {
-		return nil
+		return linkCastOnly(ctx, tx, castOnly)
 	}
 	existing, err := tx.ActorAlias.Query().
 		Where(actoralias.HasActorWith(actorprofile.IDIn(pids...))).
@@ -1846,15 +1840,15 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 		aliases = append(aliases, tx.ActorAlias.Create().SetActorID(pid).SetAlias(spelling).SetNormalized(norm))
 	}
 	for _, row := range linked {
+		if translationOnlyProviders[row.Provider] {
+			continue
+		}
 		pid := row.Edges.Profile.ID
 		primary, former := domain.SplitActorName(row.Name)
 		addAlias(pid, row.Name)
 		addAlias(pid, primary)
 		for _, alias := range former {
 			addAlias(pid, alias)
-		}
-		if zht := deref(row.NameZht); zht != "" {
-			addAlias(pid, zht)
 		}
 	}
 	for i, group := range groups {
@@ -1878,6 +1872,74 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 			ids = append(ids, row.ID)
 		}
 		if err := tx.Actor.Update().Where(actor.IDIn(ids...)).SetProfileID(groupPID[i]).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return linkCastOnly(ctx, tx, castOnly)
+}
+
+// linkCastOnly attaches translation-only rows to an existing profile by an
+// exact spelling. It runs after aliases and renames are written, so a row can
+// join a profile created or renamed in the same transaction. Unmatched rows
+// stay unlinked and remain part of the movie cast.
+func linkCastOnly(ctx context.Context, tx *ent.Tx, rows []*ent.Actor) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	normSet := make(map[string]bool)
+	spellings := make(map[*ent.Actor][]string, len(rows))
+	for _, row := range rows {
+		primary, former := domain.SplitActorName(row.Name)
+		names := append([]string{primary, row.Name}, former...)
+		spellings[row] = names
+		for _, name := range names {
+			if norm := normalizeName(name); norm != "" {
+				normSet[norm] = true
+			}
+		}
+	}
+	normList := slices.Sorted(maps.Keys(normSet))
+	pidByNorm := make(map[string]int, len(normList))
+	if len(normList) > 0 {
+		profiles, err := tx.ActorProfile.Query().
+			Where(actorprofile.MatchKeyIn(normList...)).
+			Select(actorprofile.FieldID, actorprofile.FieldMatchKey).
+			All(ctx)
+		if err != nil {
+			return err
+		}
+		for _, p := range profiles {
+			if current := pidByNorm[p.MatchKey]; current == 0 || p.ID < current {
+				pidByNorm[p.MatchKey] = p.ID
+			}
+		}
+		aliases, err := tx.ActorAlias.Query().
+			Where(actoralias.NormalizedIn(normList...)).
+			WithActor(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+			All(ctx)
+		if err != nil {
+			return err
+		}
+		for _, alias := range aliases {
+			if alias.Edges.Actor == nil {
+				continue
+			}
+			if current := pidByNorm[alias.Normalized]; current == 0 || alias.Edges.Actor.ID < current {
+				pidByNorm[alias.Normalized] = alias.Edges.Actor.ID
+			}
+		}
+	}
+	for row, names := range spellings {
+		pid := 0
+		for _, name := range names {
+			if candidate := pidByNorm[normalizeName(name)]; candidate != 0 && (pid == 0 || candidate < pid) {
+				pid = candidate
+			}
+		}
+		if pid == 0 {
+			continue
+		}
+		if err := tx.Actor.UpdateOneID(row.ID).SetProfileID(pid).Exec(ctx); err != nil {
 			return err
 		}
 	}
@@ -1972,10 +2034,6 @@ func (s *Service) reconcileIdentities(ctx context.Context, survivor int) (int, e
 		if p.MatchKey != "" {
 			known[p.MatchKey] = true
 			entry.index = append(entry.index, p.MatchKey)
-		}
-		if p.NameZht != nil && *p.NameZht != "" {
-			entry.spellings = append(entry.spellings, *p.NameZht)
-			entry.index = append(entry.index, *p.NameZht)
 		}
 		for _, alias := range p.Edges.Aliases {
 			entry.spellings = append(entry.spellings, alias.Alias)

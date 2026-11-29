@@ -152,11 +152,10 @@ func movieFromWire(ctx context.Context, source wireMovie) (domain.Movie, error) 
 			}
 		}
 		movie.Actors[index] = domain.Actor{Provider: "javdb",
-			ID:      actor.ID,
-			Name:    actor.Name,
-			NameZHT: actor.NameZHT,
-			Gender:  gender,
-			Avatar:  actor.AvatarURL,
+			ID:     actor.ID,
+			Name:   actor.Name,
+			Gender: gender,
+			Avatar: actor.AvatarURL,
 		}
 	}
 	for index, tag := range source.Tags {

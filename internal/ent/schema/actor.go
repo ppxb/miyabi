@@ -21,9 +21,6 @@ func (Actor) Fields() []ent.Field {
 		field.String("source_id").NotEmpty(),
 		field.String("name").
 			NotEmpty(),
-		field.String("name_zht").
-			Optional().
-			Nillable(),
 		field.Enum("gender").
 			Values("female", "male", "unknown").
 			Default("unknown"),

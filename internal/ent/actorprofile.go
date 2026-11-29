@@ -26,8 +26,6 @@ type ActorProfile struct {
 	MatchKey string `json:"match_key,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
-	// NameZht holds the value of the "name_zht" field.
-	NameZht *string `json:"name_zht,omitempty"`
 	// Gender holds the value of the "gender" field.
 	Gender actorprofile.Gender `json:"gender,omitempty"`
 	// Avatar holds the value of the "avatar" field.
@@ -113,7 +111,7 @@ func (*ActorProfile) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case actorprofile.FieldID, actorprofile.FieldHeight:
 			values[i] = new(sql.NullInt64)
-		case actorprofile.FieldMatchKey, actorprofile.FieldName, actorprofile.FieldNameZht, actorprofile.FieldGender, actorprofile.FieldAvatar, actorprofile.FieldSummary, actorprofile.FieldBirthday, actorprofile.FieldCupSize, actorprofile.FieldMeasurements, actorprofile.FieldBloodType, actorprofile.FieldNationality, actorprofile.FieldHobby, actorprofile.FieldSkill, actorprofile.FieldDebutDate, actorprofile.FieldSourceURL:
+		case actorprofile.FieldMatchKey, actorprofile.FieldName, actorprofile.FieldGender, actorprofile.FieldAvatar, actorprofile.FieldSummary, actorprofile.FieldBirthday, actorprofile.FieldCupSize, actorprofile.FieldMeasurements, actorprofile.FieldBloodType, actorprofile.FieldNationality, actorprofile.FieldHobby, actorprofile.FieldSkill, actorprofile.FieldDebutDate, actorprofile.FieldSourceURL:
 			values[i] = new(sql.NullString)
 		case actorprofile.FieldCreatedAt, actorprofile.FieldUpdatedAt, actorprofile.FieldEnrichedAt:
 			values[i] = new(sql.NullTime)
@@ -161,13 +159,6 @@ func (_m *ActorProfile) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
 			} else if value.Valid {
 				_m.Name = value.String
-			}
-		case actorprofile.FieldNameZht:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field name_zht", values[i])
-			} else if value.Valid {
-				_m.NameZht = new(string)
-				*_m.NameZht = value.String
 			}
 		case actorprofile.FieldGender:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -336,11 +327,6 @@ func (_m *ActorProfile) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
-	builder.WriteString(", ")
-	if v := _m.NameZht; v != nil {
-		builder.WriteString("name_zht=")
-		builder.WriteString(*v)
-	}
 	builder.WriteString(", ")
 	builder.WriteString("gender=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Gender))

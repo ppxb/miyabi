@@ -75,11 +75,6 @@ func Name(v string) predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldEQ(FieldName, v))
 }
 
-// NameZht applies equality check predicate on the "name_zht" field. It's identical to NameZhtEQ.
-func NameZht(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldEQ(FieldNameZht, v))
-}
-
 // Avatar applies equality check predicate on the "avatar" field. It's identical to AvatarEQ.
 func Avatar(v string) predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldEQ(FieldAvatar, v))
@@ -353,81 +348,6 @@ func NameEqualFold(v string) predicate.ActorProfile {
 // NameContainsFold applies the ContainsFold predicate on the "name" field.
 func NameContainsFold(v string) predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldContainsFold(FieldName, v))
-}
-
-// NameZhtEQ applies the EQ predicate on the "name_zht" field.
-func NameZhtEQ(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldEQ(FieldNameZht, v))
-}
-
-// NameZhtNEQ applies the NEQ predicate on the "name_zht" field.
-func NameZhtNEQ(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldNEQ(FieldNameZht, v))
-}
-
-// NameZhtIn applies the In predicate on the "name_zht" field.
-func NameZhtIn(vs ...string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldIn(FieldNameZht, vs...))
-}
-
-// NameZhtNotIn applies the NotIn predicate on the "name_zht" field.
-func NameZhtNotIn(vs ...string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldNotIn(FieldNameZht, vs...))
-}
-
-// NameZhtGT applies the GT predicate on the "name_zht" field.
-func NameZhtGT(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldGT(FieldNameZht, v))
-}
-
-// NameZhtGTE applies the GTE predicate on the "name_zht" field.
-func NameZhtGTE(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldGTE(FieldNameZht, v))
-}
-
-// NameZhtLT applies the LT predicate on the "name_zht" field.
-func NameZhtLT(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldLT(FieldNameZht, v))
-}
-
-// NameZhtLTE applies the LTE predicate on the "name_zht" field.
-func NameZhtLTE(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldLTE(FieldNameZht, v))
-}
-
-// NameZhtContains applies the Contains predicate on the "name_zht" field.
-func NameZhtContains(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldContains(FieldNameZht, v))
-}
-
-// NameZhtHasPrefix applies the HasPrefix predicate on the "name_zht" field.
-func NameZhtHasPrefix(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldHasPrefix(FieldNameZht, v))
-}
-
-// NameZhtHasSuffix applies the HasSuffix predicate on the "name_zht" field.
-func NameZhtHasSuffix(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldHasSuffix(FieldNameZht, v))
-}
-
-// NameZhtIsNil applies the IsNil predicate on the "name_zht" field.
-func NameZhtIsNil() predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldIsNull(FieldNameZht))
-}
-
-// NameZhtNotNil applies the NotNil predicate on the "name_zht" field.
-func NameZhtNotNil() predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldNotNull(FieldNameZht))
-}
-
-// NameZhtEqualFold applies the EqualFold predicate on the "name_zht" field.
-func NameZhtEqualFold(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldEqualFold(FieldNameZht, v))
-}
-
-// NameZhtContainsFold applies the ContainsFold predicate on the "name_zht" field.
-func NameZhtContainsFold(v string) predicate.ActorProfile {
-	return predicate.ActorProfile(sql.FieldContainsFold(FieldNameZht, v))
 }
 
 // GenderEQ applies the EQ predicate on the "gender" field.

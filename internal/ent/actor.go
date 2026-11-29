@@ -28,8 +28,6 @@ type Actor struct {
 	SourceID string `json:"source_id,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
-	// NameZht holds the value of the "name_zht" field.
-	NameZht *string `json:"name_zht,omitempty"`
 	// Gender holds the value of the "gender" field.
 	Gender actor.Gender `json:"gender,omitempty"`
 	// Avatar holds the value of the "avatar" field.
@@ -79,7 +77,7 @@ func (*Actor) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case actor.FieldID:
 			values[i] = new(sql.NullInt64)
-		case actor.FieldProvider, actor.FieldSourceID, actor.FieldName, actor.FieldNameZht, actor.FieldGender, actor.FieldAvatar:
+		case actor.FieldProvider, actor.FieldSourceID, actor.FieldName, actor.FieldGender, actor.FieldAvatar:
 			values[i] = new(sql.NullString)
 		case actor.FieldCreatedAt, actor.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -135,13 +133,6 @@ func (_m *Actor) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
 			} else if value.Valid {
 				_m.Name = value.String
-			}
-		case actor.FieldNameZht:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field name_zht", values[i])
-			} else if value.Valid {
-				_m.NameZht = new(string)
-				*_m.NameZht = value.String
 			}
 		case actor.FieldGender:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -223,11 +214,6 @@ func (_m *Actor) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
-	builder.WriteString(", ")
-	if v := _m.NameZht; v != nil {
-		builder.WriteString("name_zht=")
-		builder.WriteString(*v)
-	}
 	builder.WriteString(", ")
 	builder.WriteString("gender=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Gender))

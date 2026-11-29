@@ -65,20 +65,6 @@ func (_c *ActorProfileCreate) SetName(v string) *ActorProfileCreate {
 	return _c
 }
 
-// SetNameZht sets the "name_zht" field.
-func (_c *ActorProfileCreate) SetNameZht(v string) *ActorProfileCreate {
-	_c.mutation.SetNameZht(v)
-	return _c
-}
-
-// SetNillableNameZht sets the "name_zht" field if the given value is not nil.
-func (_c *ActorProfileCreate) SetNillableNameZht(v *string) *ActorProfileCreate {
-	if v != nil {
-		_c.SetNameZht(*v)
-	}
-	return _c
-}
-
 // SetGender sets the "gender" field.
 func (_c *ActorProfileCreate) SetGender(v actorprofile.Gender) *ActorProfileCreate {
 	_c.mutation.SetGender(v)
@@ -450,10 +436,6 @@ func (_c *ActorProfileCreate) createSpec() (*ActorProfile, *sqlgraph.CreateSpec)
 		_spec.SetField(actorprofile.FieldName, field.TypeString, value)
 		_node.Name = value
 	}
-	if value, ok := _c.mutation.NameZht(); ok {
-		_spec.SetField(actorprofile.FieldNameZht, field.TypeString, value)
-		_node.NameZht = &value
-	}
 	if value, ok := _c.mutation.Gender(); ok {
 		_spec.SetField(actorprofile.FieldGender, field.TypeEnum, value)
 		_node.Gender = value
@@ -647,24 +629,6 @@ func (u *ActorProfileUpsert) SetName(v string) *ActorProfileUpsert {
 // UpdateName sets the "name" field to the value that was provided on create.
 func (u *ActorProfileUpsert) UpdateName() *ActorProfileUpsert {
 	u.SetExcluded(actorprofile.FieldName)
-	return u
-}
-
-// SetNameZht sets the "name_zht" field.
-func (u *ActorProfileUpsert) SetNameZht(v string) *ActorProfileUpsert {
-	u.Set(actorprofile.FieldNameZht, v)
-	return u
-}
-
-// UpdateNameZht sets the "name_zht" field to the value that was provided on create.
-func (u *ActorProfileUpsert) UpdateNameZht() *ActorProfileUpsert {
-	u.SetExcluded(actorprofile.FieldNameZht)
-	return u
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (u *ActorProfileUpsert) ClearNameZht() *ActorProfileUpsert {
-	u.SetNull(actorprofile.FieldNameZht)
 	return u
 }
 
@@ -1022,27 +986,6 @@ func (u *ActorProfileUpsertOne) SetName(v string) *ActorProfileUpsertOne {
 func (u *ActorProfileUpsertOne) UpdateName() *ActorProfileUpsertOne {
 	return u.Update(func(s *ActorProfileUpsert) {
 		s.UpdateName()
-	})
-}
-
-// SetNameZht sets the "name_zht" field.
-func (u *ActorProfileUpsertOne) SetNameZht(v string) *ActorProfileUpsertOne {
-	return u.Update(func(s *ActorProfileUpsert) {
-		s.SetNameZht(v)
-	})
-}
-
-// UpdateNameZht sets the "name_zht" field to the value that was provided on create.
-func (u *ActorProfileUpsertOne) UpdateNameZht() *ActorProfileUpsertOne {
-	return u.Update(func(s *ActorProfileUpsert) {
-		s.UpdateNameZht()
-	})
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (u *ActorProfileUpsertOne) ClearNameZht() *ActorProfileUpsertOne {
-	return u.Update(func(s *ActorProfileUpsert) {
-		s.ClearNameZht()
 	})
 }
 
@@ -1611,27 +1554,6 @@ func (u *ActorProfileUpsertBulk) SetName(v string) *ActorProfileUpsertBulk {
 func (u *ActorProfileUpsertBulk) UpdateName() *ActorProfileUpsertBulk {
 	return u.Update(func(s *ActorProfileUpsert) {
 		s.UpdateName()
-	})
-}
-
-// SetNameZht sets the "name_zht" field.
-func (u *ActorProfileUpsertBulk) SetNameZht(v string) *ActorProfileUpsertBulk {
-	return u.Update(func(s *ActorProfileUpsert) {
-		s.SetNameZht(v)
-	})
-}
-
-// UpdateNameZht sets the "name_zht" field to the value that was provided on create.
-func (u *ActorProfileUpsertBulk) UpdateNameZht() *ActorProfileUpsertBulk {
-	return u.Update(func(s *ActorProfileUpsert) {
-		s.UpdateNameZht()
-	})
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (u *ActorProfileUpsertBulk) ClearNameZht() *ActorProfileUpsertBulk {
-	return u.Update(func(s *ActorProfileUpsert) {
-		s.ClearNameZht()
 	})
 }
 

@@ -119,13 +119,14 @@ func avmooMetadata(code string, source avmooMovie) domain.MovieMetadata {
 		m.Thumbnail = m.Cover
 	}
 	for _, star := range source.Stars {
-		name := avmooPick(star.NameJA, star.Name, star.NameEN, star.NameCN, star.NameTW)
+		// Actor identity stays in the Japanese or romanized spelling; the
+		// Chinese translations are not fallbacks.
+		name := avmooPick(star.NameJA, star.Name, star.NameEN)
 		if name == "" {
 			continue
 		}
 		m.Actors = append(m.Actors, domain.Actor{
-			Provider: "avmoo", ID: star.ID, Name: name,
-			NameZHT: avmooPick(star.NameTW, star.NameCN), Avatar: star.AvatarURL,
+			Provider: "avmoo", ID: star.ID, Name: name, Avatar: star.AvatarURL,
 		})
 	}
 	for _, genre := range source.Genres {

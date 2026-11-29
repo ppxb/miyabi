@@ -113,13 +113,13 @@ func TestMergeFillsMissingActorAvatarAndAdoptsItsSource(t *testing.T) {
 	catalogue := completeFixture("avmoo", "ABP-123")
 	catalogue.Detail.Actors = []domain.Actor{{
 		Provider: "avmoo", ID: "avmoo-actor", Name: "shared actor",
-		NameZHT: "共享演员", Avatar: "https://file.netcdn.space/avatar/shared.jpg",
+		Avatar: "https://file.netcdn.space/avatar/shared.jpg",
 	}}
 	got := merge([]domain.MovieMetadata{official, catalogue})
 	if len(got.Detail.Actors) != 1 {
 		t.Fatalf("actors=%+v", got.Detail.Actors)
 	}
-	want := domain.Actor{Provider: "avmoo", ID: "avmoo-actor", Name: "Shared Actor", NameZHT: "共享演员", Avatar: "https://file.netcdn.space/avatar/shared.jpg"}
+	want := domain.Actor{Provider: "avmoo", ID: "avmoo-actor", Name: "Shared Actor", Avatar: "https://file.netcdn.space/avatar/shared.jpg"}
 	if !reflect.DeepEqual(got.Detail.Actors[0], want) || got.Detail.FieldSources["actors"] != "avmoo" {
 		t.Fatalf("merged actor=%+v sources=%+v", got.Detail.Actors[0], got.Detail.FieldSources)
 	}

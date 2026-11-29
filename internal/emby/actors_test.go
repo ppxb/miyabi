@@ -33,7 +33,7 @@ func TestActorSync_FindAvatarFallsBackToJavDBMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	store.Client.Actor.Create().SetProvider("javdb").SetSourceID("actor-1").SetName("三上悠亜").SetNameZht("三上悠亞").
+	store.Client.Actor.Create().SetProvider("javdb").SetSourceID("actor-1").SetName("三上悠亜").
 		SetAvatar("https://c0.jdbstatic.com/avatars/actor-1.jpg").ExecX(t.Context())
 
 	svc := &actorSync{db: store.Client}
@@ -44,7 +44,7 @@ func TestActorSync_FindAvatarFallsBackToJavDBMedia(t *testing.T) {
 		}
 		return want, nil
 	})
-	got, found, err := svc.findAvatar(t.Context(), nil, media, "三上悠亞")
+	got, found, err := svc.findAvatar(t.Context(), nil, media, "三上悠亜")
 	if err != nil || !found || got.ContentType != want.ContentType || !bytes.Equal(got.Body, want.Body) {
 		t.Fatalf("findAvatar = %+v, %v", got, found)
 	}
@@ -136,7 +136,7 @@ func TestActorSync_NegativeCache(t *testing.T) {
 	}
 
 	// Now add actor to DB
-	store.Client.Actor.Create().SetProvider("javdb").SetSourceID("act-new").SetName(actorName).SetNameZht(actorName).
+	store.Client.Actor.Create().SetProvider("javdb").SetSourceID("act-new").SetName(actorName).
 		SetAvatar("https://example.com/avatar.jpg").ExecX(t.Context())
 
 	// Second lookup: hits negative cache, does not query DB or media fetcher

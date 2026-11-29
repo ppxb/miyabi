@@ -23,8 +23,6 @@ const (
 	FieldMatchKey = "match_key"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
-	// FieldNameZht holds the string denoting the name_zht field in the database.
-	FieldNameZht = "name_zht"
 	// FieldGender holds the string denoting the gender field in the database.
 	FieldGender = "gender"
 	// FieldAvatar holds the string denoting the avatar field in the database.
@@ -93,7 +91,6 @@ var Columns = []string{
 	FieldUpdatedAt,
 	FieldMatchKey,
 	FieldName,
-	FieldNameZht,
 	FieldGender,
 	FieldAvatar,
 	FieldSummary,
@@ -187,11 +184,6 @@ func ByMatchKey(opts ...sql.OrderTermOption) OrderOption {
 // ByName orders the results by the name field.
 func ByName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldName, opts...).ToFunc()
-}
-
-// ByNameZht orders the results by the name_zht field.
-func ByNameZht(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldNameZht, opts...).ToFunc()
 }
 
 // ByGender orders the results by the gender field.

@@ -120,11 +120,13 @@ func TestRoundTripPreservesSourceIDs(t *testing.T) {
 		got.Runtime != 120 || got.Premiered != "2024-01-02" || got.Rating != 4.5 {
 		t.Fatalf("movie metadata changed: %#v", got)
 	}
+	// The fixture keeps a legacy actor <name_zht>; it must be ignored.
 	if len(got.Actors) != 1 || got.Actors[0].ID != "actor-1" || got.Actors[0].Gender != "female" ||
-		got.Actors[0].NameZHT != "演員" || got.Actors[0].MediaServerID != "miyabi-actor-7" {
+		got.Actors[0].MediaServerID != "miyabi-actor-7" {
 		t.Fatalf("actor metadata changed: %#v", got.Actors)
 	}
-	if len(got.Tags) != 1 || got.Tags[0].ID != "tag-1" || got.Tags[0].CategoryID != "category-1" {
+	if len(got.Tags) != 1 || got.Tags[0].ID != "tag-1" || got.Tags[0].CategoryID != "category-1" ||
+		got.Tags[0].NameZHT != "標籤" {
 		t.Fatalf("tag metadata changed: %#v", got.Tags)
 	}
 	if got.Poster() != "ABP-001-poster.jpg" || got.Fanart != "ABP-001-fanart.jpg" {

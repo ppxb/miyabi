@@ -50,7 +50,7 @@ func (s *Service) Movie(ctx context.Context, id int) (MovieDetail, error) {
 	}
 	for _, person := range doc.Actors {
 		detail.Actors = append(detail.Actors, domain.Actor{Provider: person.Provider, ID: person.ID,
-			Name: person.Name, NameZHT: person.NameZHT, Gender: person.Gender})
+			Name: person.Name, Gender: person.Gender})
 	}
 	for _, tag := range doc.Tags {
 		detail.Tags = append(detail.Tags, domain.Tag{Provider: tag.Provider, ID: tag.ID,

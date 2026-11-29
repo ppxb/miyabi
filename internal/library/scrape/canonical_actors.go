@@ -30,9 +30,8 @@ func canonicalActors(ctx context.Context, db *ent.Client, movieID int, actors []
 		return nil, fmt.Errorf("load actor profiles for export: %w", err)
 	}
 	type identity struct {
-		id      int
-		name    string
-		nameZHT string
+		id   int
+		name string
 	}
 	bySource := make(map[[2]string]identity, len(records))
 	byName := make(map[string]identity, len(records))
@@ -42,9 +41,6 @@ func canonicalActors(ctx context.Context, db *ent.Client, movieID int, actors []
 		}
 		profile := record.Edges.Profile
 		entry := identity{id: profile.ID, name: profile.Name}
-		if profile.NameZht != nil {
-			entry.nameZHT = *profile.NameZht
-		}
 		bySource[[2]string{record.Provider, record.SourceID}] = entry
 		if profile.MatchKey != "" {
 			byName[profile.MatchKey] = entry
@@ -77,9 +73,6 @@ func canonicalActors(ctx context.Context, db *ent.Client, movieID int, actors []
 		item.MediaServerID = "miyabi-actor-" + strconv.Itoa(entry.id)
 		if entry.name != "" {
 			item.Name = entry.name
-		}
-		if entry.nameZHT != "" {
-			item.NameZHT = entry.nameZHT
 		}
 		result = append(result, item)
 	}

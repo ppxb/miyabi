@@ -266,7 +266,7 @@ func webActors(node *html.Node) []domain.Actor {
 		if htmlHasClass(link, "actor-female") {
 			gender = "female"
 		}
-		actors = append(actors, domain.Actor{Provider: "javdb", ID: id, Name: name, NameZHT: name, Gender: gender})
+		actors = append(actors, domain.Actor{Provider: "javdb", ID: id, Name: name, Gender: gender})
 	}
 	return actors
 }

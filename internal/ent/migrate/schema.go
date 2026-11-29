@@ -16,7 +16,6 @@ var (
 		{Name: "provider", Type: field.TypeString},
 		{Name: "source_id", Type: field.TypeString},
 		{Name: "name", Type: field.TypeString},
-		{Name: "name_zht", Type: field.TypeString, Nullable: true},
 		{Name: "gender", Type: field.TypeEnum, Enums: []string{"female", "male", "unknown"}, Default: "unknown"},
 		{Name: "avatar", Type: field.TypeString, Nullable: true},
 		{Name: "actor_profile", Type: field.TypeInt, Nullable: true},
@@ -29,7 +28,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "actors_actor_profiles_profile",
-				Columns:    []*schema.Column{ActorsColumns[9]},
+				Columns:    []*schema.Column{ActorsColumns[8]},
 				RefColumns: []*schema.Column{ActorProfilesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -43,7 +42,7 @@ var (
 			{
 				Name:    "actor_actor_profile",
 				Unique:  false,
-				Columns: []*schema.Column{ActorsColumns[9]},
+				Columns: []*schema.Column{ActorsColumns[8]},
 			},
 		},
 	}
@@ -110,7 +109,6 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "match_key", Type: field.TypeString, Unique: true},
 		{Name: "name", Type: field.TypeString},
-		{Name: "name_zht", Type: field.TypeString, Nullable: true},
 		{Name: "gender", Type: field.TypeEnum, Enums: []string{"female", "male", "unknown"}, Default: "unknown"},
 		{Name: "avatar", Type: field.TypeString, Nullable: true},
 		{Name: "summary", Type: field.TypeString, Nullable: true},

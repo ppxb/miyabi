@@ -128,9 +128,6 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-4xl font-bold">{actor.name}</h1>
-            {actor.name_zht ? (
-              <span className="text-lg text-muted-foreground">{actor.name_zht}</span>
-            ) : null}
             {actor.enriching ? <Badge variant="secondary">后台补全中</Badge> : null}
             <FollowButton actorKey={actor.key} />
           </div>

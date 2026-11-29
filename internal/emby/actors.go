@@ -255,7 +255,7 @@ func (s *actorSync) findAvatar(ctx context.Context, g *gfriends.Client, media Me
 	if media == nil {
 		return domain.Media{}, false, upstreamErr
 	}
-	actors, err := s.db.Actor.Query().Where(actor.Or(actor.NameEQ(name), actor.NameZhtEQ(name)), actor.AvatarNEQ("")).
+	actors, err := s.db.Actor.Query().Where(actor.NameEQ(name), actor.AvatarNEQ("")).
 		Order(ent.Asc(actor.FieldID)).All(ctx)
 	if err != nil {
 		return domain.Media{}, false, errors.Join(upstreamErr, err)

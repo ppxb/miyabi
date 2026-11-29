@@ -138,7 +138,6 @@ type wirePreviewImage struct {
 type wireActor struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
-	NameZHT   string `json:"name_zht"`
 	Gender    *int   `json:"gender"`
 	AvatarURL string `json:"avatar_url"`
 }

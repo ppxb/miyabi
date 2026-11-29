@@ -24,9 +24,6 @@ func (ActorProfile) Fields() []ent.Field {
 			Comment("Normalized name used to merge provider-scoped actors."),
 		field.String("name").
 			NotEmpty(),
-		field.String("name_zht").
-			Optional().
-			Nillable(),
 		field.Enum("gender").
 			Values("female", "male", "unknown").
 			Default("unknown"),

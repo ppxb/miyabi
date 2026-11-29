@@ -60,7 +60,6 @@ type Actor struct {
 	Provider string `xml:"miyabi_provider,attr,omitempty" json:"provider,omitempty"`
 	ID       string `xml:"miyabi_sourceid,omitempty" json:"id"`
 	Name     string `xml:"name" json:"name"`
-	NameZHT  string `xml:"name_zht,omitempty" json:"name_zht"`
 	Gender   string `xml:"gender,omitempty" json:"gender"`
 	// Actor images are uploaded by Miyabi after decoding, not fetched by Emby.
 	Thumb string `xml:"miyabi_avatar,omitempty" json:"thumb"`

@@ -854,29 +854,6 @@ func TestReconcileIdentitiesSplitsLegacyAlias(t *testing.T) {
 	}
 }
 
-// A Chinese provider name stored only in name_zht becomes a searchable alias.
-func TestReconcileIdentitiesAddsNameZhtAlias(t *testing.T) {
-	ctx := t.Context()
-	db := openDB(t)
-	m := db.Movie.Create().SetCode("ZHT-001").SaveX(ctx)
-	const zht = "田中寧寧"
-	p := db.ActorProfile.Create().SetMatchKey("田中ねね").SetName("田中ねね").SetNameZht(zht).SaveX(ctx)
-	db.Actor.Create().SetProvider("fanza").SetSourceID("z1").SetName("田中ねね").SetProfileID(p.ID).AddMovieIDs(m.ID).SaveX(ctx)
-	db.ActorAlias.Create().SetActorID(p.ID).SetAlias("田中ねね").SetNormalized("田中ねね").SaveX(ctx)
-
-	svc := New(db, nil, "", nil)
-	if merged, err := svc.ReconcileIdentities(ctx); err != nil || merged != 0 {
-		t.Fatalf("merged=%d err=%v", merged, err)
-	}
-	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(p.ID)), actoralias.AliasEQ(zht)).ExistX(ctx) {
-		t.Fatal("name_zht alias missing")
-	}
-	page, err := svc.Catalog(ctx, CatalogFilter{Query: zht, Page: 1, Limit: 10})
-	if err != nil || page.Total != 1 {
-		t.Fatalf("search by Chinese name = %+v, %v", page, err)
-	}
-}
-
 // A provider alias learned on a detail view folds the matching profile into
 // the viewed one, so the open page keeps its id.
 func TestEnrichMergesAliasCollision(t *testing.T) {
@@ -1050,6 +1027,61 @@ func TestLinkProfilesPrefersSharedActorIDOverConflictingName(t *testing.T) {
 	}
 	if n := db.ActorProfile.Query().CountX(ctx); n != 2 {
 		t.Fatalf("profiles = %d, want 2", n)
+	}
+}
+
+// Translation-only providers never create a profile or add an alias; their
+// rows join an existing profile only by an exact spelling.
+func TestLinkProfilesKeepsTranslationProviderCastOnly(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("FREE-001").SaveX(ctx)
+	unmatched := db.Actor.Create().SetProvider("freejavbt").SetSourceID("田中寧寧").SetName("田中寧寧").
+		AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, unmatched)
+	if n := db.ActorProfile.Query().CountX(ctx); n != 0 {
+		t.Fatalf("profiles = %d, want 0", n)
+	}
+	if pidOf(t, db, unmatched.ID) != 0 {
+		t.Fatal("translation-only actor created a profile")
+	}
+
+	// The cast row matches through an alias, not the profile's match key.
+	profile := db.ActorProfile.Create().SetMatchKey("japanese-name").SetName("Japanese Name").SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("Japanese Name").SetProfileID(profile.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(profile.ID).SetAlias("田中ねね").SetNormalized("田中ねね").SaveX(ctx)
+	matched := db.Actor.Create().SetProvider("freejavbt").SetSourceID("田中 ねね").SetName("田中 ねね").
+		AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, matched)
+	if pidOf(t, db, matched.ID) != profile.ID {
+		t.Fatal("translation-only row did not join the exact profile")
+	}
+	if n := db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(profile.ID))).CountX(ctx); n != 1 {
+		t.Fatalf("aliases = %d, want 1", n)
+	}
+}
+
+// Cast-only matching runs after this transaction's aliases are written, so a
+// row can join a spelling created in the same batch.
+func TestLinkProfilesCastOnlySeesSameBatchAliases(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("FREE-002").SaveX(ctx)
+	trusted := db.Actor.Create().SetProvider("fanza").SetSourceID("t1").SetName("Japanese Name（田中ねね）").
+		AddMovieIDs(m.ID).SaveX(ctx)
+	cast := db.Actor.Create().SetProvider("freejavbt").SetSourceID("c1").SetName("田中 ねね").
+		AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, trusted, cast)
+
+	if n := db.ActorProfile.Query().CountX(ctx); n != 1 {
+		t.Fatalf("profiles = %d, want 1", n)
+	}
+	pid := pidOf(t, db, trusted.ID)
+	if pidOf(t, db, cast.ID) != pid {
+		t.Fatal("cast row missed the alias written in the same batch")
+	}
+	if db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(pid)), actoralias.AliasEQ("田中 ねね")).ExistX(ctx) {
+		t.Fatal("cast-only spelling was recorded as an alias")
 	}
 }
 

@@ -26,7 +26,8 @@ const avmooDetailFixture = `{"code":200,"data":{
 	"sampleSmall":["https://file.netcdn.space/sample-1.jpg","https://file.netcdn.space/sample-2.jpg"],
 	"star":[
 		{"starId":"star-1","starName_ja":"Fixture Actress","starName_tw":"固定女優","avatar":"fixture-1.jpg","avatarUrl":"https://file.netcdn.space/avatar/fixture-1.jpg"},
-		{"starId":"star-2","starName_ja":"Second Actress"}
+		{"starId":"star-2","starName_ja":"Second Actress"},
+		{"starId":"star-3","starName_tw":"中文女優"}
 	],
 	"genre":[{"genreId":"genre-1","genreName_ja":"Fixture Genre","genreName_tw":"分類"}],
 	"label":{"labelId":"label-1","labelName_ja":"Fixture Label"},
@@ -92,11 +93,16 @@ func TestAvmooFetchMapsMetadataAndActors(t *testing.T) {
 		t.Fatalf("actors=%+v", m.Actors)
 	}
 	if m.Actors[0].Provider != "avmoo" || m.Actors[0].ID != "star-1" || m.Actors[0].Name != "Fixture Actress" ||
-		m.Actors[0].NameZHT != "固定女優" || m.Actors[0].Avatar != "https://file.netcdn.space/avatar/fixture-1.jpg" {
+		m.Actors[0].Avatar != "https://file.netcdn.space/avatar/fixture-1.jpg" {
 		t.Fatalf("actor=%+v", m.Actors[0])
 	}
 	if m.Actors[1].Avatar != "" {
 		t.Fatalf("actor without avatar=%+v", m.Actors[1])
+	}
+	for _, actor := range m.Actors {
+		if actor.ID == "star-3" {
+			t.Fatal("a Chinese-only star became an actor")
+		}
 	}
 	if len(m.Tags) != 1 || m.Tags[0].ID != "genre-1" || m.Tags[0].Name != "Fixture Genre" || m.Tags[0].NameZHT != "分類" {
 		t.Fatalf("tags=%+v", m.Tags)

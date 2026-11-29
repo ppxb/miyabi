@@ -13,7 +13,6 @@ export type ActorSource = {
 export type ActorSummary = {
   key: string
   name: string
-  name_zht?: string
   avatar?: string
   movie_count: number
   sources: ActorSource[]

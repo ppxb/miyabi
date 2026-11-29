@@ -78,26 +78,6 @@ func (_u *ActorUpdate) SetNillableName(v *string) *ActorUpdate {
 	return _u
 }
 
-// SetNameZht sets the "name_zht" field.
-func (_u *ActorUpdate) SetNameZht(v string) *ActorUpdate {
-	_u.mutation.SetNameZht(v)
-	return _u
-}
-
-// SetNillableNameZht sets the "name_zht" field if the given value is not nil.
-func (_u *ActorUpdate) SetNillableNameZht(v *string) *ActorUpdate {
-	if v != nil {
-		_u.SetNameZht(*v)
-	}
-	return _u
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (_u *ActorUpdate) ClearNameZht() *ActorUpdate {
-	_u.mutation.ClearNameZht()
-	return _u
-}
-
 // SetGender sets the "gender" field.
 func (_u *ActorUpdate) SetGender(v actor.Gender) *ActorUpdate {
 	_u.mutation.SetGender(v)
@@ -283,12 +263,6 @@ func (_u *ActorUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(actor.FieldName, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.NameZht(); ok {
-		_spec.SetField(actor.FieldNameZht, field.TypeString, value)
-	}
-	if _u.mutation.NameZhtCleared() {
-		_spec.ClearField(actor.FieldNameZht, field.TypeString)
-	}
 	if value, ok := _u.mutation.Gender(); ok {
 		_spec.SetField(actor.FieldGender, field.TypeEnum, value)
 	}
@@ -437,26 +411,6 @@ func (_u *ActorUpdateOne) SetNillableName(v *string) *ActorUpdateOne {
 	if v != nil {
 		_u.SetName(*v)
 	}
-	return _u
-}
-
-// SetNameZht sets the "name_zht" field.
-func (_u *ActorUpdateOne) SetNameZht(v string) *ActorUpdateOne {
-	_u.mutation.SetNameZht(v)
-	return _u
-}
-
-// SetNillableNameZht sets the "name_zht" field if the given value is not nil.
-func (_u *ActorUpdateOne) SetNillableNameZht(v *string) *ActorUpdateOne {
-	if v != nil {
-		_u.SetNameZht(*v)
-	}
-	return _u
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (_u *ActorUpdateOne) ClearNameZht() *ActorUpdateOne {
-	_u.mutation.ClearNameZht()
 	return _u
 }
 
@@ -674,12 +628,6 @@ func (_u *ActorUpdateOne) sqlSave(ctx context.Context) (_node *Actor, err error)
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(actor.FieldName, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.NameZht(); ok {
-		_spec.SetField(actor.FieldNameZht, field.TypeString, value)
-	}
-	if _u.mutation.NameZhtCleared() {
-		_spec.ClearField(actor.FieldNameZht, field.TypeString)
 	}
 	if value, ok := _u.mutation.Gender(); ok {
 		_spec.SetField(actor.FieldGender, field.TypeEnum, value)

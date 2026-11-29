@@ -55,6 +55,10 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		client.Close()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
 	}
+	if err := dropLegacyActorNameColumns(ctx, db); err != nil {
+		client.Close()
+		return nil, err
+	}
 	if err := createTaskIndexes(ctx, db); err != nil {
 		client.Close()
 		return nil, fmt.Errorf("initialize database indexes: %w", err)
@@ -65,6 +69,31 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 
 func (store *Store) Close() error {
 	return store.Client.Close()
+}
+
+// dropLegacyActorNameColumns removes actor translation columns that are no
+// longer part of the schema. Ent migrations are additive, so a database created
+// by an older build keeps the columns unless they are dropped explicitly.
+func dropLegacyActorNameColumns(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin actor name cleanup: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, table := range []string{"actors", "actor_profiles"} {
+		var count int
+		query := fmt.Sprintf("SELECT count(*) FROM pragma_table_info('%s') WHERE name = 'name_zht'", table)
+		if err := tx.QueryRowContext(ctx, query).Scan(&count); err != nil {
+			return fmt.Errorf("inspect %s.name_zht: %w", table, err)
+		}
+		if count == 0 {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("ALTER TABLE %s DROP COLUMN name_zht", table)); err != nil {
+			return fmt.Errorf("drop %s.name_zht: %w", table, err)
+		}
+	}
+	return tx.Commit()
 }
 
 func sqliteDSN(databasePath string) string {
