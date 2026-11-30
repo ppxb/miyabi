@@ -190,10 +190,13 @@
   - 已知取舍：同一请求返回首次加载的快照，不再偶然带上两次加载之间写入的字段（enrichment 完成状态以下一次请求为准）；`Exist` 之后到响应之间仍有与原实现相同的 TOCTOU 窗口（可能返回刚被删的 id）。`Exist` 未带 `HasSources()` 谓词，与旧行为仅在"有行无 source"状态不同，该状态当前不可达。
   - review 无 important 问题；同步修正了 `TestProfileByNamesFindsMergedProfile` 的过期注释。
 
-- [ ] **BE-S-16｜低中｜热路径 I/O** `sourceEnabled` 每次都读库并解码设置 JSON
+- [x] **BE-S-16｜低中｜热路径 I/O** `sourceEnabled` 每次都读库并解码设置 JSON
   - 位置：`internal/actors/service.go:154-165`、`:900`、`:980`、`:993-996`、`:1156`
   - 问题：目录页每张卡片调用 `FetchAvatar`，每次要读 3 次以上 `metadata.actor_sources`。
   - 建议：每次调用读一次并转成 `map[string]bool` 往下传，或像 metadata 服务那样在内存中维护设置。
+  - 已处理（2026-11-30）：仿照 metadata 服务在 `Service` 内缓存合并后的来源开关（`settingsMu` RWMutex + `settings`/`settingsLoaded`）。`Settings` 走 RLock 快路径，未加载时在写锁内读库一次并按默认值合并；`UpdateSettings` 校验后写库并在同一写锁内刷新缓存；`sourceEnabled`/`enrichmentAvailable` 逻辑不变。`FetchAvatar` 热路径不再读库/解码 JSON。
+  - 已知取舍：缓存进程内不主动过期；本仓库唯一写入者就是 `actors.UpdateSettings`（生产单实例），与 metadata 服务同模式。写锁覆盖 `SaveSetting`，设置保存撞上长时间 SQLite 写事务时热路径最多等待 busy_timeout（5s），但保证缓存与库写入同序。
+  - review 补测（2026-11-30）：review 指出刷新路径无测试覆盖；新增 `TestActorSettingsCacheRefresh`（预热缓存后更新立即可见 + 新实例读取持久化值）。
 
 - [ ] **BE-S-17｜低中｜DB 往返** `applyProfiles` 逐条写入，并重复查询已有图片
   - 位置：`internal/actors/service.go:704-713`、`:850`、`:1453-1463`、`:1486-1496`

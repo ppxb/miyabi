@@ -2032,3 +2032,36 @@ func TestRebuildIdentitiesRollsBackOnCancelledContext(t *testing.T) {
 		t.Fatalf("aliases = %d, want the old alias", n)
 	}
 }
+
+// A warmed settings cache still reflects an update, and a fresh service reads
+// the persisted switches.
+func TestActorSettingsCacheRefresh(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	svc := New(db, nil, "", nil)
+	if _, err := svc.Settings(ctx); err != nil {
+		t.Fatal(err)
+	}
+	updated := []domain.SourceToggle{
+		{ID: "av-league", Enabled: false},
+		{ID: "minnano-av", Enabled: true},
+		{ID: "gfriends", Enabled: false},
+	}
+	if err := svc.UpdateSettings(ctx, updated); err != nil {
+		t.Fatal(err)
+	}
+	for name, service := range map[string]*Service{"updated": svc, "fresh": New(db, nil, "", nil)} {
+		settings, err := service.Settings(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(settings) != len(updated) {
+			t.Fatalf("%s settings = %+v", name, settings)
+		}
+		for i, item := range updated {
+			if settings[i] != item {
+				t.Fatalf("%s settings = %+v", name, settings)
+			}
+		}
+	}
+}

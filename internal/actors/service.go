@@ -114,6 +114,11 @@ type Service struct {
 	// profile shard, so neither overwrites the other's per-provider progress. A
 	// worker that finds the shard busy leaves the profile to the other worker.
 	enrichLocks [enrichLockShards]sync.Mutex
+	// settingsMu guards the cached actor source switches. They change only
+	// through UpdateSettings in this process, so the cache refreshes there.
+	settingsMu     sync.RWMutex
+	settings       []domain.SourceToggle
+	settingsLoaded bool
 }
 
 func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *http.Client, providers ...Provider) *Service {
@@ -135,16 +140,33 @@ func defaultActorSources() []domain.SourceToggle {
 	}
 }
 
-// Settings returns the actor data source switches (merged with defaults).
+// Settings returns the actor data source switches (merged with defaults). The
+// switches are read once and cached; avatar and enrichment hot paths call this
+// for every profile, so they must not decode the setting on each call.
 func (s *Service) Settings(ctx context.Context) ([]domain.SourceToggle, error) {
-	stored, found, err := database.LoadSetting[[]domain.SourceToggle](ctx, s.db, actorSourcesSetting)
-	if err != nil {
-		return nil, err
+	s.settingsMu.RLock()
+	if s.settingsLoaded {
+		settings := slices.Clone(s.settings)
+		s.settingsMu.RUnlock()
+		return settings, nil
 	}
-	if !found {
-		return defaultActorSources(), nil
+	s.settingsMu.RUnlock()
+
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	if !s.settingsLoaded {
+		stored, found, err := database.LoadSetting[[]domain.SourceToggle](ctx, s.db, actorSourcesSetting)
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			s.settings = domain.MergeSourceToggles(stored, defaultActorSources())
+		} else {
+			s.settings = defaultActorSources()
+		}
+		s.settingsLoaded = true
 	}
-	return domain.MergeSourceToggles(stored, defaultActorSources()), nil
+	return slices.Clone(s.settings), nil
 }
 
 // UpdateSettings validates and persists the actor data source switches.
@@ -152,7 +174,14 @@ func (s *Service) UpdateSettings(ctx context.Context, settings []domain.SourceTo
 	if err := domain.ValidateSourceToggles(settings, actorSourceIDs, "演员来源"); err != nil {
 		return err
 	}
-	return database.SaveSetting(ctx, s.db, actorSourcesSetting, settings)
+	s.settingsMu.Lock()
+	defer s.settingsMu.Unlock()
+	if err := database.SaveSetting(ctx, s.db, actorSourcesSetting, settings); err != nil {
+		return err
+	}
+	s.settings = domain.MergeSourceToggles(settings, defaultActorSources())
+	s.settingsLoaded = true
+	return nil
 }
 
 func (s *Service) sourceEnabled(ctx context.Context, id string) bool {
