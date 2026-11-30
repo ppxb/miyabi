@@ -13,6 +13,7 @@ export const sourceNames: Record<string, string> = {
   pacopacomama: 'Pacopacomama 官方',
   javdb: 'JavDB',
   javbus: 'JavBus',
+  javbooks: 'JavBooks',
   jav321: 'Jav321',
   avmoo: 'AVMOO',
   tokyohot: 'Tokyo-Hot',

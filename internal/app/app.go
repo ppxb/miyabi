@@ -150,6 +150,7 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 		providers.NewPacopacomama(proxy),
 		providers.NewJavDB(catalogueSvc),
 		providers.NewJavBus(javbusClient, proxy),
+		providers.NewJavBooks(proxy),
 		providers.NewR18(proxy),
 		providers.NewOnePondo(proxy),
 		providers.NewCodeAV(proxy),
