@@ -144,6 +144,9 @@ func actorAvatarHandler(manager ActorManager) gin.HandlerFunc {
 func writeActorImage(c *gin.Context, data []byte, err error) {
 	if err != nil {
 		if errors.Is(err, actors.ErrNotFound) {
+			// Cache misses briefly: the avatar lookup itself is not cached, so a
+			// no-store 404 would make every pagination retry the upstream search.
+			c.Header("Cache-Control", "private, max-age=300")
 			c.Status(http.StatusNotFound)
 			return
 		}

@@ -113,8 +113,9 @@ export function ActorsCatalogPage({
                     src={actor.avatar ? imageURL(actor.avatar) : undefined}
                     alt={actor.name}
                     loading="eager"
+                    keepMounted
                   />
-                  <AvatarFallback>{actor.name.slice(0, 1)}</AvatarFallback>
+                  <AvatarFallback delay={200}>{actor.name.slice(0, 1)}</AvatarFallback>
                 </Avatar>
                 <span className="line-clamp-1 text-sm font-medium">{actor.name}</span>
                 <span className="text-xs text-muted-foreground">{actor.movie_count} 部</span>
