@@ -235,7 +235,7 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 
 	router := api.NewRouter(api.Dependencies{
 		Logger:         logger,
-		Access:         api.NewAccessGateService(cfg.AccessPassword, cfg.JWTSecret),
+		Access:         api.NewAccessGateService(cfg.AccessPassword, ""),
 		Catalogue:      catalogueSvc,
 		Metadata:       metadataSvc,
 		Drive:          driveSvc,

@@ -23,7 +23,6 @@ type Config struct {
 	STRMToken      string
 	LogLevel       slog.Level
 	AccessPassword string
-	JWTSecret      string
 	TrustedProxies []string
 }
 
@@ -54,8 +53,8 @@ func Load() (Config, error) {
 	}
 
 	accessPassword := os.Getenv("MIYABI_ACCESS_PASSWORD")
-	strmToken := strings.TrimSpace(os.Getenv("MIYABI_STRM_TOKEN"))
-	if strmToken == "" && accessPassword != "" {
+	strmToken := ""
+	if accessPassword != "" {
 		strmToken = deriveSTRMToken(accessPassword)
 	}
 
@@ -67,7 +66,6 @@ func Load() (Config, error) {
 		STRMToken:      strmToken,
 		LogLevel:       logLevel,
 		AccessPassword: accessPassword,
-		JWTSecret:      strings.TrimSpace(os.Getenv("MIYABI_JWT_SECRET")),
 		TrustedProxies: trustedProxies,
 	}
 	if err := cfg.validate(); err != nil {

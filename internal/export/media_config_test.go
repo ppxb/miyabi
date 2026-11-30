@@ -19,7 +19,7 @@ func TestExportUsesResolvedApplicationDefaults(t *testing.T) {
 	t.Setenv("MIYABI_LISTEN", ":9090")
 	t.Setenv("MIYABI_LOG_LEVEL", "info")
 	t.Setenv("MIYABI_EMBY_DIR", "")
-	t.Setenv("MIYABI_STRM_TOKEN", "token +/&")
+	t.Setenv("MIYABI_ACCESS_PASSWORD", "password")
 	wantDir := filepath.Join(root, "custom-data", "emby")
 	cfg, err := config.Load()
 	if err != nil {
@@ -39,7 +39,7 @@ func TestExportUsesResolvedApplicationDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if playURL.Scheme != "http" || playURL.Hostname() == "" || playURL.Port() != "9090" ||
-		playURL.Path != "/api/strm/play/video-1" || playURL.Query().Get("token") != "token +/&" {
+		playURL.Path != "/api/strm/play/video-1" || cfg.STRMToken == "" || playURL.Query().Get("token") != cfg.STRMToken {
 		t.Fatalf("incorrect exported playback URL: %s", playURL)
 	}
 	if _, err := os.Stat(filepath.Join(root, "data")); !os.IsNotExist(err) {

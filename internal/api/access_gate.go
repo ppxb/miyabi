@@ -21,6 +21,10 @@ type AccessGateService struct {
 	jwtSecret    []byte
 }
 
+// NewAccessGateService enables the gate only when a password is configured and
+// derives the JWT secret from that password. jwtSecret pins a fixed key for
+// tests; the application always passes an empty string so the secret follows
+// the password.
 func NewAccessGateService(password, jwtSecret string) *AccessGateService {
 	var secret []byte
 	if jwtSecret != "" {

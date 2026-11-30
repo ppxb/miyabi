@@ -15,8 +15,7 @@ func clearConfigEnvironment(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"MIYABI_LISTEN", "MIYABI_DATA_DIR", "MIYABI_EMBY_DIR",
-		"MIYABI_STRM_TOKEN",
-		"MIYABI_LOG_LEVEL", "MIYABI_ACCESS_PASSWORD", "MIYABI_JWT_SECRET", "MIYABI_TRUSTED_PROXIES",
+		"MIYABI_LOG_LEVEL", "MIYABI_ACCESS_PASSWORD", "MIYABI_TRUSTED_PROXIES",
 	} {
 		// Restore the developer's environment when the test finishes.
 		t.Setenv(key, "")
@@ -48,7 +47,6 @@ func TestLoadDefaultsAndEnvironment(t *testing.T) {
 				"MIYABI_LISTEN":          " 127.0.0.1:9090 ",
 				"MIYABI_DATA_DIR":        " ./custom-data ",
 				"MIYABI_EMBY_DIR":        " ./custom-emby ",
-				"MIYABI_STRM_TOKEN":      " secret-token ",
 				"MIYABI_LOG_LEVEL":       " DEBUG ",
 				"MIYABI_ACCESS_PASSWORD": " password with spaces ",
 			},
@@ -57,7 +55,7 @@ func TestLoadDefaultsAndEnvironment(t *testing.T) {
 				DataDir:        "./custom-data",
 				EmbyDir:        "./custom-emby",
 				PublicURL:      "http://" + netx.OutboundIP() + ":9090",
-				STRMToken:      "secret-token",
+				STRMToken:      deriveSTRMToken(" password with spaces "),
 				LogLevel:       slog.LevelDebug,
 				AccessPassword: " password with spaces ",
 			},
@@ -183,10 +181,6 @@ func TestLoadDerivesSTRMTokenForProtectedAccess(t *testing.T) {
 	}
 	if other := load(map[string]string{"MIYABI_ACCESS_PASSWORD": "pass-two"}).STRMToken; other == derived {
 		t.Fatal("different passwords derived the same token")
-	}
-	explicit := load(map[string]string{"MIYABI_ACCESS_PASSWORD": "pass-one", "MIYABI_STRM_TOKEN": " mine "}).STRMToken
-	if explicit != "mine" {
-		t.Fatalf("explicit token = %q, want mine", explicit)
 	}
 	if open := load(nil).STRMToken; open != "" {
 		t.Fatalf("open instance token = %q, want empty", open)

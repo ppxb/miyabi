@@ -101,16 +101,14 @@ docker compose pull && docker compose up -d
 
 通过 `MIYABI_ACCESS_PASSWORD` 配置访问密码。未配置密码或将密码设为空时关闭门禁。**强烈建议您开启门禁**。
 
-| 环境变量                 | 用途                                                   | 默认值                                        |
-| ------------------------ | ------------------------------------------------------ | --------------------------------------------- |
-| `MIYABI_ACCESS_PASSWORD` | Web 入口访问密码                                       | 空，关闭门禁（强烈建议配置）                  |
-| `MIYABI_JWT_SECRET`      | 登录 JWT 的签名与校验密钥                              | 空，开启门禁时由访问密码派生固定密钥          |
-| `MIYABI_TRUSTED_PROXIES` | 可信代理 IP 或 CIDR，用于识别客户端 IP，多个用逗号分隔 | 空，不信任任何代理                            |
-| `MIYABI_LOG_LEVEL`       | 日志级别，可选 `debug`、`info`、`warn`、`error`        | `info`                                        |
-| `MIYABI_LISTEN`          | HTTP 监听地址                                          | `:8080`                                       |
-| `MIYABI_DATA_DIR`        | SQLite 与图片缓存目录                                  | 容器内为 `/app/data`，二进制为 `./data`       |
-| `MIYABI_EMBY_DIR`        | STRM 与媒体导出目录                                    | `$MIYABI_DATA_DIR/emby`                       |
-| `MIYABI_STRM_TOKEN`      | STRM 播放直链访问鉴权 Token                            | 空，开启门禁时由访问密码派生固定 Token        |
+| 环境变量                 | 用途                                                   | 默认值                                  |
+| ------------------------ | ------------------------------------------------------ | --------------------------------------- |
+| `MIYABI_ACCESS_PASSWORD` | Web 入口访问密码                                       | 空，关闭门禁（强烈建议配置）            |
+| `MIYABI_TRUSTED_PROXIES` | 可信代理 IP 或 CIDR，用于识别客户端 IP，多个用逗号分隔 | 空，不信任任何代理                      |
+| `MIYABI_LOG_LEVEL`       | 日志级别，可选 `debug`、`info`、`warn`、`error`        | `info`                                  |
+| `MIYABI_LISTEN`          | HTTP 监听地址                                          | `:8080`                                 |
+| `MIYABI_DATA_DIR`        | SQLite 与图片缓存目录                                  | 容器内为 `/app/data`，二进制为 `./data` |
+| `MIYABI_EMBY_DIR`        | STRM 与媒体导出目录                                    | `$MIYABI_DATA_DIR/emby`                 |
 
 部署在 nginx 等反向代理后面时，需将反向代理连接 Miyabi 时使用的 IP 填入 `MIYABI_TRUSTED_PROXIES`，以便正确识别客户端 IP。
 
