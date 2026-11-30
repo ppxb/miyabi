@@ -129,10 +129,12 @@
   - 已处理（2026-11-30）：演员写入改为逐行 upsert，冲突时只更新本次提供的字段——`name` 照旧更新，`avatar` 仅在非空时更新，`gender` 仅在 female/male 时更新（空或 unknown 不覆盖）。同一问题也让性别被降级成 unknown，会削弱 `SharedActorID` 与 BE-S-07 的男优排除，这次一并修好。新增 1 个测试。
   - 未动：下方标签 upsert 仍是 `UpdateNewValues()`，`category_id` 理论上也会被空值覆盖；影响小，暂未处理。
 
-- [ ] **BE-S-09｜中｜头像优先级** UI 与 Emby 选头像的逻辑不一致
+- [x] **BE-S-09｜中｜头像优先级** UI 与 Emby 选头像的逻辑不一致
   - 位置：`internal/actors/service.go:975-1017` 对比 `internal/emby/actors.go:241-275`
   - 问题：UI 取档案所有拼写下的 gfriends 头像（过滤占位图），再取 av-league/minnano，不用影片抓到的头像。Emby 只按单个名字取 gfriends 第一张（不过滤占位图），再取影片头像。两边可能显示不同头像，Emby 还可能拿到 "Now Printing" 占位图。
   - 建议：Emby 侧改为调用 `actors.Service.FetchAvatar(profileID)`（导出时 `canonicalActors` 已经有 profile id），统一成一条优先级链。
+  - 已处理（2026-11-30）：Emby 同步改为优先走 App 的头像链。`emby` 定义 `AvatarResolver` 接口，`actors.Service` 新增 `Avatar(ctx, pid)`（包装 `FetchAvatar` 并返回 `domain.Media`），`app.go` 注入；`findAvatar` 先按名字找到演员档案调用它，拿到与 UI 相同的字节（全拼写 gfriends + 占位图过滤 + av-league/minnano）。
+  - 保留：档案链没有头像时仍回退影片刮到的头像；目录里没有档案的人（Emby 残留 person）仍按单个名字查 gfriends。已知演员不再重复走 Emby 自己的 gfriends，避免与 App 的头像开关设置不一致。新增 2 个测试。
 
 - [ ] **BE-S-10｜中高｜重复查询** av-league 冷却期间 minnano 反复查询和写入同一批档案
   - 位置：`internal/actors/service.go:1160-1165`、`:1179-1192`、`:1201-1204`

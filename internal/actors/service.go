@@ -1015,6 +1015,19 @@ func (s *Service) FetchAvatar(ctx context.Context, pid int) ([]byte, error) {
 	return nil, ErrNotFound
 }
 
+// Avatar resolves the avatar the app shows for a profile, for callers such as
+// the Emby sync that need the bytes instead of the HTTP endpoint.
+func (s *Service) Avatar(ctx context.Context, pid int) (domain.Media, bool, error) {
+	data, err := s.FetchAvatar(ctx, pid)
+	if errors.Is(err, ErrNotFound) {
+		return domain.Media{}, false, nil
+	}
+	if err != nil {
+		return domain.Media{}, false, err
+	}
+	return domain.Media{ContentType: http.DetectContentType(data), Body: data}, true, nil
+}
+
 type imageSource struct {
 	provider string
 	ref      string

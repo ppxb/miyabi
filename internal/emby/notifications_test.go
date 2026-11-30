@@ -20,7 +20,7 @@ func notificationService(t *testing.T, db *ent.Client, cfg Config) *Service {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Service{db: db, cfg: cfg, client: newEmbyClient(), ctx: ctx, cancel: cancel, wakeNotifications: make(chan struct{}, 1)}
-	s.actors = newActorSync(db, s.client, s.currentConfig, nil, nil)
+	s.actors = newActorSync(db, s.client, s.currentConfig, nil, nil, nil)
 	t.Cleanup(s.Close)
 	return s
 }

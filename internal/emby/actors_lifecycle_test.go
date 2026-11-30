@@ -22,7 +22,7 @@ func TestActorCloseCancelsAndWaitsForScheduledRun(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := Config{Enabled: true, ServerURL: server.URL, APIKey: "key"}
-	actors := newActorSync(nil, newEmbyClient(), func() Config { return cfg }, nil, nil)
+	actors := newActorSync(nil, newEmbyClient(), func() Config { return cfg }, nil, nil, nil)
 	defer actors.close()
 	actors.schedule(0)
 	select {

@@ -14,8 +14,15 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
+	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/gfriends"
 )
+
+// AvatarResolver returns the avatar the app itself shows for an actor profile,
+// so the media-server sync reuses one priority chain instead of its own.
+type AvatarResolver interface {
+	Avatar(ctx context.Context, profileID int) (domain.Media, bool, error)
+}
 
 // MediaFetcher downloads actor images through their metadata source.
 type MediaFetcher interface {
@@ -28,6 +35,7 @@ type actorSync struct {
 	config           func() Config
 	gfriends         *gfriends.Client
 	media            MediaFetcher
+	avatars          AvatarResolver
 	ctx              context.Context
 	cancel           context.CancelFunc
 	mu               sync.Mutex
@@ -40,9 +48,9 @@ type actorSync struct {
 	avatarNotFound   map[string]time.Time
 }
 
-func newActorSync(db *ent.Client, client *embyClient, config func() Config, gfriends *gfriends.Client, media MediaFetcher) *actorSync {
+func newActorSync(db *ent.Client, client *embyClient, config func() Config, gfriends *gfriends.Client, media MediaFetcher, avatars AvatarResolver) *actorSync {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &actorSync{db: db, client: client, config: config, gfriends: gfriends, media: media, ctx: ctx, cancel: cancel, avatarNotFound: make(map[string]time.Time)}
+	return &actorSync{db: db, client: client, config: config, gfriends: gfriends, media: media, avatars: avatars, ctx: ctx, cancel: cancel, avatarNotFound: make(map[string]time.Time)}
 }
 
 var errActorSyncBusy = errors.New("actor sync already running")
@@ -217,6 +225,24 @@ func (s *actorSync) isAvatarNotFound(name string) bool {
 	return true
 }
 
+// profileOf returns the catalog profile a person name belongs to, or 0 when the
+// app does not know this actor.
+func (s *actorSync) profileOf(ctx context.Context, name string) (int, error) {
+	rows, err := s.db.Actor.Query().Where(actor.NameEQ(name)).
+		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+		Order(ent.Asc(actor.FieldID)).
+		All(ctx)
+	if err != nil {
+		return 0, err
+	}
+	for _, row := range rows {
+		if row.Edges.Profile != nil {
+			return row.Edges.Profile.ID, nil
+		}
+	}
+	return 0, nil
+}
+
 func (s *actorSync) markAvatarNotFound(name string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
@@ -237,13 +263,35 @@ func (s *actorSync) clearCache() {
 	clear(s.avatarNotFound)
 }
 
-// findAvatar prefers GFriends and falls back to the source avatar of a scraped actor.
+// findAvatar resolves a person's avatar. A known actor uses the app's own chain
+// (every spelling of the profile, placeholder filtering, provider avatars), so
+// Emby and the UI show the same portrait. People the catalog does not know fall
+// back to GFriends by name, and the avatar scraped with the movie is the last
+// resort.
 func (s *actorSync) findAvatar(ctx context.Context, g *gfriends.Client, media MediaFetcher, name string) (domain.Media, bool, error) {
 	if s.isAvatarNotFound(name) {
 		return domain.Media{}, false, nil
 	}
 	var upstreamErr error
-	if g != nil {
+	known := false
+	if s.avatars != nil {
+		pid, err := s.profileOf(ctx, name)
+		if err != nil {
+			return domain.Media{}, false, err
+		}
+		if pid != 0 {
+			known = true
+			avatar, found, err := s.avatars.Avatar(ctx, pid)
+			if err != nil {
+				upstreamErr = err
+			} else if found {
+				return avatar, true, nil
+			}
+		}
+	}
+	// A known actor's chain already tried GFriends under every spelling; the
+	// name-based lookup is only for people the catalog has no profile for.
+	if !known && g != nil {
 		data, err := g.FetchAvatar(ctx, name)
 		if err == nil && len(data) > 0 {
 			return domain.Media{ContentType: http.DetectContentType(data), Body: data}, true, nil

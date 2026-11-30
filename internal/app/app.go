@@ -212,6 +212,7 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 	}, emby.Dependencies{
 		GFriends:          gfriendsClient,
 		Media:             metadataSvc,
+		Avatars:           actorsSvc,
 		ExportManager:     exportMgr,
 		ScheduleLocalScan: libSvc.ScheduleLocalScan,
 	})
