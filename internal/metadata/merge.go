@@ -99,6 +99,11 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 			out.RatingSource = provider
 		}
 		for _, person := range m.Actors {
+			// The cast is maintained for actresses only: drop male performers here
+			// so it is the same whether or not avwho confirmed it.
+			if person.Gender == "male" {
+				continue
+			}
 			key := "name:" + domain.NormalizeActorName(person.Name)
 			if key == "name:" {
 				key = person.Provider + ":" + person.ID
@@ -110,7 +115,7 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 				// A shared DMM id bridges actor profiles and follows, so it is never
 				// traded for an avatar.
 				if existing.Avatar == "" && person.Avatar != "" &&
-					domain.SharedActorID(existing.Provider, existing.ID, existing.Gender == "male") == "" {
+					domain.SharedActorID(existing.Provider, existing.ID) == "" {
 					existing.Avatar = person.Avatar
 					existing.Provider = person.Provider
 					existing.ID = person.ID

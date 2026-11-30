@@ -83,11 +83,13 @@
   - 已处理（2026-11-30）：已合并演员携带 FANZA/r18dev 的数字 DMM id（非男优）时，不再为了头像替换身份，也不借用其他来源的头像；其余情况保持原行为（头像与身份一起换源，保证下载路由正确）。判定规则从 `actors/actorid.go` 下沉为 `domain.SharedActorID`，merge 与 actors 共用。新增 2 个测试。
   - 取舍：FANZA 本身没给头像时，这部影片的合并结果不再带 javbus/avmoo 的头像。Emby（`emby/actors.go:258-268`）仍会按名字从库里其他同名、带头像的行补头像。若之后要两者兼得，仍按原建议新增 `AvatarProvider` 字段。
 
-- [ ] **BE-S-03｜中｜业务不一致** avwho 有结果时男优被整体丢弃，名字差一个空格也会误删
+- [x] **BE-S-03｜中｜业务不一致** avwho 有结果时男优被整体丢弃，名字差一个空格也会误删
   - 位置：`internal/metadata/service.go:214-218`、`:257-271`、`providers/avwho.go:138-144`、`providers/fanza.go:287-289`
   - 问题：`confirmedActors` 只保留 avwho 女优表中的名字，FANZA 解析出的男优（Histrions）被全部删除；avwho 超时或缺失时又会保留。匹配只做 lower/trim。
   - 依据：`merged.Detail.Actors = confirmedActors(merged.Detail.Actors, femaleCast)` ✔已复核
   - 建议：过滤只作用于 `Gender != "male"` 的演员，匹配改用 `NormalizeActorName`。
+  - 已处理（2026-11-30）：项目不维护男优，改为在合并阶段统一丢弃 `Gender == "male"` 的演员（`merge.go:102-106`），有无 avwho 结果时演员表一致；名字空白差异已在 BE-S-01 用 `NormalizeActorName` 修好。`domain.SharedActorID` 相应去掉性别参数，男优排除留在 `actors.sharedActorID`。
+  - 范围与已知缺口：只有 FANZA（Histrions）与 JavDB API 会标出 male；JavDB Web 回退只标 `actor-female`（`javdb/web.go:265-269`），其余为 unknown，javbus/r18dev/avmoo 也不给性别，这些男优无法识别。本地 NFO 导入绕过 merge（`library/local_ingest.go` → `scrape/mapping.go:123-137`），sidecar 里带 `<gender>male</gender>` 的演员照旧入库。已写入的 NFO 与 actor 表中的男优不会自动清理，重新刮削后才消失。
 
 - [ ] **BE-S-04｜中｜数据合并** 标签跨语言直接取并集
   - 位置：`internal/metadata/merge.go:136-149`

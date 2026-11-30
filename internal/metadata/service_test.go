@@ -334,6 +334,27 @@ func TestResolveRestrictsCastToConfirmedFemaleCast(t *testing.T) {
 	}
 }
 
+// The cast is maintained for actresses only, whether or not a female-only
+// source confirms it: a male performer from FANZA is dropped either way.
+func TestResolveDropsMalePerformersWithoutAvwho(t *testing.T) {
+	fanza := &sourceStub{id: "fanza", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		m := fixture("fanza", code, "FANZA title")
+		m.Detail.Actors = []domain.Actor{
+			{Provider: "fanza", ID: "1", Name: "松永さな", Gender: "female"},
+			{Provider: "fanza", ID: "2", Name: "黒人", Gender: "male"},
+		}
+		return m, nil
+	}}
+	s := newTestService(t, fanza)
+	m, err := s.Resolve(t.Context(), domain.MovieRef{Code: "WANZ-889"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Detail.Actors) != 1 || m.Detail.Actors[0].Name != "松永さな" {
+		t.Fatalf("actors = %+v, want only the actress", m.Detail.Actors)
+	}
+}
+
 // avwho is best-effort: a Cloudflare error must not prevent later code layers
 // from resolving through the other sources.
 func TestAvwhoErrorDoesNotStopLaterCodeLayers(t *testing.T) {

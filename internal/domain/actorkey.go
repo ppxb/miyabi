@@ -33,12 +33,11 @@ func ActorIDProviders() []string {
 }
 
 // SharedActorID returns the namespace-qualified id that links one actor across
-// providers. It returns "" when the provider has no shared namespace, the id is
-// not numeric, or the actor is a known male performer: r18.dev lists actresses
-// only, so a numeric match with a male performer is coincidental.
-func SharedActorID(provider, sourceID string, male bool) string {
+// providers. It returns "" when the provider has no shared namespace or the id
+// is not numeric.
+func SharedActorID(provider, sourceID string) string {
 	namespace, ok := actorIDNamespaces[provider]
-	if !ok || sourceID == "" || male {
+	if !ok || sourceID == "" {
 		return ""
 	}
 	for _, r := range sourceID {

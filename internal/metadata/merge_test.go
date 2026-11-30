@@ -188,18 +188,21 @@ func TestMergeKeepsSharedActorIDOverAnotherSourcesAvatar(t *testing.T) {
 	}
 }
 
-// Male performers never bridge profiles by DMM id, so they still adopt the
-// identity of the source that supplies their avatar.
-func TestMergeLetsMaleFANZAActorAdoptAvatarSource(t *testing.T) {
+// The cast is maintained for actresses only: male performers are dropped even
+// when their source has the only avatar, and no matter which source answers.
+func TestMergeDropsMalePerformers(t *testing.T) {
 	official := completeFixture("fanza", "ABP-123")
-	official.Detail.Actors = []domain.Actor{{Provider: "fanza", ID: "5001", Name: "男優", Gender: "male"}}
-	catalogue := completeFixture("javbus", "ABP-123")
+	official.Detail.Actors = []domain.Actor{
+		{Provider: "fanza", ID: "1", Name: "松永さな", Gender: "female"},
+		{Provider: "fanza", ID: "5001", Name: "男優", Gender: "male"},
+	}
+	catalogue := completeFixture("javdb", "ABP-123")
 	catalogue.Detail.Actors = []domain.Actor{{
-		Provider: "javbus", ID: "m1", Name: "男優",
-		Avatar: "https://www.javbus.com/pics/actress/m1_a.jpg",
+		Provider: "javdb", ID: "m1", Name: "男優", Gender: "male",
+		Avatar: "https://c0.jdbstatic.com/actress/m1.jpg",
 	}}
 	got := merge([]domain.MovieMetadata{official, catalogue})
-	if len(got.Detail.Actors) != 1 || got.Detail.Actors[0].Provider != "javbus" || got.Detail.Actors[0].Avatar == "" {
+	if len(got.Detail.Actors) != 1 || got.Detail.Actors[0].Name != "松永さな" {
 		t.Fatalf("actors=%+v", got.Detail.Actors)
 	}
 }
