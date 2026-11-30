@@ -766,8 +766,10 @@ func normalizeSource(value string) string {
 }
 
 // BrowseMovies lists library movies filtered by keyword, source, rating, tags,
-// actors and makers. Filters, sorting and pagination are computed over the
-// matching rows; only the current page's actors/tags are preloaded.
+// actors and makers. The keyword matches a movie's code or title only; actor
+// names are matched through the explicit actor filter. Filters, sorting and
+// pagination are computed over the matching rows; only the current page's
+// actors/tags are preloaded.
 func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, error) {
 	if filter.Page < 1 {
 		filter.Page = 1
@@ -790,7 +792,6 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 		preds = append(preds, movie.Or(
 			movie.CodeContainsFold(q),
 			movie.TitleContainsFold(q),
-			movie.HasActorsWith(actor.NameContainsFold(q)),
 		))
 	}
 	switch filter.Source {
