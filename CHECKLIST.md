@@ -112,9 +112,12 @@
   - 结果不完整或不匹配（标题为空、番号不等价）不再算网络故障：记 warn 后按 `NotFound` 返回，且不写缓存，修好解析后立即生效。
   - 行为变化：JavDB 故障现在报"上游失败"（之前当补充源、返回未找到）；只有品牌站的影片在其站点故障时变成"未找到"、不提示重试。新增 3 个测试，调整 3 个测试。
 
-- [ ] **BE-S-07｜中｜身份合并正确性** 跨语言合并在没有 femaleCast 时不判断性别
+- [x] **BE-S-07｜中｜身份合并正确性** 跨语言合并在没有 femaleCast 时不判断性别
   - 位置：`internal/actors/service.go:637-656`
   - 问题：只有 `len(verified) > 0` 时才跳过男优。avwho 无结果且影片为"一名日文女优 + 一名拉丁名男优"时，两人的档案会被错误合并。合并不可逆，会删除档案并迁移关注。
+  - 已处理（2026-11-30）：男优过滤改为无条件——`MergeMovieCrossLanguage` 遍历演员时先跳过 `Gender == male`（`actors/service.go` 循环入口），日文、拉丁两个分支都覆盖，不论 avwho 是否给了名单。新增 1 个测试。
+  - 残留：只有 FANZA、JavDB 标注 male，javbus、javbooks、avmoo 等来源的演员性别是空（入库为 unknown），这类男优仍无法识别；本地 NFO 导入也保留性别字段，导入数据同样受保护。
+  - 未做：建议里"优先用 DMM 共享 id 合并"没有实现，`MergeMovieCrossLanguage` 仍按名字脚本启发式判断；需要时再单独处理。
   - 依据：`if len(verified) > 0 && r.Gender == actor.GenderMale { continue }`
   - 建议：两侧都无条件跳过 `GenderMale`；优先用 DMM 共享 id 合并（见 BE-S-01），启发式降为最后手段。
 

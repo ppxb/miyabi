@@ -630,7 +630,9 @@ func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, fema
 	}
 	var ja, en *actorSig
 	for _, r := range records {
-		if normalizeName(r.Name) == "" || r.Edges.Profile == nil {
+		// A male performer is never the other-language profile of an actress, with
+		// or without a confirmed cast; merging them is irreversible.
+		if normalizeName(r.Name) == "" || r.Edges.Profile == nil || r.Gender == actor.GenderMale {
 			continue
 		}
 		sig := actorSig{name: r.Name, script: scriptOf(r.Name), profileID: r.Edges.Profile.ID}
@@ -645,9 +647,6 @@ func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, fema
 				return 0, nil // ambiguous cast: more than one CJK profile
 			}
 		case "latin":
-			if len(verified) > 0 && r.Gender == actor.GenderMale {
-				continue
-			}
 			if en == nil {
 				en = &sig
 			} else if en.profileID != sig.profileID {

@@ -631,6 +631,29 @@ func TestMergeMovieCrossLanguageAndLaterLatinActor(t *testing.T) {
 	}
 }
 
+// Without a confirmed cast, a Latin-named male performer must still never be
+// treated as the other-language profile of an actress.
+func TestMergeMovieCrossLanguageSkipsMaleWithoutConfirmedCast(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MERGE-010").SaveX(ctx)
+	actress := db.Actor.Create().SetProvider("fanza").SetSourceID("j10").SetName("瀬戸環奈").
+		SetGender(actor.GenderFemale).AddMovieIDs(m.ID).SaveX(ctx)
+	male := db.Actor.Create().SetProvider("javdb").SetSourceID("e10").SetName("John Doe").
+		SetGender(actor.GenderMale).AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, actress, male)
+	maleProfile := pidOf(t, db, male.ID)
+
+	svc := New(db, nil, "", nil)
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, nil); err != nil || n != 0 {
+		t.Fatalf("merged=%d, err=%v", n, err)
+	}
+	if pidOf(t, db, male.ID) == pidOf(t, db, actress.ID) ||
+		!db.ActorProfile.Query().Where(actorprofile.ID(maleProfile)).ExistX(ctx) {
+		t.Fatal("male performer was merged into the actress profile")
+	}
+}
+
 func TestMergeMovieCrossLanguageSkipsMultiCast(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
