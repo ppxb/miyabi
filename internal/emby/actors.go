@@ -14,6 +14,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
+	"github.com/ppxb/miyabi/internal/ent/actoralias"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/gfriends"
 )
@@ -240,7 +241,25 @@ func (s *actorSync) profileOf(ctx context.Context, name string) (int, error) {
 			return row.Edges.Profile.ID, nil
 		}
 	}
-	return 0, nil
+	// The exported NFO carries the profile's canonical name, which not every
+	// actor row uses: a profile promoted to its Japanese name keeps its rows'
+	// spellings, so match the directory's names and aliases too.
+	normalized := domain.NormalizeActorName(name)
+	if normalized == "" {
+		return 0, nil
+	}
+	profile, err := s.db.ActorProfile.Query().Where(actorprofile.Or(
+		actorprofile.NameEQ(name),
+		actorprofile.MatchKeyEQ(normalized),
+		actorprofile.HasAliasesWith(actoralias.NormalizedEQ(normalized)),
+	)).First(ctx)
+	if ent.IsNotFound(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return profile.ID, nil
 }
 
 func (s *actorSync) markAvatarNotFound(name string) {

@@ -137,6 +137,38 @@ func TestActorSync_FindAvatarUsesAppChainForKnownProfile(t *testing.T) {
 	}
 }
 
+// The exported NFO carries the profile's canonical name, which a renamed
+// profile keeps even when no actor row uses it.
+func TestActorSync_FindAvatarMatchesRenamedProfile(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	profile := store.Client.ActorProfile.Create().SetMatchKey("瀬戸環奈").SetName("瀬戸環奈").SaveX(ctx)
+	store.Client.ActorProfile.UpdateOneID(profile.ID).AddAliasIDs(
+		store.Client.ActorAlias.Create().SetAlias("Kanna Seto").SetNormalized("kannaseto").SaveX(ctx).ID,
+	).ExecX(ctx)
+	store.Client.Actor.Create().SetProvider("duga").SetSourceID("e1").SetName("Kanna Seto").
+		SetProfileID(profile.ID).ExecX(ctx)
+
+	svc := &actorSync{db: store.Client, avatars: avatarResolverFunc(func(_ context.Context, pid int) (domain.Media, bool, error) {
+		if pid != profile.ID {
+			t.Errorf("profile %d, want %d", pid, profile.ID)
+		}
+		return domain.Media{ContentType: "image/png", Body: []byte("renamed-profile-avatar")}, true, nil
+	})}
+	media := mediaFetcherFunc(func(context.Context, string) (domain.Media, error) {
+		t.Error("scraped avatar used instead of the app chain")
+		return domain.Media{}, nil
+	})
+	got, found, err := svc.findAvatar(ctx, nil, media, "瀬戸環奈")
+	if err != nil || !found || string(got.Body) != "renamed-profile-avatar" {
+		t.Fatalf("findAvatar = %+v, found=%v err=%v", got, found, err)
+	}
+}
+
 // The avatar scraped with the movie stays the last resort when the app chain
 // has nothing for the profile.
 func TestActorSync_FindAvatarFallsBackWhenProfileHasNoAvatar(t *testing.T) {

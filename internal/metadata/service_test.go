@@ -389,6 +389,20 @@ func TestSupplementalSourceFailuresKeepNotFoundClassification(t *testing.T) {
 	}
 }
 
+// With no authoritative source enabled, a supplemental outage is still a scrape
+// failure: nothing else could have confirmed the title.
+func TestSupplementalOutageWithoutAuthoritativeSourceIsUpstream(t *testing.T) {
+	cause := errors.New("muramura down")
+	brand := &sourceStub{id: "muramura", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, cause
+	}}
+	s := newTestService(t, brand)
+	_, err := s.Resolve(t.Context(), domain.MovieRef{Code: "ABP-123"})
+	if domain.KindOf(err) != domain.KindUpstream || !errors.Is(err, cause) {
+		t.Fatalf("err = %v, want an upstream failure", err)
+	}
+}
+
 // An authoritative outage can hide a title, so it is reported as a scrape
 // failure that asks about the network instead of a plain miss.
 func TestAuthoritativeSourceFailureSurfacesAsUpstream(t *testing.T) {

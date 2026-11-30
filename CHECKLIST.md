@@ -111,6 +111,7 @@
   - 已处理（2026-11-30）：新增 `authoritativeSource`，只认 FANZA、JavDB。只有它们的故障会置 `layerFailure`、阻断降层并最终报 `KindUpstream`；avwho、jav321、avmoo、javbus、javbooks、r18dev 和各厂牌站的故障只记一条 warn 日志，按未命中处理。`onlySupplemental` 与 `answered` 随之删除。
   - 结果不完整或不匹配（标题为空、番号不等价）不再算网络故障：记 warn 后按 `NotFound` 返回，且不写缓存，修好解析后立即生效。
   - 行为变化：JavDB 故障现在报"上游失败"（之前当补充源、返回未找到）；只有品牌站的影片在其站点故障时变成"未找到"、不提示重试。新增 3 个测试，调整 3 个测试。
+  - review 补修（2026-11-30）：没有启用任何权威源时，补充源的整体故障仍按 `KindUpstream` 返回并保留重试，而不是误报未找到；新增 1 个测试。
 
 - [x] **BE-S-07｜中｜身份合并正确性** 跨语言合并在没有 femaleCast 时不判断性别
   - 位置：`internal/actors/service.go:637-656`
@@ -128,6 +129,7 @@
   - 建议：只在值非空时设置；冲突更新时用 `Update(func(u){...})` 只更新非空列。
   - 已处理（2026-11-30）：演员写入改为逐行 upsert，冲突时只更新本次提供的字段——`name` 照旧更新，`avatar` 仅在非空时更新，`gender` 仅在 female/male 时更新（空或 unknown 不覆盖）。同一问题也让性别被降级成 unknown，会削弱 `SharedActorID` 与 BE-S-07 的男优排除，这次一并修好。新增 1 个测试。
   - 未动：下方标签 upsert 仍是 `UpdateNewValues()`，`category_id` 理论上也会被空值覆盖；影响小，暂未处理。
+  - review 补修（2026-11-30）：冲突更新的回调补上 `UpdateUpdatedAt()`，重刮后演员行的更新时间不再停留在首次插入时间。
 
 - [x] **BE-S-09｜中｜头像优先级** UI 与 Emby 选头像的逻辑不一致
   - 位置：`internal/actors/service.go:975-1017` 对比 `internal/emby/actors.go:241-275`
@@ -135,6 +137,7 @@
   - 建议：Emby 侧改为调用 `actors.Service.FetchAvatar(profileID)`（导出时 `canonicalActors` 已经有 profile id），统一成一条优先级链。
   - 已处理（2026-11-30）：Emby 同步改为优先走 App 的头像链。`emby` 定义 `AvatarResolver` 接口，`actors.Service` 新增 `Avatar(ctx, pid)`（包装 `FetchAvatar` 并返回 `domain.Media`），`app.go` 注入；`findAvatar` 先按名字找到演员档案调用它，拿到与 UI 相同的字节（全拼写 gfriends + 占位图过滤 + av-league/minnano）。
   - 保留：档案链没有头像时仍回退影片刮到的头像；目录里没有档案的人（Emby 残留 person）仍按单个名字查 gfriends。已知演员不再重复走 Emby 自己的 gfriends，避免与 App 的头像开关设置不一致。新增 2 个测试。
+  - review 补修（2026-11-30）：按 actor 行名找不到档案时，再按档案名、match_key 和别名匹配，覆盖被改名/提升的档案（导出 NFO 用的是档案规范名）；新增 1 个测试。
 
 - [x] **BE-S-10｜中高｜重复查询** av-league 冷却期间 minnano 反复查询和写入同一批档案
   - 位置：`internal/actors/service.go:1160-1165`、`:1179-1192`、`:1201-1204`
@@ -143,6 +146,7 @@
   - 建议：按 provider 分别记录完成状态（如 `enriched_providers` 或分列的时间戳），已成功的 provider 不再重查。
   - 已处理（2026-11-30）：`actor_profiles` 新增 `enriched_providers`（已问过的来源，逗号分隔）和 `enrich_retry_at`（冷却期的推迟时间）。`enrichProfile` 跳过已问过的来源，只有"找到"或"确认没有"才算问过，失败来源下轮重试；冷却时记下已完成的部分并把整批推迟 10 分钟（`enrichRetryDelay`），冷却后只补缺的来源，全部问完才写 `enriched_at`。`pendingProfileIDs` 过滤未到期的档案，`BackfillActorAliases` 重置时一并清空 `enriched_providers`。新增 1 个测试，调整 1 个测试。
   - 效果：30 分钟冷却期间，同一档案对 minnano 的请求从约 15 次降到 1 次。
+  - review 补修（2026-11-30）：熔断触发时先落盘本轮已取得的来源结果，再记录进度并暂停，避免数据永久缺失；冷却期推迟只由慢速队列遵守，快速队列照常补自己的来源。
 
 - [x] **BE-S-11｜低中｜流程设计** 演员补全批次参数与 av-league 限速不匹配
   - 位置：`internal/actors/avleague.go:24`、`internal/actors/service.go:1113`、`:1155-1178`、`:1218-1223`
@@ -151,6 +155,7 @@
   - 已处理（2026-11-30）：av-league 拆成独立的常驻队列。`EnrichPending` 只跑快速来源（minnano 等），新增 `EnrichSlowProviders` 只跑 av-league，轮预算 20 分钟、单个查询 8 分钟超时，不会再被 5 分钟的轮预算中途取消而浪费配额；`app.go` 多注册一个 `actor enrich slow` worker。
   - 两个队列共享 BE-S-10 的按来源进度记录，只补自己负责的来源，全部来源问完才写 `enriched_at`；用 64 片 `enrichLocks` 避免同一档案被两边同时补全而互相覆盖，撞片的那个 worker 本轮跳过、下轮再来。快速来源的数据不再排在 av-league 的 1 分钟等待后面。
   - 吞吐：受 av-league 每分钟 1 次限制，理论上限约 30 个/小时，之前调度浪费后约 21 个/小时。`enrichBatchSize` 仍只是上限，真正的限制是 provider 节奏。测试相应调整（3 个改名、若干断言更新）。
+  - review 补修（2026-11-30）：剩余来源全部被停用的档案会被重新选中并标记补全，不再永久停留在"补全中"；新增 3 个测试。
 
 #### 性能
 

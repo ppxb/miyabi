@@ -549,6 +549,85 @@ func TestEnrichDoesNotRepeatAnsweredProvidersWhileCooling(t *testing.T) {
 	}
 }
 
+// A profile whose remaining provider was switched off only needs the completion
+// mark, and must not stay "enriching" forever.
+func TestEnrichPendingCompletesProfilesWhenTheirProviderIsDisabled(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
+	db.Movie.Create().SetCode("TEST-001").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+	db.ActorProfile.UpdateOneID(pid).SetEnrichedProviders("minnano-av").ExecX(ctx)
+
+	other := &countingProvider{name: "minnano-av", notFound: true}
+	cooling := &countingProvider{name: "av-league", err: errProviderCoolingDown}
+	svc := New(db, nil, "", nil, cooling, other)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: false}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if db.ActorProfile.GetX(ctx, pid).EnrichedAt == nil {
+		t.Fatal("a profile with no enabled provider left was not completed")
+	}
+	if cooling.calls != 0 || other.calls != 0 {
+		t.Fatalf("provider calls = av-league:%d minnano:%d, want 0 each", cooling.calls, other.calls)
+	}
+}
+
+// The paced queue's cooldown deferral must not delay the quick providers.
+func TestEnrichPendingIgnoresCooldownDeferral(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
+	db.Movie.Create().SetCode("TEST-001").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+	db.ActorProfile.UpdateOneID(pid).SetEnrichRetryAt(time.Now().Add(time.Minute)).ExecX(ctx)
+
+	cooling := &countingProvider{name: "av-league", err: errProviderCoolingDown}
+	other := &countingProvider{name: "minnano-av", notFound: true}
+	svc := New(db, nil, "", nil, cooling, other)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if other.calls != 1 {
+		t.Fatalf("minnano calls = %d, want 1 despite the deferral", other.calls)
+	}
+	if cooling.calls != 0 {
+		t.Fatalf("round called the paced provider %d times", cooling.calls)
+	}
+}
+
+// Results collected before a breaker trip must be stored instead of silently
+// dropped while their providers are recorded as consulted.
+func TestEnrichProfileAppliesResultsBeforePausingOnCooldown(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
+	db.Movie.Create().SetCode("TEST-001").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+
+	minnano := &fixedProvider{name: "minnano-av", profile: &Profile{Birthday: "2000-01-01"}}
+	paced := &countingProvider{name: "av-league", err: errProviderCooldownStarted}
+	svc := New(db, nil, "", nil, minnano, paced)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.enrichProfile(ctx, pid, "瀬戸環奈", allProviders); !errors.Is(err, errProviderCooldownStarted) {
+		t.Fatalf("err = %v, want the breaker trip", err)
+	}
+	if got := db.ActorProfile.GetX(ctx, pid); got.Birthday == nil || *got.Birthday != "2000-01-01" {
+		t.Fatalf("birthday = %v, want the result found before the trip", got.Birthday)
+	}
+}
+
 func TestEnrichPendingMarksNotFound(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
@@ -594,7 +673,7 @@ func TestPendingProfileIDsFollowsFirstAndCapsBatch(t *testing.T) {
 	db.ActorProfile.UpdateOneID(enriched).SetEnrichedAt(time.Now()).ExecX(ctx)
 	db.Subscription.Create().SetKind(subscription.KindActor).SetTargetID(strconv.Itoa(followed)).SaveX(ctx)
 
-	ids, err := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}).pendingProfileIDs(ctx, []int{followed}, allProviders)
+	ids, err := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}).pendingProfileIDs(ctx, []int{followed}, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -622,11 +701,11 @@ func TestPendingProfileIDsRotatesQueue(t *testing.T) {
 	}
 
 	svc := New(db, nil, "", nil, &countingProvider{name: "minnano-av"})
-	first, err := svc.pendingProfileIDs(ctx, nil, allProviders)
+	first, err := svc.pendingProfileIDs(ctx, nil, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := svc.pendingProfileIDs(ctx, nil, allProviders)
+	second, err := svc.pendingProfileIDs(ctx, nil, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -656,7 +735,7 @@ func TestPendingProfileIDsRequiresMovieActors(t *testing.T) {
 	withMovie := db.ActorProfile.Create().SetMatchKey("with-movie").SetName("With Movie").SaveX(ctx)
 	db.Actor.Create().SetProvider("p").SetSourceID("n2").SetName("With Movie").SetProfileID(withMovie.ID).AddMovieIDs(m.ID).SaveX(ctx)
 
-	ids, err := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}).pendingProfileIDs(ctx, nil, allProviders)
+	ids, err := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}).pendingProfileIDs(ctx, nil, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}

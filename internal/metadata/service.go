@@ -139,6 +139,17 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 	settings := s.Settings()
 	var failures []error
 	var failedSources []string
+	var supplementalFailures []error
+	var supplementalSources []string
+	// Without an authoritative source nothing can confirm a title, so a
+	// supplemental outage still leaves the scrape retryable.
+	authoritative := false
+	for _, setting := range settings {
+		if setting.Enabled && !skip[setting.ID] && authoritativeSource(setting.ID) {
+			authoritative = true
+			break
+		}
+	}
 	for _, layer := range codeid.Layers(ref.Code) {
 		// Query every enabled source for this layer concurrently, then merge the
 		// collected results in source order. Waiting for all sources keeps latency
@@ -187,6 +198,10 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 					// hide a title another source carries, block a weaker code layer,
 					// or surface as a network failure the main sources did not have.
 					slog.WarnContext(ctx, "supplemental metadata source failed", "source", item.id, "error", item.err)
+					supplementalFailures = append(supplementalFailures, fmt.Errorf("%s: %w", item.id, item.err))
+					if !slices.Contains(supplementalSources, item.id) {
+						supplementalSources = append(supplementalSources, item.id)
+					}
 					continue
 				}
 				failures = append(failures, fmt.Errorf("%s: %w", item.id, item.err))
@@ -232,6 +247,10 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 	if len(failures) > 0 {
 		message := "刮削来源查询失败: " + strings.Join(failedSources, "、") + "，请检查网络和代理设置"
 		return domain.MovieMetadata{}, domain.E(domain.KindUpstream, message, errors.Join(failures...))
+	}
+	if len(supplementalFailures) > 0 && !authoritative {
+		message := "刮削来源查询失败: " + strings.Join(supplementalSources, "、") + "，请检查网络和代理设置"
+		return domain.MovieMetadata{}, domain.E(domain.KindUpstream, message, errors.Join(supplementalFailures...))
 	}
 	return domain.MovieMetadata{}, domain.E(domain.KindNotFound, "已启用的来源未找到可确认的影片资料", ErrNotFound)
 }

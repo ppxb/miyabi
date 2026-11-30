@@ -1171,7 +1171,6 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string, ow
 			consulted[name] = true
 		}
 	}
-	enabled := 0
 	cooling := false
 	var found []providerProfile
 	var lookupErr error
@@ -1180,7 +1179,6 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string, ow
 		if !owned(name) || !s.sourceEnabled(ctx, name) {
 			continue
 		}
-		enabled++
 		if consulted[name] {
 			continue
 		}
@@ -1192,8 +1190,11 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string, ow
 			continue
 		}
 		if errors.Is(err, errProviderCooldownStarted) {
-			// The breaker just opened: keep this round's progress, then let the
-			// caller pause the batch.
+			// The breaker just opened: store what this round already found, keep
+			// the progress, then let the caller pause the batch.
+			if applyErr := s.applyFoundProfiles(ctx, pid, found); applyErr != nil {
+				return applyErr
+			}
 			if storeErr := s.storeEnrichment(ctx, pid, consulted, true); storeErr != nil {
 				return storeErr
 			}
@@ -1212,24 +1213,8 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string, ow
 		consulted[name] = true
 		found = append(found, providerProfile{name: name, profile: profile})
 	}
-	if len(found) > 0 {
-		added, renameBlocked, err := s.applyProfiles(ctx, pid, found)
-		if err != nil {
-			return err
-		}
-		// A new provider alias can name another existing profile; fold it in
-		// now, keeping this profile's id so the open detail view survives. A
-		// blocked rename needs the merge even when the alias already existed.
-		if added > 0 || renameBlocked {
-			if err := s.mergeAliasCollisions(ctx, pid); err != nil {
-				return err
-			}
-		}
-	}
-	// With every provider switched off nothing was tried; a provider enabled
-	// later still gets its first attempt.
-	if enabled == 0 {
-		return nil
+	if err := s.applyFoundProfiles(ctx, pid, found); err != nil {
+		return err
 	}
 	if err := s.storeEnrichment(ctx, pid, consulted, cooling); err != nil {
 		if ent.IsNotFound(err) {
@@ -1241,6 +1226,24 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string, ow
 	return lookupErr
 }
 
+// applyFoundProfiles merges and stores the provider results collected so far.
+func (s *Service) applyFoundProfiles(ctx context.Context, pid int, found []providerProfile) error {
+	if len(found) == 0 {
+		return nil
+	}
+	added, renameBlocked, err := s.applyProfiles(ctx, pid, found)
+	if err != nil {
+		return err
+	}
+	// A new provider alias can name another existing profile; fold it in
+	// now, keeping this profile's id so the open detail view survives. A
+	// blocked rename needs the merge even when the alias already existed.
+	if added > 0 || renameBlocked {
+		return s.mergeAliasCollisions(ctx, pid)
+	}
+	return nil
+}
+
 // storeEnrichment records the providers consulted so far. The profile counts as
 // done once every enabled provider has been consulted; while a provider cools
 // down, the whole profile waits so the other providers are not asked again on
@@ -1248,12 +1251,22 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string, ow
 func (s *Service) storeEnrichment(ctx context.Context, pid int, consulted map[string]bool, cooling bool) error {
 	update := s.db.ActorProfile.UpdateOneID(pid).
 		SetEnrichedProviders(strings.Join(slices.Sorted(maps.Keys(consulted)), ","))
+	enabled := false
 	remaining := false
 	for _, provider := range s.providers {
-		if s.sourceEnabled(ctx, provider.Name()) && !consulted[provider.Name()] {
+		if !s.sourceEnabled(ctx, provider.Name()) {
+			continue
+		}
+		enabled = true
+		if !consulted[provider.Name()] {
 			remaining = true
 			break
 		}
+	}
+	// With every provider switched off nothing was tried; a provider enabled
+	// later still gets its first attempt.
+	if !enabled {
+		return nil
 	}
 	switch {
 	case !remaining:
@@ -1296,17 +1309,20 @@ func pacedProvider(name string) bool { return name == "av-league" }
 // followed actors first, using the providers that answer within seconds. The
 // paced providers run in their own queue; see EnrichSlowProviders.
 func (s *Service) EnrichPending(ctx context.Context) error {
-	return s.enrichBatch(ctx, enrichRunBudget, enrichTimeout, func(name string) bool { return !pacedProvider(name) })
+	return s.enrichBatch(ctx, enrichRunBudget, enrichTimeout, func(name string) bool { return !pacedProvider(name) }, false)
 }
 
 // EnrichSlowProviders runs the self-paced providers as a continuous queue, so a
 // lookup takes as long as the provider needs instead of being cancelled by a
 // round budget.
 func (s *Service) EnrichSlowProviders(ctx context.Context) error {
-	return s.enrichBatch(ctx, slowEnrichRunBudget, slowEnrichTimeout, pacedProvider)
+	return s.enrichBatch(ctx, slowEnrichRunBudget, slowEnrichTimeout, pacedProvider, true)
 }
 
-func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration, owned func(string) bool) error {
+// respectRetry makes a queue honour the cooldown deferral. The quick round does
+// not: a deferral set by the paced queue must not delay the providers it does
+// not own.
+func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration, owned func(string) bool, respectRetry bool) error {
 	if !s.enrichmentAvailable(ctx) {
 		return nil
 	}
@@ -1316,7 +1332,7 @@ func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration
 	if err != nil {
 		return err
 	}
-	ids, err := s.pendingProfileIDs(ctx, followed, owned)
+	ids, err := s.pendingProfileIDs(ctx, followed, owned, respectRetry)
 	if err != nil {
 		return err
 	}
@@ -1341,18 +1357,21 @@ func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration
 // pendingProfileIDs lists up to enrichBatchSize profiles that still miss a
 // provider this worker owns, followed actors first. The queue rotates between
 // rounds so a permanently failing profile cannot starve the rest of the backlog.
-func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned func(string) bool) ([]int, error) {
+func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned func(string) bool, respectRetry bool) ([]int, error) {
 	active := s.activeProviders(ctx, owned)
 	if len(active) == 0 {
 		return nil, nil
 	}
-	now := time.Now()
-	profiles, err := s.db.ActorProfile.Query().
-		Where(
-			actorprofile.EnrichedAtIsNil(),
-			actorprofile.Or(actorprofile.EnrichRetryAtIsNil(), actorprofile.EnrichRetryAtLTE(now)),
-			actorprofile.HasSourcesWith(actor.HasMovies()),
-		).
+	enabled := s.activeProviders(ctx, func(string) bool { return true })
+	query := s.db.ActorProfile.Query().Where(
+		actorprofile.EnrichedAtIsNil(),
+		actorprofile.HasSourcesWith(actor.HasMovies()),
+	)
+	if respectRetry {
+		now := time.Now()
+		query = query.Where(actorprofile.Or(actorprofile.EnrichRetryAtIsNil(), actorprofile.EnrichRetryAtLTE(now)))
+	}
+	profiles, err := query.
 		Select(actorprofile.FieldID, actorprofile.FieldEnrichedProviders).
 		Order(ent.Asc(actorprofile.FieldID)).
 		All(ctx)
@@ -1361,7 +1380,10 @@ func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned f
 	}
 	rows := make([]int, 0, len(profiles))
 	for _, profile := range profiles {
-		if !consultedAll(profile.EnrichedProviders, active) {
+		// Include profiles that still miss a provider this worker owns, and the
+		// ones whose remaining providers were switched off: the latter only need
+		// the completion mark.
+		if !consultedAll(profile.EnrichedProviders, active) || consultedAll(profile.EnrichedProviders, enabled) {
 			rows = append(rows, profile.ID)
 		}
 	}

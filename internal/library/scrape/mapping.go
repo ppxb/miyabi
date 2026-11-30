@@ -136,6 +136,7 @@ func SaveMovieMetadata(ctx context.Context, tx *ent.Tx, id int, doc nfo.Movie) e
 			SetGender(gender).SetAvatar(person.Thumb).
 			OnConflictColumns(actor.FieldProvider, actor.FieldSourceID).
 			Update(func(u *ent.ActorUpsert) {
+				u.UpdateUpdatedAt()
 				u.UpdateName()
 				if gender != actor.GenderUnknown {
 					u.UpdateGender()
