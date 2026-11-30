@@ -227,14 +227,22 @@ func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, erro
 	profiles, err := s.db.ActorProfile.Query().Where(where...).
 		Order(ent.Asc(actorprofile.FieldName), ent.Asc(actorprofile.FieldID)).
 		Offset((page - 1) * limit).Limit(limit).
-		WithSources(withSourceMovies).
+		WithSources(withOrderedSources).
 		All(ctx)
+	if err != nil {
+		return Page{}, err
+	}
+	pids := make([]int, len(profiles))
+	for i, p := range profiles {
+		pids[i] = p.ID
+	}
+	counts, err := s.movieCounts(ctx, pids)
 	if err != nil {
 		return Page{}, err
 	}
 	items := make([]Summary, 0, len(profiles))
 	for _, p := range profiles {
-		items = append(items, summaryOf(p))
+		items = append(items, summaryOf(p, counts[p.ID]))
 	}
 	return Page{Actors: items, Total: total, Page: page, HasMore: page*limit < total}, nil
 }
@@ -348,29 +356,54 @@ func (s *Service) followingActorIDs(ctx context.Context) ([]int, error) {
 	return result, nil
 }
 
-func withSourceMovies(q *ent.ActorQuery) {
-	q.Order(ent.Asc(actor.FieldProvider), ent.Asc(actor.FieldSourceID)).
-		WithMovies(func(q *ent.MovieQuery) { q.Select(movie.FieldID) })
+func withOrderedSources(q *ent.ActorQuery) {
+	q.Order(ent.Asc(actor.FieldProvider), ent.Asc(actor.FieldSourceID))
 }
 
-// summaryOf builds the catalog view of a profile loaded via withSourceMovies.
-func summaryOf(p *ent.ActorProfile) Summary {
+// summaryOf builds the catalog view of a profile loaded via withOrderedSources.
+func summaryOf(p *ent.ActorProfile, movieCount int) Summary {
 	key := strconv.Itoa(p.ID)
 	summary := Summary{
-		Key:     key,
-		Name:    p.Name,
-		Avatar:  "/api/actors/" + key + "/avatar",
-		Sources: make([]Source, 0, len(p.Edges.Sources)),
+		Key:        key,
+		Name:       p.Name,
+		Avatar:     "/api/actors/" + key + "/avatar",
+		MovieCount: movieCount,
+		Sources:    make([]Source, 0, len(p.Edges.Sources)),
 	}
-	movies := make(map[int]bool)
 	for _, r := range p.Edges.Sources {
 		summary.Sources = append(summary.Sources, Source{Provider: r.Provider, SourceID: r.SourceID, Name: r.Name, Avatar: deref(r.Avatar)})
-		for _, m := range r.Edges.Movies {
-			movies[m.ID] = true
-		}
 	}
-	summary.MovieCount = len(movies)
 	return summary
+}
+
+// movieCounts returns how many distinct movies each profile's provider actors
+// appear in, in one grouped query instead of preloading every movie id.
+func (s *Service) movieCounts(ctx context.Context, pids []int) (map[int]int, error) {
+	counts := make(map[int]int, len(pids))
+	if len(pids) == 0 {
+		return counts, nil
+	}
+	args := make([]any, len(pids))
+	for i, pid := range pids {
+		args[i] = pid
+	}
+	query := "SELECT actors.actor_profile, COUNT(DISTINCT movie_actors.movie_id)" +
+		" FROM actors JOIN movie_actors ON movie_actors.actor_id = actors.id" +
+		" WHERE actors.actor_profile IN (" + strings.TrimSuffix(strings.Repeat("?,", len(pids)), ",") + ")" +
+		" GROUP BY actors.actor_profile"
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pid, count int
+		if err := rows.Scan(&pid, &count); err != nil {
+			return nil, err
+		}
+		counts[pid] = count
+	}
+	return counts, rows.Err()
 }
 
 // sourceNames lists the distinct provider spellings of a loaded profile.
@@ -388,7 +421,7 @@ func sourceNames(p *ent.ActorProfile) []string {
 func (s *Service) loadProfile(ctx context.Context, id int) (*ent.ActorProfile, error) {
 	p, err := s.db.ActorProfile.Query().
 		Where(actorprofile.ID(id), actorprofile.HasSources()).
-		WithSources(withSourceMovies).
+		WithSources(withOrderedSources).
 		WithAliases().
 		Only(ctx)
 	if ent.IsNotFound(err) {
@@ -461,8 +494,12 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		aliases[alias.Alias] = true
 	}
 	delete(aliases, p.Name)
+	counts, err := s.movieCounts(ctx, []int{p.ID})
+	if err != nil {
+		return Detail{}, err
+	}
 	return Detail{
-		Summary:      summaryOf(p),
+		Summary:      summaryOf(p, counts[p.ID]),
 		Names:        names,
 		Aliases:      slices.Sorted(maps.Keys(aliases)),
 		ImageCount:   len(s.gallerySources(ctx, p.ID)),

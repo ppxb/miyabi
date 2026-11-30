@@ -167,10 +167,12 @@
   - 已处理（2026-11-30）：`survivor != 0` 时改走 `reconcileIdentityGroup`，从 survivor 的规范化拼写（`match_key`、别名 `normalized`）和共享 DMM id 出发做 BFS，只加载该连通分量的档案，再沿用原合并/归一化逻辑；全量模式（启动 reconcile、重建）保持不变，条目构建抽成 `newProfileIdentity` 共用。拼写去重与空集合防护沿用旧行为，id 发现会重算 `sharedActorID` 校验命名空间并排除男优。新增 1 个"拼写边→共享 id 边"定向合并测试。
   - 已知取舍：只能发现落库在 `match_key`/别名里的拼写；复合名/复合别名拆分出的派生拼写若从未落库，定向模式可能漏组，由启动时的全量 reconcile 修复（该路径本就会拆写别名）。
 
-- [ ] **BE-S-13｜中｜预加载过度** 演员目录为了计数而预加载全部影片 ID
+- [x] **BE-S-13｜中｜预加载过度** 演员目录为了计数而预加载全部影片 ID
   - 位置：`internal/actors/service.go:223-227`、`:347-350`、`:361-368`
   - 问题：每页 20 个档案都用 `WithSources(WithMovies(Select id))` 拉回所有影片 ID，只为在 Go 里 `len(map)`。
   - 建议：分页后用一条 `COUNT(DISTINCT movie_id) GROUP BY profile_id` 聚合 SQL（ent 的 `Modify`）；Sources 预加载不再带 Movies。
+  - 已处理（2026-11-30）：`withSourceMovies` 改为 `withOrderedSources`（保留 provider/source_id 排序，不再预加载影片）；新增 `movieCounts`，用一条 `SELECT actors.actor_profile, COUNT(DISTINCT movie_actors.movie_id) ... GROUP BY actors.actor_profile` 按页内 profile id 批量计数，Catalog 分页后调用、Detail 单独调用一次，`summaryOf` 改为接收计数。本仓库 ent 只启用了 `sql/upsert`，标准 `Modify` 不可用，故启用官方 `sql/execquery` feature 并重新生成，生成代码仅新增 `QueryContext/ExecContext`（client.go、tx.go 共 +52 行），service 通过 `s.db.QueryContext` 执行聚合。
+  - 已知取舍：计数与档案读取分属两次快照，若之间发生身份合并，被合并方可能短暂显示 0 部（仅显示值）；Detail 新增的计数查询失败会让详情返回错误。review 无 important 问题。
 
 - [ ] **BE-S-14｜中｜浪费的工作** 封面候选逐个串行完整下载并全量解码
   - 位置：`internal/library/scrape/artwork.go:103-146`（`:125` 为 `imaging.Decode`）、`providers/fanza.go:308-312`
