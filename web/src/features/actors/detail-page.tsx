@@ -118,12 +118,13 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <Avatar className="size-32">
+          <AvatarFallback>{actor.name.slice(0, 1)}</AvatarFallback>
           <AvatarImage
+            keepMounted
             src={actor.avatar ? imageURL(actor.avatar) : undefined}
             alt={actor.name}
-            loading="eager"
+            className="absolute inset-0 data-error:invisible data-loading:invisible"
           />
-          <AvatarFallback>{actor.name.slice(0, 1)}</AvatarFallback>
         </Avatar>
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
