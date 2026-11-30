@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/net/html"
 )
@@ -109,5 +110,54 @@ func TestAvLeagueNamelessPageIsNotAMiss(t *testing.T) {
 	}
 	if _, err := a.Lookup(t.Context(), "存在しない"); !errors.Is(err, ErrProviderNotFound) {
 		t.Fatalf("search miss: err = %v, want ErrProviderNotFound", err)
+	}
+}
+
+func TestAvLeagueSpacesRequests(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	a := &AVLeague{http: srv.Client(), base: srv.URL + "/", minInterval: 100 * time.Millisecond}
+
+	start := time.Now()
+	for range 2 {
+		if _, err := a.get(t.Context(), srv.URL); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if elapsed := time.Since(start); elapsed < 100*time.Millisecond {
+		t.Fatalf("two requests took %v, want at least the throttle interval", elapsed)
+	}
+	if got := atomic.LoadInt32(&hits); got != 2 {
+		t.Fatalf("hits = %d, want 2", got)
+	}
+}
+
+func TestAvLeagueHonorsRetryAfter(t *testing.T) {
+	var hits int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if atomic.AddInt32(&hits, 1) == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	a := &AVLeague{http: srv.Client(), base: srv.URL + "/"}
+
+	start := time.Now()
+	body, err := a.get(t.Context(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != "ok" {
+		t.Fatalf("body = %q, want ok", body)
+	}
+	if elapsed := time.Since(start); elapsed < time.Second {
+		t.Fatalf("retry after 429 took %v, want at least 1s", elapsed)
 	}
 }

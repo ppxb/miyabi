@@ -10,10 +10,18 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
+)
+
+const (
+	// avLeagueMinInterval spaces requests; the site rate-limits aggressively.
+	avLeagueMinInterval = 10 * time.Second
+	// avLeagueMaxRetryAfter caps how long a 429 response can stall a lookup.
+	avLeagueMaxRetryAfter = 30 * time.Second
 )
 
 // AVLeague adapts av-league.com actress profiles (birthday, height, measurements,
@@ -21,10 +29,19 @@ import (
 type AVLeague struct {
 	http *http.Client
 	base string
+
+	// minInterval spaces requests; zero disables throttling (used by tests).
+	minInterval time.Duration
+	mu          sync.Mutex
+	next        time.Time
 }
 
 func NewAVLeague(proxy *netx.ProxyManager) *AVLeague {
-	return &AVLeague{http: netx.NewSafeDownloadClient(proxy, 25*time.Second), base: "https://www.av-league.com/"}
+	return &AVLeague{
+		http:        netx.NewSafeDownloadClient(proxy, 25*time.Second),
+		base:        "https://www.av-league.com/",
+		minInterval: avLeagueMinInterval,
+	}
 }
 
 func (*AVLeague) Name() string { return "av-league" }
@@ -43,6 +60,9 @@ func (a *AVLeague) Lookup(ctx context.Context, name string) (*Profile, error) {
 func (a *AVLeague) get(ctx context.Context, target string) ([]byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= 3; attempt++ {
+		if err := a.wait(ctx); err != nil {
+			return nil, err
+		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if err != nil {
 			return nil, err
@@ -59,18 +79,61 @@ func (a *AVLeague) get(ctx context.Context, target string) ([]byte, error) {
 			return data, readErr
 		}
 		lastErr = fmt.Errorf("av-league status %d", resp.StatusCode)
+		retryAfter := time.Duration(0)
+		if resp.StatusCode == http.StatusTooManyRequests {
+			retryAfter = avLeagueRetryAfter(resp.Header.Get("Retry-After"))
+		}
 		resp.Body.Close()
 		// Back off on rate limiting / transient server errors.
 		if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
 			return nil, lastErr
 		}
+		if attempt == 3 {
+			break
+		}
+		delay := time.Duration(attempt) * 2 * time.Second
+		if retryAfter > 0 {
+			delay = retryAfter
+		}
 		select {
 		case <-ctx.Done():
 			return nil, ctx.Err()
-		case <-time.After(time.Duration(attempt) * 2 * time.Second):
+		case <-time.After(delay):
 		}
 	}
 	return nil, lastErr
+}
+
+// wait spaces requests by minInterval so the site's rate limiter is not hit.
+func (a *AVLeague) wait(ctx context.Context) error {
+	if a.minInterval <= 0 {
+		return nil
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if d := time.Until(a.next); d > 0 {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(d):
+		}
+	}
+	a.next = time.Now().Add(a.minInterval)
+	return nil
+}
+
+// avLeagueRetryAfter parses a Retry-After delay in seconds, capped so a long
+// server-requested pause cannot block the worker indefinitely.
+func avLeagueRetryAfter(header string) time.Duration {
+	seconds, err := strconv.Atoi(strings.TrimSpace(header))
+	if err != nil || seconds <= 0 {
+		return 0
+	}
+	delay := time.Duration(seconds) * time.Second
+	if delay > avLeagueMaxRetryAfter {
+		return avLeagueMaxRetryAfter
+	}
+	return delay
 }
 
 func (a *AVLeague) searchID(ctx context.Context, name string) (string, error) {
