@@ -182,10 +182,13 @@
   - 已知取舍：LargeURL 存在但下载失败时不再退到 MediumURL；头尺寸不参与最终比较，仅决定哪些候选值得解码。
   - review 修正（2026-11-30）：首版直接用头尺寸比较，review 指出 EXIF 旋转会误判达标并错误提前停止；改为解码后重算尺寸/优先级。补充 3 个测试：主 pass 提前停止、javdb pass 提前停止、authored poster 例外、EXIF 方向（`fanza_test.go` 映射断言同步为 1 个封面候选）。
 
-- [ ] **BE-S-15｜中｜冗余查询** 演员详情连续两次执行重型 `loadProfile`
+- [x] **BE-S-15｜中｜冗余查询** 演员详情连续两次执行重型 `loadProfile`
   - 位置：`internal/actors/service.go:429-449`
   - 问题：两次调用之间只有一次纯内存的 `sourceNames(p)`，第二次加载没有意义。
   - 建议：只加载一次，NotFound 时直接走 `profileByNames`。
+  - 已处理（2026-11-30）：`Detail` 只执行一次 `loadProfile`（主查询 + sources + aliases）。为保留"请求期间被后台合并"的存活档案解析，第二次重型加载换为主键 `Exist` 探测（`SELECT id ... LIMIT 1`）；行不存在时仍用 `profileByNames(p.Name, names)` 解析 survivor 并重算 `names`。合并事务会删除被并档案，因此 `Exist=false` 与原第二次加载的 `ErrNotFound` 在所有可达状态上等价。
+  - 已知取舍：同一请求返回首次加载的快照，不再偶然带上两次加载之间写入的字段（enrichment 完成状态以下一次请求为准）；`Exist` 之后到响应之间仍有与原实现相同的 TOCTOU 窗口（可能返回刚被删的 id）。`Exist` 未带 `HasSources()` 谓词，与旧行为仅在"有行无 source"状态不同，该状态当前不可达。
+  - review 无 important 问题；同步修正了 `TestProfileByNamesFindsMergedProfile` 的过期注释。
 
 - [ ] **BE-S-16｜低中｜热路径 I/O** `sourceEnabled` 每次都读库并解码设置 JSON
   - 位置：`internal/actors/service.go:154-165`、`:900`、`:980`、`:993-996`、`:1156`

@@ -470,21 +470,20 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 	names := sourceNames(p)
 
 	// The enrichment worker can fold this profile into another one while the
-	// request reads it. Reload so the response uses the surviving profile.
-	fresh, err := s.loadProfile(ctx, id)
-	switch {
-	case err == nil:
-		p = fresh
-	case errors.Is(err, ErrNotFound):
+	// request reads it. A missing row means a merge deleted it, so resolve the
+	// surviving profile by the spellings already loaded.
+	exists, err := s.db.ActorProfile.Query().Where(actorprofile.ID(id)).Exist(ctx)
+	if err != nil {
+		return Detail{}, err
+	}
+	if !exists {
 		survivor, resolveErr := s.profileByNames(ctx, p.Name, names)
 		if resolveErr != nil {
 			return Detail{}, resolveErr
 		}
 		p = survivor
-	default:
-		return Detail{}, err
+		names = sourceNames(p)
 	}
-	names = sourceNames(p)
 
 	aliases := make(map[string]bool)
 	for _, name := range names {

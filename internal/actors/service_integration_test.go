@@ -1838,7 +1838,7 @@ func TestReconcileIdentitiesBridgesSharedActorID(t *testing.T) {
 }
 
 // profileByNames resolves the survivor when the requested profile was merged
-// away between the initial load and the reload.
+// away while the request was in flight.
 func TestProfileByNamesFindsMergedProfile(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
