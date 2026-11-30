@@ -103,11 +103,14 @@
   - 问题：这四家都对 `\d{6}[-_]\d{3}` 返回支持，而冲突检测只比较番号是否等价，可能出现标题取 A 厂、演员取 B 厂的混合结果。
   - 建议：同一层有两个以上官方厂牌源同时命中时判为 `KindConflict`，或者要求文件名带厂牌前缀。需要先用真实同号样本确认。
 
-- [ ] **BE-S-06｜中｜错误分类** 次要来源的网络故障会把"查不到"报成"上游失败"
+- [x] **BE-S-06｜中｜错误分类** 次要来源的网络故障会把"查不到"报成"上游失败"
   - 位置：`internal/metadata/service.go:189-193`、`:230-252`、`:391-393`
   - 问题：只有 javdb、avwho 被视为补充源。jav321、avmoo 等任一来源网络失败都会把 `layerFailure` 置为 true，阻止降层，最后返回 `KindUpstream`（提示"检查网络和代理"）。标题为空等解析问题也被算作网络故障。
   - 依据：`if item.id != "avwho" { layerFailure = true }`
   - 建议：给 `Source` 增加 `Authoritative()`（或白名单），只有权威源失败才阻断降层；结果不完整时按 NotFound 处理。
+  - 已处理（2026-11-30）：新增 `authoritativeSource`，只认 FANZA、JavDB。只有它们的故障会置 `layerFailure`、阻断降层并最终报 `KindUpstream`；avwho、jav321、avmoo、javbus、javbooks、r18dev 和各厂牌站的故障只记一条 warn 日志，按未命中处理。`onlySupplemental` 与 `answered` 随之删除。
+  - 结果不完整或不匹配（标题为空、番号不等价）不再算网络故障：记 warn 后按 `NotFound` 返回，且不写缓存，修好解析后立即生效。
+  - 行为变化：JavDB 故障现在报"上游失败"（之前当补充源、返回未找到）；只有品牌站的影片在其站点故障时变成"未找到"、不提示重试。新增 3 个测试，调整 3 个测试。
 
 - [ ] **BE-S-07｜中｜身份合并正确性** 跨语言合并在没有 femaleCast 时不判断性别
   - 位置：`internal/actors/service.go:637-656`

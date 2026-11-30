@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -138,7 +139,6 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 	settings := s.Settings()
 	var failures []error
 	var failedSources []string
-	answered := false
 	for _, layer := range codeid.Layers(ref.Code) {
 		// Query every enabled source for this layer concurrently, then merge the
 		// collected results in source order. Waiting for all sources keeps latency
@@ -180,18 +180,20 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 			}
 			if item.err != nil {
 				if errors.Is(item.err, ErrNotFound) {
-					answered = true
-				} else {
-					failures = append(failures, fmt.Errorf("%s: %w", item.id, item.err))
-					if !slices.Contains(failedSources, item.id) {
-						failedSources = append(failedSources, item.id)
-					}
-					// avwho is a best-effort supplement: its outage must not stop
-					// later, weaker code layers from being tried.
-					if item.id != "avwho" {
-						layerFailure = true
-					}
+					continue
 				}
+				if !authoritativeSource(item.id) {
+					// Supplemental sources are best effort: their outage must not
+					// hide a title another source carries, block a weaker code layer,
+					// or surface as a network failure the main sources did not have.
+					slog.WarnContext(ctx, "supplemental metadata source failed", "source", item.id, "error", item.err)
+					continue
+				}
+				failures = append(failures, fmt.Errorf("%s: %w", item.id, item.err))
+				if !slices.Contains(failedSources, item.id) {
+					failedSources = append(failedSources, item.id)
+				}
+				layerFailure = true
 				continue
 			}
 			if code := item.result.Detail.Code; code != "" {
@@ -228,27 +230,17 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 		}
 	}
 	if len(failures) > 0 {
-		// A javdb or avwho outage must not fail movies that the other enabled
-		// sources simply do not carry; they are "not found", not a network outage.
-		if answered && onlySupplemental(failedSources) {
-			return domain.MovieMetadata{}, domain.E(domain.KindNotFound, "已启用的来源未找到可确认的影片资料", ErrNotFound)
-		}
 		message := "刮削来源查询失败: " + strings.Join(failedSources, "、") + "，请检查网络和代理设置"
 		return domain.MovieMetadata{}, domain.E(domain.KindUpstream, message, errors.Join(failures...))
 	}
 	return domain.MovieMetadata{}, domain.E(domain.KindNotFound, "已启用的来源未找到可确认的影片资料", ErrNotFound)
 }
 
-func onlySupplemental(sources []string) bool {
-	if len(sources) == 0 {
-		return false
-	}
-	for _, source := range sources {
-		if source != "javdb" && source != "avwho" {
-			return false
-		}
-	}
-	return true
+// authoritativeSource reports whether losing this source can hide a title: the
+// remaining code layers stop and the scrape is reported as an upstream failure.
+// Every other source is a best-effort supplement (avwho, brand sites, aggregators).
+func authoritativeSource(id string) bool {
+	return id == "fanza" || id == "javdb"
 }
 
 // confirmedActors keeps only actors named in the confirmed avwho cast. Matching
@@ -390,7 +382,12 @@ func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef)
 		var cached *domain.MovieMetadata
 		if err == nil {
 			if !codeid.IsFormatEquivalent(result.Detail.Code, code) || result.Detail.Title == "" || len(result.Detail.Sources) == 0 {
-				return nil, fmt.Errorf("来源返回了不完整或不匹配的影片身份: %s / %s", code, result.Detail.Code)
+				// A parse or identity mismatch is not a network outage: log it and
+				// report a miss so the next source or code layer can be tried. It is
+				// not cached either way, so a fixed parser takes effect immediately.
+				slog.WarnContext(queryCtx, "metadata source returned an incomplete identity",
+					"source", source.ID(), "code", code, "returned", result.Detail.Code)
+				return nil, ErrNotFound
 			}
 			cached = &result
 		} else {

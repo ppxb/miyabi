@@ -76,7 +76,7 @@ func TestRefreshAcceptsCompleteOfficialDataWhenJavDBFails(t *testing.T) {
 
 func TestSourceFailuresExposeOnlySourceNamesAndKeepDiagnosticCauses(t *testing.T) {
 	cause := &domain.RetryError{Cause: errors.New("Get https://source.example/private/path: proxyconnect tcp: connection refused")}
-	for _, names := range [][]string{{"pacopacomama"}, {"pacopacomama", "heyzo"}} {
+	for _, names := range [][]string{{"fanza"}, {"fanza", "javdb"}} {
 		t.Run(strings.Join(names, "+"), func(t *testing.T) {
 			var sources []Source
 			for _, name := range names {
@@ -84,9 +84,6 @@ func TestSourceFailuresExposeOnlySourceNamesAndKeepDiagnosticCauses(t *testing.T
 					return domain.MovieMetadata{}, cause
 				}})
 			}
-			sources = append(sources, &sourceStub{id: "javdb", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
-				return domain.MovieMetadata{}, ErrNotFound
-			}})
 			s := newTestService(t, sources...)
 			_, err := s.Resolve(t.Context(), domain.MovieRef{Code: "042126_100", Refresh: true})
 			want := "刮削来源查询失败: " + strings.Join(names, "、") + "，请检查网络和代理设置"
@@ -374,19 +371,48 @@ func TestAvwhoErrorDoesNotStopLaterCodeLayers(t *testing.T) {
 	}
 }
 
-// With every non-supplemental source simply missing, a javdb/avwho outage is
-// still a not-found, not a scrape failure.
+// With the authoritative sources simply missing, a supplemental source's outage
+// is still a not-found, not a scrape failure.
 func TestSupplementalSourceFailuresKeepNotFoundClassification(t *testing.T) {
 	official := &sourceStub{id: "fanza", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
 		return domain.MovieMetadata{}, ErrNotFound
 	}}
-	catalogue := &sourceStub{id: "javdb", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
-		return domain.MovieMetadata{}, errors.New("javdb down")
-	}}
 	avwho := &sourceStub{id: "avwho", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
 		return domain.MovieMetadata{}, errors.New("avwho blocked")
 	}}
-	s := newTestService(t, official, catalogue, avwho)
+	brand := &sourceStub{id: "muramura", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, errors.New("muramura down")
+	}}
+	s := newTestService(t, official, avwho, brand)
+	if _, err := s.Resolve(t.Context(), domain.MovieRef{Code: "ABP-123"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+// An authoritative outage can hide a title, so it is reported as a scrape
+// failure that asks about the network instead of a plain miss.
+func TestAuthoritativeSourceFailureSurfacesAsUpstream(t *testing.T) {
+	cause := errors.New("javdb down")
+	official := &sourceStub{id: "fanza", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, ErrNotFound
+	}}
+	catalogue := &sourceStub{id: "javdb", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, cause
+	}}
+	s := newTestService(t, official, catalogue)
+	_, err := s.Resolve(t.Context(), domain.MovieRef{Code: "ABP-123"})
+	if domain.KindOf(err) != domain.KindUpstream || !errors.Is(err, cause) {
+		t.Fatalf("err = %v, want an upstream failure", err)
+	}
+}
+
+// A source that answers with an unusable identity is a miss, not a network
+// outage: later code layers and sources can still resolve the movie.
+func TestIncompleteSourceResultCountsAsNotFound(t *testing.T) {
+	official := &sourceStub{id: "fanza", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		return fixture("fanza", code, ""), nil
+	}}
+	s := newTestService(t, official)
 	if _, err := s.Resolve(t.Context(), domain.MovieRef{Code: "ABP-123"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -521,7 +547,7 @@ func TestConcurrentQueriesShareOneFetchAndCallerCancellation(t *testing.T) {
 }
 
 func TestSourceFailureIsRetriedAndCannotDowngradeIdentity(t *testing.T) {
-	source := &sourceStub{id: "fixture"}
+	source := &sourceStub{id: "fanza"}
 	source.fetch = func(_ context.Context, code string) (domain.MovieMetadata, error) {
 		if source.calls.Load() == 1 {
 			return domain.MovieMetadata{}, errors.New("network unavailable")

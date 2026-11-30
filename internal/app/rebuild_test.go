@@ -21,7 +21,7 @@ import (
 func TestFailedRebuildMarksMovieFailedUntilSuccessfulRetry(t *testing.T) {
 	f := newPipelineFixture(t)
 	ctx := t.Context()
-	source := &workflowSource{id: "pacopacomama", complete: true, body: f.catalogue.cover}
+	source := &workflowSource{id: "fanza", complete: true, body: f.catalogue.cover}
 	meta, err := metadata.New(ctx, f.store.Client, source)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestFailedRebuildMarksMovieFailedUntilSuccessfulRetry(t *testing.T) {
 		t.Fatalf("failed rebuild did not retain data and expose failure: %+v", failed)
 	}
 	infos, err := f.library.ListTasks(ctx)
-	want := "刮削来源查询失败: pacopacomama，请检查网络和代理设置"
+	want := "刮削来源查询失败: fanza，请检查网络和代理设置"
 	if err != nil || infos[0].Error == nil || *infos[0].Error != want || !infos[0].CanRetry {
 		t.Fatalf("wrong public failure: %+v %v", infos, err)
 	}
