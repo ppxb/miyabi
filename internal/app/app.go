@@ -146,6 +146,7 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 	fanza := providers.NewFANZA(proxy)
 	metadataSvc, err := metadata.New(ctx, store.Client,
 		fanza,
+		providers.NewAvwho(proxy),
 		providers.NewFC2(proxy),
 		providers.NewFC2DB(proxy),
 		providers.NewHEYZO(proxy),

@@ -71,6 +71,8 @@ func New(ctx context.Context, db *ent.Client, sources ...Source) (*Service, erro
 func sourceOrder(id string) int {
 	switch id {
 	case "fanza":
+		return -3
+	case "avwho":
 		return -2
 	case "javdb":
 		return -1
@@ -170,6 +172,8 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 		wg.Wait()
 		var results []domain.MovieMetadata
 		var confirmedCode string
+		var femaleCast []string
+		layerFailure := false
 		for _, item := range outcomes {
 			if !item.used {
 				continue
@@ -182,6 +186,11 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 					if !slices.Contains(failedSources, item.id) {
 						failedSources = append(failedSources, item.id)
 					}
+					// avwho is a best-effort supplement: its outage must not stop
+					// later, weaker code layers from being tried.
+					if item.id != "avwho" {
+						layerFailure = true
+					}
 				}
 				continue
 			}
@@ -193,10 +202,20 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 				}
 			}
 			results = append(results, item.result)
+			if item.id == "avwho" {
+				// Keep the actress list even after actor names are deduplicated by merge.
+				femaleCast = slices.Clone(item.result.FemaleCast)
+			}
 		}
 		var merged domain.MovieMetadata
 		if len(results) > 0 {
 			merged = merge(results)
+			merged.FemaleCast = femaleCast
+			if len(femaleCast) > 0 {
+				// avwho confirmed this cast: its actress list is authoritative, so
+				// drop other sources' wrong or duplicate actors from this movie.
+				merged.Detail.Actors = confirmedActors(merged.Detail.Actors, femaleCast)
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return domain.MovieMetadata{}, err
@@ -204,14 +223,14 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 		if merged.Detail.Code != "" {
 			return attachSourceIdentity(merged), nil
 		}
-		if len(failures) > 0 {
+		if layerFailure {
 			break
 		}
 	}
 	if len(failures) > 0 {
-		// A javdb outage must not fail movies that the other enabled sources
-		// simply do not carry; they are "not found", not a network outage.
-		if answered && onlyJavDB(failedSources) {
+		// A javdb or avwho outage must not fail movies that the other enabled
+		// sources simply do not carry; they are "not found", not a network outage.
+		if answered && onlySupplemental(failedSources) {
 			return domain.MovieMetadata{}, domain.E(domain.KindNotFound, "已启用的来源未找到可确认的影片资料", ErrNotFound)
 		}
 		message := "刮削来源查询失败: " + strings.Join(failedSources, "、") + "，请检查网络和代理设置"
@@ -220,8 +239,35 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 	return domain.MovieMetadata{}, domain.E(domain.KindNotFound, "已启用的来源未找到可确认的影片资料", ErrNotFound)
 }
 
-func onlyJavDB(sources []string) bool {
-	return len(sources) == 1 && sources[0] == "javdb"
+func onlySupplemental(sources []string) bool {
+	if len(sources) == 0 {
+		return false
+	}
+	for _, source := range sources {
+		if source != "javdb" && source != "avwho" {
+			return false
+		}
+	}
+	return true
+}
+
+// confirmedActors keeps only actors named in the confirmed avwho cast. Matching
+// uses the same lower/trim key as merge, so the kept entry can still carry the
+// ID or avatar supplied by another source for the same actress.
+func confirmedActors(actors []domain.Actor, femaleCast []string) []domain.Actor {
+	wanted := make(map[string]bool, len(femaleCast))
+	for _, name := range femaleCast {
+		if key := strings.ToLower(strings.TrimSpace(name)); key != "" {
+			wanted[key] = true
+		}
+	}
+	kept := make([]domain.Actor, 0, len(actors))
+	for _, actor := range actors {
+		if wanted[strings.ToLower(strings.TrimSpace(actor.Name))] {
+			kept = append(kept, actor)
+		}
+	}
+	return kept
 }
 
 func (s *Service) resolveLayer(ctx context.Context, source Source, ref domain.MovieRef, codes []string) (domain.MovieMetadata, error) {
@@ -305,6 +351,8 @@ func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef)
 		case "javdb":
 			timeout = 8 * time.Second
 		case "avmoo":
+			timeout = 12 * time.Second
+		case "avwho":
 			timeout = 12 * time.Second
 		}
 		queryCtx, cancel := context.WithTimeout(s.ctx, timeout)

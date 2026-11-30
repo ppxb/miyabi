@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -272,6 +273,101 @@ func TestJavDBHonorsSavedSwitch(t *testing.T) {
 		if _, err := resolve(t.Context(), domain.MovieRef{Code: "ABP-123"}); err == nil {
 			t.Fatal("disabled javdb still resolved")
 		}
+	}
+}
+
+// Actor names are deduplicated across sources, so the confirmed actress list
+// must survive the merge on the movie metadata itself.
+func TestResolveKeepsConfirmedFemaleCastAfterActorMerge(t *testing.T) {
+	avwho := &sourceStub{id: "avwho", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		m := fixture("avwho", code, "Official-ish title")
+		m.Detail.Actors = []domain.Actor{{Provider: "avwho", ID: "松永さな", Name: "松永さな", Gender: "female"}}
+		m.FemaleCast = []string{"松永さな"}
+		return m, nil
+	}}
+	fanza := &sourceStub{id: "fanza", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		m := fixture("fanza", code, "FANZA title")
+		m.Detail.Actors = []domain.Actor{{Provider: "fanza", ID: "1", Name: "松永さな", Gender: "female"}}
+		return m, nil
+	}}
+	s := newTestService(t, avwho, fanza)
+	m, err := s.Resolve(t.Context(), domain.MovieRef{Code: "WANZ-889"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(m.FemaleCast, []string{"松永さな"}) {
+		t.Fatalf("female cast = %v", m.FemaleCast)
+	}
+	if len(m.Detail.Actors) != 1 || m.Detail.Actors[0].Provider != "fanza" {
+		t.Fatalf("actors = %+v, want the deduplicated FANZA actor", m.Detail.Actors)
+	}
+}
+
+// Once avwho confirms a cast, its actress list replaces the union from other
+// sources; same-name entries keep their best available ID/avatar.
+func TestResolveRestrictsCastToConfirmedFemaleCast(t *testing.T) {
+	avwho := &sourceStub{id: "avwho", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		m := fixture("avwho", code, "title")
+		m.Detail.Actors = []domain.Actor{{Provider: "avwho", ID: "https://avwho.com/actress/matsunaga", Name: "松永さな", Gender: "female"}}
+		m.FemaleCast = []string{"松永さな"}
+		return m, nil
+	}}
+	fanza := &sourceStub{id: "fanza", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		m := fixture("fanza", code, "title")
+		m.Detail.Actors = []domain.Actor{
+			{Provider: "fanza", ID: "1", Name: "松永さな", Gender: "female"},
+			{Provider: "fanza", ID: "2", Name: "黒人", Gender: "male"},
+			{Provider: "r18dev", ID: "3", Name: "Sana Matsunaga", Gender: "unknown"},
+		}
+		return m, nil
+	}}
+	s := newTestService(t, avwho, fanza)
+	m, err := s.Resolve(t.Context(), domain.MovieRef{Code: "WANZ-889"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Detail.Actors) != 1 || m.Detail.Actors[0].Name != "松永さな" || m.Detail.Actors[0].Provider != "fanza" {
+		t.Fatalf("actors = %+v, want only the confirmed actress with FANZA metadata", m.Detail.Actors)
+	}
+	if !slices.Equal(m.FemaleCast, []string{"松永さな"}) {
+		t.Fatalf("female cast = %v", m.FemaleCast)
+	}
+}
+
+// avwho is best-effort: a Cloudflare error must not prevent later code layers
+// from resolving through the other sources.
+func TestAvwhoErrorDoesNotStopLaterCodeLayers(t *testing.T) {
+	avwho := &sourceStub{id: "avwho", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, errors.New("cloudflare challenge")
+	}}
+	official := &sourceStub{id: "fanza", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		if code != "CARIB-060326-001" {
+			return domain.MovieMetadata{}, ErrNotFound
+		}
+		return fixture("fanza", code, "resolved on the second layer"), nil
+	}}
+	s := newTestService(t, avwho, official)
+	m, err := s.Resolve(t.Context(), domain.MovieRef{Code: "CARIB-060326-001-C"})
+	if err != nil || m.Detail.Code != "CARIB-060326-001" {
+		t.Fatalf("movie=%+v err=%v; avwho error stopped a later layer", m, err)
+	}
+}
+
+// With every non-supplemental source simply missing, a javdb/avwho outage is
+// still a not-found, not a scrape failure.
+func TestSupplementalSourceFailuresKeepNotFoundClassification(t *testing.T) {
+	official := &sourceStub{id: "fanza", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, ErrNotFound
+	}}
+	catalogue := &sourceStub{id: "javdb", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, errors.New("javdb down")
+	}}
+	avwho := &sourceStub{id: "avwho", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, errors.New("avwho blocked")
+	}}
+	s := newTestService(t, official, catalogue, avwho)
+	if _, err := s.Resolve(t.Context(), domain.MovieRef{Code: "ABP-123"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
 }
 

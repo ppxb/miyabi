@@ -599,9 +599,28 @@ type actorSig struct {
 }
 
 // MergeMovieCrossLanguage merges the profiles of the single Japanese-named and
-// single English-named actor of one movie when both exist. Cheap, DB-only;
-// called right after a movie is scraped so duplicates never surface.
-func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int) (int, error) {
+// single English-named actor of one movie when both exist. When femaleCast is
+// supplied (avwho's confirmed actress list), only that actress is considered on
+// the CJK side and known-male Latin rows are ignored, so male or extra cast
+// members cannot make the merge ambiguous. Cheap, DB-only; called right after a
+// movie is scraped so duplicates never surface.
+func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, femaleCast []string) (int, error) {
+	verified := make(map[string]bool, len(femaleCast))
+	for _, name := range femaleCast {
+		if normalized := normalizeName(name); normalized != "" {
+			verified[normalized] = true
+		}
+	}
+	if len(verified) > 1 {
+		return 0, nil // the confirmed cast has several actresses: no auto-merge
+	}
+	if len(verified) == 1 {
+		for name := range verified {
+			if scriptOf(name) != "ja" {
+				return 0, nil // a Latin-only confirmed name (e.g. miru) is not a second profile
+			}
+		}
+	}
 	records, err := s.db.Actor.Query().
 		Where(actor.HasMoviesWith(movie.IDEQ(movieID))).
 		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
@@ -617,15 +636,23 @@ func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int) (int
 		sig := actorSig{name: r.Name, script: scriptOf(r.Name), profileID: r.Edges.Profile.ID}
 		switch sig.script {
 		case "ja":
-			if ja != nil {
-				return 0, nil // ambiguous cast: more than one CJK name
+			if len(verified) > 0 && !verified[normalizeName(r.Name)] {
+				continue
 			}
-			ja = &sig
+			if ja == nil {
+				ja = &sig
+			} else if ja.profileID != sig.profileID {
+				return 0, nil // ambiguous cast: more than one CJK profile
+			}
 		case "latin":
-			if en != nil {
-				return 0, nil // ambiguous cast: more than one Latin name
+			if len(verified) > 0 && r.Gender == actor.GenderMale {
+				continue
 			}
-			en = &sig
+			if en == nil {
+				en = &sig
+			} else if en.profileID != sig.profileID {
+				return 0, nil // ambiguous cast: more than one Latin profile
+			}
 		}
 	}
 	if ja == nil || en == nil || ja.profileID == en.profileID {

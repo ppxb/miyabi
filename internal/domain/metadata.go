@@ -29,6 +29,9 @@ type ImageCandidate struct {
 type MovieMetadata struct {
 	Detail MovieDetail      `json:"detail"`
 	Images []ImageCandidate `json:"images"`
+	// FemaleCast is the actress list confirmed by a female-only source (avwho).
+	// It disambiguates cross-language actor merges and is not exported as movie data.
+	FemaleCast []string `json:"female_cast,omitempty"`
 }
 
 // MetadataSnapshot records the videos exported for a movie in one library source.

@@ -7,6 +7,7 @@ const sourcesKey = ['settings', 'scraping'] as const
 
 export const sourceNames: Record<string, string> = {
   fanza: 'FANZA',
+  avwho: 'avwho',
   fc2: 'FC2 官方',
   fc2db: 'FC2 备用库',
   heyzo: 'HEYZO 官方',

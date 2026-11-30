@@ -508,7 +508,7 @@ func TestMergeMovieCrossLanguageAndLaterLatinActor(t *testing.T) {
 	enProfile := pidOf(t, db, en.ID)
 
 	svc := New(db, nil, "", nil)
-	if n, err := svc.MergeMovieCrossLanguage(ctx, m1.ID); err != nil || n != 1 {
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m1.ID, nil); err != nil || n != 1 {
 		t.Fatalf("merged=%d, err=%v", n, err)
 	}
 	canonical := pidOf(t, db, ja.ID)
@@ -521,7 +521,7 @@ func TestMergeMovieCrossLanguageAndLaterLatinActor(t *testing.T) {
 	if _, err := svc.Detail(ctx, enProfile); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("merged profile page: %v", err)
 	}
-	if n, err := svc.MergeMovieCrossLanguage(ctx, m1.ID); err != nil || n != 0 {
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m1.ID, nil); err != nil || n != 0 {
 		t.Fatalf("repeat merge=%d, err=%v", n, err)
 	}
 
@@ -548,11 +548,105 @@ func TestMergeMovieCrossLanguageSkipsMultiCast(t *testing.T) {
 	link(t, db, cast...)
 
 	svc := New(db, nil, "", nil)
-	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID); err != nil || n != 0 {
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, nil); err != nil || n != 0 {
 		t.Fatalf("merged=%d, err=%v; want 0 for an ambiguous multi-cast", n, err)
 	}
 	if n := db.ActorProfile.Query().CountX(ctx); n != 4 {
 		t.Fatalf("profiles = %d, want 4", n)
+	}
+}
+
+// A confirmed actress list lets the merge ignore other CJK cast members, so a
+// single Japanese actress still meets her Latin alias.
+func TestMergeMovieCrossLanguageUsesConfirmedFemaleCast(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MERGE-003").SaveX(ctx)
+	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("松永さな").AddMovieIDs(m.ID).SaveX(ctx)
+	male := db.Actor.Create().SetProvider("fanza").SetSourceID("m1").SetName("黒人").AddMovieIDs(m.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("r18dev").SetSourceID("e1").SetName("Sana Matsunaga").AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, ja, male, en)
+
+	svc := New(db, nil, "", nil)
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, []string{"松永さな"}); err != nil || n != 1 {
+		t.Fatalf("merged=%d, err=%v", n, err)
+	}
+	if pidOf(t, db, en.ID) != pidOf(t, db, ja.ID) {
+		t.Fatal("Latin actor did not join the confirmed actress profile")
+	}
+	if pidOf(t, db, male.ID) == pidOf(t, db, ja.ID) {
+		t.Fatal("other cast member was merged into the actress profile")
+	}
+}
+
+// Two confirmed actresses are ambiguous even when only one Latin alias exists.
+func TestMergeMovieCrossLanguageSkipsMultipleConfirmedActresses(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MERGE-004").SaveX(ctx)
+	first := db.Actor.Create().SetProvider("avwho").SetSourceID("a").SetName("紗々原ゆり").AddMovieIDs(m.ID).SaveX(ctx)
+	second := db.Actor.Create().SetProvider("avwho").SetSourceID("b").SetName("蒼いおり").AddMovieIDs(m.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("p").SetSourceID("e").SetName("Yuri Sasahara").AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, first, second, en)
+
+	svc := New(db, nil, "", nil)
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, []string{"紗々原ゆり", "蒼いおり"}); err != nil || n != 0 {
+		t.Fatalf("merged=%d, err=%v; want 0 for two confirmed actresses", n, err)
+	}
+}
+
+// A known-male Latin co-star is not the confirmed actress and must not be
+// folded into her profile.
+func TestMergeMovieCrossLanguageSkipsKnownMaleLatinActor(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MERGE-007").SaveX(ctx)
+	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("松永さな").AddMovieIDs(m.ID).SaveX(ctx)
+	male := db.Actor.Create().SetProvider("fanza").SetSourceID("m1").SetName("John Doe").SetGender(actor.GenderMale).AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, ja, male)
+
+	svc := New(db, nil, "", nil)
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, []string{"松永さな"}); err != nil || n != 0 {
+		t.Fatalf("merged=%d, err=%v; want 0 for a known-male Latin co-star", n, err)
+	}
+}
+
+// A confirmed Latin-only name (e.g. miru) does not prove a CJK profile is the
+// same person, so it must not trigger a merge.
+func TestMergeMovieCrossLanguageSkipsLatinConfirmedName(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MERGE-005").SaveX(ctx)
+	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("坂道みる").AddMovieIDs(m.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("p").SetSourceID("e1").SetName("miru").AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, ja, en)
+
+	svc := New(db, nil, "", nil)
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, []string{"miru"}); err != nil || n != 0 {
+		t.Fatalf("merged=%d, err=%v; want 0 for a Latin-only confirmed name", n, err)
+	}
+}
+
+// Re-scraping may attach several actor rows to the same profile; they are not
+// an ambiguous cast.
+func TestMergeMovieCrossLanguageDeduplicatesSameProfileRows(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MERGE-006").SaveX(ctx)
+	first := db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("松永さな").AddMovieIDs(m.ID).SaveX(ctx)
+	second := db.Actor.Create().SetProvider("javdb").SetSourceID("j2").SetName("松永さな").AddMovieIDs(m.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("r18dev").SetSourceID("e1").SetName("Sana Matsunaga").AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, first, second, en)
+	if pidOf(t, db, first.ID) != pidOf(t, db, second.ID) {
+		t.Fatal("same-name actors did not share a profile")
+	}
+
+	svc := New(db, nil, "", nil)
+	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, []string{"松永さな"}); err != nil || n != 1 {
+		t.Fatalf("merged=%d, err=%v", n, err)
+	}
+	if pidOf(t, db, en.ID) != pidOf(t, db, first.ID) {
+		t.Fatal("Latin actor did not join the actress profile")
 	}
 }
 
