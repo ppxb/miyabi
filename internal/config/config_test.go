@@ -15,10 +15,8 @@ func clearConfigEnvironment(t *testing.T) {
 	t.Helper()
 	for _, key := range []string{
 		"MIYABI_LISTEN", "MIYABI_DATA_DIR", "MIYABI_EMBY_DIR",
-		"MIYABI_PUBLIC_URL", "MIYABI_STRM_TOKEN",
+		"MIYABI_STRM_TOKEN",
 		"MIYABI_LOG_LEVEL", "MIYABI_ACCESS_PASSWORD", "MIYABI_JWT_SECRET", "MIYABI_TRUSTED_PROXIES",
-		"MIYABI_EMBY_ENABLED", "MIYABI_EMBY_SERVER_URL", "MIYABI_EMBY_API_KEY", "MIYABI_EMBY_MEDIA_PATH", "MIYABI_EMBY_SYNC_ACTORS",
-		"MIYABI_EMBY_URL",
 	} {
 		// Restore the developer's environment when the test finishes.
 		t.Setenv(key, "")
@@ -37,55 +35,42 @@ func TestLoadDefaultsAndEnvironment(t *testing.T) {
 		{
 			name: "defaults",
 			want: Config{
-				Listen:         ":8080",
-				DataDir:        defaultDataDir(),
-				EmbyDir:        filepath.Join(defaultDataDir(), "emby"),
-				PublicURL:      "http://" + netx.OutboundIP() + ":8080",
-				LogLevel:       slog.LevelInfo,
-				EmbySyncActors: true,
+				Listen:    ":8080",
+				DataDir:   defaultDataDir(),
+				EmbyDir:   filepath.Join(defaultDataDir(), "emby"),
+				PublicURL: "http://" + netx.OutboundIP() + ":8080",
+				LogLevel:  slog.LevelInfo,
 			},
 		},
 		{
 			name: "environment overrides defaults and preserves password whitespace",
 			env: map[string]string{
-				"MIYABI_LISTEN":           " 127.0.0.1:9090 ",
-				"MIYABI_DATA_DIR":         " ./custom-data ",
-				"MIYABI_EMBY_DIR":         " ./custom-emby ",
-				"MIYABI_PUBLIC_URL":       " http://192.168.1.100:8080/ ",
-				"MIYABI_STRM_TOKEN":       " secret-token ",
-				"MIYABI_LOG_LEVEL":        " DEBUG ",
-				"MIYABI_ACCESS_PASSWORD":  " password with spaces ",
-				"MIYABI_EMBY_ENABLED":     " true ",
-				"MIYABI_EMBY_SERVER_URL":  " http://192.168.1.50:8096/ ",
-				"MIYABI_EMBY_API_KEY":     " my-emby-key ",
-				"MIYABI_EMBY_MEDIA_PATH":  " /media ",
-				"MIYABI_EMBY_SYNC_ACTORS": " false ",
+				"MIYABI_LISTEN":          " 127.0.0.1:9090 ",
+				"MIYABI_DATA_DIR":        " ./custom-data ",
+				"MIYABI_EMBY_DIR":        " ./custom-emby ",
+				"MIYABI_STRM_TOKEN":      " secret-token ",
+				"MIYABI_LOG_LEVEL":       " DEBUG ",
+				"MIYABI_ACCESS_PASSWORD": " password with spaces ",
 			},
 			want: Config{
 				Listen:         "127.0.0.1:9090",
 				DataDir:        "./custom-data",
 				EmbyDir:        "./custom-emby",
-				PublicURL:      "http://192.168.1.100:8080",
+				PublicURL:      "http://" + netx.OutboundIP() + ":9090",
 				STRMToken:      "secret-token",
 				LogLevel:       slog.LevelDebug,
 				AccessPassword: " password with spaces ",
-				EmbyEnabled:    true,
-				EmbyServerURL:  "http://192.168.1.50:8096",
-				EmbyAPIKey:     "my-emby-key",
-				EmbyMediaPath:  "/media",
-				EmbySyncActors: false,
 			},
 		},
 		{
 			name: "empty optional value disables access gate",
 			env:  map[string]string{"MIYABI_ACCESS_PASSWORD": ""},
 			want: Config{
-				Listen:         ":8080",
-				DataDir:        defaultDataDir(),
-				EmbyDir:        filepath.Join(defaultDataDir(), "emby"),
-				PublicURL:      "http://" + netx.OutboundIP() + ":8080",
-				LogLevel:       slog.LevelInfo,
-				EmbySyncActors: true,
+				Listen:    ":8080",
+				DataDir:   defaultDataDir(),
+				EmbyDir:   filepath.Join(defaultDataDir(), "emby"),
+				PublicURL: "http://" + netx.OutboundIP() + ":8080",
+				LogLevel:  slog.LevelInfo,
 			},
 		},
 	} {
@@ -131,15 +116,6 @@ func TestLoadNormalizesBeforeDerivingExportDefaults(t *testing.T) {
 	}
 	if cfg.DataDir != "./custom-data" || cfg.EmbyDir != filepath.Join("./custom-data", "emby") || !strings.HasSuffix(cfg.PublicURL, ":9090") {
 		t.Fatalf("incorrect derived defaults: %+v", cfg)
-	}
-}
-
-func TestLoadIgnoresOldEmbyURLAlias(t *testing.T) {
-	clearConfigEnvironment(t)
-	t.Setenv("MIYABI_EMBY_URL", "http://old.example:8096")
-	cfg, err := Load()
-	if err != nil || cfg.EmbyServerURL != "" || cfg.EmbyEnabled {
-		t.Fatalf("old alias affected configuration: %+v, %v", cfg, err)
 	}
 }
 

@@ -202,15 +202,9 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 		logger.Info("merged duplicate actor profiles", "count", merged)
 	}
 	monitorSvc := monitor.New(store.Client, catalogueSvc, fanza, followedActor(actorsSvc), taskSvc)
-	syncActors := cfg.EmbySyncActors
 	embySvc, err := emby.NewService(ctx, store.Client, emby.Config{
-		Enabled:    cfg.EmbyEnabled,
-		ServerURL:  cfg.EmbyServerURL,
-		APIKey:     cfg.EmbyAPIKey,
-		MediaPath:  cfg.EmbyMediaPath,
-		LocalDir:   cfg.EmbyDir,
-		SyncActors: &syncActors,
-		PublicURL:  cfg.PublicURL,
+		LocalDir:  cfg.EmbyDir,
+		PublicURL: cfg.PublicURL,
 	}, emby.Dependencies{
 		GFriends:          gfriendsClient,
 		Media:             metadataSvc,
