@@ -124,6 +124,8 @@ var (
 		{Name: "source_url", Type: field.TypeString, Nullable: true},
 		{Name: "source_urls", Type: field.TypeJSON, Nullable: true},
 		{Name: "enriched_at", Type: field.TypeTime, Nullable: true},
+		{Name: "enriched_providers", Type: field.TypeString, Default: ""},
+		{Name: "enrich_retry_at", Type: field.TypeTime, Nullable: true},
 	}
 	// ActorProfilesTable holds the schema information for the "actor_profiles" table.
 	ActorProfilesTable = &schema.Table{

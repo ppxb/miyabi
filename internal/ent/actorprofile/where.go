@@ -140,6 +140,16 @@ func EnrichedAt(v time.Time) predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldEQ(FieldEnrichedAt, v))
 }
 
+// EnrichedProviders applies equality check predicate on the "enriched_providers" field. It's identical to EnrichedProvidersEQ.
+func EnrichedProviders(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldEQ(FieldEnrichedProviders, v))
+}
+
+// EnrichRetryAt applies equality check predicate on the "enrich_retry_at" field. It's identical to EnrichRetryAtEQ.
+func EnrichRetryAt(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldEQ(FieldEnrichRetryAt, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldEQ(FieldCreatedAt, v))
@@ -1303,6 +1313,121 @@ func EnrichedAtIsNil() predicate.ActorProfile {
 // EnrichedAtNotNil applies the NotNil predicate on the "enriched_at" field.
 func EnrichedAtNotNil() predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldNotNull(FieldEnrichedAt))
+}
+
+// EnrichedProvidersEQ applies the EQ predicate on the "enriched_providers" field.
+func EnrichedProvidersEQ(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldEQ(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersNEQ applies the NEQ predicate on the "enriched_providers" field.
+func EnrichedProvidersNEQ(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldNEQ(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersIn applies the In predicate on the "enriched_providers" field.
+func EnrichedProvidersIn(vs ...string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldIn(FieldEnrichedProviders, vs...))
+}
+
+// EnrichedProvidersNotIn applies the NotIn predicate on the "enriched_providers" field.
+func EnrichedProvidersNotIn(vs ...string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldNotIn(FieldEnrichedProviders, vs...))
+}
+
+// EnrichedProvidersGT applies the GT predicate on the "enriched_providers" field.
+func EnrichedProvidersGT(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldGT(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersGTE applies the GTE predicate on the "enriched_providers" field.
+func EnrichedProvidersGTE(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldGTE(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersLT applies the LT predicate on the "enriched_providers" field.
+func EnrichedProvidersLT(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldLT(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersLTE applies the LTE predicate on the "enriched_providers" field.
+func EnrichedProvidersLTE(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldLTE(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersContains applies the Contains predicate on the "enriched_providers" field.
+func EnrichedProvidersContains(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldContains(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersHasPrefix applies the HasPrefix predicate on the "enriched_providers" field.
+func EnrichedProvidersHasPrefix(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldHasPrefix(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersHasSuffix applies the HasSuffix predicate on the "enriched_providers" field.
+func EnrichedProvidersHasSuffix(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldHasSuffix(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersEqualFold applies the EqualFold predicate on the "enriched_providers" field.
+func EnrichedProvidersEqualFold(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldEqualFold(FieldEnrichedProviders, v))
+}
+
+// EnrichedProvidersContainsFold applies the ContainsFold predicate on the "enriched_providers" field.
+func EnrichedProvidersContainsFold(v string) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldContainsFold(FieldEnrichedProviders, v))
+}
+
+// EnrichRetryAtEQ applies the EQ predicate on the "enrich_retry_at" field.
+func EnrichRetryAtEQ(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldEQ(FieldEnrichRetryAt, v))
+}
+
+// EnrichRetryAtNEQ applies the NEQ predicate on the "enrich_retry_at" field.
+func EnrichRetryAtNEQ(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldNEQ(FieldEnrichRetryAt, v))
+}
+
+// EnrichRetryAtIn applies the In predicate on the "enrich_retry_at" field.
+func EnrichRetryAtIn(vs ...time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldIn(FieldEnrichRetryAt, vs...))
+}
+
+// EnrichRetryAtNotIn applies the NotIn predicate on the "enrich_retry_at" field.
+func EnrichRetryAtNotIn(vs ...time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldNotIn(FieldEnrichRetryAt, vs...))
+}
+
+// EnrichRetryAtGT applies the GT predicate on the "enrich_retry_at" field.
+func EnrichRetryAtGT(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldGT(FieldEnrichRetryAt, v))
+}
+
+// EnrichRetryAtGTE applies the GTE predicate on the "enrich_retry_at" field.
+func EnrichRetryAtGTE(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldGTE(FieldEnrichRetryAt, v))
+}
+
+// EnrichRetryAtLT applies the LT predicate on the "enrich_retry_at" field.
+func EnrichRetryAtLT(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldLT(FieldEnrichRetryAt, v))
+}
+
+// EnrichRetryAtLTE applies the LTE predicate on the "enrich_retry_at" field.
+func EnrichRetryAtLTE(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldLTE(FieldEnrichRetryAt, v))
+}
+
+// EnrichRetryAtIsNil applies the IsNil predicate on the "enrich_retry_at" field.
+func EnrichRetryAtIsNil() predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldIsNull(FieldEnrichRetryAt))
+}
+
+// EnrichRetryAtNotNil applies the NotNil predicate on the "enrich_retry_at" field.
+func EnrichRetryAtNotNil() predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldNotNull(FieldEnrichRetryAt))
 }
 
 // HasSources applies the HasEdge predicate on the "sources" edge.

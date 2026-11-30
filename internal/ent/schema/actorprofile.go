@@ -48,6 +48,13 @@ func (ActorProfile) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Comment("Set once actor providers were consulted (found or not); nil retries on the next detail view."),
+		field.String("enriched_providers").
+			Default("").
+			Comment("Comma-separated providers already consulted for this profile."),
+		field.Time("enrich_retry_at").
+			Optional().
+			Nillable().
+			Comment("Defers the profile while a provider is cooling down, so the other providers are not asked again."),
 	}
 }
 

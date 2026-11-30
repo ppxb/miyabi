@@ -358,6 +358,40 @@ func (_u *ActorProfileUpdate) ClearEnrichedAt() *ActorProfileUpdate {
 	return _u
 }
 
+// SetEnrichedProviders sets the "enriched_providers" field.
+func (_u *ActorProfileUpdate) SetEnrichedProviders(v string) *ActorProfileUpdate {
+	_u.mutation.SetEnrichedProviders(v)
+	return _u
+}
+
+// SetNillableEnrichedProviders sets the "enriched_providers" field if the given value is not nil.
+func (_u *ActorProfileUpdate) SetNillableEnrichedProviders(v *string) *ActorProfileUpdate {
+	if v != nil {
+		_u.SetEnrichedProviders(*v)
+	}
+	return _u
+}
+
+// SetEnrichRetryAt sets the "enrich_retry_at" field.
+func (_u *ActorProfileUpdate) SetEnrichRetryAt(v time.Time) *ActorProfileUpdate {
+	_u.mutation.SetEnrichRetryAt(v)
+	return _u
+}
+
+// SetNillableEnrichRetryAt sets the "enrich_retry_at" field if the given value is not nil.
+func (_u *ActorProfileUpdate) SetNillableEnrichRetryAt(v *time.Time) *ActorProfileUpdate {
+	if v != nil {
+		_u.SetEnrichRetryAt(*v)
+	}
+	return _u
+}
+
+// ClearEnrichRetryAt clears the value of the "enrich_retry_at" field.
+func (_u *ActorProfileUpdate) ClearEnrichRetryAt() *ActorProfileUpdate {
+	_u.mutation.ClearEnrichRetryAt()
+	return _u
+}
+
 // AddSourceIDs adds the "sources" edge to the Actor entity by IDs.
 func (_u *ActorProfileUpdate) AddSourceIDs(ids ...int) *ActorProfileUpdate {
 	_u.mutation.AddSourceIDs(ids...)
@@ -637,6 +671,15 @@ func (_u *ActorProfileUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.EnrichedAtCleared() {
 		_spec.ClearField(actorprofile.FieldEnrichedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.EnrichedProviders(); ok {
+		_spec.SetField(actorprofile.FieldEnrichedProviders, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.EnrichRetryAt(); ok {
+		_spec.SetField(actorprofile.FieldEnrichRetryAt, field.TypeTime, value)
+	}
+	if _u.mutation.EnrichRetryAtCleared() {
+		_spec.ClearField(actorprofile.FieldEnrichRetryAt, field.TypeTime)
 	}
 	if _u.mutation.SourcesCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1120,6 +1163,40 @@ func (_u *ActorProfileUpdateOne) ClearEnrichedAt() *ActorProfileUpdateOne {
 	return _u
 }
 
+// SetEnrichedProviders sets the "enriched_providers" field.
+func (_u *ActorProfileUpdateOne) SetEnrichedProviders(v string) *ActorProfileUpdateOne {
+	_u.mutation.SetEnrichedProviders(v)
+	return _u
+}
+
+// SetNillableEnrichedProviders sets the "enriched_providers" field if the given value is not nil.
+func (_u *ActorProfileUpdateOne) SetNillableEnrichedProviders(v *string) *ActorProfileUpdateOne {
+	if v != nil {
+		_u.SetEnrichedProviders(*v)
+	}
+	return _u
+}
+
+// SetEnrichRetryAt sets the "enrich_retry_at" field.
+func (_u *ActorProfileUpdateOne) SetEnrichRetryAt(v time.Time) *ActorProfileUpdateOne {
+	_u.mutation.SetEnrichRetryAt(v)
+	return _u
+}
+
+// SetNillableEnrichRetryAt sets the "enrich_retry_at" field if the given value is not nil.
+func (_u *ActorProfileUpdateOne) SetNillableEnrichRetryAt(v *time.Time) *ActorProfileUpdateOne {
+	if v != nil {
+		_u.SetEnrichRetryAt(*v)
+	}
+	return _u
+}
+
+// ClearEnrichRetryAt clears the value of the "enrich_retry_at" field.
+func (_u *ActorProfileUpdateOne) ClearEnrichRetryAt() *ActorProfileUpdateOne {
+	_u.mutation.ClearEnrichRetryAt()
+	return _u
+}
+
 // AddSourceIDs adds the "sources" edge to the Actor entity by IDs.
 func (_u *ActorProfileUpdateOne) AddSourceIDs(ids ...int) *ActorProfileUpdateOne {
 	_u.mutation.AddSourceIDs(ids...)
@@ -1429,6 +1506,15 @@ func (_u *ActorProfileUpdateOne) sqlSave(ctx context.Context) (_node *ActorProfi
 	}
 	if _u.mutation.EnrichedAtCleared() {
 		_spec.ClearField(actorprofile.FieldEnrichedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.EnrichedProviders(); ok {
+		_spec.SetField(actorprofile.FieldEnrichedProviders, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.EnrichRetryAt(); ok {
+		_spec.SetField(actorprofile.FieldEnrichRetryAt, field.TypeTime, value)
+	}
+	if _u.mutation.EnrichRetryAtCleared() {
+		_spec.ClearField(actorprofile.FieldEnrichRetryAt, field.TypeTime)
 	}
 	if _u.mutation.SourcesCleared() {
 		edge := &sqlgraph.EdgeSpec{

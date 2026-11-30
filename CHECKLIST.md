@@ -136,11 +136,13 @@
   - 已处理（2026-11-30）：Emby 同步改为优先走 App 的头像链。`emby` 定义 `AvatarResolver` 接口，`actors.Service` 新增 `Avatar(ctx, pid)`（包装 `FetchAvatar` 并返回 `domain.Media`），`app.go` 注入；`findAvatar` 先按名字找到演员档案调用它，拿到与 UI 相同的字节（全拼写 gfriends + 占位图过滤 + av-league/minnano）。
   - 保留：档案链没有头像时仍回退影片刮到的头像；目录里没有档案的人（Emby 残留 person）仍按单个名字查 gfriends。已知演员不再重复走 Emby 自己的 gfriends，避免与 App 的头像开关设置不一致。新增 2 个测试。
 
-- [ ] **BE-S-10｜中高｜重复查询** av-league 冷却期间 minnano 反复查询和写入同一批档案
+- [x] **BE-S-10｜中高｜重复查询** av-league 冷却期间 minnano 反复查询和写入同一批档案
   - 位置：`internal/actors/service.go:1160-1165`、`:1179-1192`、`:1201-1204`
   - 问题：av-league 熔断期间 `cooling=true`，档案永远不会被标记 `EnrichedAt`，但 minnano 每轮照常查询，`applyProfiles` 每轮重写。按每 2 分钟一轮（`app.go:49`）计算，30 分钟内同一批要重复约 15 轮；如果 av-league 长期 403，会无限持续。
   - 依据：`if errors.Is(err, errProviderCoolingDown) { cooling = true; continue }` … `if cooling { return nil }`
   - 建议：按 provider 分别记录完成状态（如 `enriched_providers` 或分列的时间戳），已成功的 provider 不再重查。
+  - 已处理（2026-11-30）：`actor_profiles` 新增 `enriched_providers`（已问过的来源，逗号分隔）和 `enrich_retry_at`（冷却期的推迟时间）。`enrichProfile` 跳过已问过的来源，只有"找到"或"确认没有"才算问过，失败来源下轮重试；冷却时记下已完成的部分并把整批推迟 10 分钟（`enrichRetryDelay`），冷却后只补缺的来源，全部问完才写 `enriched_at`。`pendingProfileIDs` 过滤未到期的档案，`BackfillActorAliases` 重置时一并清空 `enriched_providers`。新增 1 个测试，调整 1 个测试。
+  - 效果：30 分钟冷却期间，同一档案对 minnano 的请求从约 15 次降到 1 次。
 
 - [ ] **BE-S-11｜低中｜流程设计** 演员补全批次参数与 av-league 限速不匹配
   - 位置：`internal/actors/avleague.go:24`、`internal/actors/service.go:1113`、`:1155-1178`、`:1218-1223`

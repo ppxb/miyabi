@@ -56,6 +56,10 @@ type ActorProfile struct {
 	SourceUrls map[string]string `json:"source_urls,omitempty"`
 	// Set once actor providers were consulted (found or not); nil retries on the next detail view.
 	EnrichedAt *time.Time `json:"enriched_at,omitempty"`
+	// Comma-separated providers already consulted for this profile.
+	EnrichedProviders string `json:"enriched_providers,omitempty"`
+	// Defers the profile while a provider is cooling down, so the other providers are not asked again.
+	EnrichRetryAt *time.Time `json:"enrich_retry_at,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ActorProfileQuery when eager-loading is set.
 	Edges        ActorProfileEdges `json:"edges"`
@@ -111,9 +115,9 @@ func (*ActorProfile) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case actorprofile.FieldID, actorprofile.FieldHeight:
 			values[i] = new(sql.NullInt64)
-		case actorprofile.FieldMatchKey, actorprofile.FieldName, actorprofile.FieldGender, actorprofile.FieldAvatar, actorprofile.FieldSummary, actorprofile.FieldBirthday, actorprofile.FieldCupSize, actorprofile.FieldMeasurements, actorprofile.FieldBloodType, actorprofile.FieldNationality, actorprofile.FieldHobby, actorprofile.FieldSkill, actorprofile.FieldDebutDate, actorprofile.FieldSourceURL:
+		case actorprofile.FieldMatchKey, actorprofile.FieldName, actorprofile.FieldGender, actorprofile.FieldAvatar, actorprofile.FieldSummary, actorprofile.FieldBirthday, actorprofile.FieldCupSize, actorprofile.FieldMeasurements, actorprofile.FieldBloodType, actorprofile.FieldNationality, actorprofile.FieldHobby, actorprofile.FieldSkill, actorprofile.FieldDebutDate, actorprofile.FieldSourceURL, actorprofile.FieldEnrichedProviders:
 			values[i] = new(sql.NullString)
-		case actorprofile.FieldCreatedAt, actorprofile.FieldUpdatedAt, actorprofile.FieldEnrichedAt:
+		case actorprofile.FieldCreatedAt, actorprofile.FieldUpdatedAt, actorprofile.FieldEnrichedAt, actorprofile.FieldEnrichRetryAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -265,6 +269,19 @@ func (_m *ActorProfile) assignValues(columns []string, values []any) error {
 				_m.EnrichedAt = new(time.Time)
 				*_m.EnrichedAt = value.Time
 			}
+		case actorprofile.FieldEnrichedProviders:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field enriched_providers", values[i])
+			} else if value.Valid {
+				_m.EnrichedProviders = value.String
+			}
+		case actorprofile.FieldEnrichRetryAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field enrich_retry_at", values[i])
+			} else if value.Valid {
+				_m.EnrichRetryAt = new(time.Time)
+				*_m.EnrichRetryAt = value.Time
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -396,6 +413,14 @@ func (_m *ActorProfile) String() string {
 	builder.WriteString(", ")
 	if v := _m.EnrichedAt; v != nil {
 		builder.WriteString("enriched_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("enriched_providers=")
+	builder.WriteString(_m.EnrichedProviders)
+	builder.WriteString(", ")
+	if v := _m.EnrichRetryAt; v != nil {
+		builder.WriteString("enrich_retry_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteByte(')')

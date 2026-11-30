@@ -463,14 +463,73 @@ func TestEnrichPendingDoesNotAbortWhileCooling(t *testing.T) {
 	if provider.calls != 1 {
 		t.Fatalf("trip round calls = %d, want 1", provider.calls)
 	}
+	// The tripped profile waits for the cooldown; the other one still gets its turn.
 	if err := svc.EnrichPending(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if provider.calls != 3 {
-		t.Fatalf("cooling round calls = %d, want 3", provider.calls)
+	if provider.calls != 2 {
+		t.Fatalf("next round calls = %d, want 2", provider.calls)
+	}
+	// Both profiles are now deferred and are not asked again.
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 2 {
+		t.Fatalf("deferred round calls = %d, want 2", provider.calls)
 	}
 	if n := db.ActorProfile.Query().Where(actorprofile.EnrichedAtNotNil()).CountX(ctx); n != 0 {
 		t.Fatalf("cooling round marked %d profiles enriched", n)
+	}
+	// Once the deferral expires the provider is asked again.
+	db.ActorProfile.Update().SetEnrichRetryAt(time.Now().Add(-time.Minute)).ExecX(ctx)
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 4 {
+		t.Fatalf("cooldown retry calls = %d, want 4", provider.calls)
+	}
+}
+
+// A cooling provider must not make the other providers answer the same profile
+// again on every round.
+func TestEnrichPendingDoesNotRepeatAnsweredProvidersWhileCooling(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
+	db.Movie.Create().SetCode("TEST-001").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+
+	cooling := &countingProvider{err: errProviderCoolingDown}
+	other := &countingProvider{name: "minnano-av", notFound: true}
+	svc := New(db, nil, "", nil, cooling, other)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cooling.calls != 1 || other.calls != 1 {
+		t.Fatalf("provider calls = av-league:%d minnano:%d, want 1 each", cooling.calls, other.calls)
+	}
+	p := db.ActorProfile.GetX(ctx, pid)
+	if p.EnrichedProviders != "minnano-av" || p.EnrichRetryAt == nil {
+		t.Fatalf("profile = providers:%q retry:%v, want the answered provider and a deferral", p.EnrichedProviders, p.EnrichRetryAt)
+	}
+	// While the deferral lasts, no provider is asked again.
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cooling.calls != 1 || other.calls != 1 {
+		t.Fatalf("deferred round calls = av-league:%d minnano:%d, want 1 each", cooling.calls, other.calls)
+	}
+	// After the deferral only the cooling provider is asked again.
+	db.ActorProfile.Update().SetEnrichRetryAt(time.Now().Add(-time.Minute)).ExecX(ctx)
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cooling.calls != 2 || other.calls != 1 {
+		t.Fatalf("retry calls = av-league:%d minnano:%d, want 2 and 1", cooling.calls, other.calls)
 	}
 }
 

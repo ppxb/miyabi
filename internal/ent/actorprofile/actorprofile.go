@@ -53,6 +53,10 @@ const (
 	FieldSourceUrls = "source_urls"
 	// FieldEnrichedAt holds the string denoting the enriched_at field in the database.
 	FieldEnrichedAt = "enriched_at"
+	// FieldEnrichedProviders holds the string denoting the enriched_providers field in the database.
+	FieldEnrichedProviders = "enriched_providers"
+	// FieldEnrichRetryAt holds the string denoting the enrich_retry_at field in the database.
+	FieldEnrichRetryAt = "enrich_retry_at"
 	// EdgeSources holds the string denoting the sources edge name in mutations.
 	EdgeSources = "sources"
 	// EdgeAliases holds the string denoting the aliases edge name in mutations.
@@ -106,6 +110,8 @@ var Columns = []string{
 	FieldSourceURL,
 	FieldSourceUrls,
 	FieldEnrichedAt,
+	FieldEnrichedProviders,
+	FieldEnrichRetryAt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -129,6 +135,8 @@ var (
 	MatchKeyValidator func(string) error
 	// NameValidator is a validator for the "name" field. It is called by the builders before save.
 	NameValidator func(string) error
+	// DefaultEnrichedProviders holds the default value on creation for the "enriched_providers" field.
+	DefaultEnrichedProviders string
 )
 
 // Gender defines the type for the "gender" enum field.
@@ -254,6 +262,16 @@ func BySourceURL(opts ...sql.OrderTermOption) OrderOption {
 // ByEnrichedAt orders the results by the enriched_at field.
 func ByEnrichedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEnrichedAt, opts...).ToFunc()
+}
+
+// ByEnrichedProviders orders the results by the enriched_providers field.
+func ByEnrichedProviders(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEnrichedProviders, opts...).ToFunc()
+}
+
+// ByEnrichRetryAt orders the results by the enrich_retry_at field.
+func ByEnrichRetryAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEnrichRetryAt, opts...).ToFunc()
 }
 
 // BySourcesCount orders the results by sources count.

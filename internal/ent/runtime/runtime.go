@@ -139,6 +139,10 @@ func init() {
 	actorprofileDescName := actorprofileFields[1].Descriptor()
 	// actorprofile.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	actorprofile.NameValidator = actorprofileDescName.Validators[0].(func(string) error)
+	// actorprofileDescEnrichedProviders is the schema descriptor for enriched_providers field.
+	actorprofileDescEnrichedProviders := actorprofileFields[17].Descriptor()
+	// actorprofile.DefaultEnrichedProviders holds the default value on creation for the enriched_providers field.
+	actorprofile.DefaultEnrichedProviders = actorprofileDescEnrichedProviders.Default.(string)
 	embynotificationMixin := schema.EmbyNotification{}.Mixin()
 	embynotificationMixinFields0 := embynotificationMixin[0].Fields()
 	_ = embynotificationMixinFields0

@@ -1150,8 +1150,9 @@ func (s *Service) enrichmentAvailable(ctx context.Context) bool {
 
 // enrichProfile fills biography fields (and extra images) from every enabled
 // ActorProvider that knows the actor, merges the field sets in provider order
-// and marks the attempt done. Provider errors other than not-found are
-// returned and leave it unmarked.
+// and records which providers were consulted, so a later round only asks the
+// ones still missing. A cooling provider defers the profile instead of leaving
+// the answered providers to be queried again every round.
 func (s *Service) enrichProfile(ctx context.Context, pid int, display string) error {
 	p, err := s.db.ActorProfile.Get(ctx, pid)
 	if err != nil {
@@ -1160,12 +1161,23 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 	if p.EnrichedAt != nil {
 		return nil
 	}
-	consulted := false
+	consulted := make(map[string]bool)
+	for _, name := range strings.Split(p.EnrichedProviders, ",") {
+		if name != "" {
+			consulted[name] = true
+		}
+	}
+	enabled := 0
 	cooling := false
 	var found []providerProfile
 	var lookupErr error
 	for _, provider := range s.providers {
-		if !s.sourceEnabled(ctx, provider.Name()) {
+		name := provider.Name()
+		if !s.sourceEnabled(ctx, name) {
+			continue
+		}
+		enabled++
+		if consulted[name] {
 			continue
 		}
 		profile, err := provider.Lookup(ctx, display)
@@ -1176,17 +1188,25 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 			continue
 		}
 		if errors.Is(err, errProviderCooldownStarted) {
+			// The breaker just opened: keep this round's progress, then let the
+			// caller pause the batch.
+			if storeErr := s.storeEnrichment(ctx, pid, consulted, true); storeErr != nil {
+				return storeErr
+			}
 			return err
 		}
-		consulted = true
+		// Only a definitive answer (found or not) counts as consulted; a failed
+		// provider is asked again next round.
 		if errors.Is(err, ErrProviderNotFound) || (err == nil && profile == nil) {
+			consulted[name] = true
 			continue
 		}
 		if err != nil {
 			lookupErr = errors.Join(lookupErr, err)
 			continue
 		}
-		found = append(found, providerProfile{name: provider.Name(), profile: profile})
+		consulted[name] = true
+		found = append(found, providerProfile{name: name, profile: profile})
 	}
 	if len(found) > 0 {
 		added, renameBlocked, err := s.applyProfiles(ctx, pid, found)
@@ -1202,27 +1222,43 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 			}
 		}
 	}
-	if lookupErr != nil {
-		return lookupErr
-	}
 	// With every provider switched off nothing was tried; a provider enabled
 	// later still gets its first attempt.
-	if !consulted {
+	if enabled == 0 {
 		return nil
 	}
-	// A cooling provider was skipped, so the profile is not fully enriched yet.
-	if cooling {
-		return nil
-	}
-	// A concurrent reconcile may have merged this profile into another one.
-	exists, err := s.db.ActorProfile.Query().Where(actorprofile.ID(pid)).Exist(ctx)
-	if err != nil {
+	if err := s.storeEnrichment(ctx, pid, consulted, cooling); err != nil {
+		if ent.IsNotFound(err) {
+			// A concurrent reconcile merged this profile into another one.
+			return nil
+		}
 		return err
 	}
-	if !exists {
-		return nil
+	return lookupErr
+}
+
+// storeEnrichment records the providers consulted so far. The profile counts as
+// done once every enabled provider has been consulted; while a provider cools
+// down, the whole profile waits so the other providers are not asked again on
+// every round.
+func (s *Service) storeEnrichment(ctx context.Context, pid int, consulted map[string]bool, cooling bool) error {
+	update := s.db.ActorProfile.UpdateOneID(pid).
+		SetEnrichedProviders(strings.Join(slices.Sorted(maps.Keys(consulted)), ","))
+	remaining := false
+	for _, provider := range s.providers {
+		if s.sourceEnabled(ctx, provider.Name()) && !consulted[provider.Name()] {
+			remaining = true
+			break
+		}
 	}
-	return s.db.ActorProfile.UpdateOneID(pid).SetEnrichedAt(time.Now()).Exec(ctx)
+	switch {
+	case !remaining:
+		return update.SetEnrichedAt(time.Now()).ClearEnrichRetryAt().Exec(ctx)
+	case cooling:
+		return update.SetEnrichRetryAt(time.Now().Add(enrichRetryDelay)).Exec(ctx)
+	default:
+		return update.Exec(ctx)
+	}
 }
 
 const (
@@ -1233,6 +1269,9 @@ const (
 	enrichRunBudget = 5 * time.Minute
 	// enrichItemDelay spaces provider lookups so the worker stays low priority.
 	enrichItemDelay = time.Second
+	// enrichRetryDelay defers a profile whose remaining provider is cooling down;
+	// the provider's own breaker decides when lookups resume.
+	enrichRetryDelay = 10 * time.Minute
 )
 
 // EnrichPending enriches a bounded batch of profiles that were never enriched,
@@ -1274,8 +1313,13 @@ func (s *Service) EnrichPending(ctx context.Context) error {
 // attempt, followed actors first. The queue rotates between rounds so a
 // permanently failing profile cannot starve the rest of the backlog.
 func (s *Service) pendingProfileIDs(ctx context.Context, followed []int) ([]int, error) {
+	now := time.Now()
 	rows, err := s.db.ActorProfile.Query().
-		Where(actorprofile.EnrichedAtIsNil(), actorprofile.HasSourcesWith(actor.HasMovies())).
+		Where(
+			actorprofile.EnrichedAtIsNil(),
+			actorprofile.Or(actorprofile.EnrichRetryAtIsNil(), actorprofile.EnrichRetryAtLTE(now)),
+			actorprofile.HasSourcesWith(actor.HasMovies()),
+		).
 		Order(ent.Asc(actorprofile.FieldID)).
 		IDs(ctx)
 	if err != nil {
@@ -2386,7 +2430,7 @@ func (s *Service) BackfillActorAliases(ctx context.Context) (int, error) {
 	if len(ids) > 0 {
 		if err := s.db.ActorProfile.Update().
 			Where(actorprofile.IDIn(ids...)).
-			ClearEnrichedAt().Exec(ctx); err != nil {
+			ClearEnrichedAt().SetEnrichedProviders("").Exec(ctx); err != nil {
 			return 0, err
 		}
 	}

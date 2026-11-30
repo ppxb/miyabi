@@ -267,6 +267,34 @@ func (_c *ActorProfileCreate) SetNillableEnrichedAt(v *time.Time) *ActorProfileC
 	return _c
 }
 
+// SetEnrichedProviders sets the "enriched_providers" field.
+func (_c *ActorProfileCreate) SetEnrichedProviders(v string) *ActorProfileCreate {
+	_c.mutation.SetEnrichedProviders(v)
+	return _c
+}
+
+// SetNillableEnrichedProviders sets the "enriched_providers" field if the given value is not nil.
+func (_c *ActorProfileCreate) SetNillableEnrichedProviders(v *string) *ActorProfileCreate {
+	if v != nil {
+		_c.SetEnrichedProviders(*v)
+	}
+	return _c
+}
+
+// SetEnrichRetryAt sets the "enrich_retry_at" field.
+func (_c *ActorProfileCreate) SetEnrichRetryAt(v time.Time) *ActorProfileCreate {
+	_c.mutation.SetEnrichRetryAt(v)
+	return _c
+}
+
+// SetNillableEnrichRetryAt sets the "enrich_retry_at" field if the given value is not nil.
+func (_c *ActorProfileCreate) SetNillableEnrichRetryAt(v *time.Time) *ActorProfileCreate {
+	if v != nil {
+		_c.SetEnrichRetryAt(*v)
+	}
+	return _c
+}
+
 // AddSourceIDs adds the "sources" edge to the Actor entity by IDs.
 func (_c *ActorProfileCreate) AddSourceIDs(ids ...int) *ActorProfileCreate {
 	_c.mutation.AddSourceIDs(ids...)
@@ -359,6 +387,10 @@ func (_c *ActorProfileCreate) defaults() {
 		v := actorprofile.DefaultGender
 		_c.mutation.SetGender(v)
 	}
+	if _, ok := _c.mutation.EnrichedProviders(); !ok {
+		v := actorprofile.DefaultEnrichedProviders
+		_c.mutation.SetEnrichedProviders(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -392,6 +424,9 @@ func (_c *ActorProfileCreate) check() error {
 		if err := actorprofile.GenderValidator(v); err != nil {
 			return &ValidationError{Name: "gender", err: fmt.Errorf(`ent: validator failed for field "ActorProfile.gender": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.EnrichedProviders(); !ok {
+		return &ValidationError{Name: "enriched_providers", err: errors.New(`ent: missing required field "ActorProfile.enriched_providers"`)}
 	}
 	return nil
 }
@@ -495,6 +530,14 @@ func (_c *ActorProfileCreate) createSpec() (*ActorProfile, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.EnrichedAt(); ok {
 		_spec.SetField(actorprofile.FieldEnrichedAt, field.TypeTime, value)
 		_node.EnrichedAt = &value
+	}
+	if value, ok := _c.mutation.EnrichedProviders(); ok {
+		_spec.SetField(actorprofile.FieldEnrichedProviders, field.TypeString, value)
+		_node.EnrichedProviders = value
+	}
+	if value, ok := _c.mutation.EnrichRetryAt(); ok {
+		_spec.SetField(actorprofile.FieldEnrichRetryAt, field.TypeTime, value)
+		_node.EnrichRetryAt = &value
 	}
 	if nodes := _c.mutation.SourcesIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
@@ -902,6 +945,36 @@ func (u *ActorProfileUpsert) ClearEnrichedAt() *ActorProfileUpsert {
 	return u
 }
 
+// SetEnrichedProviders sets the "enriched_providers" field.
+func (u *ActorProfileUpsert) SetEnrichedProviders(v string) *ActorProfileUpsert {
+	u.Set(actorprofile.FieldEnrichedProviders, v)
+	return u
+}
+
+// UpdateEnrichedProviders sets the "enriched_providers" field to the value that was provided on create.
+func (u *ActorProfileUpsert) UpdateEnrichedProviders() *ActorProfileUpsert {
+	u.SetExcluded(actorprofile.FieldEnrichedProviders)
+	return u
+}
+
+// SetEnrichRetryAt sets the "enrich_retry_at" field.
+func (u *ActorProfileUpsert) SetEnrichRetryAt(v time.Time) *ActorProfileUpsert {
+	u.Set(actorprofile.FieldEnrichRetryAt, v)
+	return u
+}
+
+// UpdateEnrichRetryAt sets the "enrich_retry_at" field to the value that was provided on create.
+func (u *ActorProfileUpsert) UpdateEnrichRetryAt() *ActorProfileUpsert {
+	u.SetExcluded(actorprofile.FieldEnrichRetryAt)
+	return u
+}
+
+// ClearEnrichRetryAt clears the value of the "enrich_retry_at" field.
+func (u *ActorProfileUpsert) ClearEnrichRetryAt() *ActorProfileUpsert {
+	u.SetNull(actorprofile.FieldEnrichRetryAt)
+	return u
+}
+
 // UpdateNewValues updates the mutable fields using the new values that were set on create.
 // Using this option is equivalent to using:
 //
@@ -1301,6 +1374,41 @@ func (u *ActorProfileUpsertOne) UpdateEnrichedAt() *ActorProfileUpsertOne {
 func (u *ActorProfileUpsertOne) ClearEnrichedAt() *ActorProfileUpsertOne {
 	return u.Update(func(s *ActorProfileUpsert) {
 		s.ClearEnrichedAt()
+	})
+}
+
+// SetEnrichedProviders sets the "enriched_providers" field.
+func (u *ActorProfileUpsertOne) SetEnrichedProviders(v string) *ActorProfileUpsertOne {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.SetEnrichedProviders(v)
+	})
+}
+
+// UpdateEnrichedProviders sets the "enriched_providers" field to the value that was provided on create.
+func (u *ActorProfileUpsertOne) UpdateEnrichedProviders() *ActorProfileUpsertOne {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.UpdateEnrichedProviders()
+	})
+}
+
+// SetEnrichRetryAt sets the "enrich_retry_at" field.
+func (u *ActorProfileUpsertOne) SetEnrichRetryAt(v time.Time) *ActorProfileUpsertOne {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.SetEnrichRetryAt(v)
+	})
+}
+
+// UpdateEnrichRetryAt sets the "enrich_retry_at" field to the value that was provided on create.
+func (u *ActorProfileUpsertOne) UpdateEnrichRetryAt() *ActorProfileUpsertOne {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.UpdateEnrichRetryAt()
+	})
+}
+
+// ClearEnrichRetryAt clears the value of the "enrich_retry_at" field.
+func (u *ActorProfileUpsertOne) ClearEnrichRetryAt() *ActorProfileUpsertOne {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.ClearEnrichRetryAt()
 	})
 }
 
@@ -1869,6 +1977,41 @@ func (u *ActorProfileUpsertBulk) UpdateEnrichedAt() *ActorProfileUpsertBulk {
 func (u *ActorProfileUpsertBulk) ClearEnrichedAt() *ActorProfileUpsertBulk {
 	return u.Update(func(s *ActorProfileUpsert) {
 		s.ClearEnrichedAt()
+	})
+}
+
+// SetEnrichedProviders sets the "enriched_providers" field.
+func (u *ActorProfileUpsertBulk) SetEnrichedProviders(v string) *ActorProfileUpsertBulk {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.SetEnrichedProviders(v)
+	})
+}
+
+// UpdateEnrichedProviders sets the "enriched_providers" field to the value that was provided on create.
+func (u *ActorProfileUpsertBulk) UpdateEnrichedProviders() *ActorProfileUpsertBulk {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.UpdateEnrichedProviders()
+	})
+}
+
+// SetEnrichRetryAt sets the "enrich_retry_at" field.
+func (u *ActorProfileUpsertBulk) SetEnrichRetryAt(v time.Time) *ActorProfileUpsertBulk {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.SetEnrichRetryAt(v)
+	})
+}
+
+// UpdateEnrichRetryAt sets the "enrich_retry_at" field to the value that was provided on create.
+func (u *ActorProfileUpsertBulk) UpdateEnrichRetryAt() *ActorProfileUpsertBulk {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.UpdateEnrichRetryAt()
+	})
+}
+
+// ClearEnrichRetryAt clears the value of the "enrich_retry_at" field.
+func (u *ActorProfileUpsertBulk) ClearEnrichRetryAt() *ActorProfileUpsertBulk {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.ClearEnrichRetryAt()
 	})
 }
 
