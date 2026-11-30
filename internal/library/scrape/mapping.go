@@ -117,7 +117,6 @@ func SaveMovieMetadata(ctx context.Context, tx *ent.Tx, id int, doc nfo.Movie) e
 	if doc.Set.Name != "" {
 		update.SetSeriesName(doc.Set.Name)
 	}
-	actors := make([]*ent.ActorCreate, 0, len(doc.Actors))
 	actorPredicates := make([]predicate.Actor, 0, len(doc.Actors))
 	for index, person := range doc.Actors {
 		if person.Name == "" {
@@ -131,14 +130,26 @@ func SaveMovieMetadata(ctx context.Context, tx *ent.Tx, id int, doc nfo.Movie) e
 		if gender == "" {
 			gender = actor.GenderUnknown
 		}
-		actors = append(actors, tx.Actor.Create().SetProvider(person.Provider).SetSourceID(person.ID).SetName(person.Name).
-			SetGender(gender).SetAvatar(person.Thumb))
-		actorPredicates = append(actorPredicates, actor.And(actor.ProviderEQ(person.Provider), actor.SourceIDEQ(person.ID)))
-	}
-	if len(actors) > 0 {
-		if err := tx.Actor.CreateBulk(actors...).OnConflictColumns(actor.FieldProvider, actor.FieldSourceID).UpdateNewValues().Exec(ctx); err != nil {
+		// A conflict updates only what this document supplied: an absent avatar or
+		// gender must not wipe the value an earlier scrape stored.
+		err := tx.Actor.Create().SetProvider(person.Provider).SetSourceID(person.ID).SetName(person.Name).
+			SetGender(gender).SetAvatar(person.Thumb).
+			OnConflictColumns(actor.FieldProvider, actor.FieldSourceID).
+			Update(func(u *ent.ActorUpsert) {
+				u.UpdateName()
+				if gender != actor.GenderUnknown {
+					u.UpdateGender()
+				}
+				if person.Thumb != "" {
+					u.UpdateAvatar()
+				}
+			}).Exec(ctx)
+		if err != nil {
 			return err
 		}
+		actorPredicates = append(actorPredicates, actor.And(actor.ProviderEQ(person.Provider), actor.SourceIDEQ(person.ID)))
+	}
+	if len(actorPredicates) > 0 {
 		ids, err := tx.Actor.Query().Where(actor.Or(actorPredicates...)).IDs(ctx)
 		if err != nil {
 			return err

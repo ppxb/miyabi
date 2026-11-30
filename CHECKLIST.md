@@ -121,11 +121,13 @@
   - 依据：`if len(verified) > 0 && r.Gender == actor.GenderMale { continue }`
   - 建议：两侧都无条件跳过 `GenderMale`；优先用 DMM 共享 id 合并（见 BE-S-01），启发式降为最后手段。
 
-- [ ] **BE-S-08｜低中｜数据丢失** Actor upsert 用空值覆盖已有头像
+- [x] **BE-S-08｜低中｜数据丢失** Actor upsert 用空值覆盖已有头像
   - 位置：`internal/library/scrape/mapping.go:135-140`
   - 问题：`SetAvatar(person.Thumb)` 加上 `UpdateNewValues()`，如果本次来源没给头像，会把已有头像清成 `""`。Emby 的 `findAvatar` 依赖 `actor.AvatarNEQ("")`（`emby/actors.go:258`）。
   - 依据：`.SetGender(gender).SetAvatar(person.Thumb)` + `OnConflictColumns(...).UpdateNewValues()` ✔已复核
   - 建议：只在值非空时设置；冲突更新时用 `Update(func(u){...})` 只更新非空列。
+  - 已处理（2026-11-30）：演员写入改为逐行 upsert，冲突时只更新本次提供的字段——`name` 照旧更新，`avatar` 仅在非空时更新，`gender` 仅在 female/male 时更新（空或 unknown 不覆盖）。同一问题也让性别被降级成 unknown，会削弱 `SharedActorID` 与 BE-S-07 的男优排除，这次一并修好。新增 1 个测试。
+  - 未动：下方标签 upsert 仍是 `UpdateNewValues()`，`category_id` 理论上也会被空值覆盖；影响小，暂未处理。
 
 - [ ] **BE-S-09｜中｜头像优先级** UI 与 Emby 选头像的逻辑不一致
   - 位置：`internal/actors/service.go:975-1017` 对比 `internal/emby/actors.go:241-275`
