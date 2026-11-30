@@ -80,11 +80,6 @@ func Name(v string) predicate.Tag {
 	return predicate.Tag(sql.FieldEQ(FieldName, v))
 }
 
-// NameZht applies equality check predicate on the "name_zht" field. It's identical to NameZhtEQ.
-func NameZht(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldEQ(FieldNameZht, v))
-}
-
 // CategoryID applies equality check predicate on the "category_id" field. It's identical to CategoryIDEQ.
 func CategoryID(v string) predicate.Tag {
 	return predicate.Tag(sql.FieldEQ(FieldCategoryID, v))
@@ -363,81 +358,6 @@ func NameEqualFold(v string) predicate.Tag {
 // NameContainsFold applies the ContainsFold predicate on the "name" field.
 func NameContainsFold(v string) predicate.Tag {
 	return predicate.Tag(sql.FieldContainsFold(FieldName, v))
-}
-
-// NameZhtEQ applies the EQ predicate on the "name_zht" field.
-func NameZhtEQ(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldEQ(FieldNameZht, v))
-}
-
-// NameZhtNEQ applies the NEQ predicate on the "name_zht" field.
-func NameZhtNEQ(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldNEQ(FieldNameZht, v))
-}
-
-// NameZhtIn applies the In predicate on the "name_zht" field.
-func NameZhtIn(vs ...string) predicate.Tag {
-	return predicate.Tag(sql.FieldIn(FieldNameZht, vs...))
-}
-
-// NameZhtNotIn applies the NotIn predicate on the "name_zht" field.
-func NameZhtNotIn(vs ...string) predicate.Tag {
-	return predicate.Tag(sql.FieldNotIn(FieldNameZht, vs...))
-}
-
-// NameZhtGT applies the GT predicate on the "name_zht" field.
-func NameZhtGT(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldGT(FieldNameZht, v))
-}
-
-// NameZhtGTE applies the GTE predicate on the "name_zht" field.
-func NameZhtGTE(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldGTE(FieldNameZht, v))
-}
-
-// NameZhtLT applies the LT predicate on the "name_zht" field.
-func NameZhtLT(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldLT(FieldNameZht, v))
-}
-
-// NameZhtLTE applies the LTE predicate on the "name_zht" field.
-func NameZhtLTE(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldLTE(FieldNameZht, v))
-}
-
-// NameZhtContains applies the Contains predicate on the "name_zht" field.
-func NameZhtContains(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldContains(FieldNameZht, v))
-}
-
-// NameZhtHasPrefix applies the HasPrefix predicate on the "name_zht" field.
-func NameZhtHasPrefix(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldHasPrefix(FieldNameZht, v))
-}
-
-// NameZhtHasSuffix applies the HasSuffix predicate on the "name_zht" field.
-func NameZhtHasSuffix(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldHasSuffix(FieldNameZht, v))
-}
-
-// NameZhtIsNil applies the IsNil predicate on the "name_zht" field.
-func NameZhtIsNil() predicate.Tag {
-	return predicate.Tag(sql.FieldIsNull(FieldNameZht))
-}
-
-// NameZhtNotNil applies the NotNil predicate on the "name_zht" field.
-func NameZhtNotNil() predicate.Tag {
-	return predicate.Tag(sql.FieldNotNull(FieldNameZht))
-}
-
-// NameZhtEqualFold applies the EqualFold predicate on the "name_zht" field.
-func NameZhtEqualFold(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldEqualFold(FieldNameZht, v))
-}
-
-// NameZhtContainsFold applies the ContainsFold predicate on the "name_zht" field.
-func NameZhtContainsFold(v string) predicate.Tag {
-	return predicate.Tag(sql.FieldContainsFold(FieldNameZht, v))
 }
 
 // CategoryIDEQ applies the EQ predicate on the "category_id" field.

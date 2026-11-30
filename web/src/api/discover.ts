@@ -34,7 +34,6 @@ export type Tag = {
   provider?: string
   id: string
   name: string
-  name_zht: string
   category_id: string
 }
 

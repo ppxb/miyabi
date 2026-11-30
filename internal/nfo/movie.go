@@ -89,7 +89,6 @@ type Tag struct {
 	Provider   string `xml:"provider,attr,omitempty" json:"provider,omitempty"`
 	ID         string `xml:"sourceid,attr,omitempty" json:"id"`
 	CategoryID string `xml:"category,attr,omitempty" json:"category_id"`
-	NameZHT    string `xml:"name_zht,attr,omitempty" json:"name_zht"`
 	Name       string `xml:",chardata" json:"name"`
 }
 

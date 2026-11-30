@@ -27,8 +27,6 @@ type Tag struct {
 	SourceID string `json:"source_id,omitempty"`
 	// Name holds the value of the "name" field.
 	Name string `json:"name,omitempty"`
-	// NameZht holds the value of the "name_zht" field.
-	NameZht *string `json:"name_zht,omitempty"`
 	// CategoryID holds the value of the "category_id" field.
 	CategoryID string `json:"category_id,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -62,7 +60,7 @@ func (*Tag) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case tag.FieldID:
 			values[i] = new(sql.NullInt64)
-		case tag.FieldProvider, tag.FieldSourceID, tag.FieldName, tag.FieldNameZht, tag.FieldCategoryID:
+		case tag.FieldProvider, tag.FieldSourceID, tag.FieldName, tag.FieldCategoryID:
 			values[i] = new(sql.NullString)
 		case tag.FieldCreatedAt, tag.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -116,13 +114,6 @@ func (_m *Tag) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field name", values[i])
 			} else if value.Valid {
 				_m.Name = value.String
-			}
-		case tag.FieldNameZht:
-			if value, ok := values[i].(*sql.NullString); !ok {
-				return fmt.Errorf("unexpected type %T for field name_zht", values[i])
-			} else if value.Valid {
-				_m.NameZht = new(string)
-				*_m.NameZht = value.String
 			}
 		case tag.FieldCategoryID:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -185,11 +176,6 @@ func (_m *Tag) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("name=")
 	builder.WriteString(_m.Name)
-	builder.WriteString(", ")
-	if v := _m.NameZht; v != nil {
-		builder.WriteString("name_zht=")
-		builder.WriteString(*v)
-	}
 	builder.WriteString(", ")
 	builder.WriteString("category_id=")
 	builder.WriteString(_m.CategoryID)

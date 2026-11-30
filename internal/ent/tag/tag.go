@@ -24,8 +24,6 @@ const (
 	FieldSourceID = "source_id"
 	// FieldName holds the string denoting the name field in the database.
 	FieldName = "name"
-	// FieldNameZht holds the string denoting the name_zht field in the database.
-	FieldNameZht = "name_zht"
 	// FieldCategoryID holds the string denoting the category_id field in the database.
 	FieldCategoryID = "category_id"
 	// EdgeMovies holds the string denoting the movies edge name in mutations.
@@ -47,7 +45,6 @@ var Columns = []string{
 	FieldProvider,
 	FieldSourceID,
 	FieldName,
-	FieldNameZht,
 	FieldCategoryID,
 }
 
@@ -115,11 +112,6 @@ func BySourceID(opts ...sql.OrderTermOption) OrderOption {
 // ByName orders the results by the name field.
 func ByName(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldName, opts...).ToFunc()
-}
-
-// ByNameZht orders the results by the name_zht field.
-func ByNameZht(opts ...sql.OrderTermOption) OrderOption {
-	return sql.OrderByField(FieldNameZht, opts...).ToFunc()
 }
 
 // ByCategoryID orders the results by the category_id field.

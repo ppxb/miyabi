@@ -61,7 +61,7 @@ func (s *Service) Movie(ctx context.Context, id int) (MovieDetail, error) {
 	}
 	for _, tag := range doc.Tags {
 		detail.Tags = append(detail.Tags, domain.Tag{Provider: tag.Provider, ID: tag.ID,
-			Name: tag.Name, NameZHT: tag.NameZHT, CategoryID: tag.CategoryID})
+			Name: tag.Name, CategoryID: tag.CategoryID})
 	}
 	if doc.Studio.Name != "" {
 		detail.Maker = &domain.Maker{Provider: doc.Studio.Provider, ID: doc.Studio.ID, Name: doc.Studio.Name}

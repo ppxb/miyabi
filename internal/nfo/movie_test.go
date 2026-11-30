@@ -126,7 +126,7 @@ func TestRoundTripPreservesSourceIDs(t *testing.T) {
 		t.Fatalf("actor metadata changed: %#v", got.Actors)
 	}
 	if len(got.Tags) != 1 || got.Tags[0].ID != "tag-1" || got.Tags[0].CategoryID != "category-1" ||
-		got.Tags[0].NameZHT != "標籤" {
+		got.Tags[0].Name != "Tag" {
 		t.Fatalf("tag metadata changed: %#v", got.Tags)
 	}
 	if got.Poster() != "ABP-001-poster.jpg" || got.Fanart != "ABP-001-fanart.jpg" {

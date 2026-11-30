@@ -63,7 +63,6 @@ func DetailNFO(detail domain.MovieDetail) nfo.Movie {
 			Provider:   item.Provider,
 			ID:         item.ID,
 			Name:       item.Name,
-			NameZHT:    item.NameZHT,
 			CategoryID: item.CategoryID,
 		})
 		doc.Genres = append(doc.Genres, item.Name)
@@ -161,7 +160,7 @@ func SaveMovieMetadata(ctx context.Context, tx *ent.Tx, id int, doc nfo.Movie) e
 			item.Provider = "nfo"
 			item.ID = item.Name
 		}
-		tags = append(tags, tx.Tag.Create().SetProvider(item.Provider).SetSourceID(item.ID).SetName(item.Name).SetNameZht(item.NameZHT).SetCategoryID(item.CategoryID))
+		tags = append(tags, tx.Tag.Create().SetProvider(item.Provider).SetSourceID(item.ID).SetName(item.Name).SetCategoryID(item.CategoryID))
 		tagPredicates = append(tagPredicates, tag.And(tag.ProviderEQ(item.Provider), tag.SourceIDEQ(item.ID)))
 	}
 	if len(tags) > 0 {

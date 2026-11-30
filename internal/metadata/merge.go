@@ -2,21 +2,19 @@ package metadata
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
 // merge combines confirmed results for the same film. No source is privileged:
 // single-value fields fill from the first source (in the caller's source order)
-// that has a value, and artwork keeps that same order. Actors and tags are
-// unioned across providers (deduplicated by name) so every source contributes.
+// that has a value, and artwork keeps that same order. Actors are unioned across
+// providers (deduplicated by name) so every source contributes.
 func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 	var result domain.MovieMetadata
 	result.Detail.FieldSources = make(map[string]string)
 	images := make(map[string]bool)
 	actors := make(map[string]int)
-	tags := make(map[string]bool)
 	javdbPlot, javdbPlotSource := "", ""
 	for _, item := range results {
 		for _, image := range item.Images {
@@ -141,19 +139,12 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 			out.Series = m.Series
 			out.FieldSources["series"] = provider
 		}
-		for _, label := range m.Tags {
-			key := "name:" + strings.ToLower(strings.TrimSpace(label.Name))
-			if strings.TrimSpace(label.Name) == "" {
-				key = label.Provider + ":" + label.ID
-			}
-			if tags[key] {
-				continue
-			}
-			tags[key] = true
-			out.Tags = append(out.Tags, label)
-			if _, ok := out.FieldSources["tags"]; !ok {
-				out.FieldSources["tags"] = provider
-			}
+		// Tags come from one source only: the highest-priority source that has
+		// them. Sources spell the same tag in their own language, so a union
+		// would store it several times; lower sources only fill an empty list.
+		if len(out.Tags) == 0 && len(m.Tags) > 0 {
+			out.Tags = append(out.Tags, m.Tags...)
+			out.FieldSources["tags"] = provider
 		}
 	}
 	if result.Detail.Plot == "" && javdbPlot != "" {

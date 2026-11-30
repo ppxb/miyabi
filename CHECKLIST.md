@@ -91,10 +91,12 @@
   - 已处理（2026-11-30）：项目不维护男优，改为在合并阶段统一丢弃 `Gender == "male"` 的演员（`merge.go:102-106`），有无 avwho 结果时演员表一致；名字空白差异已在 BE-S-01 用 `NormalizeActorName` 修好。`domain.SharedActorID` 相应去掉性别参数，男优排除留在 `actors.sharedActorID`。
   - 范围与已知缺口：只有 FANZA（Histrions）与 JavDB API 会标出 male；JavDB Web 回退只标 `actor-female`（`javdb/web.go:265-269`），其余为 unknown，javbus/r18dev/avmoo 也不给性别，这些男优无法识别。本地 NFO 导入绕过 merge（`library/local_ingest.go` → `scrape/mapping.go:123-137`），sidecar 里带 `<gender>male</gender>` 的演员照旧入库。已写入的 NFO 与 actor 表中的男优不会自动清理，重新刮削后才消失。
 
-- [ ] **BE-S-04｜中｜数据合并** 标签跨语言直接取并集
+- [x] **BE-S-04｜中｜数据合并** 标签跨语言直接取并集
   - 位置：`internal/metadata/merge.go:136-149`
   - 问题：FANZA（日文）、JavBus（繁中）、r18dev（英文）、avwho 等来源的标签只按字面去重，同义标签会在 NFO 和 Tag 表中堆积。
   - 建议：指定 1-2 个标签权威源（如 FANZA + JavDB 的 `NameZHT`），其他来源只在权威源为空时补充。
+  - 已处理（2026-11-30）：改为权威源优先。标签只取合并顺序中第一个有标签的来源（顺序即来源优先级：FANZA > avwho > JavDB > 其他），其余来源只在它没有标签时补充，不再跨来源取并集（`merge.go` 标签段）。新增 2 个测试。
+  - 影响：一部影片只保留一个来源的标签，低优先级来源独有的标签不再补充，同一标签的多语言重复消失；JavDB/JavBus 作为首选或补充源时仍会带来中文标签，这是保留中文来源的取舍。没人使用的 `NameZHT` 字段已整条删除（domain、nfo、ent schema、mapping、detail、javdb、avmoo、前端类型），启动时丢弃遗留的 `tags.name_zht` 列。
 
 - [ ] **BE-S-05｜中｜冲突处理｜⚠待实测** D2Pass 系厂牌同号可能被拼成一部片
   - 位置：`providers/caribbeancom.go:34`、`providers/onepondo.go:27-30`、`providers/pacopacomama.go:33`、`providers/muramura.go:25`、`metadata/service.go:197-203`

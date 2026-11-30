@@ -449,7 +449,6 @@ var (
 		{Name: "provider", Type: field.TypeString},
 		{Name: "source_id", Type: field.TypeString},
 		{Name: "name", Type: field.TypeString},
-		{Name: "name_zht", Type: field.TypeString, Nullable: true},
 		{Name: "category_id", Type: field.TypeString, Default: ""},
 	}
 	// TagsTable holds the schema information for the "tags" table.

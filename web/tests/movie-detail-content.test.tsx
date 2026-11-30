@@ -45,7 +45,7 @@ test('saved library metadata renders without a JavDB identity or lookup', () => 
           avatar: ''
         }
       ],
-      tags: [{ provider: 'fanza', id: 'genre', name: 'Saved tag', name_zht: '', category_id: '' }],
+      tags: [{ provider: 'fanza', id: 'genre', name: 'Saved tag', category_id: '' }],
       preview_images: [],
       preview_video: '',
       magnets_count: 0,

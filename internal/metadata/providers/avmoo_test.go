@@ -104,7 +104,7 @@ func TestAvmooFetchMapsMetadataAndActors(t *testing.T) {
 			t.Fatal("a Chinese-only star became an actor")
 		}
 	}
-	if len(m.Tags) != 1 || m.Tags[0].ID != "genre-1" || m.Tags[0].Name != "Fixture Genre" || m.Tags[0].NameZHT != "分類" {
+	if len(m.Tags) != 1 || m.Tags[0].ID != "genre-1" || m.Tags[0].Name != "Fixture Genre" {
 		t.Fatalf("tags=%+v", m.Tags)
 	}
 	if m.Maker == nil || m.Maker.ID != "studio-1" || m.Maker.Name != "Fixture Studio" {

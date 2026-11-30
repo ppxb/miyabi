@@ -11,7 +11,7 @@ import (
 	"github.com/ppxb/miyabi/internal/nfo"
 )
 
-func TestOpenDropsLegacyActorNameColumns(t *testing.T) {
+func TestOpenDropsLegacyNameZhtColumns(t *testing.T) {
 	directory := t.TempDir()
 	store, err := Open(t.Context(), directory)
 	if err != nil {
@@ -20,7 +20,7 @@ func TestOpenDropsLegacyActorNameColumns(t *testing.T) {
 	profile := store.Client.ActorProfile.Create().SetMatchKey("legacy").SetName("Legacy Actor").SaveX(t.Context())
 	actor := store.Client.Actor.Create().SetProvider("fanza").SetSourceID("legacy-1").SetName("Legacy Actor").
 		SetProfileID(profile.ID).SaveX(t.Context())
-	for _, table := range []string{"actors", "actor_profiles"} {
+	for _, table := range []string{"actors", "actor_profiles", "tags"} {
 		if _, err := store.db.ExecContext(t.Context(), "ALTER TABLE "+table+" ADD COLUMN name_zht TEXT"); err != nil {
 			_ = store.Close()
 			t.Fatal(err)
@@ -34,13 +34,11 @@ func TestOpenDropsLegacyActorNameColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if hasColumn(t, store, "actors", "name_zht") || hasColumn(t, store, "actor_profiles", "name_zht") {
-		_ = store.Close()
-		t.Fatal("legacy actor name_zht columns were not dropped")
-	}
-	if !hasColumn(t, store, "tags", "name_zht") {
-		_ = store.Close()
-		t.Fatal("tags.name_zht must survive")
+	for _, table := range []string{"actors", "actor_profiles", "tags"} {
+		if hasColumn(t, store, table, "name_zht") {
+			_ = store.Close()
+			t.Fatalf("legacy %s.name_zht column was not dropped", table)
+		}
 	}
 	if got := store.Client.ActorProfile.GetX(t.Context(), profile.ID); got.Name != "Legacy Actor" {
 		_ = store.Close()

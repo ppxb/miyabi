@@ -77,26 +77,6 @@ func (_u *TagUpdate) SetNillableName(v *string) *TagUpdate {
 	return _u
 }
 
-// SetNameZht sets the "name_zht" field.
-func (_u *TagUpdate) SetNameZht(v string) *TagUpdate {
-	_u.mutation.SetNameZht(v)
-	return _u
-}
-
-// SetNillableNameZht sets the "name_zht" field if the given value is not nil.
-func (_u *TagUpdate) SetNillableNameZht(v *string) *TagUpdate {
-	if v != nil {
-		_u.SetNameZht(*v)
-	}
-	return _u
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (_u *TagUpdate) ClearNameZht() *TagUpdate {
-	_u.mutation.ClearNameZht()
-	return _u
-}
-
 // SetCategoryID sets the "category_id" field.
 func (_u *TagUpdate) SetCategoryID(v string) *TagUpdate {
 	_u.mutation.SetCategoryID(v)
@@ -232,12 +212,6 @@ func (_u *TagUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(tag.FieldName, field.TypeString, value)
 	}
-	if value, ok := _u.mutation.NameZht(); ok {
-		_spec.SetField(tag.FieldNameZht, field.TypeString, value)
-	}
-	if _u.mutation.NameZhtCleared() {
-		_spec.ClearField(tag.FieldNameZht, field.TypeString)
-	}
 	if value, ok := _u.mutation.CategoryID(); ok {
 		_spec.SetField(tag.FieldCategoryID, field.TypeString, value)
 	}
@@ -351,26 +325,6 @@ func (_u *TagUpdateOne) SetNillableName(v *string) *TagUpdateOne {
 	if v != nil {
 		_u.SetName(*v)
 	}
-	return _u
-}
-
-// SetNameZht sets the "name_zht" field.
-func (_u *TagUpdateOne) SetNameZht(v string) *TagUpdateOne {
-	_u.mutation.SetNameZht(v)
-	return _u
-}
-
-// SetNillableNameZht sets the "name_zht" field if the given value is not nil.
-func (_u *TagUpdateOne) SetNillableNameZht(v *string) *TagUpdateOne {
-	if v != nil {
-		_u.SetNameZht(*v)
-	}
-	return _u
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (_u *TagUpdateOne) ClearNameZht() *TagUpdateOne {
-	_u.mutation.ClearNameZht()
 	return _u
 }
 
@@ -538,12 +492,6 @@ func (_u *TagUpdateOne) sqlSave(ctx context.Context) (_node *Tag, err error) {
 	}
 	if value, ok := _u.mutation.Name(); ok {
 		_spec.SetField(tag.FieldName, field.TypeString, value)
-	}
-	if value, ok := _u.mutation.NameZht(); ok {
-		_spec.SetField(tag.FieldNameZht, field.TypeString, value)
-	}
-	if _u.mutation.NameZhtCleared() {
-		_spec.ClearField(tag.FieldNameZht, field.TypeString)
 	}
 	if value, ok := _u.mutation.CategoryID(); ok {
 		_spec.SetField(tag.FieldCategoryID, field.TypeString, value)

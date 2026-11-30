@@ -566,7 +566,7 @@ func init() {
 	// tag.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	tag.NameValidator = tagDescName.Validators[0].(func(string) error)
 	// tagDescCategoryID is the schema descriptor for category_id field.
-	tagDescCategoryID := tagFields[4].Descriptor()
+	tagDescCategoryID := tagFields[3].Descriptor()
 	// tag.DefaultCategoryID holds the default value on creation for the category_id field.
 	tag.DefaultCategoryID = tagDescCategoryID.Default.(string)
 	taskMixin := schema.Task{}.Mixin()

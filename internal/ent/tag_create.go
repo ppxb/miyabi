@@ -69,20 +69,6 @@ func (_c *TagCreate) SetName(v string) *TagCreate {
 	return _c
 }
 
-// SetNameZht sets the "name_zht" field.
-func (_c *TagCreate) SetNameZht(v string) *TagCreate {
-	_c.mutation.SetNameZht(v)
-	return _c
-}
-
-// SetNillableNameZht sets the "name_zht" field if the given value is not nil.
-func (_c *TagCreate) SetNillableNameZht(v *string) *TagCreate {
-	if v != nil {
-		_c.SetNameZht(*v)
-	}
-	return _c
-}
-
 // SetCategoryID sets the "category_id" field.
 func (_c *TagCreate) SetCategoryID(v string) *TagCreate {
 	_c.mutation.SetCategoryID(v)
@@ -243,10 +229,6 @@ func (_c *TagCreate) createSpec() (*Tag, *sqlgraph.CreateSpec) {
 		_spec.SetField(tag.FieldName, field.TypeString, value)
 		_node.Name = value
 	}
-	if value, ok := _c.mutation.NameZht(); ok {
-		_spec.SetField(tag.FieldNameZht, field.TypeString, value)
-		_node.NameZht = &value
-	}
 	if value, ok := _c.mutation.CategoryID(); ok {
 		_spec.SetField(tag.FieldCategoryID, field.TypeString, value)
 		_node.CategoryID = value
@@ -367,24 +349,6 @@ func (u *TagUpsert) UpdateName() *TagUpsert {
 	return u
 }
 
-// SetNameZht sets the "name_zht" field.
-func (u *TagUpsert) SetNameZht(v string) *TagUpsert {
-	u.Set(tag.FieldNameZht, v)
-	return u
-}
-
-// UpdateNameZht sets the "name_zht" field to the value that was provided on create.
-func (u *TagUpsert) UpdateNameZht() *TagUpsert {
-	u.SetExcluded(tag.FieldNameZht)
-	return u
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (u *TagUpsert) ClearNameZht() *TagUpsert {
-	u.SetNull(tag.FieldNameZht)
-	return u
-}
-
 // SetCategoryID sets the "category_id" field.
 func (u *TagUpsert) SetCategoryID(v string) *TagUpsert {
 	u.Set(tag.FieldCategoryID, v)
@@ -495,27 +459,6 @@ func (u *TagUpsertOne) SetName(v string) *TagUpsertOne {
 func (u *TagUpsertOne) UpdateName() *TagUpsertOne {
 	return u.Update(func(s *TagUpsert) {
 		s.UpdateName()
-	})
-}
-
-// SetNameZht sets the "name_zht" field.
-func (u *TagUpsertOne) SetNameZht(v string) *TagUpsertOne {
-	return u.Update(func(s *TagUpsert) {
-		s.SetNameZht(v)
-	})
-}
-
-// UpdateNameZht sets the "name_zht" field to the value that was provided on create.
-func (u *TagUpsertOne) UpdateNameZht() *TagUpsertOne {
-	return u.Update(func(s *TagUpsert) {
-		s.UpdateNameZht()
-	})
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (u *TagUpsertOne) ClearNameZht() *TagUpsertOne {
-	return u.Update(func(s *TagUpsert) {
-		s.ClearNameZht()
 	})
 }
 
@@ -797,27 +740,6 @@ func (u *TagUpsertBulk) SetName(v string) *TagUpsertBulk {
 func (u *TagUpsertBulk) UpdateName() *TagUpsertBulk {
 	return u.Update(func(s *TagUpsert) {
 		s.UpdateName()
-	})
-}
-
-// SetNameZht sets the "name_zht" field.
-func (u *TagUpsertBulk) SetNameZht(v string) *TagUpsertBulk {
-	return u.Update(func(s *TagUpsert) {
-		s.SetNameZht(v)
-	})
-}
-
-// UpdateNameZht sets the "name_zht" field to the value that was provided on create.
-func (u *TagUpsertBulk) UpdateNameZht() *TagUpsertBulk {
-	return u.Update(func(s *TagUpsert) {
-		s.UpdateNameZht()
-	})
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (u *TagUpsertBulk) ClearNameZht() *TagUpsertBulk {
-	return u.Update(func(s *TagUpsert) {
-		s.ClearNameZht()
 	})
 }
 

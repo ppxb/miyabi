@@ -124,7 +124,6 @@ type Tag struct {
 	Provider   string `json:"provider,omitempty"`
 	ID         string `json:"id"`
 	Name       string `json:"name"`
-	NameZHT    string `json:"name_zht"`
 	CategoryID string `json:"category_id"`
 }
 

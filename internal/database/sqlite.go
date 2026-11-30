@@ -55,7 +55,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		client.Close()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
 	}
-	if err := dropLegacyActorNameColumns(ctx, db); err != nil {
+	if err := dropLegacyNameZhtColumns(ctx, db); err != nil {
 		client.Close()
 		return nil, err
 	}
@@ -71,16 +71,16 @@ func (store *Store) Close() error {
 	return store.Client.Close()
 }
 
-// dropLegacyActorNameColumns removes actor translation columns that are no
-// longer part of the schema. Ent migrations are additive, so a database created
-// by an older build keeps the columns unless they are dropped explicitly.
-func dropLegacyActorNameColumns(ctx context.Context, db *sql.DB) error {
+// dropLegacyNameZhtColumns removes translation columns that are no longer part
+// of the schema. Ent migrations are additive, so a database created by an older
+// build keeps the columns unless they are dropped explicitly.
+func dropLegacyNameZhtColumns(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin actor name cleanup: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	for _, table := range []string{"actors", "actor_profiles"} {
+	for _, table := range []string{"actors", "actor_profiles", "tags"} {
 		var count int
 		query := fmt.Sprintf("SELECT count(*) FROM pragma_table_info('%s') WHERE name = 'name_zht'", table)
 		if err := tx.QueryRowContext(ctx, query).Scan(&count); err != nil {

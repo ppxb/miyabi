@@ -14113,7 +14113,6 @@ type TagMutation struct {
 	provider      *string
 	source_id     *string
 	name          *string
-	name_zht      *string
 	category_id   *string
 	clearedFields map[string]struct{}
 	movies        map[int]struct{}
@@ -14402,55 +14401,6 @@ func (m *TagMutation) ResetName() {
 	m.name = nil
 }
 
-// SetNameZht sets the "name_zht" field.
-func (m *TagMutation) SetNameZht(s string) {
-	m.name_zht = &s
-}
-
-// NameZht returns the value of the "name_zht" field in the mutation.
-func (m *TagMutation) NameZht() (r string, exists bool) {
-	v := m.name_zht
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
-// OldNameZht returns the old "name_zht" field's value of the Tag entity.
-// If the Tag object wasn't provided to the builder, the object is fetched from the database.
-// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
-func (m *TagMutation) OldNameZht(ctx context.Context) (v *string, err error) {
-	if !m.op.Is(OpUpdateOne) {
-		return v, errors.New("OldNameZht is only allowed on UpdateOne operations")
-	}
-	if m.id == nil || m.oldValue == nil {
-		return v, errors.New("OldNameZht requires an ID field in the mutation")
-	}
-	oldValue, err := m.oldValue(ctx)
-	if err != nil {
-		return v, fmt.Errorf("querying old value for OldNameZht: %w", err)
-	}
-	return oldValue.NameZht, nil
-}
-
-// ClearNameZht clears the value of the "name_zht" field.
-func (m *TagMutation) ClearNameZht() {
-	m.name_zht = nil
-	m.clearedFields[tag.FieldNameZht] = struct{}{}
-}
-
-// NameZhtCleared returns if the "name_zht" field was cleared in this mutation.
-func (m *TagMutation) NameZhtCleared() bool {
-	_, ok := m.clearedFields[tag.FieldNameZht]
-	return ok
-}
-
-// ResetNameZht resets all changes to the "name_zht" field.
-func (m *TagMutation) ResetNameZht() {
-	m.name_zht = nil
-	delete(m.clearedFields, tag.FieldNameZht)
-}
-
 // SetCategoryID sets the "category_id" field.
 func (m *TagMutation) SetCategoryID(s string) {
 	m.category_id = &s
@@ -14575,7 +14525,7 @@ func (m *TagMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *TagMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 6)
 	if m.created_at != nil {
 		fields = append(fields, tag.FieldCreatedAt)
 	}
@@ -14590,9 +14540,6 @@ func (m *TagMutation) Fields() []string {
 	}
 	if m.name != nil {
 		fields = append(fields, tag.FieldName)
-	}
-	if m.name_zht != nil {
-		fields = append(fields, tag.FieldNameZht)
 	}
 	if m.category_id != nil {
 		fields = append(fields, tag.FieldCategoryID)
@@ -14615,8 +14562,6 @@ func (m *TagMutation) Field(name string) (ent.Value, bool) {
 		return m.SourceID()
 	case tag.FieldName:
 		return m.Name()
-	case tag.FieldNameZht:
-		return m.NameZht()
 	case tag.FieldCategoryID:
 		return m.CategoryID()
 	}
@@ -14638,8 +14583,6 @@ func (m *TagMutation) OldField(ctx context.Context, name string) (ent.Value, err
 		return m.OldSourceID(ctx)
 	case tag.FieldName:
 		return m.OldName(ctx)
-	case tag.FieldNameZht:
-		return m.OldNameZht(ctx)
 	case tag.FieldCategoryID:
 		return m.OldCategoryID(ctx)
 	}
@@ -14686,13 +14629,6 @@ func (m *TagMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetName(v)
 		return nil
-	case tag.FieldNameZht:
-		v, ok := value.(string)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.SetNameZht(v)
-		return nil
 	case tag.FieldCategoryID:
 		v, ok := value.(string)
 		if !ok {
@@ -14729,11 +14665,7 @@ func (m *TagMutation) AddField(name string, value ent.Value) error {
 // ClearedFields returns all nullable fields that were cleared during this
 // mutation.
 func (m *TagMutation) ClearedFields() []string {
-	var fields []string
-	if m.FieldCleared(tag.FieldNameZht) {
-		fields = append(fields, tag.FieldNameZht)
-	}
-	return fields
+	return nil
 }
 
 // FieldCleared returns a boolean indicating if a field with the given name was
@@ -14746,11 +14678,6 @@ func (m *TagMutation) FieldCleared(name string) bool {
 // ClearField clears the value of the field with the given name. It returns an
 // error if the field is not defined in the schema.
 func (m *TagMutation) ClearField(name string) error {
-	switch name {
-	case tag.FieldNameZht:
-		m.ClearNameZht()
-		return nil
-	}
 	return fmt.Errorf("unknown Tag nullable field %s", name)
 }
 
@@ -14772,9 +14699,6 @@ func (m *TagMutation) ResetField(name string) error {
 		return nil
 	case tag.FieldName:
 		m.ResetName()
-		return nil
-	case tag.FieldNameZht:
-		m.ResetNameZht()
 		return nil
 	case tag.FieldCategoryID:
 		m.ResetCategoryID()

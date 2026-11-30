@@ -107,6 +107,29 @@ func TestMergeKeepsPreviewThumbnails(t *testing.T) {
 	}
 }
 
+// Tags come from the highest-priority source that has them, so one tag is not
+// stored once per language.
+func TestMergeKeepsTagsFromTheFirstSourceThatHasThem(t *testing.T) {
+	official := completeFixture("fanza", "ABP-123")
+	catalogue := completeFixture("javdb", "ABP-123")
+	catalogue.Detail.Tags = []domain.Tag{{Provider: "javdb", ID: "t1", Name: "中出"}}
+	got := merge([]domain.MovieMetadata{official, catalogue})
+	if len(got.Detail.Tags) != 1 || got.Detail.Tags[0].Provider != "fanza" || got.Detail.FieldSources["tags"] != "fanza" {
+		t.Fatalf("tags=%+v sources=%+v", got.Detail.Tags, got.Detail.FieldSources)
+	}
+}
+
+// A later source still supplies tags when the preferred one has none.
+func TestMergeUsesLaterSourceTagsWhenPreferredHasNone(t *testing.T) {
+	official := completeFixture("fanza", "ABP-123")
+	official.Detail.Tags = nil
+	catalogue := completeFixture("javdb", "ABP-123")
+	got := merge([]domain.MovieMetadata{official, catalogue})
+	if len(got.Detail.Tags) != 1 || got.Detail.Tags[0].Provider != "javdb" || got.Detail.FieldSources["tags"] != "javdb" {
+		t.Fatalf("tags=%+v sources=%+v", got.Detail.Tags, got.Detail.FieldSources)
+	}
+}
+
 func TestMergeFillsMissingActorAvatarAndAdoptsItsSource(t *testing.T) {
 	official := completeFixture("fanza", "ABP-123")
 	official.Detail.Actors = []domain.Actor{{Provider: "fanza", ID: "fanza-actor", Name: "Shared Actor"}}

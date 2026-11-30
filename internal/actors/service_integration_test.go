@@ -1686,7 +1686,7 @@ func TestRebuildIdentitiesFromExistingActors(t *testing.T) {
 	m := db.Movie.Create().SetCode("REBUILD-001").SaveX(ctx)
 	movieSub := db.Subscription.Create().SetKind(subscription.KindMovie).SetTargetID("REBUILD-002").SaveX(ctx)
 	tagRow := db.Tag.Create().SetProvider("javdb").SetSourceID("tag-1").SetName("Tag").
-		SetNameZht("标签").SetCategoryID("category-1").SaveX(ctx)
+		SetCategoryID("category-1").SaveX(ctx)
 
 	trusted := db.Actor.Create().SetProvider("fanza").SetSourceID("a1").SetName("X").AddMovieIDs(m.ID).SaveX(ctx)
 	cast := db.Actor.Create().SetProvider("freejavbt").SetSourceID("c1").SetName("田中寧寧").AddMovieIDs(m.ID).SaveX(ctx)

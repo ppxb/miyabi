@@ -134,10 +134,7 @@ func avmooMetadata(code string, source avmooMovie) domain.MovieMetadata {
 		if name == "" {
 			continue
 		}
-		m.Tags = append(m.Tags, domain.Tag{
-			Provider: "avmoo", ID: genre.ID, Name: name,
-			NameZHT: avmooPick(genre.NameTW, genre.NameCN),
-		})
+		m.Tags = append(m.Tags, domain.Tag{Provider: "avmoo", ID: genre.ID, Name: name})
 	}
 	if source.Studio != nil {
 		if name := avmooPick(source.Studio.NameJA, source.Studio.Name, source.Studio.NameEN, source.Studio.NameCN, source.Studio.NameTW); name != "" {

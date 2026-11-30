@@ -145,7 +145,6 @@ type wireActor struct {
 type wireTag struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
-	NameZHT    string `json:"name_zht"`
 	CategoryID string `json:"category_id"`
 }
 

@@ -246,7 +246,7 @@ func webTags(node *html.Node) []domain.Tag {
 	}) {
 		name := strings.TrimSpace(htmlText(link))
 		if name != "" {
-			tags = append(tags, domain.Tag{Provider: "javdb", Name: name, NameZHT: name})
+			tags = append(tags, domain.Tag{Provider: "javdb", Name: name})
 		}
 	}
 	return tags
