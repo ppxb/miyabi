@@ -1556,6 +1556,48 @@ func TestEnrichMergesAliasCollision(t *testing.T) {
 	}
 }
 
+// A targeted merge follows shared provider ids, so a profile linked only by a
+// DMM id joins the enriched group without a full scan.
+func TestEnrichMergesSharedActorIDGroup(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("ENRICH-MERGE-ID-001").SaveX(ctx)
+	viewed := db.ActorProfile.Create().SetMatchKey("kannaseto").SetName("Kanna Seto").SaveX(ctx)
+	ja := db.ActorProfile.Create().SetMatchKey("瀬戸環奈").SetName("瀬戸環奈").SaveX(ctx)
+	en := db.ActorProfile.Create().SetMatchKey("nenetanaka").SetName("Nene Tanaka").SaveX(ctx)
+	db.Actor.Create().SetProvider("duga").SetSourceID("i1").SetName("Kanna Seto").SetProfileID(viewed.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("777").SetName("瀬戸環奈").SetProfileID(ja.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	enActor := db.Actor.Create().SetProvider("r18dev").SetSourceID("777").SetName("Nene Tanaka").SetProfileID(en.ID).AddMovieIDs(m.ID).SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(viewed.ID).SetAlias("Kanna Seto").SetNormalized("kannaseto").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(ja.ID).SetAlias("瀬戸環奈").SetNormalized("瀬戸環奈").SaveX(ctx)
+	db.ActorAlias.Create().SetActorID(en.ID).SetAlias("Nene Tanaka").SetNormalized("nenetanaka").SaveX(ctx)
+
+	provider := &fixedProvider{name: "av-league", profile: &Profile{Name: "瀬戸環奈"}}
+	svc := New(db, nil, "", nil, provider)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
+		{ID: "av-league", Enabled: true},
+		{ID: "minnano-av", Enabled: false},
+		{ID: "gfriends", Enabled: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.enrichProfile(ctx, viewed.ID, "Kanna Seto", allProviders); err != nil {
+		t.Fatal(err)
+	}
+	if db.ActorProfile.Query().Where(actorprofile.IDIn(ja.ID, en.ID)).ExistX(ctx) {
+		t.Fatal("shared-id profiles still exist")
+	}
+	if pidOf(t, db, enActor.ID) != viewed.ID {
+		t.Fatal("shared-id actor did not move to the viewed profile")
+	}
+	if p := db.ActorProfile.GetX(ctx, viewed.ID); p.Name != "瀬戸環奈" {
+		t.Fatalf("surviving name = %q", p.Name)
+	}
+	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(viewed.ID)), actoralias.NormalizedEQ("nenetanaka")).ExistX(ctx) {
+		t.Fatal("shared-id spelling missing")
+	}
+}
+
 // Detail reflects a merge completed by the enrichment worker instead of the
 // pre-merge snapshot.
 func TestDetailRefreshesAfterEnrichMerge(t *testing.T) {

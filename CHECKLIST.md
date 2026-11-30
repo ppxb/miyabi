@@ -159,11 +159,13 @@
 
 #### 性能
 
-- [ ] **BE-S-12｜高｜全表扫描** 定向别名合并每次都全表加载
+- [x] **BE-S-12｜高｜全表扫描** 定向别名合并每次都全表加载
   - 位置：`internal/actors/service.go:1187-1190`、`:2210-2214`、`:2219-2232`
   - 问题：每次补全得到新别名都会调用 `mergeAliasCollisions(pid)` → `reconcileIdentitiesLocked`，加载全部 ActorProfile 及别名和全部 fanza/r18 Actor 行，做完 union-find 后只处理包含 survivor 的那一组。`BackfillActorAliases` 会清空所有 `enriched_at`，回填期间总代价为 O(N²)。
   - 依据：`profiles, err := s.db.ActorProfile.Query().WithAliases().All(ctx)`
   - 建议：定向模式只查与 pid 的拼写或共享 id 有交集的档案（`MatchKeyIn` / `HasAliasesWith(NormalizedIn)` + `SourceIDIn`），全量模式只在启动或重建时使用。
+  - 已处理（2026-11-30）：`survivor != 0` 时改走 `reconcileIdentityGroup`，从 survivor 的规范化拼写（`match_key`、别名 `normalized`）和共享 DMM id 出发做 BFS，只加载该连通分量的档案，再沿用原合并/归一化逻辑；全量模式（启动 reconcile、重建）保持不变，条目构建抽成 `newProfileIdentity` 共用。拼写去重与空集合防护沿用旧行为，id 发现会重算 `sharedActorID` 校验命名空间并排除男优。新增 1 个"拼写边→共享 id 边"定向合并测试。
+  - 已知取舍：只能发现落库在 `match_key`/别名里的拼写；复合名/复合别名拆分出的派生拼写若从未落库，定向模式可能漏组，由启动时的全量 reconcile 修复（该路径本就会拆写别名）。
 
 - [ ] **BE-S-13｜中｜预加载过度** 演员目录为了计数而预加载全部影片 ID
   - 位置：`internal/actors/service.go:223-227`、`:347-350`、`:361-368`

@@ -2376,9 +2376,229 @@ func (s *Service) mergeAliasCollisions(ctx context.Context, pid int) error {
 	return err
 }
 
+// reconcileIdentityGroup merges the identity group holding survivor. The group
+// is found by walking shared spellings and provider ids outward from survivor,
+// so an enrichment-triggered merge does not load the whole catalog. The full
+// pass at startup also repairs spellings only derivable at runtime.
+func (s *Service) reconcileIdentityGroup(ctx context.Context, survivor int) (int, error) {
+	seed, err := s.db.ActorProfile.Query().Where(actorprofile.ID(survivor)).WithAliases().Only(ctx)
+	if ent.IsNotFound(err) {
+		// A concurrent reconcile already merged this profile away.
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	idKeys := make(map[int]map[string]bool)
+	entries := make(map[int]*profileIdentity)
+	queuedSpellings := make(map[string]bool)
+	queuedIDs := make(map[string]bool)
+	var spellings, sharedIDs []string
+	addProfile := func(p *ent.ActorProfile) {
+		entry := newProfileIdentity(p, idKeys[p.ID])
+		entries[p.ID] = entry
+		for _, spelling := range entry.index {
+			norm := normalizeName(spelling)
+			if norm != "" && !queuedSpellings[norm] {
+				queuedSpellings[norm] = true
+				spellings = append(spellings, norm)
+			}
+		}
+		for key := range idKeys[p.ID] {
+			if !queuedIDs[key] {
+				queuedIDs[key] = true
+				sharedIDs = append(sharedIDs, key)
+			}
+		}
+	}
+	if err := s.loadSharedActorIDs(ctx, []int{survivor}, idKeys); err != nil {
+		return 0, err
+	}
+	addProfile(seed)
+	for len(spellings) > 0 || len(sharedIDs) > 0 {
+		neighbors, err := s.identityNeighbors(ctx, spellings, sharedIDs)
+		if err != nil {
+			return 0, err
+		}
+		spellings, sharedIDs = nil, nil
+		pending := make([]int, 0, len(neighbors))
+		for _, pid := range neighbors {
+			if _, ok := entries[pid]; !ok {
+				pending = append(pending, pid)
+			}
+		}
+		if len(pending) == 0 {
+			continue
+		}
+		profiles, err := s.db.ActorProfile.Query().
+			Where(actorprofile.IDIn(pending...)).
+			WithAliases().
+			All(ctx)
+		if err != nil {
+			return 0, err
+		}
+		pids := make([]int, 0, len(profiles))
+		for _, p := range profiles {
+			pids = append(pids, p.ID)
+		}
+		if err := s.loadSharedActorIDs(ctx, pids, idKeys); err != nil {
+			return 0, err
+		}
+		for _, p := range profiles {
+			addProfile(p)
+		}
+	}
+
+	group := make([]*profileIdentity, 0, len(entries))
+	for _, entry := range entries {
+		group = append(group, entry)
+	}
+	slices.SortFunc(group, func(a, b *profileIdentity) int { return a.profile.ID - b.profile.ID })
+	// The survivor keeps its row so the open detail view survives; the
+	// canonical spelling still follows the shared rule.
+	canonical := entries[survivor]
+	_, canonicalName := chooseProfilePrimary(group)
+	merged := 0
+	for _, other := range group {
+		if other.profile.ID == canonical.profile.ID {
+			continue
+		}
+		if err := s.mergeProfiles(ctx, canonical.profile.ID, other.profile.ID); err != nil {
+			return merged, err
+		}
+		merged++
+	}
+	if err := s.normalizeProfileIdentity(ctx, canonical, canonicalName, group); err != nil {
+		return merged, err
+	}
+	return merged, nil
+}
+
+// identityNeighbors returns the profiles that share one of the normalized
+// spellings or shared provider ids.
+func (s *Service) identityNeighbors(ctx context.Context, spellings, sharedIDs []string) ([]int, error) {
+	found := make(map[int]bool)
+	if len(spellings) > 0 {
+		ids, err := s.db.ActorProfile.Query().
+			Where(actorprofile.Or(
+				actorprofile.MatchKeyIn(spellings...),
+				actorprofile.HasAliasesWith(actoralias.NormalizedIn(spellings...)),
+			)).
+			IDs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			found[id] = true
+		}
+	}
+	if len(sharedIDs) > 0 {
+		want := make(map[string]bool, len(sharedIDs))
+		sourceIDs := make([]string, 0, len(sharedIDs))
+		for _, key := range sharedIDs {
+			want[key] = true
+			if _, id, ok := strings.Cut(key, ":"); ok && id != "" {
+				sourceIDs = append(sourceIDs, id)
+			}
+		}
+		if len(sourceIDs) > 0 {
+			rows, err := s.db.Actor.Query().
+				Where(
+					actor.ProviderIn(actorIDProviders()...),
+					actor.SourceIDIn(sourceIDs...),
+					actor.HasProfile(),
+				).
+				WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+				All(ctx)
+			if err != nil {
+				return nil, err
+			}
+			for _, row := range rows {
+				if row.Edges.Profile == nil {
+					continue
+				}
+				if key := sharedActorID(row.Provider, row.SourceID, row.Gender); key != "" && want[key] {
+					found[row.Edges.Profile.ID] = true
+				}
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(found)), nil
+}
+
+// loadSharedActorIDs records the shared provider ids linked to pids into out.
+func (s *Service) loadSharedActorIDs(ctx context.Context, pids []int, out map[int]map[string]bool) error {
+	if len(pids) == 0 {
+		return nil
+	}
+	rows, err := s.db.Actor.Query().
+		Where(actor.ProviderIn(actorIDProviders()...), actor.HasProfileWith(actorprofile.IDIn(pids...))).
+		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+		All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if row.Edges.Profile == nil {
+			continue
+		}
+		key := sharedActorID(row.Provider, row.SourceID, row.Gender)
+		if key == "" {
+			continue
+		}
+		if out[row.Edges.Profile.ID] == nil {
+			out[row.Edges.Profile.ID] = make(map[string]bool)
+		}
+		out[row.Edges.Profile.ID][key] = true
+	}
+	return nil
+}
+
+// newProfileIdentity collects the spellings that identify one profile. idKeys
+// are the shared provider ids linked to it.
+func newProfileIdentity(p *ent.ActorProfile, idKeys map[string]bool) *profileIdentity {
+	primary, former := domain.SplitActorName(p.Name)
+	entry := &profileIdentity{profile: p, primary: primary, former: former}
+	entry.spellings = append(entry.spellings, p.Name, primary)
+	entry.index = append(entry.index, p.Name, primary)
+	entry.spellings = append(entry.spellings, former...)
+	entry.index = append(entry.index, former...)
+	known := map[string]bool{
+		normalizeName(p.Name):  true,
+		normalizeName(primary): true,
+	}
+	if p.MatchKey != "" {
+		known[p.MatchKey] = true
+		entry.index = append(entry.index, p.MatchKey)
+	}
+	for _, alias := range p.Edges.Aliases {
+		entry.spellings = append(entry.spellings, alias.Alias)
+		entry.index = append(entry.index, alias.Alias)
+		// Aliases learned before the split were stored whole, as in
+		// "X（Y）" added when a linked actor was renamed. Split them when
+		// their outer name is one this profile already answers to.
+		aliasPrimary, aliasFormer := domain.SplitActorName(alias.Alias)
+		if len(aliasFormer) == 0 || !known[normalizeName(aliasPrimary)] {
+			continue
+		}
+		entry.former = append(entry.former, aliasFormer...)
+		entry.spellings = append(entry.spellings, aliasPrimary)
+		entry.spellings = append(entry.spellings, aliasFormer...)
+		entry.index = append(entry.index, aliasPrimary)
+		entry.index = append(entry.index, aliasFormer...)
+	}
+	for key := range idKeys {
+		entry.index = append(entry.index, key)
+	}
+	return entry
+}
+
 // reconcileIdentitiesLocked merges the group holding survivor when survivor is
 // nonzero, and every overlapping group otherwise. The caller holds reconcileMu.
 func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (int, error) {
+	if survivor != 0 {
+		return s.reconcileIdentityGroup(ctx, survivor)
+	}
 	profiles, err := s.db.ActorProfile.Query().WithAliases().All(ctx)
 	if err != nil {
 		return 0, err
@@ -2422,39 +2642,7 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 	}
 	owner := make(map[string]int)
 	for _, p := range profiles {
-		primary, former := domain.SplitActorName(p.Name)
-		entry := &profileIdentity{profile: p, primary: primary, former: former}
-		entry.spellings = append(entry.spellings, p.Name, primary)
-		entry.index = append(entry.index, p.Name, primary)
-		entry.spellings = append(entry.spellings, former...)
-		entry.index = append(entry.index, former...)
-		known := map[string]bool{
-			normalizeName(p.Name):  true,
-			normalizeName(primary): true,
-		}
-		if p.MatchKey != "" {
-			known[p.MatchKey] = true
-			entry.index = append(entry.index, p.MatchKey)
-		}
-		for _, alias := range p.Edges.Aliases {
-			entry.spellings = append(entry.spellings, alias.Alias)
-			entry.index = append(entry.index, alias.Alias)
-			// Aliases learned before the split were stored whole, as in
-			// "X（Y）" added when a linked actor was renamed. Split them when
-			// their outer name is one this profile already answers to.
-			aliasPrimary, aliasFormer := domain.SplitActorName(alias.Alias)
-			if len(aliasFormer) == 0 || !known[normalizeName(aliasPrimary)] {
-				continue
-			}
-			entry.former = append(entry.former, aliasFormer...)
-			entry.spellings = append(entry.spellings, aliasPrimary)
-			entry.spellings = append(entry.spellings, aliasFormer...)
-			entry.index = append(entry.index, aliasPrimary)
-			entry.index = append(entry.index, aliasFormer...)
-		}
-		for key := range idKeysByProfile[p.ID] {
-			entry.index = append(entry.index, key)
-		}
+		entry := newProfileIdentity(p, idKeysByProfile[p.ID])
 		index := len(entries)
 		entries = append(entries, entry)
 		parent = append(parent, index)
