@@ -144,10 +144,13 @@
   - 已处理（2026-11-30）：`actor_profiles` 新增 `enriched_providers`（已问过的来源，逗号分隔）和 `enrich_retry_at`（冷却期的推迟时间）。`enrichProfile` 跳过已问过的来源，只有"找到"或"确认没有"才算问过，失败来源下轮重试；冷却时记下已完成的部分并把整批推迟 10 分钟（`enrichRetryDelay`），冷却后只补缺的来源，全部问完才写 `enriched_at`。`pendingProfileIDs` 过滤未到期的档案，`BackfillActorAliases` 重置时一并清空 `enriched_providers`。新增 1 个测试，调整 1 个测试。
   - 效果：30 分钟冷却期间，同一档案对 minnano 的请求从约 15 次降到 1 次。
 
-- [ ] **BE-S-11｜低中｜流程设计** 演员补全批次参数与 av-league 限速不匹配
+- [x] **BE-S-11｜低中｜流程设计** 演员补全批次参数与 av-league 限速不匹配
   - 位置：`internal/actors/avleague.go:24`、`internal/actors/service.go:1113`、`:1155-1178`、`:1218-1223`
   - 问题：av-league 每分钟 1 个请求，每个档案至少需要 2 个请求，minnano 再串行排在后面。每轮 5 分钟的预算只够 2-3 个档案，`enrichBatchSize=20` 形同虚设。
   - 建议：provider 之间相互独立，可用 `errgroup` 并行、各自限速；或让 minnano 单独排队。批次大小按实际吞吐设置。
+  - 已处理（2026-11-30）：av-league 拆成独立的常驻队列。`EnrichPending` 只跑快速来源（minnano 等），新增 `EnrichSlowProviders` 只跑 av-league，轮预算 20 分钟、单个查询 8 分钟超时，不会再被 5 分钟的轮预算中途取消而浪费配额；`app.go` 多注册一个 `actor enrich slow` worker。
+  - 两个队列共享 BE-S-10 的按来源进度记录，只补自己负责的来源，全部来源问完才写 `enriched_at`；用 64 片 `enrichLocks` 避免同一档案被两边同时补全而互相覆盖，撞片的那个 worker 本轮跳过、下轮再来。快速来源的数据不再排在 av-league 的 1 分钟等待后面。
+  - 吞吐：受 av-league 每分钟 1 次限制，理论上限约 30 个/小时，之前调度浪费后约 21 个/小时。`enrichBatchSize` 仍只是上限，真正的限制是 provider 节奏。测试相应调整（3 个改名、若干断言更新）。
 
 #### 性能
 

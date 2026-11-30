@@ -316,6 +316,9 @@ func (p *countingProvider) Name() string {
 	return "av-league"
 }
 
+// allProviders lets a test call enrichProfile directly with every provider.
+func allProviders(string) bool { return true }
+
 func (p *countingProvider) Lookup(context.Context, string) (*Profile, error) {
 	p.calls++
 	if i := p.calls - 1; i < len(p.errs) {
@@ -363,10 +366,10 @@ func TestEnrichPendingRecordsAttempts(t *testing.T) {
 	link(t, db, a)
 	pid := pidOf(t, db, a.ID)
 
-	provider := &countingProvider{err: errors.New("timeout")}
+	provider := &countingProvider{name: "minnano-av", err: errors.New("timeout")}
 	svc := New(db, nil, "", nil, provider)
 	// gfriends is switched off so the test never reaches its remote index.
-	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: false}, {ID: "gfriends", Enabled: false}}); err != nil {
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: false}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.EnrichPending(ctx); err != nil {
@@ -391,9 +394,9 @@ func TestEnrichPendingRecordsAttempts(t *testing.T) {
 }
 
 // A cooling provider is skipped without failing the profile and without marking
-// it enriched, even when another provider answers, so av-league is retried after
+// it enriched, even when the other queue answered, so av-league is retried after
 // the cooldown.
-func TestEnrichPendingKeepsProfilePendingWhileCooling(t *testing.T) {
+func TestEnrichKeepsProfilePendingWhileCooling(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
 	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
@@ -407,7 +410,14 @@ func TestEnrichPendingKeepsProfilePendingWhileCooling(t *testing.T) {
 	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
 		t.Fatal(err)
 	}
+	// The quick round never touches the paced provider.
 	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cooling.calls != 0 || other.calls != 1 {
+		t.Fatalf("round calls = av-league:%d minnano:%d, want 0 and 1", cooling.calls, other.calls)
+	}
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if db.ActorProfile.GetX(ctx, pid).EnrichedAt != nil {
@@ -418,8 +428,8 @@ func TestEnrichPendingKeepsProfilePendingWhileCooling(t *testing.T) {
 	}
 }
 
-// Tripping a provider's breaker ends the round instead of trying the whole batch.
-func TestEnrichPendingStopsRoundOnCooldown(t *testing.T) {
+// Tripping a provider's breaker ends the paced round instead of trying the whole batch.
+func TestEnrichSlowProvidersStopsRoundOnCooldown(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
 	for i, name := range []string{"瀬戸環奈", "相澤麗子"} {
@@ -433,7 +443,7 @@ func TestEnrichPendingStopsRoundOnCooldown(t *testing.T) {
 	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: false}, {ID: "gfriends", Enabled: false}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.EnrichPending(ctx); err != nil {
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if provider.calls != 1 {
@@ -443,7 +453,7 @@ func TestEnrichPendingStopsRoundOnCooldown(t *testing.T) {
 
 // Only the trip round aborts; later rounds skip the cooling provider instead of
 // aborting again.
-func TestEnrichPendingDoesNotAbortWhileCooling(t *testing.T) {
+func TestEnrichSlowProvidersDoesNotAbortWhileCooling(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
 	for i, name := range []string{"瀬戸環奈", "相澤麗子"} {
@@ -457,21 +467,21 @@ func TestEnrichPendingDoesNotAbortWhileCooling(t *testing.T) {
 	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: false}, {ID: "gfriends", Enabled: false}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.EnrichPending(ctx); err != nil {
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if provider.calls != 1 {
 		t.Fatalf("trip round calls = %d, want 1", provider.calls)
 	}
 	// The tripped profile waits for the cooldown; the other one still gets its turn.
-	if err := svc.EnrichPending(ctx); err != nil {
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if provider.calls != 2 {
 		t.Fatalf("next round calls = %d, want 2", provider.calls)
 	}
 	// Both profiles are now deferred and are not asked again.
-	if err := svc.EnrichPending(ctx); err != nil {
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if provider.calls != 2 {
@@ -482,7 +492,7 @@ func TestEnrichPendingDoesNotAbortWhileCooling(t *testing.T) {
 	}
 	// Once the deferral expires the provider is asked again.
 	db.ActorProfile.Update().SetEnrichRetryAt(time.Now().Add(-time.Minute)).ExecX(ctx)
-	if err := svc.EnrichPending(ctx); err != nil {
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if provider.calls != 4 {
@@ -492,7 +502,7 @@ func TestEnrichPendingDoesNotAbortWhileCooling(t *testing.T) {
 
 // A cooling provider must not make the other providers answer the same profile
 // again on every round.
-func TestEnrichPendingDoesNotRepeatAnsweredProvidersWhileCooling(t *testing.T) {
+func TestEnrichDoesNotRepeatAnsweredProvidersWhileCooling(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
 	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
@@ -509,6 +519,9 @@ func TestEnrichPendingDoesNotRepeatAnsweredProvidersWhileCooling(t *testing.T) {
 	if err := svc.EnrichPending(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if cooling.calls != 1 || other.calls != 1 {
 		t.Fatalf("provider calls = av-league:%d minnano:%d, want 1 each", cooling.calls, other.calls)
 	}
@@ -520,12 +533,15 @@ func TestEnrichPendingDoesNotRepeatAnsweredProvidersWhileCooling(t *testing.T) {
 	if err := svc.EnrichPending(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if cooling.calls != 1 || other.calls != 1 {
-		t.Fatalf("deferred round calls = av-league:%d minnano:%d, want 1 each", cooling.calls, other.calls)
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
+		t.Fatal(err)
 	}
-	// After the deferral only the cooling provider is asked again.
+	if cooling.calls != 1 || other.calls != 1 {
+		t.Fatalf("deferred calls = av-league:%d minnano:%d, want 1 each", cooling.calls, other.calls)
+	}
+	// After the deferral only the paced provider is asked again.
 	db.ActorProfile.Update().SetEnrichRetryAt(time.Now().Add(-time.Minute)).ExecX(ctx)
-	if err := svc.EnrichPending(ctx); err != nil {
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if cooling.calls != 2 || other.calls != 1 {
@@ -541,9 +557,9 @@ func TestEnrichPendingMarksNotFound(t *testing.T) {
 	link(t, db, a)
 	pid := pidOf(t, db, a.ID)
 
-	provider := &countingProvider{notFound: true}
+	provider := &countingProvider{name: "minnano-av", notFound: true}
 	svc := New(db, nil, "", nil, provider)
-	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: false}, {ID: "gfriends", Enabled: false}}); err != nil {
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: false}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.EnrichPending(ctx); err != nil {
@@ -578,7 +594,7 @@ func TestPendingProfileIDsFollowsFirstAndCapsBatch(t *testing.T) {
 	db.ActorProfile.UpdateOneID(enriched).SetEnrichedAt(time.Now()).ExecX(ctx)
 	db.Subscription.Create().SetKind(subscription.KindActor).SetTargetID(strconv.Itoa(followed)).SaveX(ctx)
 
-	ids, err := New(db, nil, "", nil).pendingProfileIDs(ctx, []int{followed})
+	ids, err := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}).pendingProfileIDs(ctx, []int{followed}, allProviders)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -605,12 +621,12 @@ func TestPendingProfileIDsRotatesQueue(t *testing.T) {
 		ids = append(ids, profile.ID)
 	}
 
-	svc := New(db, nil, "", nil)
-	first, err := svc.pendingProfileIDs(ctx, nil)
+	svc := New(db, nil, "", nil, &countingProvider{name: "minnano-av"})
+	first, err := svc.pendingProfileIDs(ctx, nil, allProviders)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := svc.pendingProfileIDs(ctx, nil)
+	second, err := svc.pendingProfileIDs(ctx, nil, allProviders)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -640,7 +656,7 @@ func TestPendingProfileIDsRequiresMovieActors(t *testing.T) {
 	withMovie := db.ActorProfile.Create().SetMatchKey("with-movie").SetName("With Movie").SaveX(ctx)
 	db.Actor.Create().SetProvider("p").SetSourceID("n2").SetName("With Movie").SetProfileID(withMovie.ID).AddMovieIDs(m.ID).SaveX(ctx)
 
-	ids, err := New(db, nil, "", nil).pendingProfileIDs(ctx, nil)
+	ids, err := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}).pendingProfileIDs(ctx, nil, allProviders)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -917,7 +933,7 @@ func TestEnrichMergesProviderFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := svc.enrichProfile(ctx, pid, "瀬戸環奈"); err != nil {
+	if err := svc.enrichProfile(ctx, pid, "瀬戸環奈", allProviders); err != nil {
 		t.Fatal(err)
 	}
 	detail, err := svc.Detail(ctx, pid)
@@ -995,7 +1011,7 @@ func TestEnrichKeepsSuccessfulProviderWhenAnotherFails(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := svc.enrichProfile(ctx, pid, "瀬戸環奈"); err == nil {
+	if err := svc.enrichProfile(ctx, pid, "瀬戸環奈", allProviders); err == nil {
 		t.Fatal("enrichProfile swallowed the provider error")
 	}
 	detail, err := svc.Detail(ctx, pid)
@@ -1172,6 +1188,9 @@ func TestEnrichPendingStoresAvatarAndGallery(t *testing.T) {
 	if err := svc.EnrichPending(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if err := svc.EnrichSlowProviders(ctx); err != nil {
+		t.Fatal(err)
+	}
 	rows := db.ActorImage.Query().AllX(ctx)
 	if len(rows) != 2 {
 		t.Fatalf("image rows = %+v, want avatar and gallery", rows)
@@ -1215,7 +1234,7 @@ func TestEnrichPromotesJapaneseName(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.enrichProfile(ctx, pid, "Kanna Seto"); err != nil {
+	if err := svc.enrichProfile(ctx, pid, "Kanna Seto", allProviders); err != nil {
 		t.Fatal(err)
 	}
 	p := db.ActorProfile.GetX(ctx, pid)
@@ -1438,7 +1457,7 @@ func TestEnrichMergesAliasCollision(t *testing.T) {
 	// The provider name already belongs to another profile and is already an
 	// alias here, so no alias is added; the blocked rename alone must still
 	// fold that profile in, and the survivor takes the Japanese name.
-	if err := svc.enrichProfile(ctx, viewed.ID, "Kanna Seto"); err != nil {
+	if err := svc.enrichProfile(ctx, viewed.ID, "Kanna Seto", allProviders); err != nil {
 		t.Fatal(err)
 	}
 	if db.ActorProfile.Query().Where(actorprofile.ID(matched.ID)).ExistX(ctx) {
@@ -1480,7 +1499,7 @@ func TestDetailRefreshesAfterEnrichMerge(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.enrichProfile(ctx, viewed.ID, "Kanna Seto"); err != nil {
+	if err := svc.enrichProfile(ctx, viewed.ID, "Kanna Seto", allProviders); err != nil {
 		t.Fatal(err)
 	}
 	detail, err := svc.Detail(ctx, viewed.ID)

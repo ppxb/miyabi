@@ -110,6 +110,10 @@ type Service struct {
 	// permanently failing profile cannot block every other profile.
 	enrichMu     sync.Mutex
 	enrichCursor int
+	// enrichLocks serialize the quick round and the paced provider queue on one
+	// profile shard, so neither overwrites the other's per-provider progress. A
+	// worker that finds the shard busy leaves the profile to the other worker.
+	enrichLocks [enrichLockShards]sync.Mutex
 }
 
 func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *http.Client, providers ...Provider) *Service {
@@ -1149,11 +1153,11 @@ func (s *Service) enrichmentAvailable(ctx context.Context) bool {
 }
 
 // enrichProfile fills biography fields (and extra images) from every enabled
-// ActorProvider that knows the actor, merges the field sets in provider order
-// and records which providers were consulted, so a later round only asks the
-// ones still missing. A cooling provider defers the profile instead of leaving
-// the answered providers to be queried again every round.
-func (s *Service) enrichProfile(ctx context.Context, pid int, display string) error {
+// ActorProvider this worker owns that knows the actor, merges the field sets in
+// provider order and records which providers were consulted, so a later round
+// only asks the ones still missing. A cooling provider defers the profile
+// instead of leaving the answered providers to be queried again every round.
+func (s *Service) enrichProfile(ctx context.Context, pid int, display string, owned func(string) bool) error {
 	p, err := s.db.ActorProfile.Get(ctx, pid)
 	if err != nil {
 		return err
@@ -1173,7 +1177,7 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 	var lookupErr error
 	for _, provider := range s.providers {
 		name := provider.Name()
-		if !s.sourceEnabled(ctx, name) {
+		if !owned(name) || !s.sourceEnabled(ctx, name) {
 			continue
 		}
 		enabled++
@@ -1272,27 +1276,52 @@ const (
 	// enrichRetryDelay defers a profile whose remaining provider is cooling down;
 	// the provider's own breaker decides when lookups resume.
 	enrichRetryDelay = 10 * time.Minute
+	// slowEnrichRunBudget bounds one paced-provider round. Its lookups take
+	// minutes each, so the budget is generous: a cancelled lookup wastes the
+	// provider's rate-limit quota.
+	slowEnrichRunBudget = 20 * time.Minute
+	// slowEnrichTimeout bounds one paced lookup (search plus profile page).
+	slowEnrichTimeout = 8 * time.Minute
+	// enrichLockShards spreads the enrichment locks; a shard collision only makes
+	// one worker skip one profile for a round.
+	enrichLockShards = 64
 )
 
+// pacedProvider reports whether the provider throttles its own requests hard
+// enough to run as its own queue: av-league allows one request per minute, so a
+// round budget would cancel its lookups halfway and waste the quota.
+func pacedProvider(name string) bool { return name == "av-league" }
+
 // EnrichPending enriches a bounded batch of profiles that were never enriched,
-// followed actors first. It is a slow background task: one profile's failure is
-// logged and retried next round, and the round stops at its time budget.
+// followed actors first, using the providers that answer within seconds. The
+// paced providers run in their own queue; see EnrichSlowProviders.
 func (s *Service) EnrichPending(ctx context.Context) error {
+	return s.enrichBatch(ctx, enrichRunBudget, enrichTimeout, func(name string) bool { return !pacedProvider(name) })
+}
+
+// EnrichSlowProviders runs the self-paced providers as a continuous queue, so a
+// lookup takes as long as the provider needs instead of being cancelled by a
+// round budget.
+func (s *Service) EnrichSlowProviders(ctx context.Context) error {
+	return s.enrichBatch(ctx, slowEnrichRunBudget, slowEnrichTimeout, pacedProvider)
+}
+
+func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration, owned func(string) bool) error {
 	if !s.enrichmentAvailable(ctx) {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, enrichRunBudget)
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	followed, err := s.followingActorIDs(ctx)
 	if err != nil {
 		return err
 	}
-	ids, err := s.pendingProfileIDs(ctx, followed)
+	ids, err := s.pendingProfileIDs(ctx, followed, owned)
 	if err != nil {
 		return err
 	}
 	for _, pid := range ids {
-		err := s.enrichPendingProfile(ctx, pid)
+		err := s.enrichPendingProfile(ctx, pid, timeout, owned)
 		if errors.Is(err, errProviderCooldownStarted) {
 			slog.WarnContext(ctx, "actor enrichment paused", "error", err)
 			return nil
@@ -1309,21 +1338,32 @@ func (s *Service) EnrichPending(ctx context.Context) error {
 	return nil
 }
 
-// pendingProfileIDs lists up to enrichBatchSize profiles without an enrichment
-// attempt, followed actors first. The queue rotates between rounds so a
-// permanently failing profile cannot starve the rest of the backlog.
-func (s *Service) pendingProfileIDs(ctx context.Context, followed []int) ([]int, error) {
+// pendingProfileIDs lists up to enrichBatchSize profiles that still miss a
+// provider this worker owns, followed actors first. The queue rotates between
+// rounds so a permanently failing profile cannot starve the rest of the backlog.
+func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned func(string) bool) ([]int, error) {
+	active := s.activeProviders(ctx, owned)
+	if len(active) == 0 {
+		return nil, nil
+	}
 	now := time.Now()
-	rows, err := s.db.ActorProfile.Query().
+	profiles, err := s.db.ActorProfile.Query().
 		Where(
 			actorprofile.EnrichedAtIsNil(),
 			actorprofile.Or(actorprofile.EnrichRetryAtIsNil(), actorprofile.EnrichRetryAtLTE(now)),
 			actorprofile.HasSourcesWith(actor.HasMovies()),
 		).
+		Select(actorprofile.FieldID, actorprofile.FieldEnrichedProviders).
 		Order(ent.Asc(actorprofile.FieldID)).
-		IDs(ctx)
+		All(ctx)
 	if err != nil {
 		return nil, err
+	}
+	rows := make([]int, 0, len(profiles))
+	for _, profile := range profiles {
+		if !consultedAll(profile.EnrichedProviders, active) {
+			rows = append(rows, profile.ID)
+		}
 	}
 	ordered := rows
 	if len(followed) > 0 {
@@ -1359,9 +1399,53 @@ func (s *Service) pendingProfileIDs(ctx context.Context, followed []int) ([]int,
 	return ids, nil
 }
 
+// activeProviders lists the enabled providers this worker owns.
+func (s *Service) activeProviders(ctx context.Context, owned func(string) bool) []string {
+	names := make([]string, 0, len(s.providers))
+	for _, provider := range s.providers {
+		if owned(provider.Name()) && s.sourceEnabled(ctx, provider.Name()) {
+			names = append(names, provider.Name())
+		}
+	}
+	return names
+}
+
+// consultedAll reports whether every listed provider is already recorded.
+func consultedAll(record string, providers []string) bool {
+	consulted := make(map[string]bool)
+	for _, name := range strings.Split(record, ",") {
+		if name != "" {
+			consulted[name] = true
+		}
+	}
+	for _, name := range providers {
+		if !consulted[name] {
+			return false
+		}
+	}
+	return true
+}
+
+// lockEnrichment takes the shard that serializes enrichment of this profile and
+// returns its unlock function, or nil when another worker is already enriching a
+// profile in that shard.
+func (s *Service) lockEnrichment(pid int) func() {
+	lock := &s.enrichLocks[pid%len(s.enrichLocks)]
+	if !lock.TryLock() {
+		return nil
+	}
+	return lock.Unlock
+}
+
 // enrichPendingProfile stores gfriends portraits (idempotent) before consulting
 // the providers, so a provider gallery row can never block them.
-func (s *Service) enrichPendingProfile(ctx context.Context, pid int) error {
+func (s *Service) enrichPendingProfile(ctx context.Context, pid int, timeout time.Duration, owned func(string) bool) error {
+	unlock := s.lockEnrichment(pid)
+	if unlock == nil {
+		// The other worker is enriching this profile right now.
+		return nil
+	}
+	defer unlock()
 	p, err := s.db.ActorProfile.Get(ctx, pid)
 	if err != nil {
 		if ent.IsNotFound(err) {
@@ -1380,9 +1464,9 @@ func (s *Service) enrichPendingProfile(ctx context.Context, pid int) error {
 	if err := s.persistImages(ctx, pid, s.imageRels(ctx, names)); err != nil {
 		return err
 	}
-	lookupCtx, cancel := context.WithTimeout(ctx, enrichTimeout)
+	lookupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return s.enrichProfile(lookupCtx, pid, providerDisplayName(p.Name, names))
+	return s.enrichProfile(lookupCtx, pid, providerDisplayName(p.Name, names), owned)
 }
 
 // providerDisplayName prefers the strongest Japanese spelling among the linked

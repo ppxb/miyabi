@@ -333,6 +333,11 @@ func (a *App) Run(ctx context.Context) error {
 	workers.Go(func() {
 		tasks.RunPeriodic(ctx, a.logger, "actor enrich", actorEnrichInterval, nil, a.actorsSvc.EnrichPending)
 	})
+	workers.Go(func() {
+		// av-league paces itself at one request a minute, so its queue needs its
+		// own worker instead of sharing a round budget with the quick providers.
+		tasks.RunPeriodic(ctx, a.logger, "actor enrich slow", actorEnrichInterval, nil, a.actorsSvc.EnrichSlowProviders)
+	})
 
 	serverError := make(chan error, 1)
 	go func() {
