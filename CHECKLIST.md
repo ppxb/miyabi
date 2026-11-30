@@ -63,7 +63,13 @@
 
 #### 业务流程与合并正确性
 
-- [ ] **BE-S-01｜中高｜身份匹配一致性** 影片合并的演员去重键与演员管线不一致，没用上 DMM 共享 id
+- [x] **BE-S-01｜中高｜身份匹配一致性** 影片合并的演员去重键与演员管线不一致，没用上 DMM 共享 id
+  - **已处理（2026-11-30）**：没有照原建议在合并阶段按 DMM id 折叠。原因是那样会导致这部片不再写入 r18dev 演员行，演员档案就拿不到拉丁名别名（`LinkProfiles` 靠这一行做 DMM id 桥接）。实际做法如下：
+    - `merge.go` 和 `confirmedActors` 的演员去重键统一改为 `domain.NormalizeActorName`。
+    - 媒体库详情接口改用 `actors.CanonicalActors`，按档案折叠演员，和 Emby 导出同一口径。该函数从 `library/scrape` 移到了 `internal/actors`，以满足 `app/deps_test.go` 的依赖规则。
+    - `catalogue.actorPredicate` 增加"同档案的其他来源行"匹配，避免详情折叠后"同演员作品"推荐变少。
+    - 新增 4 个测试。
+  - 后续：同一部片里日文名、拉丁名两条记录仍会写入 NFO 元数据（展示层已去重）。如果以后要在合并阶段折叠，需要先给 `domain.Actor` 增加"被折叠身份"字段。
   - 位置：`internal/metadata/merge.go:101-105`、`internal/metadata/service.go:257-271`、`internal/metadata/providers/r18.go:115-118`、`internal/domain/actorkey.go:11-19`
   - 问题：合并时去重键为 `"name:"+lower(trim)`，演员侧用 `NormalizeActorName`（去掉全部空白）；FANZA 与 r18dev 共享的 DMM id 在合并时没有使用。同一演员在 NFO 中会出现日文名、拉丁名各一条。
   - 依据：`key := "name:" + strings.ToLower(strings.TrimSpace(person.Name))` ✔已复核

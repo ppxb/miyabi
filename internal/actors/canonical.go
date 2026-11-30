@@ -1,4 +1,4 @@
-package scrape
+package actors
 
 import (
 	"context"
@@ -12,11 +12,12 @@ import (
 	"github.com/ppxb/miyabi/internal/nfo"
 )
 
-// canonicalActors returns a copy of actors with one stable identity per
+// CanonicalActors returns a copy of actors with one stable identity per
 // ActorProfile. The media server sees the canonical name and a stable id; the
 // original provider id remains in Miyabi's miyabi_provider/miyabi_sourceid
-// fields, and duplicate roles are folded into a single entry.
-func canonicalActors(ctx context.Context, db *ent.Client, movieID int, actors []nfo.Actor) ([]nfo.Actor, error) {
+// fields, and duplicate roles are folded into a single entry. The library
+// detail view uses the same folding so it matches the exported cast.
+func CanonicalActors(ctx context.Context, db *ent.Client, movieID int, actors []nfo.Actor) ([]nfo.Actor, error) {
 	if db == nil || movieID <= 0 || len(actors) == 0 {
 		return actors, nil
 	}
@@ -77,15 +78,4 @@ func canonicalActors(ctx context.Context, db *ent.Client, movieID int, actors []
 		result = append(result, item)
 	}
 	return result, nil
-}
-
-// canonicalExportDocument returns an export-only copy of doc; the caller's
-// document (persisted as movie metadata) is never rewritten.
-func canonicalExportDocument(ctx context.Context, db *ent.Client, movieID int, doc nfo.Movie) (nfo.Movie, error) {
-	actors, err := canonicalActors(ctx, db, movieID, doc.Actors)
-	if err != nil {
-		return nfo.Movie{}, err
-	}
-	doc.Actors = actors
-	return doc, nil
 }

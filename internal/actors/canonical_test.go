@@ -1,4 +1,4 @@
-package scrape
+package actors
 
 import (
 	"reflect"
@@ -35,12 +35,12 @@ func TestCanonicalizeActorsUsesOneProfileIdentity(t *testing.T) {
 		{Provider: "javdb", ID: "bkxd", Name: "森日向子"},
 	}}
 	original := append([]nfo.Actor(nil), doc.Actors...)
-	actors, err := canonicalActors(ctx, db, first.ID, doc.Actors)
+	actors, err := CanonicalActors(ctx, db, first.ID, doc.Actors)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(doc.Actors, original) {
-		t.Fatal("canonicalActors mutated its input")
+		t.Fatal("CanonicalActors mutated its input")
 	}
 	doc.Actors = actors
 	canonical := "miyabi-actor-" + strconv.Itoa(profile.ID)
@@ -58,7 +58,7 @@ func TestCanonicalizeActorsUsesOneProfileIdentity(t *testing.T) {
 	next := nfo.Movie{Code: "MKMP-749", Actors: []nfo.Actor{
 		{Provider: "avmoo", ID: "njeypjk", Name: "森日 向子"},
 	}}
-	next.Actors, err = canonicalActors(ctx, db, second.ID, next.Actors)
+	next.Actors, err = CanonicalActors(ctx, db, second.ID, next.Actors)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestCanonicalizeActorsUsesOneProfileIdentity(t *testing.T) {
 	linked := db.Actor.Create().SetProvider("fanza").SetSourceID("f901").
 		SetName("森日向子").AddMovieIDs(third.ID).SaveX(ctx)
 	db.Actor.Update().Where(actor.IDEQ(linked.ID)).SetProfileID(profile.ID).ExecX(ctx)
-	aliased, err := canonicalActors(ctx, db, third.ID, []nfo.Actor{
+	aliased, err := CanonicalActors(ctx, db, third.ID, []nfo.Actor{
 		{Provider: "unknown", ID: "missing", Name: "Kanna Seto"},
 	})
 	if err != nil {

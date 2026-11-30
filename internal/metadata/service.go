@@ -252,18 +252,19 @@ func onlySupplemental(sources []string) bool {
 }
 
 // confirmedActors keeps only actors named in the confirmed avwho cast. Matching
-// uses the same lower/trim key as merge, so the kept entry can still carry the
-// ID or avatar supplied by another source for the same actress.
+// uses the same NormalizeActorName key as merge and the actor catalog, so the
+// kept entry can still carry the ID or avatar supplied by another source for
+// the same actress.
 func confirmedActors(actors []domain.Actor, femaleCast []string) []domain.Actor {
 	wanted := make(map[string]bool, len(femaleCast))
 	for _, name := range femaleCast {
-		if key := strings.ToLower(strings.TrimSpace(name)); key != "" {
+		if key := domain.NormalizeActorName(name); key != "" {
 			wanted[key] = true
 		}
 	}
 	kept := make([]domain.Actor, 0, len(actors))
 	for _, actor := range actors {
-		if wanted[strings.ToLower(strings.TrimSpace(actor.Name))] {
+		if wanted[domain.NormalizeActorName(actor.Name)] {
 			kept = append(kept, actor)
 		}
 	}

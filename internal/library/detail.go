@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	actorprofiles "github.com/ppxb/miyabi/internal/actors"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/movie"
@@ -48,7 +49,13 @@ func (s *Service) Movie(ctx context.Context, id int) (MovieDetail, error) {
 	for _, id := range doc.IDs {
 		detail.Sources = append(detail.Sources, domain.SourceID{Provider: id.Type, ID: id.Value})
 	}
-	for _, person := range doc.Actors {
+	// Sources spell one actress in several scripts (FANZA kanji, r18.dev
+	// romaji); fold them to one entry per actor profile, as the export does.
+	actors, err := actorprofiles.CanonicalActors(ctx, s.database, record.ID, doc.Actors)
+	if err != nil {
+		return MovieDetail{}, err
+	}
+	for _, person := range actors {
 		detail.Actors = append(detail.Actors, domain.Actor{Provider: person.Provider, ID: person.ID,
 			Name: person.Name, Gender: person.Gender})
 	}

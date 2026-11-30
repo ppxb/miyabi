@@ -105,3 +105,34 @@ func TestSavedDetailNeedsNoJavDBAndKeepsSourceIdentities(t *testing.T) {
 		t.Fatalf("preview escaped library scope: %v", err)
 	}
 }
+
+// FANZA and r18.dev name one actress in kanji and romaji; both rows belong to
+// one actor profile, so the detail lists her once under the profile name.
+func TestDetailFoldsActorSpellingsOfOneProfile(t *testing.T) {
+	lib, _, payload := libraryFixture(t)
+	ctx := t.Context()
+	doc := nfo.Movie{Code: "SSIS-001", Title: "Title", Actors: []nfo.Actor{
+		{Provider: "fanza", ID: "1030262", Name: "三上悠亜"},
+		{Provider: "r18dev", ID: "1030262", Name: "Yua Mikami"},
+		{Provider: "fanza", ID: "9", Name: "Other"},
+	}}
+	film := lib.database.Movie.Create().SetCode(doc.Code).SetMetadata(&doc).
+		SetScrapeStatus(movie.ScrapeStatusDone).SaveX(ctx)
+	lib.database.File.Create().SetFileID("fold-video").SetName(doc.Code + ".mp4").SetSize(1).
+		SetAccountID(payload.Source.AccountID).SetRootID(payload.Source.Directory.ID).SetMovieID(film.ID).ExecX(ctx)
+	profile := lib.database.ActorProfile.Create().
+		SetMatchKey(domain.NormalizeActorName("三上悠亜")).SetName("三上 悠亜（档案名）").SaveX(ctx)
+	lib.database.Actor.Create().SetProvider("fanza").SetSourceID("1030262").SetName("三上悠亜").
+		SetProfileID(profile.ID).AddMovieIDs(film.ID).ExecX(ctx)
+	lib.database.Actor.Create().SetProvider("r18dev").SetSourceID("1030262").SetName("Yua Mikami").
+		SetProfileID(profile.ID).AddMovieIDs(film.ID).ExecX(ctx)
+
+	detail, err := lib.Movie(ctx, film.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(detail.Actors) != 2 || detail.Actors[0].Name != "三上 悠亜（档案名）" || detail.Actors[0].Provider != "fanza" ||
+		detail.Actors[1].Name != "Other" {
+		t.Fatalf("actors = %+v", detail.Actors)
+	}
+}

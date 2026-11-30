@@ -99,8 +99,8 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 			out.RatingSource = provider
 		}
 		for _, person := range m.Actors {
-			key := "name:" + strings.ToLower(strings.TrimSpace(person.Name))
-			if strings.TrimSpace(person.Name) == "" {
+			key := "name:" + domain.NormalizeActorName(person.Name)
+			if key == "name:" {
 				key = person.Provider + ":" + person.ID
 			}
 			if index, found := actors[key]; found {

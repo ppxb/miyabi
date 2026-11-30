@@ -7,6 +7,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
+	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/tag"
@@ -102,7 +103,11 @@ func actorPredicate(actors []domain.Actor) predicate.Actor {
 	if len(preds) == 0 {
 		return nil
 	}
-	return actor.Or(preds...)
+	// The detail cast is folded to one entry per actor profile, so also match
+	// every other provider row of the same profile (e.g. the r18.dev romaji row
+	// of a FANZA actress).
+	direct := actor.Or(preds...)
+	return actor.Or(direct, actor.HasProfileWith(actorprofile.HasSourcesWith(direct)))
 }
 
 func tagPredicate(tags []domain.Tag) predicate.Tag {

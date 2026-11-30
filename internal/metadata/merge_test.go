@@ -142,3 +142,29 @@ func TestMergeKeepsActorIdentityThatAlreadyHasAnAvatar(t *testing.T) {
 		t.Fatalf("actors=%+v", got.Detail.Actors)
 	}
 }
+
+// Sources spell the same actress with or without a space between family and
+// given name; merge must use the actor catalog's key so she appears once.
+func TestMergeFoldsActorSpellingsThatDifferOnlyByWhitespace(t *testing.T) {
+	official := completeFixture("fanza", "ABP-123")
+	official.Detail.Actors = []domain.Actor{{Provider: "fanza", ID: "1061586", Name: "森日向子"}}
+	catalogue := completeFixture("avmoo", "ABP-123")
+	catalogue.Detail.Actors = []domain.Actor{{Provider: "avmoo", ID: "njeypjk", Name: "森日　向子"}}
+	got := merge([]domain.MovieMetadata{official, catalogue})
+	if len(got.Detail.Actors) != 1 || got.Detail.Actors[0].Provider != "fanza" {
+		t.Fatalf("actors=%+v", got.Detail.Actors)
+	}
+}
+
+// avwho's confirmed cast must match actor spellings that differ only by
+// whitespace, instead of dropping the actress.
+func TestConfirmedActorsIgnoresWhitespaceDifferences(t *testing.T) {
+	actors := []domain.Actor{
+		{Provider: "fanza", ID: "1", Name: "松永 さな", Gender: "female"},
+		{Provider: "fanza", ID: "2", Name: "黒人", Gender: "male"},
+	}
+	got := confirmedActors(actors, []string{"松永さな"})
+	if len(got) != 1 || got[0].ID != "1" {
+		t.Fatalf("confirmed actors=%+v", got)
+	}
+}
