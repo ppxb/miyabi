@@ -198,10 +198,13 @@
   - 已知取舍：缓存进程内不主动过期；本仓库唯一写入者就是 `actors.UpdateSettings`（生产单实例），与 metadata 服务同模式。写锁覆盖 `SaveSetting`，设置保存撞上长时间 SQLite 写事务时热路径最多等待 busy_timeout（5s），但保证缓存与库写入同序。
   - review 补测（2026-11-30）：review 指出刷新路径无测试覆盖；新增 `TestActorSettingsCacheRefresh`（预热缓存后更新立即可见 + 新实例读取持久化值）。
 
-- [ ] **BE-S-17｜低中｜DB 往返** `applyProfiles` 逐条写入，并重复查询已有图片
+- [x] **BE-S-17｜低中｜DB 往返** `applyProfiles` 逐条写入，并重复查询已有图片
   - 位置：`internal/actors/service.go:704-713`、`:850`、`:1453-1463`、`:1486-1496`
   - 问题：每个 provider 调两次 `appendImageRows`，每次都重查该档案全部 ActorImage；别名逐条 `Create().Exec`；合并时逐条更新或删除。
   - 建议：先汇总再一次写入；别名用 `CreateBulk`；合并用 `Update().Where(IDIn)` / `Delete().Where(IDIn)`。
+  - 已处理（2026-11-30）：`applyProfiles` 先汇总所有 provider 的头像/图库条目，只调用一次 `appendImageRows`（一次全量查询 + 一次 `CreateBulk`），position 序列与旧的逐次调用一致（每 provider 先 avatar 后 gallery）；`appendProfileAliases` 改用 `CreateBulk`；`mergeProfiles` 把待迁移/重复别名分组，分别用 `Update().Where(IDIn)` 与 `Delete().Where(IDIn)` 两条语句完成；删除不再使用的 `appendProfileImages`。
+  - review 补测（2026-11-30）：新增 `TestApplyProfilesBatchesImagesAndAliases`（多 provider 的顺序/position、重复执行不重复写、别名批量计数）；`TestEnrichMergesAliasCollision` 增加"重复 alias 只保留一条"的断言。
+  - 仍存覆盖缺口（既有）：仅由"新增 alias"触发合并的用例、enrichment 多轮之间图片去重的端到端用例尚未添加。
 
 - [ ] **BE-S-18｜低｜手写实现** AVLeague 持锁 sleep，等于手写了一个限速器
   - 位置：`internal/actors/avleague.go:186-201`

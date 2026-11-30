@@ -19,6 +19,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 	"github.com/ppxb/miyabi/internal/gfriends"
@@ -1548,6 +1549,10 @@ func TestEnrichMergesAliasCollision(t *testing.T) {
 	if !db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(viewed.ID)), actoralias.NormalizedEQ("kannaseto")).ExistX(ctx) {
 		t.Fatal("old spelling alias missing")
 	}
+	// The shared spelling is deleted from the merged profile, not copied over.
+	if n := db.ActorAlias.Query().Where(actoralias.NormalizedEQ("瀬戸環奈")).CountX(ctx); n != 1 {
+		t.Fatalf("瀬戸環奈 aliases = %d, want 1", n)
+	}
 	if p := db.ActorProfile.GetX(ctx, viewed.ID); p.EnrichedAt == nil || p.Name != "瀬戸環奈" || p.MatchKey != "瀬戸環奈" {
 		t.Fatalf("surviving profile = %q/%q enriched=%v", p.Name, p.MatchKey, p.EnrichedAt != nil)
 	}
@@ -2063,5 +2068,47 @@ func TestActorSettingsCacheRefresh(t *testing.T) {
 				t.Fatalf("%s settings = %+v", name, settings)
 			}
 		}
+	}
+}
+
+// applyProfiles batches every provider's images into one write and keeps the
+// avatar-first, provider-ordered position sequence; repeating it adds nothing.
+func TestApplyProfilesBatchesImagesAndAliases(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	profile := db.ActorProfile.Create().SetMatchKey("x").SetName("X").SaveX(ctx)
+	svc := New(db, nil, "", nil)
+	found := []providerProfile{
+		{name: "alpha", profile: &Profile{Name: "X", Summary: "bio", Avatar: "a-avatar", Aliases: []string{"X Alias"}, Images: []string{"a1", "a2"}}},
+		{name: "beta", profile: &Profile{Avatar: "b-avatar", Images: []string{"b1"}}},
+	}
+	for round, wantAdded := range []int{2, 0} {
+		added, blocked, err := svc.applyProfiles(ctx, profile.ID, found)
+		if err != nil || blocked || added != wantAdded {
+			t.Fatalf("round %d: added=%d blocked=%v err=%v", round, added, blocked, err)
+		}
+	}
+	images := db.ActorImage.Query().
+		Where(actorimage.HasActorWith(actorprofile.ID(profile.ID))).
+		Order(ent.Asc(actorimage.FieldPosition)).
+		AllX(ctx)
+	want := []struct{ provider, url, role string }{
+		{"alpha", "a-avatar", "avatar"},
+		{"alpha", "a1", "gallery"},
+		{"alpha", "a2", "gallery"},
+		{"beta", "b-avatar", "avatar"},
+		{"beta", "b1", "gallery"},
+	}
+	if len(images) != len(want) {
+		t.Fatalf("images = %d, want %d", len(images), len(want))
+	}
+	for i, expected := range want {
+		got := images[i]
+		if got.Provider != expected.provider || got.URL != expected.url || got.Role != expected.role || got.Position != i {
+			t.Fatalf("image %d = %+v, want %+v at position %d", i, got, expected, i)
+		}
+	}
+	if n := db.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(profile.ID))).CountX(ctx); n != 2 {
+		t.Fatalf("aliases = %d, want 2", n)
 	}
 }

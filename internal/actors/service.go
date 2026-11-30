@@ -769,13 +769,21 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 	if err != nil {
 		return err
 	}
+	var moved, duplicated []int
 	for _, alias := range aliases {
 		if slices.Contains(have, alias.Alias) {
-			err = tx.ActorAlias.DeleteOneID(alias.ID).Exec(ctx)
+			duplicated = append(duplicated, alias.ID)
 		} else {
-			err = tx.ActorAlias.UpdateOneID(alias.ID).SetActorID(canonical).Exec(ctx)
+			moved = append(moved, alias.ID)
 		}
-		if err != nil {
+	}
+	if len(duplicated) > 0 {
+		if _, err := tx.ActorAlias.Delete().Where(actoralias.IDIn(duplicated...)).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	if len(moved) > 0 {
+		if err := tx.ActorAlias.Update().Where(actoralias.IDIn(moved...)).SetActorID(canonical).Exec(ctx); err != nil {
 			return err
 		}
 	}
@@ -1677,16 +1685,17 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 	if err != nil {
 		return 0, false, err
 	}
+	var images []imageItem
 	for _, item := range found {
 		if item.profile.Avatar != "" {
-			avatar := []imageItem{{url: item.profile.Avatar, provider: item.name, role: "avatar"}}
-			if err := s.appendImageRows(ctx, tx, pid, avatar); err != nil {
-				return 0, false, err
-			}
+			images = append(images, imageItem{url: item.profile.Avatar, provider: item.name, role: "avatar"})
 		}
-		if err := s.appendProfileImages(ctx, tx, pid, item.name, item.profile.Images); err != nil {
-			return 0, false, err
+		for _, url := range item.profile.Images {
+			images = append(images, imageItem{url: url, provider: item.name, role: "gallery"})
 		}
+	}
+	if err := s.appendImageRows(ctx, tx, pid, images); err != nil {
+		return 0, false, err
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, false, err
@@ -1709,19 +1718,22 @@ func appendProfileAliases(ctx context.Context, tx *ent.Tx, pid int, aliases []st
 	for _, alias := range existing {
 		seen[alias.Normalized] = true
 	}
-	added := 0
+	builders := make([]*ent.ActorAliasCreate, 0, len(aliases))
 	for _, alias := range aliases {
 		normalized := normalizeName(alias)
 		if normalized == "" || seen[normalized] {
 			continue
 		}
 		seen[normalized] = true
-		if err := tx.ActorAlias.Create().SetActorID(pid).SetAlias(alias).SetNormalized(normalized).Exec(ctx); err != nil {
-			return added, err
-		}
-		added++
+		builders = append(builders, tx.ActorAlias.Create().SetActorID(pid).SetAlias(alias).SetNormalized(normalized))
 	}
-	return added, nil
+	if len(builders) == 0 {
+		return 0, nil
+	}
+	if err := tx.ActorAlias.CreateBulk(builders...).Exec(ctx); err != nil {
+		return 0, err
+	}
+	return len(builders), nil
 }
 
 // profileSourceURLs maps each provider to the page its profile came from.
@@ -1788,16 +1800,6 @@ func mergeProfiles(found []providerProfile) *Profile {
 		}
 	}
 	return merged
-}
-
-// appendProfileImages appends the provider's image URLs inside the caller's
-// transaction. The caller must hold persistMu.
-func (s *Service) appendProfileImages(ctx context.Context, tx *ent.Tx, pid int, providerName string, urls []string) error {
-	items := make([]imageItem, 0, len(urls))
-	for _, url := range urls {
-		items = append(items, imageItem{url: url, provider: providerName, role: "gallery"})
-	}
-	return s.appendImageRows(ctx, tx, pid, items)
 }
 
 func deref(v *string) string {
