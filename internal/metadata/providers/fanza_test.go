@@ -27,6 +27,26 @@ type fanzaRequest struct {
 	Variables map[string]any
 }
 
+// Only the package LargeURL is offered as a cover; the MediumURL thumbnail is
+// not a second candidate and stays the detail thumbnail.
+func TestFANZAMetadataOffersOnePackageCover(t *testing.T) {
+	var source fanzaMovie
+	source.PackageImage.LargeURL = "https://example.test/large.jpg"
+	source.PackageImage.MediumURL = "https://example.test/medium.jpg"
+	m := fanzaMetadata(source, 0)
+	if len(m.Images) != 1 || m.Images[0].URL != source.PackageImage.LargeURL || m.Images[0].Role != "cover" {
+		t.Fatalf("images = %+v", m.Images)
+	}
+	if m.Detail.Cover != source.PackageImage.LargeURL || m.Detail.Thumbnail != source.PackageImage.MediumURL {
+		t.Fatalf("cover/thumbnail = %q/%q", m.Detail.Cover, m.Detail.Thumbnail)
+	}
+	source.PackageImage.LargeURL = ""
+	m = fanzaMetadata(source, 0)
+	if len(m.Images) != 1 || m.Images[0].URL != source.PackageImage.MediumURL {
+		t.Fatalf("medium-only images = %+v", m.Images)
+	}
+}
+
 func testFANZA(t *testing.T, handler func(fanzaRequest) any) *FANZA {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +116,7 @@ func TestFANZAResolvesOfficialIdentityAcrossPagesAndMapsMetadata(t *testing.T) {
 	if !reflect.DeepEqual(offsets, []float64{0, 40}) || m.ID != "" || m.Sources[0].ID != "unpredictable-content-id" || m.ReleaseDate != "2021-02-19" || m.Duration != 147 || m.RatingMax != 5 || m.RatingSource != "fanza" || m.Plot != "Official synopsis" {
 		t.Fatalf("identity or metadata: %+v offsets=%v", m, offsets)
 	}
-	if len(m.Actors) != 2 || m.Actors[1].Gender != "male" || m.Maker.Provider != "fanza" || m.Tags[0].Provider != "fanza" || len(got.Images) != 3 || m.PreviewImages[0].Original != "original.jpg" || m.PreviewImages[0].Thumbnail != "small.jpg" || got.Images[2].Thumbnail != "small.jpg" {
+	if len(m.Actors) != 2 || m.Actors[1].Gender != "male" || m.Maker.Provider != "fanza" || m.Tags[0].Provider != "fanza" || len(got.Images) != 2 || m.PreviewImages[0].Original != "original.jpg" || m.PreviewImages[0].Thumbnail != "small.jpg" || got.Images[1].Thumbnail != "small.jpg" {
 		t.Fatalf("mapping: %+v", got)
 	}
 	if m.PreviewVideo != "" {

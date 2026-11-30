@@ -174,10 +174,13 @@
   - 已处理（2026-11-30）：`withSourceMovies` 改为 `withOrderedSources`（保留 provider/source_id 排序，不再预加载影片）；新增 `movieCounts`，用一条 `SELECT actors.actor_profile, COUNT(DISTINCT movie_actors.movie_id) ... GROUP BY actors.actor_profile` 按页内 profile id 批量计数，Catalog 分页后调用、Detail 单独调用一次，`summaryOf` 改为接收计数。本仓库 ent 只启用了 `sql/upsert`，标准 `Modify` 不可用，故启用官方 `sql/execquery` feature 并重新生成，生成代码仅新增 `QueryContext/ExecContext`（client.go、tx.go 共 +52 行），service 通过 `s.db.QueryContext` 执行聚合。
   - 已知取舍：计数与档案读取分属两次快照，若之间发生身份合并，被合并方可能短暂显示 0 部（仅显示值）；Detail 新增的计数查询失败会让详情返回错误。review 无 important 问题。
 
-- [ ] **BE-S-14｜中｜浪费的工作** 封面候选逐个串行完整下载并全量解码
+- [x] **BE-S-14｜中｜浪费的工作** 封面候选逐个串行完整下载并全量解码
   - 位置：`internal/library/scrape/artwork.go:103-146`（`:125` 为 `imaging.Decode`）、`providers/fanza.go:308-312`
   - 问题：约 10 个来源的封面候选逐个下载并完整解码，即使第一张已经满足 `hasPreferredPosterSize` 也会继续。完整解码只为取宽高。FANZA 还会额外塞一张 MediumURL 小图。
   - 建议：按优先级排序，满足条件即停；用 `image.DecodeConfig` 取尺寸，选中后再解码；FANZA 有 LargeURL 时不再加 MediumURL；确实要比较时用 `errgroup.SetLimit(3)`。
+  - 已处理（2026-11-30）：`selectCover` 用 `image.DecodeConfig` 头尺寸初筛，只对将要保留的候选完整解码；解码后的方向化尺寸（EXIF）再参与比较与落库，避免旋转图误判达标；保留候选达标后立即停止，同 pass 后面仍有 `poster` 候选时继续扫描以保留 authored poster 优先规则；javdb 兜底 pass 同样提前停止。未采用 `errgroup`：提前停止后已无需并行比较。FANZA 只输出 `m.Cover`（LargeURL，缺失时回退 MediumURL），不再追加 MediumURL 小图候选。
+  - 已知取舍：LargeURL 存在但下载失败时不再退到 MediumURL；头尺寸不参与最终比较，仅决定哪些候选值得解码。
+  - review 修正（2026-11-30）：首版直接用头尺寸比较，review 指出 EXIF 旋转会误判达标并错误提前停止；改为解码后重算尺寸/优先级。补充 3 个测试：主 pass 提前停止、javdb pass 提前停止、authored poster 例外、EXIF 方向（`fanza_test.go` 映射断言同步为 1 个封面候选）。
 
 - [ ] **BE-S-15｜中｜冗余查询** 演员详情连续两次执行重型 `loadProfile`
   - 位置：`internal/actors/service.go:429-449`

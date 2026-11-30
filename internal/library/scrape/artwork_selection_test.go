@@ -5,7 +5,9 @@ import (
 	"context"
 	"errors"
 	"image"
+	"image/jpeg"
 	"image/png"
+	"slices"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/database"
@@ -213,6 +215,144 @@ func TestArtworkSelectionRejectsCorruptLargerImageAndUsesEffectivePixels(t *test
 	if err != nil || selected.Provider != "fanza" {
 		t.Fatalf("unavailable upgrade discarded usable original: %+v %v", selected, err)
 	}
+}
+
+type countingArtworkSource struct {
+	artworkSource
+	fetched []string
+}
+
+func (s *countingArtworkSource) Image(_ context.Context, candidate domain.ImageCandidate) (domain.Media, error) {
+	s.fetched = append(s.fetched, candidate.URL)
+	return s.artworkSource.Image(context.Background(), candidate)
+}
+
+// Once a candidate is large enough for a poster, later candidates are not
+// downloaded, including the javdb fallback pass.
+func TestCoverSelectionStopsAtFirstPreferredCandidate(t *testing.T) {
+	encode := func(width, height int) []byte {
+		var buffer bytes.Buffer
+		if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+			t.Fatal(err)
+		}
+		return buffer.Bytes()
+	}
+	source := &countingArtworkSource{artworkSource: artworkSource{
+		"official": encode(600, 900),
+		"larger":   encode(1200, 1800),
+		"fallback": encode(1200, 1800),
+	}}
+	service := &Service{metadata: source}
+	candidates := []domain.ImageCandidate{
+		{Provider: "fanza", URL: "official", Role: "cover"},
+		{Provider: "duga", URL: "larger", Role: "cover"},
+		{Provider: "javdb", URL: "fallback", Role: "cover"},
+	}
+	_, selected, err := service.selectCover(t.Context(), candidates, domain.ZoneUnknown)
+	if err != nil || selected.URL != "official" {
+		t.Fatalf("selection: %+v %v", selected, err)
+	}
+	if !slices.Equal(source.fetched, []string{"official"}) {
+		t.Fatalf("fetched = %v, want only the first preferred candidate", source.fetched)
+	}
+}
+
+// A later poster still wins the authored-poster preference even when an earlier
+// cover already meets the preferred size.
+func TestCoverSelectionKeepsAuthoredPosterAfterPreferredCover(t *testing.T) {
+	encode := func(width, height int) []byte {
+		var buffer bytes.Buffer
+		if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+			t.Fatal(err)
+		}
+		return buffer.Bytes()
+	}
+	source := &countingArtworkSource{artworkSource: artworkSource{
+		"cover":  encode(600, 900),
+		"poster": encode(600, 1000),
+	}}
+	service := &Service{metadata: source}
+	candidates := []domain.ImageCandidate{
+		{Provider: "fanza", URL: "cover", Role: "cover"},
+		{Provider: "fanza", URL: "poster", Role: "poster"},
+	}
+	_, selected, err := service.selectCover(t.Context(), candidates, domain.ZoneUnknown)
+	if err != nil || selected.URL != "poster" {
+		t.Fatalf("selection: %+v %v", selected, err)
+	}
+	if !slices.Equal(source.fetched, []string{"cover", "poster"}) {
+		t.Fatalf("fetched = %v", source.fetched)
+	}
+}
+
+// The javdb fallback pass also stops at its first preferred candidate.
+func TestCoverSelectionStopsWithinFallbackPass(t *testing.T) {
+	encode := func(width, height int) []byte {
+		var buffer bytes.Buffer
+		if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+			t.Fatal(err)
+		}
+		return buffer.Bytes()
+	}
+	source := &countingArtworkSource{artworkSource: artworkSource{
+		"first":  encode(600, 900),
+		"second": encode(1200, 1800),
+	}}
+	service := &Service{metadata: source}
+	candidates := []domain.ImageCandidate{
+		{Provider: "javdb", URL: "first", Role: "cover"},
+		{Provider: "javdb", URL: "second", Role: "cover"},
+	}
+	_, selected, err := service.selectCover(t.Context(), candidates, domain.ZoneUnknown)
+	if err != nil || selected.URL != "first" {
+		t.Fatalf("selection: %+v %v", selected, err)
+	}
+	if !slices.Equal(source.fetched, []string{"first"}) {
+		t.Fatalf("fetched = %v", source.fetched)
+	}
+}
+
+// Header dimensions ignore EXIF rotation; the decoded orientation decides
+// whether a cover really meets the preferred size.
+func TestCoverSelectionUsesDecodedOrientation(t *testing.T) {
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, 1200, 1800))); err != nil {
+		t.Fatal(err)
+	}
+	rotated := jpegWithOrientation(t, 700, 900, 6) // Displays as 900x700 landscape.
+	source := &countingArtworkSource{artworkSource: artworkSource{
+		"rotated": rotated,
+		"upgrade": buffer.Bytes(),
+	}}
+	service := &Service{metadata: source}
+	candidates := []domain.ImageCandidate{
+		{Provider: "fanza", URL: "rotated", Role: "cover"},
+		{Provider: "javdb", URL: "upgrade", Role: "cover"},
+	}
+	_, selected, err := service.selectCover(t.Context(), candidates, domain.ZoneUnknown)
+	if err != nil || selected.Provider != "javdb" || selected.Width != 1200 || selected.Height != 1800 {
+		t.Fatalf("selection: %+v %v", selected, err)
+	}
+}
+
+// jpegWithOrientation encodes a JPEG and splices an EXIF APP1 segment carrying
+// only the orientation tag.
+func jpegWithOrientation(t *testing.T, width, height, orientation int) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	if err := jpeg.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, width, height)), nil); err != nil {
+		t.Fatal(err)
+	}
+	exif := []byte{'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 0x2A, 0, 8, 0, 0, 0, 1, 0,
+		0x12, 0x01, 3, 0, 1, 0, 0, 0, byte(orientation), 0, 0, 0, 0, 0, 0, 0}
+	size := len(exif) + 2
+	segment := []byte{0xFF, 0xE1, byte(size >> 8), byte(size)}
+	body := buffer.Bytes()
+	result := make([]byte, 0, len(body)+len(segment))
+	result = append(result, body[:2]...)
+	result = append(result, segment...)
+	result = append(result, exif...)
+	return append(result, body[2:]...)
 }
 
 func TestAuthoredPosterDoesNotRunCropOnPolicyChange(t *testing.T) {

@@ -305,10 +305,8 @@ func fanzaMetadata(source fanzaMovie, rating float64) domain.MovieMetadata {
 		m.Tags = append(m.Tags, domain.Tag{Provider: "fanza", ID: genre.ID, Name: genre.Name})
 	}
 	result := domain.MovieMetadata{Detail: m}
-	for _, url := range []string{m.Cover, source.PackageImage.MediumURL} {
-		if url != "" && (len(result.Images) == 0 || result.Images[0].URL != url) {
-			result.Images = append(result.Images, domain.ImageCandidate{Provider: "fanza", URL: url, Role: "cover"})
-		}
+	if m.Cover != "" {
+		result.Images = append(result.Images, domain.ImageCandidate{Provider: "fanza", URL: m.Cover, Role: "cover"})
 	}
 	for _, image := range source.SampleImages {
 		url := image.LargeImageURL

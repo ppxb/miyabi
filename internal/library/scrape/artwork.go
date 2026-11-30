@@ -92,8 +92,12 @@ func (service *Service) checkpointArtwork(ctx context.Context, taskID int, input
 	return service.db.Task.UpdateOneID(taskID).SetPayload(encoded).Exec(ctx)
 }
 
-// Compare effective poster pixels rather than compressed file size. Failed or
-// corrupt images do not discard other confirmed candidates for the same film.
+// selectCover returns the first candidate in priority order that is large
+// enough for a poster, and otherwise the best usable candidate. Header
+// dimensions decide which candidates are worth decoding; the decoded size
+// (EXIF orientation applied) decides the comparison and the recorded
+// dimensions. Failed or corrupt images do not discard other confirmed
+// candidates for the same film.
 func (service *Service) selectCover(ctx context.Context, candidates []domain.ImageCandidate, zone domain.Zone) ([]byte, domain.ImageCandidate, error) {
 	var best []byte
 	var selected domain.ImageCandidate
@@ -101,7 +105,7 @@ func (service *Service) selectCover(ctx context.Context, candidates []domain.Ima
 	bestPixels := 0
 	bestAuthored := false
 	for _, fallback := range []bool{false, true} {
-		for _, candidate := range candidates {
+		for i, candidate := range candidates {
 			if (candidate.Provider == "javdb") != fallback {
 				continue
 			}
@@ -122,22 +126,28 @@ func (service *Service) selectCover(ctx context.Context, candidates []domain.Ima
 				failures = append(failures, fmt.Errorf("invalid image dimensions"))
 				continue
 			}
+			candidate.Layout = coverLayout(candidate, zone)
+			candidate.Width, candidate.Height = config.Width, config.Height
+			pixels, authored, prefer := coverScore(candidate, fallback, bestPixels, bestAuthored)
+			if !prefer {
+				continue
+			}
 			decoded, err := imaging.Decode(bytes.NewReader(media.Body), imaging.AutoOrientation(true))
 			if err != nil {
 				failures = append(failures, err)
 				continue
 			}
-			candidate.Layout = coverLayout(candidate, zone)
 			candidate.Width, candidate.Height = decoded.Bounds().Dx(), decoded.Bounds().Dy()
-			pixels := coverPixels(candidate)
-			authored := candidate.Role == "poster" && candidate.Width < candidate.Height && hasPreferredPosterSize(candidate)
-			prefer := pixels > bestPixels
-			if !fallback && authored != bestAuthored {
-				prefer = authored
+			pixels, authored, prefer = coverScore(candidate, fallback, bestPixels, bestAuthored)
+			if !prefer {
+				continue
 			}
-			if prefer {
-				best, selected, bestPixels = media.Body, candidate, pixels
-				bestAuthored = authored
+			best, selected, bestPixels = media.Body, candidate, pixels
+			bestAuthored = authored
+			// A pending poster can still win the authored-poster preference, so
+			// only stop early once no such candidate remains in this pass.
+			if hasPreferredPosterSize(selected) && (fallback || !hasLaterPoster(candidates[i+1:], fallback)) {
+				return best, selected, nil
 			}
 		}
 		if hasPreferredPosterSize(selected) {
@@ -148,6 +158,30 @@ func (service *Service) selectCover(ctx context.Context, candidates []domain.Ima
 		return best, selected, nil
 	}
 	return nil, selected, domain.E(domain.KindUpstream, "所有封面候选均不可用", errors.Join(failures...))
+}
+
+// coverScore ranks a candidate by effective pixels. The primary pass prefers
+// an authored poster over ordinary covers; the javdb pass only takes a
+// candidate with more pixels than the best primary one.
+func coverScore(candidate domain.ImageCandidate, fallback bool, bestPixels int, bestAuthored bool) (int, bool, bool) {
+	pixels := coverPixels(candidate)
+	authored := candidate.Role == "poster" && candidate.Width < candidate.Height && hasPreferredPosterSize(candidate)
+	prefer := pixels > bestPixels
+	if !fallback && authored != bestAuthored {
+		prefer = authored
+	}
+	return pixels, authored, prefer
+}
+
+// hasLaterPoster reports whether the current pass still has a poster candidate
+// that could beat the selected cover on the authored-poster preference.
+func hasLaterPoster(candidates []domain.ImageCandidate, fallback bool) bool {
+	for _, candidate := range candidates {
+		if (candidate.Provider == "javdb") == fallback && candidate.Role == "poster" {
+			return true
+		}
+	}
+	return false
 }
 
 func coverPixels(candidate domain.ImageCandidate) int {
