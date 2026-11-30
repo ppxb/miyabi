@@ -22,6 +22,10 @@ const (
 	avLeagueMinInterval = 10 * time.Second
 	// avLeagueMaxRetryAfter caps how long a 429 response can stall a lookup.
 	avLeagueMaxRetryAfter = 30 * time.Second
+	// avLeagueTripAfter consecutive 403 responses open the circuit breaker.
+	avLeagueTripAfter = 3
+	// avLeagueCooldown skips av-league lookups after the breaker opens.
+	avLeagueCooldown = 30 * time.Minute
 )
 
 // AVLeague adapts av-league.com actress profiles (birthday, height, measurements,
@@ -34,6 +38,10 @@ type AVLeague struct {
 	minInterval time.Duration
 	mu          sync.Mutex
 	next        time.Time
+	// forbidden counts consecutive 403 responses; cooldownUntil is when the
+	// circuit breaker closes again.
+	forbidden     int
+	cooldownUntil time.Time
 }
 
 func NewAVLeague(proxy *netx.ProxyManager) *AVLeague {
@@ -47,6 +55,9 @@ func NewAVLeague(proxy *netx.ProxyManager) *AVLeague {
 func (*AVLeague) Name() string { return "av-league" }
 
 func (a *AVLeague) Lookup(ctx context.Context, name string) (*Profile, error) {
+	if a.coolingDown() {
+		return nil, errProviderCoolingDown
+	}
 	id, err := a.searchID(ctx, name)
 	if err != nil {
 		return nil, err
@@ -73,6 +84,17 @@ func (a *AVLeague) get(ctx context.Context, target string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+		if resp.StatusCode == http.StatusForbidden {
+			tripped := a.recordForbidden()
+			resp.Body.Close()
+			lastErr = fmt.Errorf("av-league status %d", resp.StatusCode)
+			if tripped {
+				// Stop the round: the next profile would hit the same block.
+				return nil, fmt.Errorf("%w: %w", errProviderCooldownStarted, lastErr)
+			}
+			return nil, lastErr
+		}
+		a.resetForbidden()
 		if resp.StatusCode == http.StatusOK {
 			data, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 			resp.Body.Close()
@@ -120,6 +142,32 @@ func (a *AVLeague) wait(ctx context.Context) error {
 	}
 	a.next = time.Now().Add(a.minInterval)
 	return nil
+}
+
+func (a *AVLeague) coolingDown() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return time.Now().Before(a.cooldownUntil)
+}
+
+// recordForbidden counts consecutive 403 responses and reports whether this one
+// tripped the circuit breaker.
+func (a *AVLeague) recordForbidden() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.forbidden++
+	if a.forbidden < avLeagueTripAfter {
+		return false
+	}
+	a.forbidden = 0
+	a.cooldownUntil = time.Now().Add(avLeagueCooldown)
+	return true
+}
+
+func (a *AVLeague) resetForbidden() {
+	a.mu.Lock()
+	a.forbidden = 0
+	a.mu.Unlock()
 }
 
 // avLeagueRetryAfter parses a Retry-After delay in seconds, capped so a long

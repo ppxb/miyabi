@@ -8,6 +8,14 @@ import (
 // ErrProviderNotFound means an actor data source has no record for the name.
 var ErrProviderNotFound = errors.New("actor provider not found")
 
+// errProviderCoolingDown skips a provider whose circuit breaker is open without
+// failing the profile; it stays pending for a retry after the cooldown.
+var errProviderCoolingDown = errors.New("actor provider cooling down")
+
+// errProviderCooldownStarted ends the current enrichment round because a
+// provider just tripped its circuit breaker.
+var errProviderCooldownStarted = errors.New("actor provider cooldown started")
+
 // Profile is the richer actor record an ActorProvider can supply.
 type Profile struct {
 	Name         string

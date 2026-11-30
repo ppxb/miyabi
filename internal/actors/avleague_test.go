@@ -161,3 +161,61 @@ func TestAvLeagueHonorsRetryAfter(t *testing.T) {
 		t.Fatalf("retry after 429 took %v, want at least 1s", elapsed)
 	}
 }
+
+func TestAvLeagueCircuitBreaker(t *testing.T) {
+	var hits int32
+	var forbidden atomic.Bool
+	forbidden.Store(true)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		atomic.AddInt32(&hits, 1)
+		if forbidden.Load() {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = w.Write([]byte(`<html><body>no match</body></html>`))
+	}))
+	defer srv.Close()
+	a := &AVLeague{http: srv.Client(), base: srv.URL + "/"}
+
+	lookup := func() error {
+		_, err := a.Lookup(t.Context(), "三上悠亜")
+		return err
+	}
+	plainForbidden := func(i int) {
+		t.Helper()
+		err := lookup()
+		if err == nil || errors.Is(err, errProviderCooldownStarted) || errors.Is(err, errProviderCoolingDown) {
+			t.Fatalf("403 #%d: err = %v, want a plain error", i, err)
+		}
+	}
+
+	// A non-403 response resets the consecutive count: two 403s, one miss, then
+	// two more 403s must not trip the breaker yet.
+	plainForbidden(1)
+	plainForbidden(2)
+	forbidden.Store(false)
+	if err := lookup(); !errors.Is(err, ErrProviderNotFound) {
+		t.Fatalf("reset lookup: err = %v, want ErrProviderNotFound", err)
+	}
+	forbidden.Store(true)
+	plainForbidden(1)
+	plainForbidden(2)
+	if err := lookup(); !errors.Is(err, errProviderCooldownStarted) {
+		t.Fatalf("trip: err = %v, want errProviderCooldownStarted", err)
+	}
+	hitsBeforeCooling := atomic.LoadInt32(&hits)
+
+	// The open breaker skips the provider without making a request.
+	if err := lookup(); !errors.Is(err, errProviderCoolingDown) {
+		t.Fatalf("cooling: err = %v, want errProviderCoolingDown", err)
+	}
+	if got := atomic.LoadInt32(&hits); got != hitsBeforeCooling {
+		t.Fatalf("cooling lookup made %d requests", got-hitsBeforeCooling)
+	}
+
+	// Once the cooldown expires, requests resume.
+	a.mu.Lock()
+	a.cooldownUntil = time.Now().Add(-time.Second)
+	a.mu.Unlock()
+	plainForbidden(1)
+}

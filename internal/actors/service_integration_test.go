@@ -304,13 +304,23 @@ func TestPersistGFriendsPortraitsOnce(t *testing.T) {
 type countingProvider struct {
 	calls    int
 	err      error
+	errs     []error
 	notFound bool
+	name     string
 }
 
-func (p *countingProvider) Name() string { return "av-league" }
+func (p *countingProvider) Name() string {
+	if p.name != "" {
+		return p.name
+	}
+	return "av-league"
+}
 
 func (p *countingProvider) Lookup(context.Context, string) (*Profile, error) {
 	p.calls++
+	if i := p.calls - 1; i < len(p.errs) {
+		return nil, p.errs[i]
+	}
 	if p.notFound {
 		return nil, ErrProviderNotFound
 	}
@@ -377,6 +387,90 @@ func TestEnrichPendingRecordsAttempts(t *testing.T) {
 	}
 	if provider.calls != 2 {
 		t.Fatalf("provider calls = %d, want 2", provider.calls)
+	}
+}
+
+// A cooling provider is skipped without failing the profile and without marking
+// it enriched, even when another provider answers, so av-league is retried after
+// the cooldown.
+func TestEnrichPendingKeepsProfilePendingWhileCooling(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
+	db.Movie.Create().SetCode("TEST-001").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+
+	cooling := &countingProvider{err: errProviderCoolingDown}
+	other := &countingProvider{name: "minnano-av", notFound: true}
+	svc := New(db, nil, "", nil, cooling, other)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if db.ActorProfile.GetX(ctx, pid).EnrichedAt != nil {
+		t.Fatal("a cooling provider marked the profile enriched")
+	}
+	if cooling.calls != 1 || other.calls != 1 {
+		t.Fatalf("provider calls = av-league:%d minnano:%d, want 1 each", cooling.calls, other.calls)
+	}
+}
+
+// Tripping a provider's breaker ends the round instead of trying the whole batch.
+func TestEnrichPendingStopsRoundOnCooldown(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	for i, name := range []string{"瀬戸環奈", "相澤麗子"} {
+		a := db.Actor.Create().SetProvider("javdb").SetSourceID("x" + strconv.Itoa(i)).SetName(name).SaveX(ctx)
+		db.Movie.Create().SetCode("TEST-00" + strconv.Itoa(i)).AddActors(a).SaveX(ctx)
+		link(t, db, a)
+	}
+
+	provider := &countingProvider{err: errProviderCooldownStarted}
+	svc := New(db, nil, "", nil, provider)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: false}, {ID: "gfriends", Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("provider calls = %d, want 1", provider.calls)
+	}
+}
+
+// Only the trip round aborts; later rounds skip the cooling provider instead of
+// aborting again.
+func TestEnrichPendingDoesNotAbortWhileCooling(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	for i, name := range []string{"瀬戸環奈", "相澤麗子"} {
+		a := db.Actor.Create().SetProvider("javdb").SetSourceID("x" + strconv.Itoa(i)).SetName(name).SaveX(ctx)
+		db.Movie.Create().SetCode("TEST-00" + strconv.Itoa(i)).AddActors(a).SaveX(ctx)
+		link(t, db, a)
+	}
+
+	provider := &countingProvider{errs: []error{errProviderCooldownStarted, errProviderCoolingDown, errProviderCoolingDown}}
+	svc := New(db, nil, "", nil, provider)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: false}, {ID: "gfriends", Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 1 {
+		t.Fatalf("trip round calls = %d, want 1", provider.calls)
+	}
+	if err := svc.EnrichPending(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 3 {
+		t.Fatalf("cooling round calls = %d, want 3", provider.calls)
+	}
+	if n := db.ActorProfile.Query().Where(actorprofile.EnrichedAtNotNil()).CountX(ctx); n != 0 {
+		t.Fatalf("cooling round marked %d profiles enriched", n)
 	}
 }
 

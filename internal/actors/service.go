@@ -1147,14 +1147,24 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 		return nil
 	}
 	consulted := false
+	cooling := false
 	var found []providerProfile
 	var lookupErr error
 	for _, provider := range s.providers {
 		if !s.sourceEnabled(ctx, provider.Name()) {
 			continue
 		}
-		consulted = true
 		profile, err := provider.Lookup(ctx, display)
+		if errors.Is(err, errProviderCoolingDown) {
+			// Skip quietly, but keep the profile pending so this provider is
+			// retried after its cooldown even when other providers answer.
+			cooling = true
+			continue
+		}
+		if errors.Is(err, errProviderCooldownStarted) {
+			return err
+		}
+		consulted = true
 		if errors.Is(err, ErrProviderNotFound) || (err == nil && profile == nil) {
 			continue
 		}
@@ -1184,6 +1194,10 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 	// With every provider switched off nothing was tried; a provider enabled
 	// later still gets its first attempt.
 	if !consulted {
+		return nil
+	}
+	// A cooling provider was skipped, so the profile is not fully enriched yet.
+	if cooling {
 		return nil
 	}
 	// A concurrent reconcile may have merged this profile into another one.
@@ -1225,7 +1239,12 @@ func (s *Service) EnrichPending(ctx context.Context) error {
 		return err
 	}
 	for _, pid := range ids {
-		if err := s.enrichPendingProfile(ctx, pid); err != nil && ctx.Err() == nil {
+		err := s.enrichPendingProfile(ctx, pid)
+		if errors.Is(err, errProviderCooldownStarted) {
+			slog.WarnContext(ctx, "actor enrichment paused", "error", err)
+			return nil
+		}
+		if err != nil && ctx.Err() == nil {
 			slog.WarnContext(ctx, "enrich actor profile failed", "profile", pid, "error", err)
 		}
 		select {

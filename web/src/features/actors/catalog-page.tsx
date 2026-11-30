@@ -113,7 +113,6 @@ export function ActorsCatalogPage({
                     src={actor.avatar ? imageURL(actor.avatar) : undefined}
                     alt={actor.name}
                     loading="eager"
-                    keepMounted
                   />
                   <AvatarFallback delay={200}>{actor.name.slice(0, 1)}</AvatarFallback>
                 </Avatar>
