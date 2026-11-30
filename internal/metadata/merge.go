@@ -107,7 +107,10 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 				existing := &out.Actors[index]
 				// Avatars are downloaded through the provider that owns the URL, so
 				// the source supplying the avatar must also own the merged identity.
-				if existing.Avatar == "" && person.Avatar != "" {
+				// A shared DMM id bridges actor profiles and follows, so it is never
+				// traded for an avatar.
+				if existing.Avatar == "" && person.Avatar != "" &&
+					domain.SharedActorID(existing.Provider, existing.ID, existing.Gender == "male") == "" {
 					existing.Avatar = person.Avatar
 					existing.Provider = person.Provider
 					existing.ID = person.ID

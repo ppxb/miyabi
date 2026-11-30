@@ -75,11 +75,13 @@
   - 依据：`key := "name:" + strings.ToLower(strings.TrimSpace(person.Name))` ✔已复核
   - 建议：去重键优先用共享 id 命名空间（如 `dmm:<id>`），否则用 `domain.NormalizeActorName`。把 `actorIDNamespaces` 和 `sharedActorID` 下沉到 domain 两边共用；`confirmedActors` 同步改用同一规范化。
 
-- [ ] **BE-S-02｜中｜数据合并** 为了头像替换已合并演员的 Provider/ID
+- [x] **BE-S-02｜中｜数据合并** 为了头像替换已合并演员的 Provider/ID
   - 位置：`internal/metadata/merge.go:106-115`
   - 问题：已有条目没有头像时，会把 Provider/ID 整体换成提供头像的来源。FANZA 的 DMM id 可能被 javbooks/javbus 的 id 顶掉，而 `sharedActorID`（`actors/actorid.go:12-15`）和关注匹配（`actors/service.go:312-316` 中的 `fanza\x00`）都依赖它。`FieldSources["actors"]` 也会被改写。
   - 依据：`existing.Avatar = person.Avatar; existing.Provider = person.Provider; existing.ID = person.ID` ✔已复核
   - 建议：保留首个来源的身份，给 `domain.Actor` 新增 `AvatarProvider` 字段，下载头像时按它路由。
+  - 已处理（2026-11-30）：已合并演员携带 FANZA/r18dev 的数字 DMM id（非男优）时，不再为了头像替换身份，也不借用其他来源的头像；其余情况保持原行为（头像与身份一起换源，保证下载路由正确）。判定规则从 `actors/actorid.go` 下沉为 `domain.SharedActorID`，merge 与 actors 共用。新增 2 个测试。
+  - 取舍：FANZA 本身没给头像时，这部影片的合并结果不再带 javbus/avmoo 的头像。Emby（`emby/actors.go:258-268`）仍会按名字从库里其他同名、带头像的行补头像。若之后要两者兼得，仍按原建议新增 `AvatarProvider` 字段。
 
 - [ ] **BE-S-03｜中｜业务不一致** avwho 有结果时男优被整体丢弃，名字差一个空格也会误删
   - 位置：`internal/metadata/service.go:214-218`、`:257-271`、`providers/avwho.go:138-144`、`providers/fanza.go:287-289`

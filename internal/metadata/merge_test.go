@@ -168,3 +168,38 @@ func TestConfirmedActorsIgnoresWhitespaceDifferences(t *testing.T) {
 		t.Fatalf("confirmed actors=%+v", got)
 	}
 }
+
+// A FANZA actress id is a DMM id shared with r18.dev that bridges actor
+// profiles and follows, so merge keeps it even when another source has the
+// avatar FANZA lacks.
+func TestMergeKeepsSharedActorIDOverAnotherSourcesAvatar(t *testing.T) {
+	official := completeFixture("fanza", "ABP-123")
+	official.Detail.Actors = []domain.Actor{{Provider: "fanza", ID: "1030262", Name: "三上悠亜", Gender: "female"}}
+	catalogue := completeFixture("javbus", "ABP-123")
+	catalogue.Detail.Actors = []domain.Actor{{
+		Provider: "javbus", ID: "okq", Name: "三上悠亜",
+		Avatar: "https://www.javbus.com/pics/actress/okq_a.jpg",
+	}}
+	got := merge([]domain.MovieMetadata{official, catalogue})
+	want := domain.Actor{Provider: "fanza", ID: "1030262", Name: "三上悠亜", Gender: "female"}
+	if len(got.Detail.Actors) != 1 || !reflect.DeepEqual(got.Detail.Actors[0], want) ||
+		got.Detail.FieldSources["actors"] != "fanza" {
+		t.Fatalf("actors=%+v sources=%+v", got.Detail.Actors, got.Detail.FieldSources)
+	}
+}
+
+// Male performers never bridge profiles by DMM id, so they still adopt the
+// identity of the source that supplies their avatar.
+func TestMergeLetsMaleFANZAActorAdoptAvatarSource(t *testing.T) {
+	official := completeFixture("fanza", "ABP-123")
+	official.Detail.Actors = []domain.Actor{{Provider: "fanza", ID: "5001", Name: "男優", Gender: "male"}}
+	catalogue := completeFixture("javbus", "ABP-123")
+	catalogue.Detail.Actors = []domain.Actor{{
+		Provider: "javbus", ID: "m1", Name: "男優",
+		Avatar: "https://www.javbus.com/pics/actress/m1_a.jpg",
+	}}
+	got := merge([]domain.MovieMetadata{official, catalogue})
+	if len(got.Detail.Actors) != 1 || got.Detail.Actors[0].Provider != "javbus" || got.Detail.Actors[0].Avatar == "" {
+		t.Fatalf("actors=%+v", got.Detail.Actors)
+	}
+}
