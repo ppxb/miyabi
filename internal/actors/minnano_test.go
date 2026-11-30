@@ -70,9 +70,12 @@ func TestMinNanoLookupParsesProfile(t *testing.T) {
 	if p.BloodType != "A" || p.Nationality != "愛知県" || p.Hobby != "アダルトDVD鑑賞・中国語、韓国語" {
 		t.Fatalf("bio = %q %q %q", p.BloodType, p.Nationality, p.Hobby)
 	}
-	wantImage := m.base + "p_actress_125_125/013/681074.jpg?newav"
-	if len(p.Images) != 1 || p.Images[0] != wantImage {
-		t.Fatalf("images = %v", p.Images)
+	wantAvatar := m.base + "p_actress_125_125/013/681074.jpg?newav"
+	if p.Avatar != wantAvatar {
+		t.Fatalf("avatar = %q, want %q", p.Avatar, wantAvatar)
+	}
+	if len(p.Images) != 0 {
+		t.Fatalf("images = %v, want none", p.Images)
 	}
 }
 

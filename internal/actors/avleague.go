@@ -162,7 +162,9 @@ func (a *AVLeague) fetch(ctx context.Context, id string) (*Profile, error) {
 			p.DebutDate = japaneseDate(value)
 		}
 	}
-	p.Images = avLeagueImages(doc, a.base)
+	// The page has no dedicated avatar: .i-pic-box is a 300x400 profile photo,
+	// so av-league contributes gallery images only.
+	p.Images = avLeagueGallery(doc, a.base)
 	return p, nil
 }
 
@@ -205,9 +207,10 @@ func japaneseDate(s string) string {
 // avLeagueMaxImages caps the gallery so a prolific actress doesn't flood it.
 const avLeagueMaxImages = 20
 
-// avLeagueImages collects the gallery: the profile photo(s) in .i-pic-box, then
-// the work captures (/image/cap_*) in page order, deduplicated and capped.
-func avLeagueImages(doc *html.Node, base string) []string {
+// avLeagueGallery collects the profile photo(s) in .i-pic-box and the work
+// captures (/image/cap_*) in page order, deduplicated and capped. av-league has
+// no dedicated avatar, so the profile photo belongs to the gallery.
+func avLeagueGallery(doc *html.Node, base string) []string {
 	seen := make(map[string]bool)
 	var images []string
 	add := func(ref string) {

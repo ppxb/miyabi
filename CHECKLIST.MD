@@ -2,8 +2,8 @@
 
 > 制定日期：2026-11-30
 > 范围：`internal/actors`、`internal/app`、`web/src`（演员详情页）
-> 状态：计划（尚未实施）
-> 说明：本清单是方案与步骤，不是已完成的修复；实施时在对应条目下补充"改法 / 文件 / 测试 / 遗留"。
+> 状态：已实施（2026-11-30），待子代理 review 与手动验收
+> 说明：本清单是方案与步骤；已实施条目在下方补充"改法 / 文件 / 测试 / 遗留"。
 
 ---
 
@@ -21,10 +21,10 @@
 
 1. 详情页只读数据库，不再发起 provider 网络请求；未富化时立即返回并显示"后台补全中"（前端已有徽章）。
 2. 后台低频 worker 主动补全未富化 profile，关注的演员优先；可以慢慢跑，不占扫描 / 刮削队列。
-3. canonical 名以日文名为主：含假名的日文名 > 日文汉字 > 其他；罗马名一律保留为别名（搜索仍可命中）。已有罗马名 profile 在"重建演员数据"后重新富化时纠正。
+3. canonical 名以日文名为主：日文名（假名或汉字）> 罗马名；同为日文名时当前名 > 曾用名，再比较假名 > 汉字。罗马名一律保留为别名（搜索仍可命中）。已有罗马名 profile 在"重建演员数据"后重新富化时纠正。
 4. 头像与图集分开：
-   - 头像：gfriends 可用头像 > 富化源的明确头像 > 文字兜底。富化源没有明确头像时，不使用图集图片，也不使用作品刮削头像。
-   - 图集：始终由富化源（av-league 的作品截图等）聚合；gfriends 不参与，minnano 只提供头像、不提供图集。
+   - 头像：gfriends 可用头像 > 富化源的明确头像（当前只有 minnano 的 125×125）> 文字兜底。富化源没有明确头像时，不使用图集图片，也不使用作品刮削头像。
+   - 图集：始终由富化源（av-league 的资料写真与作品截图等）聚合；gfriends 不参与，minnano 只提供头像、不提供图集，av-league 只提供图集、不提供头像。
 5. 不做历史数据兼容：升级后由用户在设置中执行"重建演员数据"（`web/src/features/settings/media-sync-section.tsx:130`），重建会清空演员档案、别名、图片和关注；之后后台 worker 重新富化，按新规则生成头像、图集和日文名。
 
 ---
@@ -59,35 +59,74 @@
 
 ### A2 步骤
 
-- [ ] A2.1 备份 `internal/actors/service.go`、`internal/app/app.go` 到 `backups/actor-enrich-20261130/`（D1）。
-- [ ] A2.2 `internal/actors/service.go` 新增 `EnrichPending`：关注优先、limit=20、单轮 5 分钟上限；逐项先 `persistImages`（gfriends 头像）再 `enrichProfile`（资料 + 图集）。重建期间取到已被删除的 profile 时按 `ent.IsNotFound` 跳过，下一轮自然重试。
-- [ ] A2.3 `internal/actors/service.go` 改造 `Detail`：移除网络富化与图片预取；`Enriching` 按 `enriched_at` + 来源开关计算；`ImageCount` 改为图集数量（不含 gfriends 头像）；清理不再使用的 singleflight / `enrichWait`。
-- [ ] A2.4 `internal/app/app.go`：`App` 增加 `actors *actors.Service` 字段并在 `New` 赋值；`Run` 中启动 `tasks.RunPeriodic(ctx, a.logger, "actor enrich", actorEnrichInterval, nil, a.actors.EnrichPending)`。
-- [ ] A2.5 更新 `internal/actors/service_integration_test.go` 中依赖"详情首访触发富化"的用例；新增用例：
+- [x] A2.1 备份 `internal/actors/service.go`、`internal/app/app.go` 到 `backups/actor-enrich-20261130/`（D1）。
+  - 改法：备份整个待改文件集（含 providers、tests、CHECKLIST、前端 api）。
+  - 文件：`backups/actor-enrich-20261130/`。
+  - 测试：—
+  - 遗留：备份目录含 Go 文件，会让根目录 `go build ./...` 报多包；验证改用具体包路径。
+- [x] A2.2 `internal/actors/service.go` 新增 `EnrichPending`：关注优先、limit=20、单轮 5 分钟上限；逐项先 `persistImages`（gfriends 头像）再 `enrichProfile`（资料 + 图集）。重建期间取到已被删除的 profile 时按 `ent.IsNotFound` 跳过，下一轮自然重试。
+  - 改法：新增 `EnrichPending` / `pendingProfileIDs` / `enrichPendingProfile` / `providerDisplayName`；单轮 `context.WithTimeout(5m)`，每项 1s 间隔；provider 查询优先用库内最强日文拼写（`providerDisplayName`）。全部 provider 关闭时直接返回；队列用 `enrichCursor` 轮转，避免永久失败的档案占满每轮 20 个名额。
+  - 文件：`internal/actors/service.go`。
+  - 测试：`TestEnrichPendingRecordsAttempts`、`TestEnrichPendingMarksNotFound`、`TestPendingProfileIDsFollowsFirstAndCapsBatch`、`TestPendingProfileIDsRotatesQueue`、`TestPendingProfileIDsRequiresMovieActors`、`TestProviderDisplayNamePrefersJapanese`。
+  - 遗留：5 分钟上限未做可注入时长的单测；永久失败档案仍会周期性重试（现为轮转，不再阻塞其它档案）。
+- [x] A2.3 `internal/actors/service.go` 改造 `Detail`：移除网络富化与图片预取；`Enriching` 按 `enriched_at` + 来源开关计算；`ImageCount` 改为图集数量（不含 gfriends 头像）；清理不再使用的 singleflight / `enrichWait`。
+  - 改法：删除 Detail 内 `persistImages` / `enrichIfNeeded`；新增 `enrichmentAvailable`；`ImageCount = len(gallerySources)`；删除 `enrichWait` 与 `singleflight` 字段/导入。
+  - 文件：`internal/actors/service.go`。
+  - 测试：`TestDetailDoesNotCallProviders`、`TestPersistGFriendsPortraitsOnce`。
+  - 遗留：`Detail.Enriching` 每次读设置；量小，未缓存。
+- [x] A2.4 `internal/app/app.go`：`App` 增加 `actors *actors.Service` 字段并在 `New` 赋值；`Run` 中启动 `tasks.RunPeriodic(ctx, a.logger, "actor enrich", actorEnrichInterval, nil, a.actors.EnrichPending)`。
+  - 改法：字段名 `actorsSvc`；`actorEnrichInterval = 2 * time.Minute`；`workers.Go` 启动。
+  - 文件：`internal/app/app.go`。
+  - 测试：`go test ./internal/app` 通过。
+  - 遗留：启动即跑第一轮（`RunPeriodic` 语义），重建后无需手动触发。
+- [x] A2.5 更新 `internal/actors/service_integration_test.go` 中依赖"详情首访触发富化"的用例；新增用例：
   - 只处理未富化且有 source 的 profile；
   - 关注演员优先；
   - provider not-found 写 `enriched_at`，网络错误不写、下一轮重试；
   - limit 与单轮超时生效；
   - 已富化 profile 不再请求 provider。
-- [ ] A2.6 前端 `web/src/api/actors.ts` 轮询 3s → 10s；确认 `web/src/features/actors/detail-page.tsx:131` 的"后台补全中"徽章在未富化时出现、worker 完成后消失。
+  - 改法：删除 `TestDetailEnrichesOnce` / `TestDetailEnrichmentOutlivesTheRequest` / `TestDetailReportsBackgroundEnrichment`；新增上述 worker 用例；原富化合用例改为直接调用 `enrichProfile`。
+  - 文件：`internal/actors/service_integration_test.go`。
+  - 测试：见 A2.2；limit 由 `TestPendingProfileIDsFollowsFirstAndCapsBatch` 覆盖，单轮超时未直接覆盖（遗留）。
+  - 遗留：无。
+- [x] A2.6 前端 `web/src/api/actors.ts` 轮询 3s → 10s；确认 `web/src/features/actors/detail-page.tsx:131` 的"后台补全中"徽章在未富化时出现、worker 完成后消失。
+  - 改法：`refetchInterval` 改为 10000，并更新注释为后台 worker。
+  - 文件：`web/src/api/actors.ts`。
+  - 测试：未跑前端测试；徽章逻辑未改。
+  - 遗留：需手动验收 A2.7。
 - [ ] A2.7 手动验收：冷启动打开未富化演员 → 立即返回、显示徽章；worker 跑一轮后刷新 → 徽章消失且资料出现；详情请求不再等待 3 秒。
-- [ ] A2.8 `internal/actors/service.go`：修复 `persistImages` 判重为"没有 gfriends 图片"（按 `provider = gfriends` 计数）；worker 固定先写 gfriends 头像再富化。详情页原有调用条件保持 gfriends-only。
-- [ ] A2.9 Provider 层区分头像与图集：
+  - 状态：未执行（需真实数据与网络）。
+- [x] A2.8 `internal/actors/service.go`：修复 `persistImages` 判重为"没有 gfriends 图片"（按 `provider = gfriends` 计数）；worker 固定先写 gfriends 头像再富化。详情页原有调用条件保持 gfriends-only。
+  - 改法：`persistImages` 计数加 `actorimage.ProviderEQ("gfriends")`；`enrichPendingProfile` 先 `persistImages` 再 `enrichProfile`。
+  - 文件：`internal/actors/service.go`。
+  - 测试：`TestPersistGFriendsPortraitsOnce`、`TestEnrichPendingStoresAvatarAndGallery`。
+  - 遗留：无。
+- [x] A2.9 Provider 层区分头像与图集：
   - `internal/actors/provider.go`：`Profile` 增加 `Avatar string`。
   - `minnano.go`：`minnanoImages` 改为返回头像 URL 并写入 `Avatar`，`Images` 置空；更新 `minnano_test.go`。
-  - `avleague.go`：`.i-pic-box` 第一张写入 `Avatar`，`/image/cap_*`（以及其余 `.i-pic-box`）写入 `Images`；更新 `avleague_test.go`。
-- [ ] A2.10 落库与读取：
+  - `avleague.go`：**不提供头像**；`.i-pic-box` 资料写真与 `/image/cap_*` 全部写入 `Images`；更新 `avleague_test.go`。
+  - 改法：实站核查（2026-11-30，actress/2715.html）显示 `.i-pic-box` 只有一张 300×400 资料写真（`alt=演员名`），站点 `-s` 变体也是 165×220，没有独立方形头像；因此 `avLeagueAvatar` 已删除，`avLeagueGallery` 去重、上限 20，minnano 只取第一张 125×125 作为 `Avatar`。
+  - 文件：`internal/actors/provider.go`、`minnano.go`、`avleague.go`、对应测试。
+  - 测试：`TestMinNanoLookupParsesProfile`、`TestAvLeagueGallerySkipsPlaceholderData`、`TestAvLeagueGalleryCollectsProfilePhotoAndWorkCapturesCapped` 通过。
+  - 遗留：av-league 演员只有 minnano 命中时才有头像，否则文字兜底；页面结构变化需同步。
+- [x] A2.10 落库与读取：
   - `applyProfiles` / `appendProfileImages`：`Avatar` → `role=avatar`，`Images` → `role=gallery`；按 (provider, url, role) 去重。
   - 拆分 `gallerySources`（`role=gallery`，按 position）与 `avatarSources`（gfriends portrait → provider `role=avatar`，DB 缺失时实时 `imageRels` 兜底）。
   - `FetchImage` / `Detail.ImageCount` 用 `gallerySources`；`FetchAvatar` 用 `avatarSources`，移除 gallery 与 scraped 回退。
   - `persistImages` 判重改为"没有 gfriends 图片"（按 `provider = gfriends` 计数）。
-- [ ] A2.11 测试 / 验收：
+  - 改法：各 provider 的 `Avatar` 分别落库（保留来源顺序）；未使用合并后的单个 Avatar，`mergeProfiles` 不合并该字段。
+  - 文件：`internal/actors/service.go`。
+  - 测试：`TestEnrichMergesProviderFields`、`TestFetchAvatarUsesProviderAvatarWithoutGFriends`、`TestFetchAvatarIgnoresScrapedAndGalleryImages`。
+  - 遗留：行为变化——作品刮削头像不再作头像兜底；Emby 同步逻辑未改。
+- [x] A2.11 测试 / 验收：
   - gfriends 有头像 + provider 头像/图集存在 → `FetchAvatar` 返回 gfriends；`FetchImage` / `ImageCount` 只含 gallery，不含 gfriends；
   - gfriends 无头像 + provider 有 `role=avatar` → `FetchAvatar` 返回富化源头像，不使用 gallery；
   - gfriends 无头像 + provider 只有 gallery（无 avatar）→ `FetchAvatar` 返回 `ErrNotFound`（文字兜底），不回退 gallery；
   - gfriends 只有 `nowprinting` 占位 → 跳过占位，继续尝试其它 gfriends 图，最终按上述规则回退；
   - 已有 provider 图集时仍能补入 gfriends 头像；
   - 重建演员数据后，新生成的 ActorImage 只包含 `role=avatar` / `role=gallery`，不依赖旧行兼容。
+  - 改法 / 测试：上述场景对应 `TestFetchAvatarPrefersGFriendsPortrait`、`TestFetchAvatarUsesProviderAvatarWithoutGFriends`、`TestFetchAvatarIgnoresScrapedAndGalleryImages`、`TestFetchAvatarSkipsGFriendsPlaceholder`、`TestPersistGFriendsPortraitsOnce`、`TestEnrichPendingStoresAvatarAndGallery`；重建后 role 由代码路径保证，未加独立用例。
+  - 遗留：`FetchAvatar` 对历史 gfriends gallery 行不做兼容（按约定由"重建演员数据"清理）。
 
 ---
 
@@ -95,15 +134,15 @@
 
 ### B1 设计
 
-- 主名选择（LinkProfiles 新建 / 重命名、Reconcile 合并、`newerGroupName`）统一走一个比较器；候选从"entry.primary"扩大到"组内所有拼写"，优先级：
-  1. 含平假名 / 片假名的日文名；
-  2. 日文汉字（Han，非 Latin）；
-  3. 非 former（当前名）；
-  4. 复合名（带 former 信息）；
-  5. 拼写数多；
-  6. entry id 小。
-  - 日文名整体优先于罗马名；日文名内部仍遵守"非 former > 复合名 > 拼写数 > id"，避免 `X（Y）` 这类拼写把真正的旧名当主名。
-  - 按你的判断，即使日文名出现在括号里（former），也允许作为 canonical（罗马名只作别名）；实现时在比较器中明确这一条并加测试。
+- 主名选择（LinkProfiles 新建 / 重命名、Reconcile 合并、`newerGroupName`）统一走一个比较器；候选从"entry.primary"扩大到组内名字拼写（括号会拆成主名 + 曾用名），优先级（实施时校正）：
+  1. 日文名（含假名或汉字）整体优先于罗马名；即使日文名只出现在括号（former）里，也胜罗马名；
+  2. 同为日文名：非 former（当前名）> former；
+  3. 同为当前/同为曾用：假名 > 纯汉字；
+  4. 拼写数多；
+  5. entry id 小。
+  - 校正原因：若把"假名 > 汉字"排在"非 former"之前，`汐世（有栖花あか）` 会把已改名的 `有栖花あか` 重新选为 canonical，违背"当前名优先"。假名优势仅在当前/曾用状态相同时生效。
+  - `profileIdentity` 的 canonical 候选只取存储名、主名和括号曾用名，**不取 alias 表**：alias 是搜索材料（可能是读音），不应覆盖当前日文艺名；罗马名 profile 的纠正由 `applyProfiles` 直接改名完成。
+  - 按你的判断，即使日文名出现在括号里（former），也允许作为 canonical（罗马名只作别名）。
 - 富化改名（主要纠错路径）：
   - `applyProfiles` 把 provider 返回的 `Profile.Name` 加入别名候选。
   - 合并后的 provider `Name` 若是日文名、当前 profile 名不是日文，则在**同一事务**内 `SetName` + `SetMatchKey`，旧名作为 alias。
@@ -115,12 +154,32 @@
 
 ### B2 步骤
 
-- [ ] B2.1 抽出共享 `chooseCanonicalName`（或比较器），替换 `chooseActorPrimary`（`service.go:1510`）、`chooseProfilePrimary`（`service.go:2241`）、`moreCurrentActor`（`service.go:1527`）、`moreCurrentProfile`（`service.go:2258`）；候选覆盖组内所有拼写。
-- [ ] B2.2 增强脚本判断：区分"含假名（强日文）"与"纯汉字（日文汉字 / 中文译名）"；仅用于主名选择与改名，不改变 `NormalizeActorName`（`internal/domain/actorkey.go:11-19`）的匹配行为。
-- [ ] B2.3 `applyProfiles`：provider `Name` 入别名；日文名提升为 canonical（SetName / SetMatchKey，旧名 alias，match_key 冲突跳过并记录）。
-- [ ] B2.4 校对 `LinkProfiles` / `newerGroupName` 的改名路径使用同一比较器，避免 `Roman（日文名）` 仍保留 Roman 为主名。
-- [ ] B2.5 不做历史兼容：不新增迁移 marker，也不清空 `enriched_at`；依赖用户在设置中执行"重建演员数据"（重建后 `enriched_at` 为空），随即由后台 worker 重新富化并按新规则选日文名。
-- [ ] B2.6 测试：
+- [x] B2.1 抽出共享 `chooseCanonicalName`（或比较器），替换 `chooseActorPrimary`（`service.go:1510`）、`chooseProfilePrimary`（`service.go:2241`）、`moreCurrentActor`（`service.go:1527`）、`moreCurrentProfile`（`service.go:2258`）；候选覆盖组内所有拼写。
+  - 改法：新增 `nameCandidate` / `candidatesFromSpellings` / `preferNameCandidate` / `chooseName`，删除两个 `moreCurrent*`；`chooseProfilePrimary` 同时返回保留的 profile 与 canonical 名。
+  - 文件：`internal/actors/service.go`。
+  - 测试：既有 LinkProfiles / Reconcile / Rebuild 用例全部通过。
+  - 遗留：candidate 比较器未被单独单测，靠集成用例覆盖。
+- [x] B2.2 增强脚本判断：区分"含假名（强日文）"与"纯汉字（日文汉字 / 中文译名）"；仅用于主名选择与改名，不改变 `NormalizeActorName`（`internal/domain/actorkey.go:11-19`）的匹配行为。
+  - 改法：新增 `japaneseNameRank`（假名 2 / 汉字 1 / 其他 0）；`NormalizeActorName` 未动。
+  - 文件：`internal/actors/service.go`。
+  - 测试：`TestProviderDisplayNamePrefersJapanese` + 名称相关集成用例。
+  - 遗留：纯汉字仍无法区分日文汉字与中文译名（`freejavbt` 已被隔离）。
+- [x] B2.3 `applyProfiles`：provider `Name` 入别名；日文名提升为 canonical（SetName / SetMatchKey，旧名 alias，match_key 冲突跳过并记录）。
+  - 改法：`cur` 只读一次；仅当 `japaneseNameRank(p.Name) > japaneseNameRank(cur.Name)` 时尝试改名；冲突日志 `actor rename target already exists`；旧名入 alias。`applyProfiles` 额外返回 `renameBlocked`，即使本轮没有新增 alias 也会触发 `mergeAliasCollisions`。
+  - 文件：`internal/actors/service.go`。
+  - 测试：`TestEnrichPromotesJapaneseName`、`TestEnrichMergesAliasCollision`（改名被占用且 alias 已存在的路径）、`TestDetailRefreshesAfterEnrichMerge`。
+  - 遗留：改名冲突依赖随后的 `mergeAliasCollisions` 合并，合并失败只报错重试。
+- [x] B2.4 校对 `LinkProfiles` / `newerGroupName` 的改名路径使用同一比较器，避免 `Roman（日文名）` 仍保留 Roman 为主名。
+  - 改法：`group.primary` 来自新比较器；`newerGroupName` 未改，仍以 `group.primary` 与 stored name 比较，行为随比较器生效。
+  - 文件：`internal/actors/service.go`。
+  - 测试：`TestLinkProfilesSplitsFormerName`、`TestLinkProfilesRenamesFormerNameProfile`、`TestReconcileIdentitiesMergesLegacyDuplicates`。
+  - 遗留：无。
+- [x] B2.5 不做历史兼容：不新增迁移 marker，也不清空 `enriched_at`；依赖用户在设置中执行"重建演员数据"（重建后 `enriched_at` 为空），随即由后台 worker 重新富化并按新规则选日文名。
+  - 改法：未新增 marker/migration；`RebuildIdentities` 行为未改。
+  - 文件：—
+  - 测试：`TestRebuildIdentitiesFromExistingActors` 等仍通过。
+  - 遗留：未执行重建前，历史 Roman canonical 只在被 worker 重新富化时纠正；若 `enriched_at` 非空则不重跑。
+- [x] B2.6 测试：
   - `Roman` + `日文名` 两个来源 → canonical 日文名，Roman 是 alias；
   - 单条 `Roman（日文名）` → canonical 日文名；
   - 富化返回日文名 → profile 改名、match_key 更新、旧名可搜索；
@@ -128,7 +187,10 @@
   - Reconcile 不会把日文名改回 Roman；
   - `canonical_actors` 导出名使用日文名；
   - 反向验证：换回旧比较器，上述新测试失败。
+  - 实施结果：前 5 项有覆盖（`TestEnrichPromotesJapaneseName`、`TestEnrichMergesAliasCollision`、`TestLinkProfilesSplitsFormerName`、`TestReconcileIdentitiesMergesLegacyDuplicates`）；`canonical_actors` 导出与"换回旧比较器"反向验证未做。
+  - 遗留：导出路径需用真实重建数据验收。
 - [ ] B2.7 重建验收：执行"重建演员数据"后，后台 worker 重新富化；详情 / 搜索 / NFO 显示日文名，Roman 搜索仍命中。
+  - 状态：未执行（需真实数据与网络）。
 
 ---
 
@@ -150,9 +212,10 @@
 - "gfriends 有可用头像"的轻量判断基于索引里有 rel 且 URL 不含 `nowprinting`；占位图的哈希只能下载后确认。误判时 `FetchAvatar` 运行时会检测占位并继续尝试其它 gfriends 图，之后按"富化源明确头像 → 文字"回退；必要时可在 worker 中对第一张 gfriends 图做一次严格检查（有磁盘缓存）。
 - 不再使用作品刮削头像（scraped / `Actor.Avatar`）作为头像回退是行为变化；如果实际仍需要，可在富化源头像之后加回这一级。
 - Emby 演员头像同步（`internal/emby/actors.go:241-274`）目前是 gfriends → scraped avatar，与新规则不一致；是否改为 gfriends → 富化源头像 → 跳过需要确认，第一版不动，记为遗留。
-- av-league 的 `.i-pic-box` 是资料写真、不一定严格是"头像"；第一版取第一张。页面结构变化需要同步调整解析与测试。
+- av-league 的 `.i-pic-box` 是 300×400 资料写真，站点没有独立方形头像（`-s` 变体也是 165×220）；已确认不作为头像，只进图集。页面结构变化需要同步调整解析与测试。
 - minnano 头像固定 125×125，低分辨率在大尺寸展示时受限。
 - 不做兼容：未执行重建前不会生成 `role=avatar`，头像只认 gfriends（无则文字兜底），且历史图集仍可能包含 minnano 头像；设置页的"重建演员数据"已明确说明会清空演员档案、别名、图片和关注。
+- 升级库中 `enriched_at` 非空的旧档案不会被 worker 重新富化（`BackfillActorAliases` 的 marker 在旧版本已置位），因此旧档案的日文名提升与 `role=avatar` 补写要等用户执行"重建演员数据"；这是"不做历史兼容"约定的直接结果，不是遗漏。
 - 图集改为只取 `role=gallery` 后，gfriends 图片不再出现在图集里（行为变化）。未执行重建前，历史 minnano 头像仍以 gallery 行存在、可能继续出现在图集；重建后按新规则重新生成。
 - 图集数量 / 索引语义变化（不含 gfriends 头像）：前端按 `ImageCount` 循环的图集无需改代码，但需回归确认空图集时的展示。
 - 头像 URL 有 `Cache-Control: private, max-age=86400`（`internal/api/actors.go:153`），gfriends 头像替换后浏览器可能继续显示旧 provider 头像最多 24 小时。
@@ -162,6 +225,7 @@
 - provider 页面结构变化 / 限速：worker 失败只记录，不写 `enriched_at`，下一轮重试；反复失败的 profile 会每轮重试（未做失败退避，作为遗留）。
 - worker 与 Emby 演员头像同步（`internal/emby/actors.go:126`）都会访问 gfriends；gfriends 索引有 7 天缓存，可接受。
 - 前端轮询未加最大次数：长期无法富化的演员会一直 10s 轮询详情页（用户关闭页面即停止）；如需可加退避。
+- worker 的改名与刮削事务内的 `LinkProfiles` 建档案都会写 `match_key`；SQLite 只串行化写入，唯一约束竞争时一方报错（worker 下轮重试，刮削该次失败）。属既有模式的延续，未加全局串行化。
 - 不新增任务 Kind，因此后台富化不会出现在任务页；若后续需要进度 / 暂停，再包成任务类型。
 - 按 D2，功能完成后调用子代理做只读 review（范围限于交付文件及其直接依赖）。
 

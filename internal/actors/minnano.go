@@ -228,7 +228,9 @@ func minnanoProfile(doc *html.Node, pageURL, id string) (*Profile, error) {
 			p.DebutDate = minnanoDate(value)
 		}
 	}
-	p.Images = minnanoImages(doc, p.Name, pageURL)
+	if images := minnanoImages(doc, p.Name, pageURL); len(images) > 0 {
+		p.Avatar = images[0]
+	}
 	return p, nil
 }
 

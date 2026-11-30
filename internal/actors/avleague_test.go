@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -26,18 +27,18 @@ func TestJapaneseDate(t *testing.T) {
 	}
 }
 
-func TestAvLeagueImagesSkipsPlaceholders(t *testing.T) {
+func TestAvLeagueGallerySkipsPlaceholderData(t *testing.T) {
 	doc, _ := html.Parse(bytes.NewBufferString(`<html><body>
 <div class="i-pic-box"><div><img src="data:image/gif;base64,xxx" data-layzr="https://www.av-league.com/image/act/1/1-0.webp"></div></div>
-<meta property="og:image" content="https://www.av-league.com/image/act/1/1-0.webp">
 </body></html>`))
-	images := avLeagueImages(doc, "https://www.av-league.com/")
-	if len(images) != 1 || images[0] != "https://www.av-league.com/image/act/1/1-0.webp" {
-		t.Fatalf("images = %v", images)
+	images := avLeagueGallery(doc, "https://www.av-league.com/")
+	want := []string{"https://www.av-league.com/image/act/1/1-0.webp"}
+	if !slices.Equal(images, want) {
+		t.Fatalf("gallery = %v, want %v", images, want)
 	}
 }
 
-func TestAvLeagueImagesCollectsWorkCapturesCapped(t *testing.T) {
+func TestAvLeagueGalleryCollectsProfilePhotoAndWorkCapturesCapped(t *testing.T) {
 	var page strings.Builder
 	page.WriteString(`<html><body><div class="i-pic-box"><div class="i-pic"><img src="/image/act/1/1-0.webp"></div></div>`)
 	page.WriteString(`<img src="/image/cap_4/100/100-0.jpg"><img src="/image/cap_4/100/100-0.jpg"><img src="/img/logo.png">`)
@@ -47,7 +48,7 @@ func TestAvLeagueImagesCollectsWorkCapturesCapped(t *testing.T) {
 	page.WriteString(`</body></html>`)
 	doc, _ := html.Parse(strings.NewReader(page.String()))
 
-	images := avLeagueImages(doc, "https://www.av-league.com/")
+	images := avLeagueGallery(doc, "https://www.av-league.com/")
 	if len(images) != avLeagueMaxImages {
 		t.Fatalf("len(images) = %d, want %d", len(images), avLeagueMaxImages)
 	}

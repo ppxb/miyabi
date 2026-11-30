@@ -23,8 +23,11 @@ type Profile struct {
 	DebutDate    string
 	SourceURL    string
 	SourceID     string
-	Aliases      []string
-	Images       []string
+	// Avatar is the source's explicit portrait for the actor. Images is the
+	// gallery and must not be used as an avatar fallback.
+	Avatar  string
+	Aliases []string
+	Images  []string
 }
 
 // Provider is an actor data source keyed by name (metatube ActorProvider-like).

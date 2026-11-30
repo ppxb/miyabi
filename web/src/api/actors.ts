@@ -96,8 +96,8 @@ export function useActorDetail(key: string) {
   return useQuery({
     queryKey: actorKeys.detail(key),
     queryFn: ({ signal }) => apiGet<ActorDetail>(`/api/actors/${key}`, undefined, signal),
-    // Provider lookups keep running after the first response; poll until the
-    // background enrichment finishes (the backend then stops setting enriching).
-    refetchInterval: query => (query.state.data?.enriching ? 3000 : false)
+    // A background worker enriches the profile; poll until it finishes (the
+    // backend then stops setting enriching).
+    refetchInterval: query => (query.state.data?.enriching ? 10000 : false)
   })
 }

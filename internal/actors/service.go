@@ -1,6 +1,6 @@
 // Package actors exposes the canonical actor read model: provider-scoped Actor
-// rows are linked to one ActorProfile when they are written, and the profile is
-// enriched with provider biographies and gfriends images on its first view.
+// rows are linked to one ActorProfile when they are written, and a background
+// worker enriches profiles with provider biographies, avatars and galleries.
 package actors
 
 import (
@@ -35,7 +35,6 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 	"github.com/ppxb/miyabi/internal/gfriends"
-	"golang.org/x/sync/singleflight"
 )
 
 // ErrNotFound is returned when no actor matches the requested key.
@@ -107,8 +106,10 @@ type Service struct {
 	// reconcileMu serializes profile identity merges, including the targeted
 	// merge after enrichment; mergeProfiles itself only serializes one tx.
 	reconcileMu sync.Mutex
-	// enriching shares one provider lookup between concurrent first views.
-	enriching singleflight.Group
+	// enrichMu guards enrichCursor, which rotates the enrichment queue so a
+	// permanently failing profile cannot block every other profile.
+	enrichMu     sync.Mutex
+	enrichCursor int
 }
 
 func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *http.Client, providers ...Provider) *Service {
@@ -422,28 +423,17 @@ func (s *Service) profileByNames(ctx context.Context, primary string, names []st
 	return s.loadProfile(ctx, ids[0])
 }
 
-// Detail returns one canonical actor with aliases, images and biography. The
-// gfriends index and the actor providers are only consulted on the first view.
+// Detail returns one canonical actor with aliases, images and biography from
+// the database. Provider lookups happen in the background worker instead.
 func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 	p, err := s.loadProfile(ctx, id)
 	if err != nil {
 		return Detail{}, err
 	}
 	names := sourceNames(p)
-	// Persist gfriends images (rel paths) while the profile has none, so a
-	// detail request doesn't hit the remote gfriends index on every visit and
-	// provider photos never block them from being added later.
-	if n, err := s.db.ActorImage.Query().
-		Where(actorimage.HasActorWith(actorprofile.ID(id)), actorimage.ProviderEQ("gfriends")).
-		Count(ctx); err == nil && n == 0 {
-		if err := s.persistImages(ctx, id, s.imageRels(ctx, names)); err != nil {
-			slog.WarnContext(ctx, "persist gfriends actor images failed", "profile", id, "error", err)
-		}
-	}
-	enriching := s.enrichIfNeeded(ctx, id, p.Name)
 
-	// Enrichment can fold this profile into another one. Reload so the
-	// response uses the surviving profile, including its aliases and sources.
+	// The enrichment worker can fold this profile into another one while the
+	// request reads it. Reload so the response uses the surviving profile.
 	fresh, err := s.loadProfile(ctx, id)
 	switch {
 	case err == nil:
@@ -471,7 +461,7 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		Summary:      summaryOf(p),
 		Names:        names,
 		Aliases:      slices.Sorted(maps.Keys(aliases)),
-		ImageCount:   len(s.imageSources(ctx, p.ID, names)),
+		ImageCount:   len(s.gallerySources(ctx, p.ID)),
 		SummaryText:  deref(p.Summary),
 		Birthday:     deref(p.Birthday),
 		Height:       derefInt(p.Height),
@@ -483,7 +473,7 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		Skill:        deref(p.Skill),
 		DebutDate:    deref(p.DebutDate),
 		SourceURL:    deref(p.SourceURL),
-		Enriching:    enriching,
+		Enriching:    p.EnrichedAt == nil && s.enrichmentAvailable(ctx),
 		SourceLinks:  s.sourceLinks(p),
 	}, nil
 }
@@ -537,8 +527,8 @@ type Identity struct {
 	SourceIDs map[string]string
 }
 
-// Identity returns the spellings and provider ids of one canonical actor
-// without the network lookups Detail performs on a first view.
+// Identity returns the spellings and provider ids of one canonical actor from
+// the database only.
 func (s *Service) Identity(ctx context.Context, id int) (Identity, error) {
 	p, err := s.db.ActorProfile.Query().
 		Where(actorprofile.ID(id), actorprofile.HasSources()).
@@ -584,6 +574,22 @@ func scriptOf(name string) string {
 		}
 	}
 	return "other"
+}
+
+// japaneseNameRank scores how strongly a spelling is a native Japanese stage
+// name: kana (2) outranks Han (1), which outranks romanized spellings (0).
+func japaneseNameRank(name string) int {
+	for _, r := range name {
+		if unicode.In(r, unicode.Hiragana, unicode.Katakana) {
+			return 2
+		}
+	}
+	for _, r := range name {
+		if unicode.In(r, unicode.Han) {
+			return 1
+		}
+	}
+	return 0
 }
 
 type actorSig struct {
@@ -805,13 +811,15 @@ type imageItem struct {
 	role     string
 }
 
-// appendImageRows inserts image items into a profile's gallery inside the
-// caller's transaction, skipping duplicates by URL and continuing the position
-// sequence. Inserts are batched. The caller must hold persistMu.
+// appendImageRows inserts image items into a profile's images inside the
+// caller's transaction, skipping duplicates by provider, URL and role, and
+// continuing the position sequence. Inserts are batched. The caller must hold
+// persistMu.
 func (s *Service) appendImageRows(ctx context.Context, tx *ent.Tx, pid int, items []imageItem) error {
 	if len(items) == 0 {
 		return nil
 	}
+	key := func(provider, url, role string) string { return provider + "\x00" + url + "\x00" + role }
 	existing, err := tx.ActorImage.Query().Where(actorimage.HasActorWith(actorprofile.ID(pid))).All(ctx)
 	if err != nil {
 		return err
@@ -819,17 +827,18 @@ func (s *Service) appendImageRows(ctx context.Context, tx *ent.Tx, pid int, item
 	seen := make(map[string]bool, len(existing))
 	position := 0
 	for _, im := range existing {
-		seen[im.URL] = true
+		seen[key(im.Provider, im.URL, im.Role)] = true
 		if im.Position >= position {
 			position = im.Position + 1
 		}
 	}
 	builders := make([]*ent.ActorImageCreate, 0, len(items))
 	for _, item := range items {
-		if item.url == "" || seen[item.url] {
+		itemKey := key(item.provider, item.url, item.role)
+		if item.url == "" || seen[itemKey] {
 			continue
 		}
-		seen[item.url] = true
+		seen[itemKey] = true
 		builders = append(builders, tx.ActorImage.Create().
 			SetActorID(pid).SetURL(item.url).SetProvider(item.provider).SetRole(item.role).SetPosition(position))
 		position++
@@ -902,18 +911,11 @@ func (s *Service) profileNames(ctx context.Context, pid int) ([]string, error) {
 // FetchImage returns the actor's index-th image bytes (0-based), loaded from the
 // local cache when present and otherwise fetched remotely then cached on disk.
 func (s *Service) FetchImage(ctx context.Context, pid, index int) ([]byte, error) {
-	names, err := s.profileNames(ctx, pid)
-	if err != nil {
-		return nil, err
-	}
 	if index < 0 {
 		return nil, ErrNotFound
 	}
-	sources := s.imageSources(ctx, pid, names)
+	sources := s.gallerySources(ctx, pid)
 	if index >= len(sources) {
-		return nil, ErrNotFound
-	}
-	if sources[index].provider == "gfriends" && !s.sourceEnabled(ctx, "gfriends") {
 		return nil, ErrNotFound
 	}
 	return s.loadImage(ctx, sources[index])
@@ -939,20 +941,17 @@ func isPlaceholderAvatar(src imageSource, data []byte) bool {
 	return placeholderAvatarHashes[hex.EncodeToString(sum[:])]
 }
 
-// FetchAvatar returns the round avatar: the first usable gfriends image, else
-// the first actor provider photo, else the avatar scraped with the actor's
-// movies. Placeholder images count as missing; ErrNotFound lets the frontend
-// fall back to the actor's initial.
+// FetchAvatar returns the round avatar: a usable gfriends portrait, else an
+// explicit provider avatar, else ErrNotFound so the frontend falls back to the
+// actor's initial. Gallery images are never used as an avatar. Placeholder
+// images count as missing.
 func (s *Service) FetchAvatar(ctx context.Context, pid int) ([]byte, error) {
 	names, err := s.profileNames(ctx, pid)
 	if err != nil {
 		return nil, err
 	}
 	if s.sourceEnabled(ctx, "gfriends") {
-		for _, src := range s.imageSources(ctx, pid, names) {
-			if src.provider != "gfriends" {
-				continue
-			}
+		for _, src := range s.avatarSources(ctx, pid, names) {
 			data, err := s.loadImage(ctx, src)
 			if err == nil && !isPlaceholderAvatar(src, data) {
 				return data, nil
@@ -962,14 +961,15 @@ func (s *Service) FetchAvatar(ctx context.Context, pid int) ([]byte, error) {
 			}
 		}
 	}
-	// Without a usable gfriends portrait, provider photos fill in.
+	// Only an explicit provider avatar may follow gfriends. Gallery pictures
+	// and the avatar scraped with the movies are not avatars.
 	for _, provider := range s.providers {
 		name := provider.Name()
 		if !s.sourceEnabled(ctx, name) {
 			continue
 		}
 		photos, err := s.db.ActorImage.Query().
-			Where(actorimage.HasActorWith(actorprofile.ID(pid)), actorimage.ProviderEQ(name)).
+			Where(actorimage.HasActorWith(actorprofile.ID(pid)), actorimage.ProviderEQ(name), actorimage.RoleEQ("avatar")).
 			Order(ent.Asc(actorimage.FieldPosition)).
 			All(ctx)
 		if err != nil {
@@ -986,24 +986,6 @@ func (s *Service) FetchAvatar(ctx context.Context, pid int) ([]byte, error) {
 			}
 		}
 	}
-	scraped, err := s.db.Actor.Query().
-		Where(actor.HasProfileWith(actorprofile.ID(pid)), actor.AvatarNEQ("")).
-		Order(ent.Asc(actor.FieldID)).All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var lastErr error
-	for _, row := range scraped {
-		src := imageSource{provider: "scraped", ref: *row.Avatar}
-		data, err := s.loadImage(ctx, src)
-		if err == nil && !isPlaceholderAvatar(src, data) {
-			return data, nil
-		}
-		lastErr = err
-	}
-	if lastErr != nil {
-		return nil, lastErr
-	}
 	return nil, ErrNotFound
 }
 
@@ -1012,11 +994,29 @@ type imageSource struct {
 	ref      string
 }
 
-// imageSources lists the actor's images in display order, preferring persisted
-// ActorImage rows and falling back to a live gfriends lookup.
-func (s *Service) imageSources(ctx context.Context, pid int, names []string) []imageSource {
+// gallerySources lists the persisted enrichment gallery. gfriends portraits and
+// provider avatars are deliberately excluded: the gallery aggregates enrichment
+// sources only.
+func (s *Service) gallerySources(ctx context.Context, pid int) []imageSource {
 	images, err := s.db.ActorImage.Query().
-		Where(actorimage.HasActorWith(actorprofile.ID(pid))).
+		Where(actorimage.HasActorWith(actorprofile.ID(pid)), actorimage.RoleEQ("gallery")).
+		Order(ent.Asc(actorimage.FieldPosition)).
+		All(ctx)
+	if err != nil {
+		return nil
+	}
+	out := make([]imageSource, 0, len(images))
+	for _, im := range images {
+		out = append(out, imageSource{provider: im.Provider, ref: im.URL})
+	}
+	return out
+}
+
+// avatarSources lists gfriends portraits: persisted rows first, or a live index
+// lookup while the enrichment worker has not stored them yet.
+func (s *Service) avatarSources(ctx context.Context, pid int, names []string) []imageSource {
+	images, err := s.db.ActorImage.Query().
+		Where(actorimage.HasActorWith(actorprofile.ID(pid)), actorimage.ProviderEQ("gfriends")).
 		Order(ent.Asc(actorimage.FieldPosition)).
 		All(ctx)
 	if err == nil && len(images) > 0 {
@@ -1080,42 +1080,31 @@ func (s *Service) fetchImageBytes(ctx context.Context, src imageSource) ([]byte,
 }
 
 const (
-	// enrichTimeout bounds one shared provider lookup.
+	// enrichTimeout bounds one actor provider lookup.
 	enrichTimeout = 20 * time.Second
-	// enrichWait is how long a detail request waits for it before answering
-	// with the stored profile; the lookup keeps running and a later view sees it.
-	enrichWait = 3 * time.Second
 )
 
-// enrichIfNeeded consults the actor providers once per profile. enriched_at
-// records a finished attempt (found or not), so only transient errors retry on
-// a later view; concurrent first views share one attempt. The attempt runs
-// detached from the request, so a viewer leaving neither cancels it nor fails
-// the other waiters. It reports whether the attempt was still running when the
-// request stopped waiting.
-func (s *Service) enrichIfNeeded(ctx context.Context, pid int, display string) bool {
+// enrichmentAvailable reports whether at least one actor provider is enabled.
+// A provider without a stored setting defaults to enabled, matching
+// sourceEnabled.
+func (s *Service) enrichmentAvailable(ctx context.Context) bool {
 	if len(s.providers) == 0 {
 		return false
 	}
-	done := s.enriching.DoChan(strconv.Itoa(pid), func() (any, error) {
-		enrichCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), enrichTimeout)
-		defer cancel()
-		err := s.enrichProfile(enrichCtx, pid, display)
-		if err != nil {
-			slog.WarnContext(enrichCtx, "enrich actor profile failed", "profile", pid, "error", err)
-		}
-		return nil, err
-	})
-	wait := time.NewTimer(enrichWait)
-	defer wait.Stop()
-	select {
-	case <-done:
-		return false
-	case <-wait.C:
-		return true
-	case <-ctx.Done():
+	settings, err := s.Settings(ctx)
+	if err != nil {
 		return true
 	}
+	enabled := make(map[string]bool, len(settings))
+	for _, item := range settings {
+		enabled[item.ID] = item.Enabled
+	}
+	for _, provider := range s.providers {
+		if value, ok := enabled[provider.Name()]; !ok || value {
+			return true
+		}
+	}
+	return false
 }
 
 // enrichProfile fills biography fields (and extra images) from every enabled
@@ -1149,13 +1138,14 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 		found = append(found, providerProfile{name: provider.Name(), profile: profile})
 	}
 	if len(found) > 0 {
-		added, err := s.applyProfiles(ctx, pid, found)
+		added, renameBlocked, err := s.applyProfiles(ctx, pid, found)
 		if err != nil {
 			return err
 		}
 		// A new provider alias can name another existing profile; fold it in
-		// now, keeping this profile's id so the open detail view survives.
-		if added > 0 {
+		// now, keeping this profile's id so the open detail view survives. A
+		// blocked rename needs the merge even when the alias already existed.
+		if added > 0 || renameBlocked {
 			if err := s.mergeAliasCollisions(ctx, pid); err != nil {
 				return err
 			}
@@ -1180,6 +1170,131 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string) er
 	return s.db.ActorProfile.UpdateOneID(pid).SetEnrichedAt(time.Now()).Exec(ctx)
 }
 
+const (
+	// enrichBatchSize bounds how many profiles one worker round attempts.
+	enrichBatchSize = 20
+	// enrichRunBudget bounds one worker round so a slow provider cannot hold
+	// the worker for the whole interval.
+	enrichRunBudget = 5 * time.Minute
+	// enrichItemDelay spaces provider lookups so the worker stays low priority.
+	enrichItemDelay = time.Second
+)
+
+// EnrichPending enriches a bounded batch of profiles that were never enriched,
+// followed actors first. It is a slow background task: one profile's failure is
+// logged and retried next round, and the round stops at its time budget.
+func (s *Service) EnrichPending(ctx context.Context) error {
+	if !s.enrichmentAvailable(ctx) {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, enrichRunBudget)
+	defer cancel()
+	followed, err := s.followingActorIDs(ctx)
+	if err != nil {
+		return err
+	}
+	ids, err := s.pendingProfileIDs(ctx, followed)
+	if err != nil {
+		return err
+	}
+	for _, pid := range ids {
+		if err := s.enrichPendingProfile(ctx, pid); err != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "enrich actor profile failed", "profile", pid, "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(enrichItemDelay):
+		}
+	}
+	return nil
+}
+
+// pendingProfileIDs lists up to enrichBatchSize profiles without an enrichment
+// attempt, followed actors first. The queue rotates between rounds so a
+// permanently failing profile cannot starve the rest of the backlog.
+func (s *Service) pendingProfileIDs(ctx context.Context, followed []int) ([]int, error) {
+	rows, err := s.db.ActorProfile.Query().
+		Where(actorprofile.EnrichedAtIsNil(), actorprofile.HasSourcesWith(actor.HasMovies())).
+		Order(ent.Asc(actorprofile.FieldID)).
+		IDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ordered := rows
+	if len(followed) > 0 {
+		priority := make(map[int]bool, len(followed))
+		for _, id := range followed {
+			priority[id] = true
+		}
+		ordered = make([]int, 0, len(rows))
+		for _, id := range rows {
+			if priority[id] {
+				ordered = append(ordered, id)
+			}
+		}
+		for _, id := range rows {
+			if !priority[id] {
+				ordered = append(ordered, id)
+			}
+		}
+	}
+	s.enrichMu.Lock()
+	defer s.enrichMu.Unlock()
+	if len(ordered) == 0 {
+		s.enrichCursor = 0
+		return nil, nil
+	}
+	start := s.enrichCursor % len(ordered)
+	count := min(enrichBatchSize, len(ordered))
+	ids := make([]int, 0, count)
+	for i := range count {
+		ids = append(ids, ordered[(start+i)%len(ordered)])
+	}
+	s.enrichCursor = (start + count) % len(ordered)
+	return ids, nil
+}
+
+// enrichPendingProfile stores gfriends portraits (idempotent) before consulting
+// the providers, so a provider gallery row can never block them.
+func (s *Service) enrichPendingProfile(ctx context.Context, pid int) error {
+	p, err := s.db.ActorProfile.Get(ctx, pid)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			// A rebuild removed it; the next round picks up the new profiles.
+			return nil
+		}
+		return err
+	}
+	names, err := s.profileNames(ctx, pid)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		return err
+	}
+	if err := s.persistImages(ctx, pid, s.imageRels(ctx, names)); err != nil {
+		return err
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, enrichTimeout)
+	defer cancel()
+	return s.enrichProfile(lookupCtx, pid, providerDisplayName(p.Name, names))
+}
+
+// providerDisplayName prefers the strongest Japanese spelling among the linked
+// actor names so providers are searched with the native name even when the
+// canonical name is still Romanized.
+func providerDisplayName(fallback string, names []string) string {
+	best, bestRank := fallback, japaneseNameRank(fallback)
+	for _, name := range names {
+		primary, _ := domain.SplitActorName(name)
+		if rank := japaneseNameRank(primary); rank > bestRank {
+			best, bestRank = primary, rank
+		}
+	}
+	return best
+}
+
 // providerProfile is one provider's successful lookup for an actor.
 type providerProfile struct {
 	name    string
@@ -1187,20 +1302,25 @@ type providerProfile struct {
 }
 
 // applyProfiles writes the merged provider biography and each provider's
-// images atomically, and reports how many aliases were new. It takes persistMu
+// images atomically, and reports how many aliases were new and whether a
+// Japanese rename was blocked by an existing match key. It takes persistMu
 // before the transaction to keep the global lock order (persistMu -> db tx)
 // consistent with the other image writers.
-func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerProfile) (int, error) {
+func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerProfile) (int, bool, error) {
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
 
 	tx, err := s.db.Tx(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	p := mergeProfiles(found)
+	cur, err := tx.ActorProfile.Get(ctx, pid)
+	if err != nil {
+		return 0, false, err
+	}
 	update := tx.ActorProfile.UpdateOneID(pid)
 	if p.Summary != "" {
 		update.SetSummary(p.Summary)
@@ -1238,10 +1358,6 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 	if urls := profileSourceURLs(found); len(urls) > 0 {
 		// Keep links from providers that were disabled or failed this run; the
 		// providers reached now replace their own entry.
-		cur, err := tx.ActorProfile.Get(ctx, pid)
-		if err != nil {
-			return 0, err
-		}
 		merged := maps.Clone(cur.SourceUrls)
 		if merged == nil {
 			merged = make(map[string]string, len(urls))
@@ -1251,22 +1367,56 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 		}
 		update.SetSourceUrls(merged)
 	}
-	if err := update.Exec(ctx); err != nil {
-		return 0, err
+	// A Romanized profile name must not survive a provider lookup that knows
+	// the Japanese name. The old name stays searchable as an alias; a match_key
+	// collision is left to mergeAliasCollisions.
+	renamed := ""
+	renameBlocked := false
+	if p.Name != "" && p.Name != cur.Name && japaneseNameRank(p.Name) > japaneseNameRank(cur.Name) {
+		norm := normalizeName(p.Name)
+		conflict, err := tx.ActorProfile.Query().
+			Where(actorprofile.MatchKeyEQ(norm), actorprofile.IDNEQ(pid)).
+			Exist(ctx)
+		if err != nil {
+			return 0, false, err
+		}
+		if conflict {
+			renameBlocked = true
+			slog.WarnContext(ctx, "actor rename target already exists", "profile", pid, "name", p.Name)
+		} else {
+			renamed = p.Name
+			update.SetName(renamed).SetMatchKey(norm)
+		}
 	}
-	added, err := appendProfileAliases(ctx, tx, pid, p.Aliases)
+	if err := update.Exec(ctx); err != nil {
+		return 0, false, err
+	}
+	aliases := append([]string{}, p.Aliases...)
+	if p.Name != "" {
+		aliases = append(aliases, p.Name)
+	}
+	if renamed != "" && cur.Name != "" {
+		aliases = append(aliases, cur.Name)
+	}
+	added, err := appendProfileAliases(ctx, tx, pid, aliases)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	for _, item := range found {
+		if item.profile.Avatar != "" {
+			avatar := []imageItem{{url: item.profile.Avatar, provider: item.name, role: "avatar"}}
+			if err := s.appendImageRows(ctx, tx, pid, avatar); err != nil {
+				return 0, false, err
+			}
+		}
 		if err := s.appendProfileImages(ctx, tx, pid, item.name, item.profile.Images); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	return added, nil
+	return added, renameBlocked, nil
 }
 
 // appendProfileAliases adds provider aliases to a profile, skipping spellings
@@ -1506,38 +1656,77 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 	return groups
 }
 
-// chooseActorPrimary picks the current spelling among overlapping names.
+// nameCandidate is one simple spelling offered for an identity's canonical name.
+type nameCandidate struct {
+	name     string
+	evidence int
+	id       int
+}
+
+// candidatesFromSpellings expands compound spellings into their simple names,
+// so "Roman（日文名）" offers both spellings and the Japanese one can win. Each
+// candidate records the row's spelling count as evidence and its id as the
+// final tie-break.
+func candidatesFromSpellings(spellings []string, id int) []nameCandidate {
+	seen := make(map[string]bool)
+	candidates := make([]nameCandidate, 0, len(spellings))
+	for _, spelling := range spellings {
+		primary, former := domain.SplitActorName(spelling)
+		for _, name := range append([]string{primary}, former...) {
+			name = strings.TrimSpace(name)
+			norm := normalizeName(name)
+			if norm == "" || seen[norm] {
+				continue
+			}
+			seen[norm] = true
+			candidates = append(candidates, nameCandidate{name: name, evidence: len(spellings), id: id})
+		}
+	}
+	return candidates
+}
+
+// preferNameCandidate reports whether a should be the canonical spelling over b.
+// A Japanese name always beats a Romanized one, even when the source lists it
+// as a former name. Among Japanese names a current name beats a former one,
+// then kana beats Han, then the row with more spellings and the earliest row.
+func preferNameCandidate(a, b nameCandidate, former map[string]bool) bool {
+	jaA, jaB := japaneseNameRank(a.name) > 0, japaneseNameRank(b.name) > 0
+	if jaA != jaB {
+		return jaA
+	}
+	if ac, bc := !former[normalizeName(a.name)], !former[normalizeName(b.name)]; ac != bc {
+		return ac
+	}
+	if ra, rb := japaneseNameRank(a.name), japaneseNameRank(b.name); ra != rb {
+		return ra > rb
+	}
+	if a.evidence != b.evidence {
+		return a.evidence > b.evidence
+	}
+	return a.id < b.id
+}
+
+func chooseName(candidates []nameCandidate, former map[string]bool) string {
+	best := candidates[0]
+	for _, candidate := range candidates[1:] {
+		if preferNameCandidate(candidate, best, former) {
+			best = candidate
+		}
+	}
+	return best.name
+}
+
+// chooseActorPrimary picks the canonical spelling among overlapping names.
 func chooseActorPrimary(entries []*actorNameEntry) string {
 	former := make(map[string]bool)
+	var candidates []nameCandidate
 	for _, entry := range entries {
 		for _, alias := range entry.former {
 			former[normalizeName(alias)] = true
 		}
+		candidates = append(candidates, candidatesFromSpellings(entry.spellings, entry.actor.ID)...)
 	}
-	best := entries[0]
-	for _, entry := range entries[1:] {
-		if moreCurrentActor(entry, best, former) {
-			best = entry
-		}
-	}
-	return best.primary
-}
-
-// moreCurrentActor reports whether a is a better current-name candidate than b.
-func moreCurrentActor(a, b *actorNameEntry, former map[string]bool) bool {
-	if ac, bc := !former[normalizeName(a.primary)], !former[normalizeName(b.primary)]; ac != bc {
-		return ac
-	}
-	if compoundA, compoundB := len(a.former) > 0, len(b.former) > 0; compoundA != compoundB {
-		return compoundA
-	}
-	if cjkA, cjkB := scriptOf(a.primary) == "ja", scriptOf(b.primary) == "ja"; cjkA != cjkB {
-		return cjkA
-	}
-	if len(a.spellings) != len(b.spellings) {
-		return len(a.spellings) > len(b.spellings)
-	}
-	return a.actor.ID < b.actor.ID
+	return chooseName(candidates, former)
 }
 
 // newerGroupName returns the group's current spelling when it is newer than the
@@ -2084,11 +2273,11 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 	merged := 0
 	for _, root := range roots {
 		group := byRoot[root]
-		canonical := chooseProfilePrimary(group)
+		canonical, canonicalName := chooseProfilePrimary(group)
 		if survivor != 0 {
-			// A targeted merge keeps the enriched profile's row and name: its
-			// detail view is open on it, and a plain provider alias does not
-			// say which spelling is current.
+			// A targeted merge keeps the enriched profile's row so the open
+			// detail view survives; the canonical spelling still follows the
+			// shared rule.
 			canonical = nil
 			for _, entry := range group {
 				if entry.profile.ID == survivor {
@@ -2109,7 +2298,7 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 			}
 			merged++
 		}
-		if err := s.normalizeProfileIdentity(ctx, canonical, group); err != nil {
+		if err := s.normalizeProfileIdentity(ctx, canonical, canonicalName, group); err != nil {
 			return merged, err
 		}
 	}
@@ -2237,45 +2426,39 @@ func (s *Service) clearAndRelinkActors(ctx context.Context, batchSize int) error
 	return tx.Commit()
 }
 
-// chooseProfilePrimary picks the profile whose current spelling should survive.
-func chooseProfilePrimary(group []*profileIdentity) *profileIdentity {
+// chooseProfilePrimary picks the surviving profile and the canonical spelling
+// among overlapping profiles.
+func chooseProfilePrimary(group []*profileIdentity) (*profileIdentity, string) {
 	former := make(map[string]bool)
+	var candidates []nameCandidate
 	for _, entry := range group {
 		for _, alias := range entry.former {
 			former[normalizeName(alias)] = true
 		}
+		// Only spellings of the stored name compete for canonical; aliases are
+		// for search and must not replace a current Japanese stage name.
+		names := append([]string{entry.profile.Name, entry.primary}, entry.former...)
+		candidates = append(candidates, candidatesFromSpellings(names, entry.profile.ID)...)
 	}
+	name := chooseName(candidates, former)
+	// Keep a profile that already carries the canonical spelling, then the
+	// earliest id, so the merge target stays stable.
 	best := group[0]
+	bestHasName := slices.Contains(best.spellings, name)
 	for _, entry := range group[1:] {
-		if moreCurrentProfile(entry, best, former) {
-			best = entry
+		hasName := slices.Contains(entry.spellings, name)
+		if (hasName && !bestHasName) || (hasName == bestHasName && entry.profile.ID < best.profile.ID) {
+			best, bestHasName = entry, hasName
 		}
 	}
-	return best
+	return best, name
 }
 
-// moreCurrentProfile reports whether a is a better surviving profile than b.
-func moreCurrentProfile(a, b *profileIdentity, former map[string]bool) bool {
-	if ac, bc := !former[normalizeName(a.primary)], !former[normalizeName(b.primary)]; ac != bc {
-		return ac
-	}
-	if compoundA, compoundB := len(a.former) > 0, len(b.former) > 0; compoundA != compoundB {
-		return compoundA
-	}
-	if cjkA, cjkB := scriptOf(a.primary) == "ja", scriptOf(b.primary) == "ja"; cjkA != cjkB {
-		return cjkA
-	}
-	if len(a.spellings) != len(b.spellings) {
-		return len(a.spellings) > len(b.spellings)
-	}
-	return a.profile.ID < b.profile.ID
-}
-
-// normalizeProfileIdentity renames a profile to its current spelling and adds
+// normalizeProfileIdentity renames a profile to its canonical spelling and adds
 // every other known spelling as an alias. It skips the write when nothing
 // changed.
-func (s *Service) normalizeProfileIdentity(ctx context.Context, canonical *profileIdentity, group []*profileIdentity) error {
-	primaryNorm := normalizeName(canonical.primary)
+func (s *Service) normalizeProfileIdentity(ctx context.Context, canonical *profileIdentity, name string, group []*profileIdentity) error {
+	primaryNorm := normalizeName(name)
 	aliases := make([]string, 0, len(canonical.spellings))
 	seen := make(map[string]bool)
 	for _, entry := range group {
@@ -2288,7 +2471,7 @@ func (s *Service) normalizeProfileIdentity(ctx context.Context, canonical *profi
 			aliases = append(aliases, spelling)
 		}
 	}
-	rename := canonical.profile.Name != canonical.primary || canonical.profile.MatchKey != primaryNorm
+	rename := canonical.profile.Name != name || canonical.profile.MatchKey != primaryNorm
 	if !rename && len(group) == 1 {
 		have := make(map[string]bool, len(canonical.profile.Edges.Aliases))
 		for _, alias := range canonical.profile.Edges.Aliases {
@@ -2315,8 +2498,8 @@ func (s *Service) normalizeProfileIdentity(ctx context.Context, canonical *profi
 	defer func() { _ = tx.Rollback() }()
 	if rename {
 		update := tx.ActorProfile.UpdateOneID(canonical.profile.ID)
-		if canonical.profile.Name != canonical.primary {
-			update.SetName(canonical.primary)
+		if canonical.profile.Name != name {
+			update.SetName(name)
 		}
 		if canonical.profile.MatchKey != primaryNorm {
 			update.SetMatchKey(primaryNorm)
@@ -2338,9 +2521,10 @@ func nonEmpty(v *string) *string {
 	return v
 }
 
-// persistImages seeds the actor's gfriends image paths once, only when the
-// profile has no images yet. rels is already deduplicated by imageRels, and a
-// single bulk insert is atomic, so a failure never leaves a partial gallery.
+// persistImages seeds the actor's gfriends portraits once, only while the
+// profile has no gfriends rows. Existing provider gallery images must not block
+// the portrait from being stored. rels is already deduplicated by imageRels,
+// and a single bulk insert is atomic.
 func (s *Service) persistImages(ctx context.Context, pid int, rels []string) error {
 	if len(rels) == 0 {
 		return nil
@@ -2348,7 +2532,9 @@ func (s *Service) persistImages(ctx context.Context, pid int, rels []string) err
 	s.persistMu.Lock()
 	defer s.persistMu.Unlock()
 
-	count, err := s.db.ActorImage.Query().Where(actorimage.HasActorWith(actorprofile.ID(pid))).Count(ctx)
+	count, err := s.db.ActorImage.Query().
+		Where(actorimage.HasActorWith(actorprofile.ID(pid)), actorimage.ProviderEQ("gfriends")).
+		Count(ctx)
 	if err != nil {
 		return err
 	}

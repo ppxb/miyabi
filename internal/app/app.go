@@ -46,6 +46,7 @@ import (
 const (
 	offlineSyncInterval  = 30 * time.Second
 	monitorCheckInterval = 5 * time.Minute
+	actorEnrichInterval  = 2 * time.Minute
 	// Bound a remote offline submission after detaching from its caller.
 	offlineSubmitTimeout = 2 * time.Minute
 )
@@ -66,6 +67,7 @@ type App struct {
 	embySvc   *emby.Service
 	library   *library.Service
 	export    *export.Manager
+	actorsSvc *actors.Service
 }
 
 // New initializes all services, database connections, and registers task handlers.
@@ -282,6 +284,7 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 		embySvc:   embySvc,
 		library:   libSvc,
 		export:    exportMgr,
+		actorsSvc: actorsSvc,
 	}, nil
 }
 
@@ -324,6 +327,9 @@ func (a *App) Run(ctx context.Context) error {
 	})
 	workers.Go(func() {
 		tasks.RunPeriodic(ctx, a.logger, "monitor", monitorCheckInterval, nil, a.monitors.Check)
+	})
+	workers.Go(func() {
+		tasks.RunPeriodic(ctx, a.logger, "actor enrich", actorEnrichInterval, nil, a.actorsSvc.EnrichPending)
 	})
 
 	serverError := make(chan error, 1)
