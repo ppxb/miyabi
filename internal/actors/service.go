@@ -1107,8 +1107,10 @@ func (s *Service) fetchImageBytes(ctx context.Context, src imageSource) ([]byte,
 }
 
 const (
-	// enrichTimeout bounds one actor provider lookup.
-	enrichTimeout = 60 * time.Second
+	// enrichTimeout bounds one actor's provider lookups; av-league spaces its
+	// requests a minute apart, so one lookup can take several minutes and its
+	// retries are best-effort within this budget.
+	enrichTimeout = 4 * time.Minute
 )
 
 // enrichmentAvailable reports whether at least one actor provider is enabled.

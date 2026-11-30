@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
 )
 
@@ -218,4 +220,97 @@ func TestAvLeagueCircuitBreaker(t *testing.T) {
 	a.cooldownUntil = time.Now().Add(-time.Second)
 	a.mu.Unlock()
 	plainForbidden(1)
+}
+
+// avLeagueRoute answers every request with a fixed status, standing in for one
+// of av-league's routes in the fallback tests without touching the network.
+type avLeagueRoute struct {
+	hits   *int32
+	status int
+	body   string
+}
+
+func (r avLeagueRoute) RoundTrip(req *http.Request) (*http.Response, error) {
+	atomic.AddInt32(r.hits, 1)
+	return &http.Response{
+		StatusCode: r.status,
+		Body:       io.NopCloser(strings.NewReader(r.body)),
+		Request:    req,
+	}, nil
+}
+
+func TestAvLeagueFallsBackToDirectAfterProxyForbidden(t *testing.T) {
+	var proxyHits, directHits int32
+	proxy, err := netx.NewProxyManager(netx.ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7890"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &AVLeague{
+		http:   &http.Client{Transport: avLeagueRoute{hits: &proxyHits, status: http.StatusForbidden}},
+		direct: &http.Client{Transport: avLeagueRoute{hits: &directHits, status: http.StatusOK, body: "ok"}},
+		proxy:  proxy,
+	}
+
+	for range 2 {
+		body, err := a.get(t.Context(), "https://www.av-league.com/search/search.php?k=x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(body) != "ok" {
+			t.Fatalf("body = %q, want ok", body)
+		}
+	}
+	if got := atomic.LoadInt32(&proxyHits); got != 1 {
+		t.Fatalf("proxy hits = %d, want 1", got)
+	}
+	if got := atomic.LoadInt32(&directHits); got != 2 {
+		t.Fatalf("direct hits = %d, want 2", got)
+	}
+}
+
+func TestAvLeagueDirectForbiddenTripsBreaker(t *testing.T) {
+	var proxyHits, directHits int32
+	proxy, err := netx.NewProxyManager(netx.ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7890"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &AVLeague{
+		http:   &http.Client{Transport: avLeagueRoute{hits: &proxyHits, status: http.StatusForbidden}},
+		direct: &http.Client{Transport: avLeagueRoute{hits: &directHits, status: http.StatusForbidden}},
+		proxy:  proxy,
+	}
+
+	for i := 1; i <= 2; i++ {
+		if _, err := a.get(t.Context(), "https://www.av-league.com/search/search.php?k=x"); err == nil {
+			t.Fatalf("403 #%d: err = nil, want an error", i)
+		}
+	}
+	if _, err := a.get(t.Context(), "https://www.av-league.com/search/search.php?k=x"); !errors.Is(err, errProviderCooldownStarted) {
+		t.Fatalf("trip: err = %v, want errProviderCooldownStarted", err)
+	}
+	if got := atomic.LoadInt32(&proxyHits); got != 1 {
+		t.Fatalf("proxy hits = %d, want 1", got)
+	}
+	if got := atomic.LoadInt32(&directHits); got != 3 {
+		t.Fatalf("direct hits = %d, want 3", got)
+	}
+}
+
+func TestNewAVLeagueWiresDirectClientAndInterval(t *testing.T) {
+	proxy, err := netx.NewProxyManager(netx.ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7890"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := NewAVLeague(proxy)
+	if got := a.minInterval; got != time.Minute {
+		t.Fatalf("minInterval = %v, want a minute", got)
+	}
+	direct, ok := a.direct.Transport.(*http.Transport)
+	if !ok || direct.Proxy != nil {
+		t.Fatalf("direct transport = %T proxy=%v, want a proxy-free *http.Transport", a.direct.Transport, direct)
+	}
+	routed, ok := a.http.Transport.(*http.Transport)
+	if !ok || routed.Proxy == nil {
+		t.Fatalf("proxied transport = %T, want a proxy resolver", a.http.Transport)
+	}
 }
