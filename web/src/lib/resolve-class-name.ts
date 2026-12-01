@@ -7,7 +7,7 @@ export function resolveClassName<State>(className: ClassName<State>, state: Stat
   return typeof className === 'function' ? className(state) : className
 }
 
-/** The `media` keys from the Skin Tailwind theme, by `cn` theme group. Tests keep it equal to `styles/tailwind.css`. */
+/** The `media` keys from the app's Tailwind theme in `web/src/styles/globals.css`, by `cn` theme group. Update both together when adding `media` tokens. */
 export const mediaTheme = {
   blur: ['media-hidden', 'media-hidden-popup'],
   color: [

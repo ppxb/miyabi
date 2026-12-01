@@ -1164,10 +1164,13 @@ go mod tidy
   - 测试：`npm run typecheck` 通过；`npm test -- --run` 通过（33 个测试文件、194 项）。videojs 目录在 FE-V-01 的 `ignorePatterns` 内，`fmt:check` 不受影响。简单等价重构，按 D2 免 review。
   - 遗留风险：无。
 
-- [ ] **FE-V-05｜低｜过时注释 / 写法**
+- [x] **FE-V-05｜低｜过时注释 / 写法**
   - 位置：`web/src/lib/resolve-class-name.ts:10`、`web/src/components/videojs/video/layout/controls.tsx:17`
   - 问题：注释中提到的 `styles/tailwind.css` 并不存在；`controls.tsx` 用了行内 `import('...')` 类型写法。
   - 建议：更新注释，改用顶部 `import type`。
+  - 已处理（2026-12-01）：`mediaTheme` 注释改为指向实际来源 `web/src/styles/globals.css` 的 `@theme inline`，并注明新增 `media` token 时要同步；原注释"Tests keep it equal…"一并删除，仓库内没有维护该表的测试（已 grep 确认）。`controls.tsx` 增加顶部 `import type { Choice } from '@/components/videojs/ui/choice-submenu'`，`qualityOptions` 改用 `Choice[]`。
+  - 测试：`npm run typecheck` 通过；`npm test -- --run` 通过（33 个测试文件、194 项）。videojs 目录在 FE-V-01 的 `ignorePatterns` 内，`fmt:check` 不受影响。简单单点修改，按 D2 免 review。
+  - 遗留风险：无。
 
 - [ ] **FE-V-06｜低｜无效 CSS（来自上游）** 所有 ui 组件都 import 了 audio 主题
   - 位置：各 `web/src/components/videojs/ui/*.tsx` 第 4 行的 `import '../styles/audio/theme.css'`

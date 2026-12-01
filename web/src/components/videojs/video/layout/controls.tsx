@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react'
 
 import { ButtonTooltip } from '@/components/videojs/ui/button-tooltip'
 import { CaptionsButton } from '@/components/videojs/ui/captions-button'
+import type { Choice } from '@/components/videojs/ui/choice-submenu'
 import { FullscreenButton } from '@/components/videojs/ui/fullscreen-button'
 import { PlayButton } from '@/components/videojs/ui/play-button'
 import { SeekButton } from '@/components/videojs/ui/seek-button'
@@ -14,7 +15,7 @@ import { VideoSettingsMenu, type ChoiceMenu } from '../menus/settings-menu'
 
 export interface DefaultVideoControlsProps {
   renderThumbnail?: NonNullable<ComponentProps<typeof TimeSlider>>['renderThumbnail']
-  qualityOptions: import('@/components/videojs/ui/choice-submenu').Choice[]
+  qualityOptions: Choice[]
   qualityValue: string
   onQualityChange: (value: string) => void
   onSettingsOpen?: () => void
