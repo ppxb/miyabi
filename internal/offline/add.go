@@ -41,8 +41,10 @@ func (service *Service) warmMetadata(code string) {
 		return
 	}
 	code = codeid.Normalize(code)
+	service.warmers.Add(1)
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer service.warmers.Done()
+		ctx, cancel := context.WithTimeout(service.rootCtx, 60*time.Second)
 		defer cancel()
 		_, _ = service.metadata.Resolve(ctx, domain.MovieRef{Code: code})
 	}()

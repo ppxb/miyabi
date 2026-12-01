@@ -388,6 +388,7 @@ func (a *App) Run(ctx context.Context) error {
 
 // Close releases resources held by the application.
 func (a *App) Close() error {
+	a.offline.Close()
 	a.embySvc.Close()
 	a.metadata.Close()
 	a.catalogue.Close()

@@ -2,6 +2,7 @@ package offline
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -45,11 +46,16 @@ type Service struct {
 	now           func() time.Time
 	policy        recoveryPolicy
 	wake          chan struct{}
+	// rootCtx bounds background metadata warmups to the service lifetime.
+	rootCtx    context.Context
+	rootCancel context.CancelFunc
+	warmers    sync.WaitGroup
 }
 
 // New creates a new offline download management service. metadata prewarms the
 // scrape cache when a movie is added to the drive; nil disables prewarming.
 func New(database *ent.Client, catalogue Catalogue, drive *drive.Drive, tasks *tasks.Service, library Library, metadata MetadataWarmer, submitTimeout time.Duration) *Service {
+	rootCtx, rootCancel := context.WithCancel(context.Background())
 	return &Service{
 		database:  database,
 		catalogue: catalogue,
@@ -61,6 +67,8 @@ func New(database *ent.Client, catalogue Catalogue, drive *drive.Drive, tasks *t
 		submitTimeout: submitTimeout,
 		now:           time.Now,
 		wake:          make(chan struct{}, 1),
+		rootCtx:       rootCtx,
+		rootCancel:    rootCancel,
 		policy: recoveryPolicy{
 			zeroProgressTimeout: 15 * time.Minute,
 			stalledTimeout:      30 * time.Minute,
@@ -68,6 +76,12 @@ func New(database *ent.Client, catalogue Catalogue, drive *drive.Drive, tasks *t
 			maxAttempts:         3,
 		},
 	}
+}
+
+// Close cancels in-flight metadata warmups and waits for them to finish.
+func (service *Service) Close() {
+	service.rootCancel()
+	service.warmers.Wait()
 }
 
 // Pending signals the periodic sync after a submission or control operation

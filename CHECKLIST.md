@@ -469,10 +469,13 @@
   - review 确认（2026-12-01）：只读子代理复核跨页复用、事务/回滚、`plan.Reused` 语义与下游（ListTasks/Workflows/metadataGroups、重试、前端任务列表），未发现 high/medium 问题；按意见补强测试，覆盖同来源共享与同 account 不同本地目录。前端 `useActiveScan` 只取一个活跃扫描，多来源批量重刮的进度环与完成通知按父任务分别展示（旧实现为单一汇总），属展示层取舍，未改动。
   - 遗留风险：一次批量重刮可能生成多个父任务，任务列表与通知从 1 条变为每来源 1 条；设置页只显示前 3 条扫描，来源较多时部分父任务需进入完整任务列表查看。任务正确性、重试与计数不受影响。
 
-- [ ] **BE-L-10｜低｜生命周期** `warmMetadata` 在 `context.Background()` 上起 goroutine
+- [x] **BE-L-10｜低｜生命周期** `warmMetadata` 在 `context.Background()` 上起 goroutine
   - 位置：`internal/offline/add.go:39-49`
   - 问题：服务关停时不会等待它，也无法取消。
   - 建议：使用服务根 ctx 并在 Close 时 Wait，或交给已有的任务队列。
+  - 已处理（2026-12-01）：采用第一方案。`offline.Service` 新增服务根 ctx/cancel 与 `sync.WaitGroup`；`warmMetadata` 的 60 秒超时改为基于根 ctx，启动前 `Add`、结束时 `Done`；新增 `Close()` 取消根 ctx 并等待所有预热 goroutine 退出。`app.App.Close` 最先调用 `offline.Close()`——此时 HTTP 服务已关闭、不会再有新的预热请求，随后才关闭 metadata 等服务，保证在途 Resolve 先结束。未采用任务队列方案：预热只是尽力而为的缓存填充，为它建任务会引入不必要的调度与重试语义。
+  - 测试：新增 `TestWarmMetadataCloseCancelsAndWaits`（Resolve 阻塞直到 ctx 取消，Close 返回前预热必须结束）。`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet`、`gofmt` 全部通过。简单生命周期修改（3 个源码文件 + 1 个测试），按 D2 免 review。
+  - 遗留风险：`Close` 依赖调用方在停止接收新请求之后调用（当前 `App.Run` 先 `Shutdown` HTTP 再 `Close`）；若将来有其他入口在关停后继续调用 `AddForAccount`，`WaitGroup.Add` 与 `Wait` 并发属误用，需要额外的关闭态保护。
 
 - [ ] **BE-L-11｜低｜吞错** `distinctMovieNames` 中错误处理不一致
   - 位置：`internal/library/library.go:921-933`
