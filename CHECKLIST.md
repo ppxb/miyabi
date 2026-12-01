@@ -412,7 +412,7 @@
   - 测试：重写 `TestActorSubscriptionRetriesFailedWorks`（失败作品比页面最新作早 45 天，超过 `backfillToleranceDays=30`，旧"照样 advance 只剔除失败 ID"方案会在重试时过滤掉它；断言失败后游标逐字节不变、成功作品不重复、重试后整页标记已见）、`TestFirstActorCheckRetriesFailedWorks`（首次失败不落基线，重试后两件均入库且 seen）；新增 `TestFirstCheckFailureKeepsTheResolvedSource`（首次检查 FANZA 失败回退 JavDB 且部分 spawn 失败，重试时 FANZA 恢复也不切换来源、不混入 FANZA 作品）。`go test ./internal/monitor/ -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；只读子代理 review 复核，指出并修复了上述来源切换回归。
   - 遗留风险：作品列表只取第 1 页（JavDB/FANZA 均 40 条）。失败作品若在被挤出第 1 页后才重试，仍无载体恢复（没有待重试表，失败 ID 只存在于未落库的游标与日志中）；部分失败时 `NextCheckAt` 仍为次日，订阅行不记录该错误（`ClearError` + 仅返回给调用方日志），持续失败的订阅每天最多重试一次；若 spawn 成功后的整条记录更新（含 `AddChecks`）本身失败，重试仍会重新解析来源，属既有极端故障窗口。
 
-- [ ] **BE-L-04｜高｜性能 / 数据增长** tasks 表无保留策略，且多处按 JSON payload 查询
+- [x] **BE-L-04｜高｜性能 / 数据增长** tasks 表无保留策略，且多处按 JSON payload 查询
   - 位置：仓库中搜不到 `Task.Delete`；`internal/library/workflow.go:45-47`、`:218-274`、`internal/library/retry.go:56-57`、`internal/maintenance/service.go:292`
   - 问题：
     - `json_each(payload,'$.reused_tasks')` 和 `sqljson.ValueEQ` 都没有索引可用。
@@ -421,6 +421,9 @@
   - 建议：
     - 增加保留策略，例如 done/failed 超过 N 天就归档或删除行，具体由你决定。
     - 把常用 payload 字段（source、scan_task_id、parent）提升为真实列并建索引；`task_indexes.go:10` 已有表达式索引的先例。
+  - 已处理（2026-12-01，保留策略）：按用户方向只删行、不归档、不加外部配置。`maintenance.PruneTasks` 按 `updated_at` 删除超过 30 天的 `done`/`failed` **scrape** 任务；每批最多 500 行，批间释放 SQLite 写锁，避免首次清理长时间阻塞写入；删除语句重复校验 type/status/updated_at，避免与手动重试竞态。`app.Run` 新增每日周期 worker（启动即执行一次），固定常量 `taskRetention=30*24h`、`taskPruneInterval=24h`（`app.go`）。queued/running 任务永不删除。复核发现 scan 任务被 `OfflineDownload.ScanTaskID` 长期引用（离线活动与重加磁力在任务缺失时直接报错），同时是任务列表分组的父行、失败 scan 还承载 BE-L-02 的 `RemovedCodes` 补偿，因此 **scan 任务不参与清理**；逐影片累积的 scrape 任务才是增长主因，已由本次策略覆盖。
+  - 测试：`TestPruneTasksDeletesOnlyOldFinishedScrapes`（31 天前的 done/failed scrape 被删；新 done、旧 queued/running、旧 done scan 保留）；`go test ./internal/maintenance/ ./internal/app/ -count=1`、`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；只读子代理 review 复核，据此把清理范围从全部任务收窄到 scrape。
+  - 遗留风险：scan 任务仍无限累积（每次同步/扫描一行，含较大的 ScanProgress payload），量级远低于 scrape；若后续要清理 scan 任务，需同时处理离线下载引用、active 子任务的父行引用和 `RemovedCodes`。原建议第二项（payload 常用字段提为真实列并建索引）未做，30 天窗口内的 JSON 表达式查询仍无索引，但规模已从无限增长变为有界；任务历史页只保留 30 天内的 scrape 记录。
 
 - [ ] **BE-L-05｜中｜健壮性** 遇到未注册的任务类型会让整个任务池停摆
   - 位置：`internal/tasks/pool.go:111-113`

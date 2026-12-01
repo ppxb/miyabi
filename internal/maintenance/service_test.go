@@ -331,3 +331,44 @@ func TestDataCleanupRetainsArtworkWhenCoverFinishesBetweenReferenceQueries(t *te
 		})
 	}
 }
+
+func TestPruneTasksDeletesOnlyOldFinishedScrapes(t *testing.T) {
+	service := dataFixture(t)
+	ctx := t.Context()
+	old := time.Now().AddDate(0, 0, -31)
+	recent := time.Now().AddDate(0, 0, -1)
+	create := func(kind string, status task.Status, updated time.Time) *ent.Task {
+		t.Helper()
+		record, err := service.db.Task.Create().SetType(kind).SetStatus(status).SetUpdatedAt(updated).Save(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record
+	}
+	create(tasks.KindScrape.String(), task.StatusDone, old)
+	create(tasks.KindScrape.String(), task.StatusFailed, old)
+	recentScrape := create(tasks.KindScrape.String(), task.StatusDone, recent)
+	oldQueued := create(tasks.KindScrape.String(), task.StatusQueued, old)
+	oldRunning := create(tasks.KindScrape.String(), task.StatusRunning, old)
+	// Scan tasks outlive their completion: offline downloads, task grouping and
+	// pending export cleanup reference them.
+	oldScan := create(tasks.KindScan.String(), task.StatusDone, old)
+
+	removed, err := service.PruneTasks(ctx, time.Now().AddDate(0, 0, -30))
+	if err != nil || removed != 2 {
+		t.Fatalf("removed = %d, err = %v; want 2", removed, err)
+	}
+	remaining, err := service.db.Task.Query().IDs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[int]bool{recentScrape.ID: true, oldQueued.ID: true, oldRunning.ID: true, oldScan.ID: true}
+	if len(remaining) != len(want) {
+		t.Fatalf("remaining tasks = %v, want %v", remaining, want)
+	}
+	for _, id := range remaining {
+		if !want[id] {
+			t.Fatalf("task %d should not survive pruning", id)
+		}
+	}
+}

@@ -31,6 +31,10 @@ const retainedTTL = 30 * time.Minute
 // reads every cached file, and ClearCache always recomputes the counts.
 const statsTTL = 30 * time.Second
 
+// taskPruneBatchSize caps each delete so a large first prune does not hold the
+// single SQLite writer for long.
+const taskPruneBatchSize = 500
+
 type Info struct {
 	DataDirectory     string                `json:"data_directory"`
 	DatabaseSizeBytes int64                 `json:"database_size_bytes"`
@@ -131,6 +135,51 @@ func (service *Service) logFile() (string, os.FileInfo, error) {
 		return path, nil, errors.New("runtime log path is not a regular file")
 	}
 	return path, info, nil
+}
+
+// PruneTasks deletes finished scrape tasks last updated before cutoff in small
+// batches, so a large first prune does not hold the single SQLite writer for
+// long. Scan tasks are kept: offline downloads and task grouping reference
+// them for as long as their records live, and a failed scan also carries the
+// pending export cleanup. A task retried while a batch is being selected is
+// kept because the delete repeats the status and cutoff checks.
+func (service *Service) PruneTasks(ctx context.Context, cutoff time.Time) (int, error) {
+	removed := 0
+	for {
+		ids, err := service.db.Task.Query().
+			Where(
+				task.TypeEQ(tasks.KindScrape.String()),
+				task.StatusIn(task.StatusDone, task.StatusFailed),
+				task.UpdatedAtLT(cutoff),
+			).
+			Order(ent.Asc(task.FieldID)).
+			Limit(taskPruneBatchSize).
+			IDs(ctx)
+		if err != nil {
+			return removed, fmt.Errorf("query finished tasks to prune: %w", err)
+		}
+		if len(ids) == 0 {
+			return removed, nil
+		}
+		deleted, err := service.db.Task.Delete().
+			Where(
+				task.IDIn(ids...),
+				task.TypeEQ(tasks.KindScrape.String()),
+				task.StatusIn(task.StatusDone, task.StatusFailed),
+				task.UpdatedAtLT(cutoff),
+			).
+			Exec(ctx)
+		if err != nil {
+			return removed, fmt.Errorf("prune finished tasks: %w", err)
+		}
+		removed += deleted
+		if len(ids) < taskPruneBatchSize {
+			return removed, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return removed, err
+		}
+	}
 }
 
 // ArtworkLocker excludes pruning while new images gain durable references.

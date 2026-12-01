@@ -47,27 +47,31 @@ const (
 	offlineSyncInterval  = 30 * time.Second
 	monitorCheckInterval = 5 * time.Minute
 	actorEnrichInterval  = 2 * time.Minute
+	// Finished tasks older than the retention window are pruned daily.
+	taskRetention     = 30 * 24 * time.Hour
+	taskPruneInterval = 24 * time.Hour
 	// Bound a remote offline submission after detaching from its caller.
 	offlineSubmitTimeout = 2 * time.Minute
 )
 
 // App is the composition root assembling services, background workers, and the HTTP server.
 type App struct {
-	cfg       *config.Config
-	logger    *slog.Logger
-	store     *database.Store
-	server    *http.Server
-	pools     []*tasks.Pool
-	offline   *offline.Service
-	monitors  *monitor.Service
-	driveSvc  *drive.Drive
-	play      *playback.Service
-	catalogue *catalogue.Service
-	metadata  *metadata.Service
-	embySvc   *emby.Service
-	library   *library.Service
-	export    *export.Manager
-	actorsSvc *actors.Service
+	cfg         *config.Config
+	logger      *slog.Logger
+	store       *database.Store
+	server      *http.Server
+	pools       []*tasks.Pool
+	offline     *offline.Service
+	monitors    *monitor.Service
+	driveSvc    *drive.Drive
+	play        *playback.Service
+	catalogue   *catalogue.Service
+	metadata    *metadata.Service
+	embySvc     *emby.Service
+	library     *library.Service
+	export      *export.Manager
+	actorsSvc   *actors.Service
+	maintenance *maintenance.Service
 }
 
 // New initializes all services, database connections, and registers task handlers.
@@ -272,21 +276,22 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 	}
 
 	return &App{
-		cfg:       cfg,
-		logger:    logger,
-		store:     store,
-		server:    server,
-		pools:     pools,
-		offline:   offlineSvc,
-		monitors:  monitorSvc,
-		driveSvc:  driveSvc,
-		play:      playSvc,
-		catalogue: catalogueSvc,
-		metadata:  metadataSvc,
-		embySvc:   embySvc,
-		library:   libSvc,
-		export:    exportMgr,
-		actorsSvc: actorsSvc,
+		cfg:         cfg,
+		logger:      logger,
+		store:       store,
+		server:      server,
+		pools:       pools,
+		offline:     offlineSvc,
+		monitors:    monitorSvc,
+		driveSvc:    driveSvc,
+		play:        playSvc,
+		catalogue:   catalogueSvc,
+		metadata:    metadataSvc,
+		embySvc:     embySvc,
+		library:     libSvc,
+		export:      exportMgr,
+		actorsSvc:   actorsSvc,
+		maintenance: maintenanceSvc,
 	}, nil
 }
 
@@ -337,6 +342,18 @@ func (a *App) Run(ctx context.Context) error {
 		// av-league paces itself at one request a minute, so its queue needs its
 		// own worker instead of sharing a round budget with the quick providers.
 		tasks.RunPeriodic(ctx, a.logger, "actor enrich slow", actorEnrichInterval, nil, a.actorsSvc.EnrichSlowProviders)
+	})
+	workers.Go(func() {
+		tasks.RunPeriodic(ctx, a.logger, "prune finished tasks", taskPruneInterval, nil, func(ctx context.Context) error {
+			removed, err := a.maintenance.PruneTasks(ctx, time.Now().Add(-taskRetention))
+			if err != nil {
+				return err
+			}
+			if removed > 0 {
+				a.logger.InfoContext(ctx, "pruned finished tasks", "count", removed)
+			}
+			return nil
+		})
 	})
 
 	serverError := make(chan error, 1)
