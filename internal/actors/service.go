@@ -1850,19 +1850,7 @@ type actorNameGroup struct {
 // row with the most evidence and the earliest id.
 func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 	entries := make([]*actorNameEntry, 0, len(rows))
-	parent := make([]int, 0, len(rows))
-	var find func(int) int
-	find = func(i int) int {
-		if parent[i] != i {
-			parent[i] = find(parent[i])
-		}
-		return parent[i]
-	}
-	union := func(a, b int) {
-		if ra, rb := find(a), find(b); ra != rb {
-			parent[rb] = ra
-		}
-	}
+	set := newDisjointSet(len(rows))
 	owner := make(map[string]int)
 	idOwner := make(map[string]int)
 	for _, row := range rows {
@@ -1878,23 +1866,22 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 		}
 		entry.spellings = append(entry.spellings, row.Name, primary)
 		entry.spellings = append(entry.spellings, former...)
-		index := len(entries)
+		index := set.add()
 		entries = append(entries, entry)
-		parent = append(parent, index)
 		for _, spelling := range entry.spellings {
 			norm := normalizeName(spelling)
 			if norm == "" {
 				continue
 			}
 			if other, ok := owner[norm]; ok {
-				union(index, other)
+				set.union(index, other)
 			} else {
 				owner[norm] = index
 			}
 		}
 		if entry.idKey != "" {
 			if other, ok := idOwner[entry.idKey]; ok {
-				union(index, other)
+				set.union(index, other)
 			} else {
 				idOwner[entry.idKey] = index
 			}
@@ -1905,7 +1892,7 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 	byRoot := make(map[int]*actorNameGroup, len(entries))
 	groups := make([]*actorNameGroup, 0, len(entries))
 	for i, entry := range entries {
-		root := find(i)
+		root := set.find(i)
 		group, ok := byRoot[root]
 		if !ok {
 			group = &actorNameGroup{}
@@ -2700,32 +2687,19 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 		idKeysByProfile[row.Edges.Profile.ID][key] = true
 	}
 	entries := make([]*profileIdentity, 0, len(profiles))
-	parent := make([]int, 0, len(profiles))
-	var find func(int) int
-	find = func(i int) int {
-		if parent[i] != i {
-			parent[i] = find(parent[i])
-		}
-		return parent[i]
-	}
-	union := func(a, b int) {
-		if ra, rb := find(a), find(b); ra != rb {
-			parent[rb] = ra
-		}
-	}
+	set := newDisjointSet(len(profiles))
 	owner := make(map[string]int)
 	for _, p := range profiles {
 		entry := newProfileIdentity(p, idKeysByProfile[p.ID])
-		index := len(entries)
+		index := set.add()
 		entries = append(entries, entry)
-		parent = append(parent, index)
 		for _, spelling := range entry.index {
 			norm := normalizeName(spelling)
 			if norm == "" {
 				continue
 			}
 			if other, ok := owner[norm]; ok {
-				union(index, other)
+				set.union(index, other)
 			} else {
 				owner[norm] = index
 			}
@@ -2735,7 +2709,7 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 	byRoot := make(map[int][]*profileIdentity, len(entries))
 	var roots []int
 	for i, entry := range entries {
-		root := find(i)
+		root := set.find(i)
 		if _, ok := byRoot[root]; !ok {
 			roots = append(roots, root)
 		}

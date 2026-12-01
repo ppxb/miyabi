@@ -291,9 +291,13 @@
   - 测试：`domain/actorkey_test.go` 新增 `TestNormalizeActorName`（空白、全角字母数字、半角片假名、NFKC 组合、兼容汉字）；`gfriends/client_test.go` 增加全角空格查询与带空格查询首图一致性断言。`go test ./internal/domain/... ./internal/gfriends/... ./internal/actors/... ./internal/metadata/... ./internal/emby/... ./internal/catalogue/... ./internal/library/... -count=1` 全过；`go build ./internal/...` 通过。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-27-20261201/` 核对，未发现高/中问题；确认 NFKC 顺序正确、范围内无遗留 lower/trim 实现；指出并已补测 NFKC 组合形式、兼容汉字与带空格查询首图；更正 gfriends 磁盘缓存不存规范化键。
 
-- [ ] **BE-S-28｜低｜重复代码** union-find 写了两遍
+- [x] **BE-S-28｜低｜重复代码** union-find 写了两遍
   - 位置：`internal/actors/service.go:1618-1630` 对比 `:2248-2260`
   - 建议：抽一个小型 `disjointSet` 类型。
+  - 已处理（2026-12-01）：新增 `internal/actors/disjoint.go` 的 `disjointSet`（`newDisjointSet(capacity)`、`add`、递归路径压缩的 `find`、`union` 将 b 的根挂到 a 的根）；`groupActorNames` 与 `reconcileIdentitiesLocked` 两处内联实现改为使用它，索引由 `set.add()` 分配。
+  - 行为差异：无。`add()` 返回的 `len(parent)` 与旧 `len(entries)` 在两条路径上逐一对应（含 `groupActorNames` 跳过空 normalized 名称的路径），union 根选择、路径压缩、预分配容量、分组/roots 遍历顺序均不变。
+  - 测试：新增 `internal/actors/disjoint_test.go`（传递合并、第一根胜出、父节点改挂后的递归路径压缩）；`go test ./internal/actors -count=1` 全过；`go build ./internal/...` 通过。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-28-20261201/actors-service.go` 核对，未发现严重/中问题；索引同步、union/find 语义、预分配与遍历顺序严格等价，包内无残留内联实现；按 review 补了“中间节点改挂后再 find”的路径压缩测试。
 
 - [ ] **BE-S-29｜低｜重复代码** gfriends 路径转义重复
   - 位置：`internal/gfriends/client.go:135-145` 对比 `:347-357`
