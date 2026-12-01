@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
 )
@@ -223,17 +224,4 @@ func cleanDate(str string) string {
 	return ""
 }
 
-func getElementText(n *html.Node) string {
-	var sb strings.Builder
-	var walk func(*html.Node)
-	walk = func(node *html.Node) {
-		if node.Type == html.TextNode {
-			sb.WriteString(node.Data)
-		}
-		for c := node.FirstChild; c != nil; c = c.NextSibling {
-			walk(c)
-		}
-	}
-	walk(n)
-	return sb.String()
-}
+func getElementText(n *html.Node) string { return htmlx.RawText(n) }

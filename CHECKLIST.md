@@ -240,9 +240,13 @@
 
 #### 跨 provider 的重复代码
 
-- [ ] **BE-S-22｜中｜重复代码** HTML 辅助函数至少有 4 份
+- [x] **BE-S-22｜中｜重复代码** HTML 辅助函数至少有 4 份
   - 位置：`internal/actors/html.go:11-93` 与 `internal/metadata/providers/html.go:13-105`（几乎逐行相同）、`internal/javdb/web.go:344-409`、`internal/javbus/parser.go:226-239`、`internal/actors/avleague.go:409-422`（`absoluteURL`，与 `providers.absolute` 相同）
   - 建议：新建 `internal/htmlx`，提供 attr、hasClass、nodes、first、text、absolute、integer；跳过 `display:none` 作为一个选项保留。
+  - 已处理（2026-12-01）：新建 `internal/htmlx`，提供 Attr、HasClass、HasClassToken、Nodes、First、Find、FindAll、Tag、Class、ElementByID、IsElement、Text、TextSkippingHidden、RawText、Absolute、Integer、IntegerPrefix。为保持行为不变，原有语义差异保留为独立函数：`Text`（actors：跳过 script/style 并规整空白）、`TextSkippingHidden`（providers：额外跳过 `display:none`/`zoom:0.01`）、`RawText`（javdb/javbus：原样拼接）；`Integer`（`\d+`）与 `IntegerPrefix`（`\d+(?:\.\d+)?`，Atoi 遇小数返回 0，providers 旧行为）；`HasClass`（Contains，actors/providers）与 `HasClassToken`（Fields 精确匹配，javdb）；`First`/`Nodes` 只匹配 ElementNode，`Find`/`FindAll` 不限制节点类型（javdb 旧行为）。各包原短名函数改为薄转发（actors/html.go、metadata/providers/html.go、javdb/web.go、javbus/parser.go），调用点不动；`actors/avleague.go` 的 `absoluteURL` 删除，avleague 与 minnano 的调用改为 `htmlx.Absolute`。
+  - 测试：新增 `internal/htmlx/htmlx_test.go` 覆盖三种 Text、First/Find 的节点类型差异、Absolute、Integer 两变体、两种 class 匹配；`go test ./internal/htmlx ./internal/actors ./internal/metadata/... ./internal/javdb ./internal/javbus -count=1` 全过；`go build ./internal/...` 通过。
+  - 行为差异（极端路径）：javdb 的 `htmlAttr`/`htmlHasClass` 在 nil 节点上由 panic 变为空串/不匹配，正常调用点的节点均来自匹配结果或非 nil；其余函数与原实现逐行等价。
+  - review 确认（2026-12-01）：只读子代理逐函数对照备份原实现，未发现高/中问题；转发映射、`absoluteURL` 全局替换、无残留旧实现均通过。唯一确认差异即上述 javdb nil 行为（调用点不可达）。按 review 补测：`TestTextVariants` 增加 `RawText` 保留 `<style>` 元素的断言，`TestClassMatching` 增加 `HasClass` 子串语义的区分性断言；补测后全组合测试与 `go build ./internal/...` 再次通过。
 
 - [ ] **BE-S-23｜中｜重复的限速与重试** 限速、冷却和状态码处理有 4 套实现
   - 位置：`providers/http.go:21-67`、`javdb/retry.go:15-59`、`actors/avleague.go:110-227`、`freejavbt/client.go:105-141`

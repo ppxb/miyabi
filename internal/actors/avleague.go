@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
 	"golang.org/x/time/rate"
@@ -375,7 +376,7 @@ func avLeagueGallery(doc *html.Node, base string) []string {
 		if len(images) >= avLeagueMaxImages || ref == "" || strings.HasPrefix(ref, "data:") {
 			return
 		}
-		u := absoluteURL(base, ref)
+		u := htmlx.Absolute(base, ref)
 		if u == "" || seen[u] {
 			return
 		}
@@ -395,19 +396,4 @@ func avLeagueGallery(doc *html.Node, base string) []string {
 		add(attr(img, "src"))
 	}
 	return images
-}
-
-func absoluteURL(base, ref string) string {
-	if ref == "" {
-		return ""
-	}
-	u, err := url.Parse(ref)
-	if err != nil {
-		return ""
-	}
-	b, err := url.Parse(base)
-	if err != nil {
-		return ""
-	}
-	return b.ResolveReference(u).String()
 }

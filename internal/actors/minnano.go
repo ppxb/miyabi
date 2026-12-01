@@ -15,6 +15,7 @@ import (
 	cloudscraper "github.com/Advik-B/cloudscraper/lib"
 	"github.com/Advik-B/cloudscraper/lib/proxy"
 	useragent "github.com/Advik-B/cloudscraper/lib/user_agent"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
 )
@@ -319,7 +320,7 @@ func minnanoImages(doc *html.Node, name, base string) []string {
 		if !strings.Contains(src, "p_actress_125_125/") {
 			continue
 		}
-		u := absoluteURL(base, src)
+		u := htmlx.Absolute(base, src)
 		if u == "" {
 			continue
 		}

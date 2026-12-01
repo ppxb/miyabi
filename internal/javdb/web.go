@@ -13,6 +13,7 @@ import (
 
 	http "github.com/bogdanfinn/fhttp"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
 )
@@ -341,69 +342,18 @@ func webContainsAny(text string, markers []string) bool {
 	return false
 }
 
-func htmlIsElement(node *html.Node, tag string) bool {
-	return node.Type == html.ElementNode && strings.EqualFold(node.Data, tag)
-}
+func htmlIsElement(node *html.Node, tag string) bool { return htmlx.IsElement(node, tag) }
 
-func htmlHasClass(node *html.Node, class string) bool {
-	for _, field := range strings.Fields(htmlAttr(node, "class")) {
-		if field == class {
-			return true
-		}
-	}
-	return false
-}
+func htmlHasClass(node *html.Node, class string) bool { return htmlx.HasClassToken(node, class) }
 
-func htmlAttr(node *html.Node, key string) string {
-	for _, attr := range node.Attr {
-		if attr.Key == key {
-			return attr.Val
-		}
-	}
-	return ""
-}
+func htmlAttr(node *html.Node, key string) string { return htmlx.Attr(node, key) }
 
-func htmlText(node *html.Node) string {
-	var builder strings.Builder
-	var walk func(*html.Node)
-	walk = func(current *html.Node) {
-		if current.Type == html.TextNode {
-			builder.WriteString(current.Data)
-		}
-		for child := current.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
-		}
-	}
-	walk(node)
-	return builder.String()
-}
+func htmlText(node *html.Node) string { return htmlx.RawText(node) }
 
 func htmlFind(node *html.Node, match func(*html.Node) bool) *html.Node {
-	if node == nil {
-		return nil
-	}
-	if match(node) {
-		return node
-	}
-	for child := node.FirstChild; child != nil; child = child.NextSibling {
-		if found := htmlFind(child, match); found != nil {
-			return found
-		}
-	}
-	return nil
+	return htmlx.Find(node, match)
 }
 
 func htmlFindAll(node *html.Node, match func(*html.Node) bool) []*html.Node {
-	var found []*html.Node
-	var walk func(*html.Node)
-	walk = func(current *html.Node) {
-		if match(current) {
-			found = append(found, current)
-		}
-		for child := current.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
-		}
-	}
-	walk(node)
-	return found
+	return htmlx.FindAll(node, match)
 }
