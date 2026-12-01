@@ -1,0 +1,454 @@
+package actors
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/actor"
+	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
+	"github.com/ppxb/miyabi/internal/ent/subscription"
+)
+
+// CatalogFilter controls the actor catalog query. Following is nil for all
+// actors, true for followed actors, and false for actors without a follow.
+type CatalogFilter struct {
+	Query     string
+	Following *bool
+	Page      int
+	Limit     int
+}
+
+// Catalog lists canonical actors that appear in at least one movie, optionally
+// filtered by a normalized substring of any of their names and by follow state.
+// Filtering, ordering and paging run in SQL on ActorProfile.
+func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, error) {
+	page, limit := filter.Page, filter.Limit
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	where := []predicate.ActorProfile{actorprofile.HasSourcesWith(actor.HasMovies())}
+	if q := domain.NormalizeActorName(filter.Query); q != "" {
+		where = append(where, actorprofile.Or(
+			actorprofile.MatchKeyContains(q),
+			actorprofile.HasAliasesWith(actoralias.NormalizedContains(q)),
+		))
+	}
+	if filter.Following != nil {
+		ids, err := s.followingActorIDs(ctx)
+		if err != nil {
+			return Page{}, err
+		}
+		switch {
+		case *filter.Following && len(ids) == 0:
+			return Page{Actors: []Summary{}, Page: page}, nil
+		case *filter.Following:
+			where = append(where, actorprofile.IDIn(ids...))
+		case len(ids) > 0:
+			where = append(where, actorprofile.IDNotIn(ids...))
+		}
+	}
+	total, err := s.db.ActorProfile.Query().Where(where...).Count(ctx)
+	if err != nil {
+		return Page{}, err
+	}
+	profiles, err := s.db.ActorProfile.Query().Where(where...).
+		Order(ent.Asc(actorprofile.FieldName), ent.Asc(actorprofile.FieldID)).
+		Offset((page - 1) * limit).Limit(limit).
+		WithSources(withOrderedSources).
+		All(ctx)
+	if err != nil {
+		return Page{}, err
+	}
+	pids := make([]int, len(profiles))
+	for i, p := range profiles {
+		pids[i] = p.ID
+	}
+	counts, err := s.movieCounts(ctx, pids)
+	if err != nil {
+		return Page{}, err
+	}
+	items := make([]Summary, 0, len(profiles))
+	for _, p := range profiles {
+		items = append(items, summaryOf(p, counts[p.ID]))
+	}
+	return Page{Actors: items, Total: total, Page: page, HasMore: page*limit < total}, nil
+}
+
+// followingActorIDs resolves actor subscriptions to ActorProfile ids. Actor
+// subscriptions store the canonical profile key in target_id, but rows created
+// before that format exist: their target_id can be a JavDB/FANZA actor id, and
+// fanza_id/javdb_id may carry the provider spelling. Resolve those through the
+// actor rows so legacy follows do not disappear from the filter.
+func (s *Service) followingActorIDs(ctx context.Context) ([]int, error) {
+	records, err := s.db.Subscription.Query().
+		Where(subscription.KindEQ(subscription.KindActor)).
+		Select(subscription.FieldTargetID, subscription.FieldFanzaID, subscription.FieldJavdbID).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(records) == 0 {
+		return nil, nil
+	}
+
+	sourceIDs := make([]string, 0, len(records)*3)
+	seenSource := make(map[string]bool, len(records)*3)
+	profileCandidates := make([]int, 0, len(records))
+	for _, record := range records {
+		for _, sourceID := range []string{record.TargetID, record.FanzaID, record.JavdbID} {
+			if sourceID == "" || seenSource[sourceID] {
+				continue
+			}
+			seenSource[sourceID] = true
+			sourceIDs = append(sourceIDs, sourceID)
+		}
+		if id, err := strconv.Atoi(record.TargetID); err == nil && id > 0 {
+			profileCandidates = append(profileCandidates, id)
+		}
+	}
+
+	actors, err := s.db.Actor.Query().
+		Where(actor.SourceIDIn(sourceIDs...), actor.HasProfile()).
+		Select(actor.FieldProvider, actor.FieldSourceID).
+		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byProviderSource := make(map[string]int, len(actors))
+	bySource := make(map[string][]int, len(actors))
+	for _, record := range actors {
+		if record.Edges.Profile == nil {
+			continue
+		}
+		profileID := record.Edges.Profile.ID
+		byProviderSource[record.Provider+"\x00"+record.SourceID] = profileID
+		bySource[record.SourceID] = append(bySource[record.SourceID], profileID)
+	}
+
+	profileIDs := make(map[int]bool, len(profileCandidates))
+	if len(profileCandidates) > 0 {
+		existing, err := s.db.ActorProfile.Query().
+			Where(actorprofile.IDIn(profileCandidates...)).
+			Select(actorprofile.FieldID).
+			Ints(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range existing {
+			profileIDs[id] = true
+		}
+	}
+
+	ids := make(map[int]bool, len(records))
+	add := func(id int) {
+		if id > 0 {
+			ids[id] = true
+		}
+	}
+	for _, record := range records {
+		resolved := false
+		if record.FanzaID != "" {
+			if id, ok := byProviderSource["fanza\x00"+record.FanzaID]; ok {
+				add(id)
+				resolved = true
+			}
+		}
+		if !resolved && record.JavdbID != "" {
+			if id, ok := byProviderSource["javdb\x00"+record.JavdbID]; ok {
+				add(id)
+				resolved = true
+			}
+		}
+		// Current follows store the profile id in target_id. Check that before
+		// the legacy source-id fallback: a provider actor id can coincidentally
+		// equal a profile id and must not hijack the current follow.
+		if !resolved {
+			if id, err := strconv.Atoi(record.TargetID); err == nil && profileIDs[id] {
+				add(id)
+				resolved = true
+			}
+		}
+		if !resolved {
+			for _, id := range bySource[record.TargetID] {
+				add(id)
+				resolved = true
+			}
+		}
+	}
+	result := make([]int, 0, len(ids))
+	for id := range ids {
+		result = append(result, id)
+	}
+	return result, nil
+}
+
+func withOrderedSources(q *ent.ActorQuery) {
+	q.Order(ent.Asc(actor.FieldProvider), ent.Asc(actor.FieldSourceID))
+}
+
+// summaryOf builds the catalog view of a profile loaded via withOrderedSources.
+func summaryOf(p *ent.ActorProfile, movieCount int) Summary {
+	key := strconv.Itoa(p.ID)
+	summary := Summary{
+		Key:        key,
+		Name:       p.Name,
+		Avatar:     "/api/actors/" + key + "/avatar",
+		MovieCount: movieCount,
+		Sources:    make([]Source, 0, len(p.Edges.Sources)),
+	}
+	for _, r := range p.Edges.Sources {
+		summary.Sources = append(summary.Sources, Source{Provider: r.Provider, SourceID: r.SourceID, Name: r.Name, Avatar: deref(r.Avatar)})
+	}
+	return summary
+}
+
+// movieCounts returns how many distinct movies each profile's provider actors
+// appear in, in one grouped query instead of preloading every movie id.
+func (s *Service) movieCounts(ctx context.Context, pids []int) (map[int]int, error) {
+	counts := make(map[int]int, len(pids))
+	if len(pids) == 0 {
+		return counts, nil
+	}
+	args := make([]any, len(pids))
+	for i, pid := range pids {
+		args[i] = pid
+	}
+	query := "SELECT actors.actor_profile, COUNT(DISTINCT movie_actors.movie_id)" +
+		" FROM actors JOIN movie_actors ON movie_actors.actor_id = actors.id" +
+		" WHERE actors.actor_profile IN (" + strings.TrimSuffix(strings.Repeat("?,", len(pids)), ",") + ")" +
+		" GROUP BY actors.actor_profile"
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var pid, count int
+		if err := rows.Scan(&pid, &count); err != nil {
+			return nil, err
+		}
+		counts[pid] = count
+	}
+	return counts, rows.Err()
+}
+
+// sourceNames lists the distinct provider spellings of a loaded profile.
+func sourceNames(p *ent.ActorProfile) []string {
+	seen := make(map[string]bool, len(p.Edges.Sources))
+	for _, r := range p.Edges.Sources {
+		seen[r.Name] = true
+	}
+	return slices.Sorted(maps.Keys(seen))
+}
+
+// loadProfile loads a profile that still has provider actors. A profile without
+// any would match every movie when its films are listed by name, so it is
+// reported as not found.
+func (s *Service) loadProfile(ctx context.Context, id int) (*ent.ActorProfile, error) {
+	p, err := s.db.ActorProfile.Query().
+		Where(actorprofile.ID(id), actorprofile.HasSources()).
+		WithSources(withOrderedSources).
+		WithAliases().
+		Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil, ErrNotFound
+	}
+	return p, err
+}
+
+// profileByNames finds the profile that now owns any of the given spellings.
+// A detail view uses it when enrichment merged the requested profile into
+// another one.
+func (s *Service) profileByNames(ctx context.Context, primary string, names []string) (*ent.ActorProfile, error) {
+	norms := make([]string, 0, len(names)+1)
+	for _, name := range append([]string{primary}, names...) {
+		if norm := domain.NormalizeActorName(name); norm != "" {
+			norms = append(norms, norm)
+		}
+	}
+	if len(norms) == 0 {
+		return nil, ErrNotFound
+	}
+	ids, err := s.db.ActorProfile.Query().
+		Where(actorprofile.Or(
+			actorprofile.MatchKeyIn(norms...),
+			actorprofile.HasAliasesWith(actoralias.NormalizedIn(norms...)),
+		)).
+		Order(ent.Asc(actorprofile.FieldID)).
+		Limit(1).
+		IDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(ids) == 0 {
+		return nil, ErrNotFound
+	}
+	return s.loadProfile(ctx, ids[0])
+}
+
+// Detail returns one canonical actor with aliases, images and biography from
+// the database. Provider lookups happen in the background worker instead.
+func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
+	p, err := s.loadProfile(ctx, id)
+	if err != nil {
+		return Detail{}, err
+	}
+	names := sourceNames(p)
+
+	// The enrichment worker can fold this profile into another one while the
+	// request reads it. A missing row means a merge deleted it, so resolve the
+	// surviving profile by the spellings already loaded.
+	exists, err := s.db.ActorProfile.Query().Where(actorprofile.ID(id)).Exist(ctx)
+	if err != nil {
+		return Detail{}, err
+	}
+	if !exists {
+		survivor, resolveErr := s.profileByNames(ctx, p.Name, names)
+		if resolveErr != nil {
+			return Detail{}, resolveErr
+		}
+		p = survivor
+		names = sourceNames(p)
+	}
+
+	aliases := make(map[string]bool)
+	for _, name := range names {
+		aliases[name] = true
+	}
+	for _, alias := range p.Edges.Aliases {
+		aliases[alias.Alias] = true
+	}
+	delete(aliases, p.Name)
+	counts, err := s.movieCounts(ctx, []int{p.ID})
+	if err != nil {
+		return Detail{}, err
+	}
+	return Detail{
+		Summary:      summaryOf(p, counts[p.ID]),
+		Names:        names,
+		Aliases:      slices.Sorted(maps.Keys(aliases)),
+		ImageCount:   len(s.gallerySources(ctx, p.ID)),
+		SummaryText:  deref(p.Summary),
+		Birthday:     deref(p.Birthday),
+		Height:       derefInt(p.Height),
+		CupSize:      deref(p.CupSize),
+		Measurements: deref(p.Measurements),
+		BloodType:    deref(p.BloodType),
+		Nationality:  deref(p.Nationality),
+		Hobby:        deref(p.Hobby),
+		Skill:        deref(p.Skill),
+		DebutDate:    deref(p.DebutDate),
+		SourceURL:    deref(p.SourceURL),
+		Enriching:    p.EnrichedAt == nil && s.enrichmentAvailable(ctx),
+		SourceLinks:  s.sourceLinks(p),
+	}, nil
+}
+
+// sourceLinks lists the provider pages that supplied a profile, in provider
+// registration order. Rows enriched before per-provider URLs were stored fall
+// back to the single stored URL.
+func (s *Service) sourceLinks(p *ent.ActorProfile) []SourceLink {
+	var links []SourceLink
+	seen := make(map[string]bool, len(p.SourceUrls))
+	for _, provider := range s.providers {
+		name := provider.Name()
+		if url := p.SourceUrls[name]; url != "" {
+			links = append(links, SourceLink{Provider: name, URL: url})
+			seen[name] = true
+		}
+	}
+	rest := make([]string, 0, len(p.SourceUrls))
+	for name, url := range p.SourceUrls {
+		if !seen[name] && url != "" {
+			rest = append(rest, name)
+		}
+	}
+	sort.Strings(rest)
+	for _, name := range rest {
+		links = append(links, SourceLink{Provider: name, URL: p.SourceUrls[name]})
+	}
+	if len(links) == 0 && p.SourceURL != nil && *p.SourceURL != "" {
+		links = append(links, SourceLink{Provider: inferSourceProvider(*p.SourceURL), URL: *p.SourceURL})
+	}
+	return links
+}
+
+func inferSourceProvider(rawURL string) string {
+	switch {
+	case strings.Contains(rawURL, "av-league.com"):
+		return "av-league"
+	case strings.Contains(rawURL, "minnano-av.com"):
+		return "minnano-av"
+	}
+	return ""
+}
+
+// Identity is what following an actor needs, read from the database only.
+type Identity struct {
+	Name   string
+	Avatar string
+	// Names holds every known spelling, the canonical name first.
+	Names []string
+	// SourceIDs maps each provider to the actor's id there.
+	SourceIDs map[string]string
+}
+
+// Identity returns the spellings and provider ids of one canonical actor from
+// the database only.
+func (s *Service) Identity(ctx context.Context, id int) (Identity, error) {
+	p, err := s.db.ActorProfile.Query().
+		Where(actorprofile.ID(id), actorprofile.HasSources()).
+		WithSources().WithAliases().Only(ctx)
+	if ent.IsNotFound(err) {
+		return Identity{}, ErrNotFound
+	}
+	if err != nil {
+		return Identity{}, err
+	}
+	identity := Identity{
+		Name:      p.Name,
+		Avatar:    "/api/actors/" + strconv.Itoa(p.ID) + "/avatar",
+		Names:     []string{p.Name},
+		SourceIDs: make(map[string]string, len(p.Edges.Sources)),
+	}
+	for _, source := range p.Edges.Sources {
+		if !slices.Contains(identity.Names, source.Name) {
+			identity.Names = append(identity.Names, source.Name)
+		}
+		if identity.SourceIDs[source.Provider] == "" {
+			identity.SourceIDs[source.Provider] = source.SourceID
+		}
+	}
+	for _, alias := range p.Edges.Aliases {
+		if !slices.Contains(identity.Names, alias.Alias) {
+			identity.Names = append(identity.Names, alias.Alias)
+		}
+	}
+	return identity, nil
+}
+
+func deref(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
+}
+
+func derefInt(v *int) int {
+	if v == nil {
+		return 0
+	}
+	return *v
+}

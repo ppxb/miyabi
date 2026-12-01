@@ -365,12 +365,16 @@
   - 行为差异：畸形 JSON-LD 块跳过后继续尝试其他块的逻辑不变；属性名大小写由 HTML 解析器规范化（顺带接受 `TYPE=` 写法），属性值仍精确匹配；script 内容按原始文本读取，与正则捕获等价。
   - 测试：`go test ./internal/metadata/... -count=1` 全过（avwho 测试覆盖正常 JSON-LD 与畸形块后有效块的场景）；`go build ./internal/...`、`gofmt -l` 通过。简单单点等价替换，按 D2 免 review。
 
-- [ ] **BE-S-37｜低｜可维护性** `actors/service.go` 有 2598 行，存在清晰的拆分边界（只按文件拆，不引入新抽象）
+- [x] **BE-S-37｜低｜可维护性** `actors/service.go` 有 2598 行，存在清晰的拆分边界（只按文件拆，不引入新抽象）
   - `identity_link.go`：约 1590-2185 行（`groupActorNames`、`LinkProfiles` 等）
   - `reconcile.go`：约 670-833 行、2186-2565 行
   - `enrich.go`：约 1109-1588 行
   - `images.go`：约 835-1107 行、2572-2598 行
   - `catalog.go`：约 186-562 行
+  - 已处理（2026-12-01）：原文件已增至 3018 行，按实际函数边界拆为 `service.go`（包注释、共享类型、Service、New、来源设置，186 行）、`catalog.go`（目录/详情读模型，454 行）、`identity_link.go`（姓名分组与 LinkProfiles，861 行）、`reconcile.go`（合并/身份重建，834 行）、`enrich.go`（演员资料补全，406 行）、`images.go`（图片抓取与缓存，350 行）；只移动声明，未改函数体、接收者、标识符或注释，import 按各文件实际使用重新分配（并集与原 30 个 import 一致）。
+  - 测试：`go build ./internal/...`、`go test ./internal/actors -count=1`、`go vet ./internal/actors/`、`gofmt -l internal/actors` 全部通过；行覆盖脚本确认 3018 行中所有非空行恰好落入一个新文件，无丢失/重复。
+  - review 确认（2026-12-01）：只读子代理逐一核对 104 个顶层声明（kind/接收者/名称/函数体/注释），确认 1:1 无缺失、无重复、无改动；git 交叉核对备份 SHA-1 与拆分前 HEAD 一致，`service.go` 仅删除 2833 行且保留行未修改。
+  - 遗留风险：无行为变化；`Detail` 类型仍在 `service.go`，`Detail` 方法与其余读模型在 `catalog.go`；`deref`/`derefInt` 在 `catalog.go`，`scriptOf`/`japaneseNameRank` 在 `identity_link.go`，跨文件引用合法但阅读时需留意。
 
 ---
 
