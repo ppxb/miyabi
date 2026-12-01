@@ -24,6 +24,8 @@ func class(n *html.Node, name string) *html.Node { return htmlx.Class(n, name) }
 
 func text(n *html.Node) string { return htmlx.TextSkippingHidden(n) }
 
+func rawText(n *html.Node) string { return htmlx.RawText(n) }
+
 func absolute(base, ref string) string { return htmlx.Absolute(base, ref) }
 
 func integer(s string) int { return htmlx.IntegerPrefix(s) }

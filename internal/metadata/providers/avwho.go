@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 	"time"
 
@@ -73,8 +72,6 @@ type avwhoDocument struct {
 	Graph []avwhoMovie `json:"@graph"`
 }
 
-var avwhoJSONLD = regexp.MustCompile(`(?s)<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>`)
-
 func (s *Avwho) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	code := codeid.Normalize(ref.Code)
 	if code == "" || !s.Supports(code) {
@@ -95,7 +92,7 @@ func parseAvwhoProduct(body []byte, code, base string) (domain.MovieMetadata, er
 	if title := tag(doc, "title"); title != nil && strings.Contains(text(title), "ページが見つかりません") {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	movie, err := avwhoMovieData(body)
+	movie, err := avwhoMovieData(doc)
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
@@ -184,19 +181,22 @@ func parseAvwhoProduct(body []byte, code, base string) (domain.MovieMetadata, er
 // avwhoMovieData returns the Movie object from the page's JSON-LD, if present.
 // Other JSON-LD blocks (breadcrumbs, website, etc.) are ignored; one malformed
 // block must not hide a valid Movie block in another script.
-func avwhoMovieData(body []byte) (*avwhoMovie, error) {
+func avwhoMovieData(doc *html.Node) (*avwhoMovie, error) {
 	var parseErr error
-	for _, match := range avwhoJSONLD.FindAllSubmatch(body, -1) {
-		var doc avwhoDocument
-		if err := json.Unmarshal(match[1], &doc); err != nil {
+	scripts := nodes(doc, func(n *html.Node) bool {
+		return n.Data == "script" && attr(n, "type") == "application/ld+json"
+	})
+	for _, script := range scripts {
+		var document avwhoDocument
+		if err := json.Unmarshal([]byte(rawText(script)), &document); err != nil {
 			if parseErr == nil {
 				parseErr = err
 			}
 			continue
 		}
-		for i := range doc.Graph {
-			if doc.Graph[i].Type == "Movie" {
-				return &doc.Graph[i], nil
+		for i := range document.Graph {
+			if document.Graph[i].Type == "Movie" {
+				return &document.Graph[i], nil
 			}
 		}
 	}

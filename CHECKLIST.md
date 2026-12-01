@@ -358,9 +358,12 @@
   - 测试：`go test ./internal/... -count=1` 全过；`go vet ./internal/javbus/`、`gofmt -l` 通过。`-race` 不可用（缺 cgo/gcc）。
   - review 确认（2026-12-01）：只读子代理核对 flight ctx、等待者 select、缓存与错误路径，未发现高/中问题；确认两处测试改动能区分新旧行为且无死锁（mock 锁顺序、synctest 时间推进已核实）；限流排队无时间上界的特性与 freejavbt 一致，未扩大修改。
 
-- [ ] **BE-S-36｜低｜重复解析** avwho 对同一页面解析两次
-  - 位置：`providers/avwho.go:91-98`
+- [x] **BE-S-36｜低｜重复解析** avwho 对同一页面解析两次
+  - 位置：`providers/avwho.go:91-98`（现值 `:90-98`、`:187-204`）
   - 建议：直接从 doc 中的 `script[type=application/ld+json]` 节点取 JSON-LD，去掉正则。
+  - 已处理（2026-12-01）：`avwhoMovieData` 改为接收已解析的 `*html.Node`，用 `nodes` 查找 `script[type="application/ld+json"]` 并经 `rawText`（新增于 `html.go`，包装 `htmlx.RawText`）读取内容；正则 `avwhoJSONLD` 与 `regexp` import 删除，页面只做一次 `html.Parse`。
+  - 行为差异：畸形 JSON-LD 块跳过后继续尝试其他块的逻辑不变；属性名大小写由 HTML 解析器规范化（顺带接受 `TYPE=` 写法），属性值仍精确匹配；script 内容按原始文本读取，与正则捕获等价。
+  - 测试：`go test ./internal/metadata/... -count=1` 全过（avwho 测试覆盖正常 JSON-LD 与畸形块后有效块的场景）；`go build ./internal/...`、`gofmt -l` 通过。简单单点等价替换，按 D2 免 review。
 
 - [ ] **BE-S-37｜低｜可维护性** `actors/service.go` 有 2598 行，存在清晰的拆分边界（只按文件拆，不引入新抽象）
   - `identity_link.go`：约 1590-2185 行（`groupActorNames`、`LinkProfiles` 等）
