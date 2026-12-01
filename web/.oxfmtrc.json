@@ -10,5 +10,10 @@
     "functions": ["clsx", "cn"],
     "preserveWhitespace": false
   },
-  "ignorePatterns": ["node_modules", "**/routeTree.gen.ts"]
+  "ignorePatterns": [
+    "node_modules",
+    "**/routeTree.gen.ts",
+    "src/components/videojs/**",
+    "src/lib/resolve-class-name.ts"
+  ]
 }

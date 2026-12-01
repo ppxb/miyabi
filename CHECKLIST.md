@@ -1131,11 +1131,14 @@ go mod tidy
 
 结论：该目录是 registry 10.7.0 的原样拷贝，加了少量合理的定制（移除 Cast、AirPlay、PiP，增加清晰度和字幕偏移菜单、MPV 回退、字幕背景，标题去掉 blur）。从 `video/skin.tsx` 出发，42 个文件全部可达，没有死文件。
 
-- [ ] **FE-V-01｜中｜可维护性** 拷贝来的 registry 代码被格式化工具重排
+- [x] **FE-V-01｜中｜可维护性** 拷贝来的 registry 代码被格式化工具重排
   - 位置：`web/src/components/videojs/**`（约 30 个 tsx）、`web/src/lib/resolve-class-name.ts`、`web/.oxfmtrc.json`
   - 问题：与上游的差异大多只是 oxfmt 的 `sortTailwindcss` 重排类名、引号和分号，以及去掉了 `@jsxImportSource`。以后跟进上游时，diff 全是噪音。
   - 依据：`.oxfmtrc.json` 中 `ignorePatterns` 只有 `node_modules` 和 `routeTree.gen.ts` ✔已复核
   - 建议：在 `.oxfmtrc.json` 的 `ignorePatterns` 中加入 `src/components/videojs/**` 和 `src/lib/resolve-class-name.ts`；下次重新拉取时只保留有语义的改动。
+  - 已处理（2026-12-01）：在 `web/.oxfmtrc.json` 的 `ignorePatterns` 中加入 `src/components/videojs/**` 与 `src/lib/resolve-class-name.ts`。该字段为相对配置文件所在目录的 gitignore 风格匹配（已查本地 `oxfmt/configuration_schema.json` 确认），`npm run fmt` / `fmt:check` 不再重排拷贝代码。
+  - 测试：`npm run fmt:check` 通过（222 files）；`npx oxfmt "src/components/videojs/**" src/lib/resolve-class-name.ts --check` 返回 "All matched files may have been excluded by ignore rules"，确认两条规则均生效。纯格式化配置变更，未跑构建/类型检查。
+  - 遗留风险：videojs 代码不再受项目格式化约束，重新拉取上游后仍需人工只保留语义改动；清单中提到的 `@jsxImportSource` 差异仍存在，本次未处理（忽略规则不会消除已有差异，只是防止未来 `fmt` 再改写）。
 
 - [ ] **FE-V-02｜低｜可访问性回退** 播放器容器的焦点环被去掉
   - 位置：`web/src/components/videojs/ui/container.tsx:21`、`web/src/lib/resolve-class-name.ts:27`、`web/src/components/videojs/video/layout/controls.tsx:145-149`
