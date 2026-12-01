@@ -9,9 +9,11 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent"
 )
 
 type sourceStub struct {
@@ -138,6 +140,96 @@ func TestCompleteOfficialMetadataStillQueriesJavDBAndReusesCache(t *testing.T) {
 	if _, err := s.Fallback(t.Context(), domain.MovieRef{Code: "ABP-123"}); err == nil {
 		t.Fatal("disabled javdb should not be used as a fallback")
 	}
+}
+
+func TestPrefetchLayerLoadsEveryProviderAndSkipsRefresh(t *testing.T) {
+	s := newTestService(t, &sourceStub{id: "fanza"})
+	for _, provider := range []string{"fanza", "javdb"} {
+		cached := fixture(provider, "ABP-123", provider+" title")
+		if err := s.db.MetadataCache.Create().SetProvider(provider).SetCode("ABP-123").
+			SetResult(&cached).SetExpiresAt(time.Now().Add(time.Hour)).Exec(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prefetched := s.prefetchLayer(t.Context(), []string{"ABP-123"}, false)
+	if len(prefetched) != 2 || prefetched["fanza:ABP-123"] == nil || prefetched["javdb:ABP-123"] == nil {
+		t.Fatalf("prefetched = %v, want both providers", prefetched)
+	}
+	if got := s.prefetchLayer(t.Context(), []string{"ABP-123"}, true); got != nil {
+		t.Fatalf("refresh prefetched %v, want nil", got)
+	}
+}
+
+func TestResolveLayerUsesPrefetchedCache(t *testing.T) {
+	// The stub returns a different title, so a test only passes when the
+	// prefetched entry answers the call instead of the source or the database.
+	source := func(title string) *sourceStub {
+		return &sourceStub{id: "fanza", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+			return fixture("fanza", code, title), nil
+		}}
+	}
+
+	t.Run("hit", func(t *testing.T) {
+		src := source("source title")
+		s := newTestService(t, src)
+		cached := fixture("fanza", "ABP-123", "cached title")
+		prefetched := map[string]*ent.MetadataCache{
+			"fanza:ABP-123": {Provider: "fanza", Code: "ABP-123", Result: &cached, ExpiresAt: time.Now().Add(time.Hour)},
+		}
+		got, err := s.resolveLayer(t.Context(), src, domain.MovieRef{Code: "ABP-123"}, []string{"ABP-123"}, prefetched)
+		if err != nil || got.Detail.Title != "cached title" {
+			t.Fatalf("result = %+v, err = %v", got, err)
+		}
+		if src.calls.Load() != 0 {
+			t.Fatalf("source calls = %d, want 0", src.calls.Load())
+		}
+	})
+
+	t.Run("negative", func(t *testing.T) {
+		src := source("source title")
+		s := newTestService(t, src)
+		prefetched := map[string]*ent.MetadataCache{
+			"fanza:ABP-123": {Provider: "fanza", Code: "ABP-123", ExpiresAt: time.Now().Add(time.Hour)},
+		}
+		if _, err := s.resolveLayer(t.Context(), src, domain.MovieRef{Code: "ABP-123"}, []string{"ABP-123"}, prefetched); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("err = %v, want ErrNotFound", err)
+		}
+		if src.calls.Load() != 0 {
+			t.Fatalf("source calls = %d, want 0", src.calls.Load())
+		}
+	})
+
+	t.Run("expired entry falls back to the source", func(t *testing.T) {
+		src := source("fresh title")
+		s := newTestService(t, src)
+		stale := fixture("fanza", "ABP-123", "stale title")
+		prefetched := map[string]*ent.MetadataCache{
+			"fanza:ABP-123": {Provider: "fanza", Code: "ABP-123", Result: &stale, ExpiresAt: time.Now().Add(-time.Minute)},
+		}
+		got, err := s.resolveLayer(t.Context(), src, domain.MovieRef{Code: "ABP-123"}, []string{"ABP-123"}, prefetched)
+		if err != nil || got.Detail.Title != "fresh title" {
+			t.Fatalf("result = %+v, err = %v", got, err)
+		}
+		if src.calls.Load() != 1 {
+			t.Fatalf("source calls = %d, want 1", src.calls.Load())
+		}
+	})
+
+	t.Run("closed service still cancels", func(t *testing.T) {
+		src := source("source title")
+		s := newTestService(t, src)
+		cached := fixture("fanza", "ABP-123", "cached title")
+		prefetched := map[string]*ent.MetadataCache{
+			"fanza:ABP-123": {Provider: "fanza", Code: "ABP-123", Result: &cached, ExpiresAt: time.Now().Add(time.Hour)},
+		}
+		s.Close()
+		if _, err := s.resolveLayer(t.Context(), src, domain.MovieRef{Code: "ABP-123"}, []string{"ABP-123"}, prefetched); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if src.calls.Load() != 0 {
+			t.Fatalf("source calls = %d, want 0", src.calls.Load())
+		}
+	})
 }
 
 func TestOfficialMetadataWinsAndJavDBConfirmsIdentity(t *testing.T) {

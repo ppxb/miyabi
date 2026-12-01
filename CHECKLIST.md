@@ -222,9 +222,13 @@
   - 测试：新增 `TestMinNanoGetHonorsContextCancellation`（服务器挂起请求，取消 ctx 后 `get` 在 2s 内返回 `context.Canceled`）；`go test ./internal/actors -count=1` 全过。`-race` 未运行（环境 cgo 未启用）。
   - 遗留风险：底层 HTTP 请求与 getMu 占用无法根治；根治需 cloudscraper 导出 `Do(req)` 以配合 `http.NewRequestWithContext`，计划另开新项目处理。
 
-- [ ] **BE-S-20｜低｜循环内查询** resolve 时对每个来源单独查一次缓存
+- [x] **BE-S-20｜低｜循环内查询** resolve 时对每个来源单独查一次缓存
   - 位置：`internal/metadata/service.go:360`（被 `:165-170` 中每个来源的 goroutine 调用）
   - 建议：在 `resolveLayer` 之前用 `CodeIn(...)` 批量取出缓存，未命中的再进 singleflight。
+  - 已处理（2026-12-01）：新增 `prefetchLayer`，`resolve` 在每层启动来源 goroutine 之前用一次 `Where(metadatacache.CodeIn(codes...))` 取出该层所有 provider 的缓存行，整理成 `provider:code` → `*ent.MetadataCache` 传给 `resolveLayer` → `fetch`。`fetch` 在进入 singleflight 之前检查预取条目：非 refresh 且未过期时直接返回（`Result == nil` 的否定缓存还原为 `ErrNotFound`）；过期/未命中/refresh 仍走原路径，singleflight 执行体内的单行查询保留，作为并发写入后的准据。预取查询失败返回 nil，自动回退到逐来源查询；`Fallback` 的 fetch 调用传 nil，行为不变。
+  - 测试：新增 `TestPrefetchLayerLoadsEveryProviderAndSkipsRefresh`（一次查询取到两个 provider、refresh 返回 nil）与 `TestResolveLayerUsesPrefetchedCache`（hit 不调用来源、negative 返回 ErrNotFound、过期条目回退来源）；现有 refresh 与缓存复用测试通过；`go test ./internal/metadata -count=1` 全过。
+  - review 修正（2026-12-01）：(1) 原测试在快路径失效时仍会通过（回退后的 DB 缓存给出相同结果），改为手工构造预取 map、DB 留空、来源返回不同标题，快路径失效即失败；(2) stub 中的 `t.Fatal` 会在 singleflight 的 goroutine 里执行，改为正常返回并用调用计数断言；(3) 快路径绕过 `s.closed`，`Close()` 后命中缓存不再返回 `context.Canceled`，`fetch` 快路径补上 closed 检查并新增 closed 用例；全包测试与 `go build ./internal/...` 通过。
+  - 遗留风险：预取使用调用方 ctx，查询失败仅回退不报错（与改动前行为一致）；未命中/过期路径仍保留 singleflight 内的一次点查询（批量预取只覆盖命中快路径）；预取快照的时间点从 fetch 入口前移到每层启动前，并发 refresh 的可见窗口略变（无强一致保证，与旧实现同属最终一致）。
 
 - [ ] **BE-S-21｜低｜冗余** `enrichPendingProfile` 中有重复查询和无效计算
   - 位置：`internal/actors/service.go:1144`、`:1309`、`:1324`、`:2583-2591`

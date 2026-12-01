@@ -155,6 +155,7 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 		// collected results in source order. Waiting for all sources keeps latency
 		// near the slowest single source instead of summing them; fetch already
 		// bounds concurrency via singleflight + a capacity semaphore.
+		prefetched := s.prefetchLayer(ctx, layer, ref.Refresh)
 		type outcome struct {
 			id     string
 			result domain.MovieMetadata
@@ -175,7 +176,7 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 			wg.Add(1)
 			go func(index int, source Source) {
 				defer wg.Done()
-				result, err := s.resolveLayer(ctx, source, ref, layer)
+				result, err := s.resolveLayer(ctx, source, ref, layer, prefetched)
 				outcomes[index].result = result
 				outcomes[index].err = err
 			}(i, source)
@@ -282,14 +283,33 @@ func confirmedActors(actors []domain.Actor, femaleCast []string) []domain.Actor 
 	return kept
 }
 
-func (s *Service) resolveLayer(ctx context.Context, source Source, ref domain.MovieRef, codes []string) (domain.MovieMetadata, error) {
+// prefetchLayer loads this layer's cache rows for every provider in one query,
+// so each enabled source does not round-trip the database on its own. A
+// refresh bypasses the cache; a failed prefetch falls back to the per-source
+// lookup in fetch.
+func (s *Service) prefetchLayer(ctx context.Context, codes []string, refresh bool) map[string]*ent.MetadataCache {
+	if refresh || len(codes) == 0 {
+		return nil
+	}
+	entries, err := s.db.MetadataCache.Query().Where(metadatacache.CodeIn(codes...)).All(ctx)
+	if err != nil {
+		return nil
+	}
+	prefetched := make(map[string]*ent.MetadataCache, len(entries))
+	for _, entry := range entries {
+		prefetched[entry.Provider+":"+entry.Code] = entry
+	}
+	return prefetched
+}
+
+func (s *Service) resolveLayer(ctx context.Context, source Source, ref domain.MovieRef, codes []string, prefetched map[string]*ent.MetadataCache) (domain.MovieMetadata, error) {
 	var matched domain.MovieMetadata
 	for _, code := range codes {
 		if !source.Supports(code) {
 			continue
 		}
 		ref.Code = code
-		result, err := s.fetch(ctx, source, ref)
+		result, err := s.fetch(ctx, source, ref, prefetched)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
@@ -332,19 +352,33 @@ func (s *Service) Fallback(ctx context.Context, ref domain.MovieRef) (domain.Mov
 		return domain.MovieMetadata{}, ErrNotFound
 	}
 	ref.Code = codeid.Normalize(ref.Code)
-	result, err := s.fetch(ctx, source, ref)
+	result, err := s.fetch(ctx, source, ref, nil)
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
 	return attachSourceIdentity(result), nil
 }
 
-func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef) (domain.MovieMetadata, error) {
+func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef, prefetched map[string]*ent.MetadataCache) (domain.MovieMetadata, error) {
 	code := codeid.Normalize(ref.Code)
 	ref.Code = code
 	key := source.ID() + ":" + code
 	if ref.Refresh {
 		key += ":refresh"
+	} else if entry := prefetched[key]; entry != nil && time.Now().Before(entry.ExpiresAt) {
+		// The layer prefetch already read this row; answer from it instead of
+		// entering the shared request. Close still wins over a cached row, as it
+		// does inside the shared request.
+		s.mu.RLock()
+		closed := s.closed
+		s.mu.RUnlock()
+		if closed {
+			return domain.MovieMetadata{}, context.Canceled
+		}
+		if entry.Result == nil {
+			return domain.MovieMetadata{}, ErrNotFound
+		}
+		return *entry.Result, nil
 	}
 	ch := s.requests.DoChan(key, func() (any, error) {
 		s.mu.Lock()
