@@ -299,9 +299,12 @@
   - 测试：新增 `internal/actors/disjoint_test.go`（传递合并、第一根胜出、父节点改挂后的递归路径压缩）；`go test ./internal/actors -count=1` 全过；`go build ./internal/...` 通过。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-28-20261201/actors-service.go` 核对，未发现严重/中问题；索引同步、union/find 语义、预分配与遍历顺序严格等价，包内无残留内联实现；按 review 补了“中间节点改挂后再 find”的路径压缩测试。
 
-- [ ] **BE-S-29｜低｜重复代码** gfriends 路径转义重复
+- [x] **BE-S-29｜低｜重复代码** gfriends 路径转义重复
   - 位置：`internal/gfriends/client.go:135-145` 对比 `:347-357`
   - 建议：直接调用 `escapeContentRel(relPath)`。
+  - 已处理（2026-12-01）：`FetchAvatar` 删除内联的分段 `url.PathEscape` 转义循环，改为 `c.download(ctx, escapeContentRel(relPath), 10<<20, nil)`；`escapeContentRel` 实现未动。
+  - 行为差异：无。两段转义代码逐字等价（仅末段保留 `?` 后的查询串），`strings`/`net/url` 仍被 `escapeContentRel` 与文件其他位置使用。
+  - 测试：`go test ./internal/gfriends -count=1` 全过；`go build ./internal/...` 通过。简单单点等价替换，按 D2 免 review。
 
 #### 过度设计、无效代码与并发约定
 

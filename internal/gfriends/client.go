@@ -128,20 +128,7 @@ func (c *Client) FetchAvatar(ctx context.Context, name string) ([]byte, error) {
 		return nil, os.ErrNotExist
 	}
 
-	// Encode path parts safely
-	parts := strings.Split(relPath, "/")
-	escapedParts := make([]string, len(parts))
-	for i, part := range parts {
-		if i == len(parts)-1 && strings.Contains(part, "?") {
-			sub := strings.SplitN(part, "?", 2)
-			escapedParts[i] = url.PathEscape(sub[0]) + "?" + sub[1]
-		} else {
-			escapedParts[i] = url.PathEscape(part)
-		}
-	}
-	escapedPath := strings.Join(escapedParts, "/")
-
-	data, err := c.download(ctx, escapedPath, 10<<20, nil)
+	data, err := c.download(ctx, escapeContentRel(relPath), 10<<20, nil)
 	if err != nil {
 		return nil, fmt.Errorf("fetch avatar failed: %w", err)
 	}
