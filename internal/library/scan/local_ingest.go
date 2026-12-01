@@ -37,7 +37,10 @@ type localMedia struct {
 // identifyMedia derives the file identity; a Miyabi .strm names the file it plays.
 func identifyMedia(rootDir string, media *localMedia) error {
 	if domain.IsSTRM(media.name) {
-		body, _ := os.ReadFile(media.path)
+		body, err := os.ReadFile(media.path)
+		if err != nil {
+			return fmt.Errorf("read local .strm %s: %w", media.path, err)
+		}
 		media.fileID = export.ParseSTRMFileID(string(body))
 		media.linked = media.fileID != ""
 	}

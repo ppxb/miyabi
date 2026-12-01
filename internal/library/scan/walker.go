@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"path"
 	"slices"
@@ -242,13 +243,26 @@ func (r *scanRun) runTarget(ctx context.Context, isResume bool) error {
 	return r.walk(ctx, Directory{ID: info.ID, Path: r.payload.TargetPath}, isResume)
 }
 
+// resumeDirectories decodes the directories left by an interrupted scan. An
+// unreadable checkpoint restarts the walk from the source root instead of
+// resuming a partially decoded list that would skip directories.
+func resumeDirectories(ctx context.Context, checkpoint string) []Directory {
+	if checkpoint == "" {
+		return nil
+	}
+	var directories []Directory
+	if err := json.Unmarshal([]byte(checkpoint), &directories); err != nil {
+		slog.WarnContext(ctx, "restarting scan from an unreadable checkpoint", "error", err)
+		return nil
+	}
+	return directories
+}
+
 func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) error {
 	r.seen = make(map[string]bool)
-	if r.payload.Checkpoint != "" {
-		_ = json.Unmarshal([]byte(r.payload.Checkpoint), &r.directories)
-		for _, d := range r.directories {
-			r.seen[d.ID] = true
-		}
+	r.directories = resumeDirectories(ctx, r.payload.Checkpoint)
+	for _, d := range r.directories {
+		r.seen[d.ID] = true
 	}
 	if len(r.directories) == 0 {
 		r.directories = []Directory{start}
@@ -256,10 +270,12 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 	}
 	r.codes = make(map[string]bool)
 	if isResume {
-		if existing, err := r.scanner.db.Movie.Query().Where(movie.HasFilesWith(file.ScanIDEQ(r.payload.ScanID))).Select(movie.FieldCode).Strings(ctx); err == nil {
-			for _, code := range existing {
-				r.codes[code] = true
-			}
+		existing, err := r.scanner.db.Movie.Query().Where(movie.HasFilesWith(file.ScanIDEQ(r.payload.ScanID))).Select(movie.FieldCode).Strings(ctx)
+		if err != nil {
+			return fmt.Errorf("load indexed movie codes: %w", err)
+		}
+		for _, code := range existing {
+			r.codes[code] = true
 		}
 	}
 	for next := 0; next < len(r.directories); next++ {

@@ -485,13 +485,19 @@
   - 测试：新增 `TestFilterOptionsSurfacesMovieQueryErrors`（用 ent 拦截器让 MovieQuery 返回错误，断言 FilterOptions 通过 `errors.Is` 返回该错误）。`go test ./internal/library/ ./internal/app -count=1`、`go build ./internal/...`、`go vet ./internal/library/`、`gofmt` 全部通过。简单单点修改，按 D2 免 review。
   - 遗留风险：无。筛选值查询失败现在会让筛选接口返回 500，这是本条的预期行为。
 
-- [ ] **BE-L-12｜低｜吞错** 扫描中有多处吞错
+- [x] **BE-L-12｜低｜吞错** 扫描中有多处吞错
   - 位置：`internal/library/scan/walker.go:213`、`:224`、`internal/library/scan/local_ingest.go:328`
   - 问题：
     - checkpoint 用 `_ = json.Unmarshal` 解码，失败时会从头扫描；
     - `err == nil` 的判断把 DB 错误当成"不存在"；
     - `body, _ := os.ReadFile` 读 NFO 失败后当作空内容处理。
   - 建议：区分 NotFound 和其他错误，其他错误上抛或记 Warn。
+  - 已处理（2026-12-01）：
+    - checkpoint 解码抽成 `resumeDirectories`：解析失败记 Warn 并显式返回 nil，从根目录重新扫描；同时消除"半解码列表被当作剩余目录"导致漏扫目录的隐患。
+    - resume 时加载已索引番号的 DB 查询失败改为包装上抛（`load indexed movie codes`），不再当作空集合继续。
+    - `identifyMedia` 读取 `.strm` 内容失败改为返回错误（`read local .strm <path>`），不再静默退化为 hash 身份。审计描述为读 NFO，包内唯一的 `body, _ := os.ReadFile` 实际是读取 `.strm` 媒体文件。
+  - 测试：新增 `TestResumeDirectoriesRestartsOnCorruptCheckpoint`（有效/空/损坏/截断）、`TestWalkSurfacesResumeCodeLookupErrors`（拦截 MovieQuery 返回错误，walk 通过 `errors.Is` 上报）、`TestIdentifyMediaSurfacesSTRMReadErrors`。`go test ./internal/library/... ./internal/app -count=1`、`go build ./internal/...`、`go vet ./internal/library/scan/`、`gofmt` 全部通过。简单单点修改，按 D2 免 review。
+  - 遗留风险：`.strm` 暂时不可读会让整次扫描失败并重试（而不是用 hash 身份入库、之后再产生重复行），这是有意的取舍；checkpoint 损坏时从头扫描仍会多耗一次全量遍历，但不会再漏目录。
 
 #### 性能（DB、索引、全量加载）
 
