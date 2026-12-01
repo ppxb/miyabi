@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -110,24 +110,26 @@ func (c *client) postJSON(ctx context.Context, target string, payload any) ([]by
 	return c.do(req)
 }
 
-func (c *client) do(req *http.Request) ([]byte, error) {
-	response, err := c.http.Do(req)
-	if err != nil {
-		return nil, c.failed(err)
-	}
-	defer response.Body.Close()
+// metadataStatus maps provider statuses the way they have always been mapped:
+// 404 is a miss, any other non-200 is a retryable HTTP error.
+func metadataStatus(response *http.Response) error {
 	if response.StatusCode == http.StatusNotFound {
-		return nil, metadata.ErrNotFound
+		return metadata.ErrNotFound
 	}
-	if response.StatusCode != http.StatusOK {
-		return nil, c.failed(&domain.HTTPError{Source: "metadata", StatusCode: response.StatusCode, RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())})
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, 16<<20+1))
+	return &domain.HTTPError{Source: "metadata", StatusCode: response.StatusCode, RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+}
+
+func (c *client) do(req *http.Request) ([]byte, error) {
+	polite := netx.PoliteClient{HTTP: c.http, MaxBody: 16 << 20, Source: "metadata", Status: metadataStatus}
+	body, err := polite.Do(req.Context(), req)
 	if err != nil {
+		if errors.Is(err, metadata.ErrNotFound) {
+			return nil, err
+		}
+		if errors.Is(err, netx.ErrBodyTooLarge) {
+			return nil, fmt.Errorf("response exceeds 16 MiB")
+		}
 		return nil, c.failed(err)
-	}
-	if len(body) > 16<<20 {
-		return nil, fmt.Errorf("response exceeds 16 MiB")
 	}
 	return body, nil
 }

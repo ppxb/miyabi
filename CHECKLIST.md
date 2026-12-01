@@ -248,10 +248,14 @@
   - 行为差异（极端路径）：javdb 的 `htmlAttr`/`htmlHasClass` 在 nil 节点上由 panic 变为空串/不匹配，正常调用点的节点均来自匹配结果或非 nil；其余函数与原实现逐行等价。
   - review 确认（2026-12-01）：只读子代理逐函数对照备份原实现，未发现高/中问题；转发映射、`absoluteURL` 全局替换、无残留旧实现均通过。唯一确认差异即上述 javdb nil 行为（调用点不可达）。按 review 补测：`TestTextVariants` 增加 `RawText` 保留 `<style>` 元素的断言，`TestClassMatching` 增加 `HasClass` 子串语义的区分性断言；补测后全组合测试与 `go build ./internal/...` 再次通过。
 
-- [ ] **BE-S-23｜中｜重复的限速与重试** 限速、冷却和状态码处理有 4 套实现
+- [x] **BE-S-23｜中｜重复的限速与重试** 限速、冷却和状态码处理有 4 套实现
   - 位置：`providers/http.go:21-67`、`javdb/retry.go:15-59`、`actors/avleague.go:110-227`、`freejavbt/client.go:105-141`
   - 问题：同一语义有 4 套实现，错误类型也不统一（`domain.HTTPError`、`javdb.HTTPError`、`domain.Blocked`、裸 `fmt.Errorf`），直接影响 BE-S-06 的失败判定。
   - 建议：在 netx 中提供 `PoliteClient{limiter, cooldown, maxBody, statusMapper}`，统一返回 `domain.HTTPError`。
+  - 已处理（2026-12-01）：新增 `internal/netx/polite.go` 的 `PoliteClient{HTTP, Limiter, MaxBody, Source, Status}`：可选限流等待；非 200 先交给 `Status` 映射（nil 时返回带 Source/Retry-After 的 `domain.HTTPError`），不读 body；读取 `MaxBody+1` 字节，超限返回 `netx.ErrBodyTooLarge`；传输/读取错误原样返回，由各调用方保留自己的包装与冷却。接入三处：`providers/http.go` 的 `do`（`admit`/`failed` 与 15s 冷却不变，`metadataStatus` 404→`metadata.ErrNotFound`、其余→`domain.HTTPError`，16 MiB 文案不变）；`freejavbt/client.go` 的 `get`（限流等待仍在入口、上下文错误原样返回；`freejavbtStatus` 的 404/403/503/其他语义与文案不变，CF 检测仍在读完 body 后）；`actors/avleague.go` 的 `download`（limiter 交给 `PoliteClient`，删除 `wait` 方法；`avLeagueStatus` 403→`errAVLeagueForbidden`、429 带 `avLeagueRetryAfter` 上限、其余→`domain.HTTPError`；3 次重试、退避、403 熔断、代理→直连回退均不变）。javdb 未迁移：使用 bogdanfinn/fhttp 传输且 `javdb.HTTPError` 带定制 `PublicMessage`，替换会丢失消息并波及按 `*javdb.HTTPError` 断言的调用点；providers 的跨请求冷却与 avleague 的熔断语义本就不同，仍由各自保留。
+  - 行为差异（已确认）：avleague 非 200 错误由裸 `fmt.Errorf("av-league status %d")` 改为 `*domain.HTTPError`（条目目标；5xx 现在可重试）；body >4 MiB 由静默截断改为报错；200 后读取错误不再复位 forbidden 计数；freejavbt 读取错误与传输错误共用“freejavbt 请求失败”文案。均无测试或调用方依赖。
+  - 测试：新增 `internal/netx/polite_test.go`（正常 body、超限、默认 HTTPError+Retry-After、自定义 Status 映射）；`go test ./internal/netx ./internal/metadata/providers ./internal/freejavbt ./internal/actors ./internal/metadata/... -count=1` 全过，`go build ./internal/...` 通过（-race 不可用：本环境无 cgo）。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-23-20261201/` 原实现，providers 逐行等价，avleague 除上述列明差异外等价。发现 freejavbt 限流等待错误被包装成 `KindUpstream`（旧实现原样返回，仅 `Media` 取消路径可见），已改为在 `get` 入口执行 `limiter.Wait` 并原样返回后复测全过；另一差异为 avleague 200 读取错误不再返回部分 body，两个调用方均先判错再取 body，无可观察影响。
 
 - [ ] **BE-S-24｜低｜重复代码** FANZA 的 graphQL 重复了 `client.postJSON` 的流程
   - 位置：`providers/fanza.go:213-258` 对比 `providers/http.go:91-133`

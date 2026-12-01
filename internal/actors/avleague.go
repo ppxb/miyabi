@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -105,51 +105,56 @@ func (a *AVLeague) get(ctx context.Context, target string) ([]byte, error) {
 	return nil, err
 }
 
+// avLeagueStatus maps a non-200 response: 403 stays a route-level sentinel and
+// 429 keeps its capped Retry-After hint for the download backoff.
+func avLeagueStatus(response *http.Response) error {
+	if response.StatusCode == http.StatusForbidden {
+		return errAVLeagueForbidden
+	}
+	retryAfter := time.Duration(0)
+	if response.StatusCode == http.StatusTooManyRequests {
+		retryAfter = avLeagueRetryAfter(response.Header.Get("Retry-After"))
+	}
+	return &domain.HTTPError{Source: "av-league", StatusCode: response.StatusCode, RetryAfter: retryAfter}
+}
+
 // download makes one route's request up to three times, backing off on rate
 // limiting and transient server errors. A 403 is final for the route and does
 // not touch the circuit breaker; get owns that decision.
 func (a *AVLeague) download(ctx context.Context, client *http.Client, target string) ([]byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= 3; attempt++ {
-		if err := a.wait(ctx); err != nil {
-			return nil, err
-		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 		if err != nil {
 			return nil, err
 		}
 		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36")
 		req.Header.Set("Accept-Language", "ja")
-		resp, err := client.Do(req)
-		if err != nil {
+		polite := netx.PoliteClient{HTTP: client, Limiter: a.limiter, MaxBody: 4 << 20, Source: "av-league", Status: avLeagueStatus}
+		data, err := polite.Do(ctx, req)
+		if errors.Is(err, errAVLeagueForbidden) {
 			return nil, err
 		}
-		if resp.StatusCode == http.StatusForbidden {
-			resp.Body.Close()
-			return nil, errAVLeagueForbidden
+		if err == nil {
+			a.resetForbidden()
+			return data, nil
+		}
+		var response *domain.HTTPError
+		if !errors.As(err, &response) {
+			return nil, err
 		}
 		a.resetForbidden()
-		if resp.StatusCode == http.StatusOK {
-			data, readErr := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-			resp.Body.Close()
-			return data, readErr
-		}
-		lastErr = fmt.Errorf("av-league status %d", resp.StatusCode)
-		retryAfter := time.Duration(0)
-		if resp.StatusCode == http.StatusTooManyRequests {
-			retryAfter = avLeagueRetryAfter(resp.Header.Get("Retry-After"))
-		}
-		resp.Body.Close()
+		lastErr = err
 		// Back off on rate limiting / transient server errors.
-		if resp.StatusCode != http.StatusTooManyRequests && resp.StatusCode < 500 {
-			return nil, lastErr
+		if response.StatusCode != http.StatusTooManyRequests && response.StatusCode < 500 {
+			return nil, err
 		}
 		if attempt == 3 {
 			break
 		}
 		delay := time.Duration(attempt) * 2 * time.Second
-		if retryAfter > 0 {
-			delay = retryAfter
+		if response.RetryAfter > 0 {
+			delay = response.RetryAfter
 		}
 		select {
 		case <-ctx.Done():
@@ -181,15 +186,6 @@ func (a *AVLeague) directClient() *http.Client {
 		return a.direct
 	}
 	return a.http
-}
-
-// wait spaces requests through the rate limiter so the site's rate limiter is
-// not hit. It never touches mu, so waiting does not block the circuit breaker.
-func (a *AVLeague) wait(ctx context.Context) error {
-	if a.limiter == nil {
-		return nil
-	}
-	return a.limiter.Wait(ctx)
 }
 
 func (a *AVLeague) coolingDown() bool {

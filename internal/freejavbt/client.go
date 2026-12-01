@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -102,6 +101,17 @@ func (*Client) Supports(code string) bool { return codeid.Normalize(code) != "" 
 // Close releases idle connections.
 func (c *Client) Close() { c.http.CloseIdleConnections() }
 
+func freejavbtStatus(response *http.Response) error {
+	switch response.StatusCode {
+	case http.StatusNotFound:
+		return metadata.ErrNotFound
+	case http.StatusForbidden, http.StatusServiceUnavailable:
+		return domain.Blocked(fmt.Sprintf("freejavbt 返回状态 %d", response.StatusCode))
+	default:
+		return domain.E(domain.KindUpstream, fmt.Sprintf("freejavbt 返回状态 %d", response.StatusCode), nil)
+	}
+}
+
 func (c *Client) get(ctx context.Context, target string) ([]byte, error) {
 	if err := c.limiter.Wait(ctx); err != nil {
 		return nil, err
@@ -113,26 +123,20 @@ func (c *Client) get(ctx context.Context, target string) ([]byte, error) {
 	request.Header.Set("User-Agent", userAgent)
 	request.Header.Set("Accept", "text/html,application/xhtml+xml")
 	request.Header.Set("Referer", c.base+"/")
-	response, err := c.http.Do(request)
+	polite := netx.PoliteClient{HTTP: c.http, MaxBody: maxBodyBytes, Source: "freejavbt", Status: freejavbtStatus}
+	body, err := polite.Do(ctx, request)
 	if err != nil {
+		if errors.Is(err, metadata.ErrNotFound) {
+			return nil, err
+		}
+		if errors.Is(err, netx.ErrBodyTooLarge) {
+			return nil, fmt.Errorf("freejavbt 响应超过 %d 字节", maxBodyBytes)
+		}
+		var kind domain.HasKind
+		if errors.As(err, &kind) {
+			return nil, err
+		}
 		return nil, domain.E(domain.KindUpstream, "freejavbt 请求失败", err)
-	}
-	defer response.Body.Close()
-	if response.StatusCode == http.StatusNotFound {
-		return nil, metadata.ErrNotFound
-	}
-	if response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusServiceUnavailable {
-		return nil, domain.Blocked(fmt.Sprintf("freejavbt 返回状态 %d", response.StatusCode))
-	}
-	if response.StatusCode != http.StatusOK {
-		return nil, domain.E(domain.KindUpstream, fmt.Sprintf("freejavbt 返回状态 %d", response.StatusCode), nil)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes+1))
-	if err != nil {
-		return nil, domain.E(domain.KindUpstream, "读取 freejavbt 响应失败", err)
-	}
-	if len(body) > maxBodyBytes {
-		return nil, fmt.Errorf("freejavbt 响应超过 %d 字节", maxBodyBytes)
 	}
 	if netx.IsCloudflareInterstitial(body) {
 		return nil, domain.Blocked("freejavbt 遇到 Cloudflare 挑战")
