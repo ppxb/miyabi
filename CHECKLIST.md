@@ -257,9 +257,13 @@
   - 测试：新增 `internal/netx/polite_test.go`（正常 body、超限、默认 HTTPError+Retry-After、自定义 Status 映射）；`go test ./internal/netx ./internal/metadata/providers ./internal/freejavbt ./internal/actors ./internal/metadata/... -count=1` 全过，`go build ./internal/...` 通过（-race 不可用：本环境无 cgo）。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-23-20261201/` 原实现，providers 逐行等价，avleague 除上述列明差异外等价。发现 freejavbt 限流等待错误被包装成 `KindUpstream`（旧实现原样返回，仅 `Media` 取消路径可见），已改为在 `get` 入口执行 `limiter.Wait` 并原样返回后复测全过；另一差异为 avleague 200 读取错误不再返回部分 body，两个调用方均先判错再取 body，无可观察影响。
 
-- [ ] **BE-S-24｜低｜重复代码** FANZA 的 graphQL 重复了 `client.postJSON` 的流程
+- [x] **BE-S-24｜低｜重复代码** FANZA 的 graphQL 重复了 `client.postJSON` 的流程
   - 位置：`providers/fanza.go:213-258` 对比 `providers/http.go:91-133`
   - 建议：让 `do`/`postJSON` 接收额外请求头和大小上限参数。
+  - 已处理（2026-12-01）：`providers/http.go` 新增 `postJSONWith(ctx, target, payload, header, source, maxBody, status)` 与 `doWith(req, source, maxBody, status)`，原 `postJSON`/`do` 改为传入 metadata、16 MiB、`metadataStatus` 的薄包装；额外 header 在默认头之后按 key 覆盖。`providers/fanza.go` 的 `graphQL` 删除手写 admit/marshal/NewRequest/Do/状态码/LimitReader，改为 `postJSONWith(..., fanzaGraphQLHeaders{Fanza-Device: BROWSER, User-Agent: ""}, "FANZA", 4<<20, nil)`，status 为 nil 时走 `netx.PoliteClient` 默认映射。
+  - 行为差异（已确认）：FANZA GraphQL 请求新增 `Accept: application/json`（该接口为 JSON API，风险低）；metadata 超限文案由 “response exceeds 16 MiB” 变为 “metadata response exceeds 16 MiB”（无字符串匹配或 `errors.Is` 依赖），FANZA 的 “FANZA response exceeds 4 MiB” 不变；`postJSON` 先 marshal 后 admit（旧 graphQL 相反），三个调用点 payload 固定、marshal 不会失败；`maxBody>>20` 仅在非 MiB 对齐时少报，当前调用方均为整数 MiB。其余（请求头、Cookie/Referer、非 200 映射、传输/读取错误的 `failed` 冷却、4 MiB 上限、envelope 解码）逐项等价。
+  - 测试：`go test ./internal/metadata/providers/... ./internal/netx/... -count=1` 全过；`go build ./internal/...` 通过。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-24-20261201/` 原实现逐项核对，未发现高/中风险；调用方 avmoo（`postJSON`）与 fanza_actress（`graphQL`）签名均未变。
 
 - [ ] **BE-S-25｜低中｜重复代码** Pacopacomama 重写了 D2Pass 的 JSON 接口
   - 位置：`providers/pacopacomama.go:63-105` 对比 `onepondo.go:38`、`muramura.go:32`、`tenmusume.go:42-51`
