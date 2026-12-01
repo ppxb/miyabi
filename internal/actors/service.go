@@ -104,7 +104,9 @@ type Service struct {
 	providers []Provider
 	persistMu sync.Mutex
 	// reconcileMu serializes profile identity merges, including the targeted
-	// merge after enrichment; mergeProfiles itself only serializes one tx.
+	// merge after enrichment and the cross-language merge after a scrape, so a
+	// snapshot cannot be merged away mid-flight; mergeProfiles itself only
+	// serializes one tx.
 	reconcileMu sync.Mutex
 	// enrichMu guards enrichCursor, which rotates the enrichment queue so a
 	// permanently failing profile cannot block every other profile.
@@ -669,6 +671,10 @@ type actorSig struct {
 // members cannot make the merge ambiguous. Cheap, DB-only; called right after a
 // movie is scraped so duplicates never surface.
 func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, femaleCast []string) (int, error) {
+	// Share reconcileMu with reconcile/rebuild: the actor snapshot below must
+	// stay valid until mergeProfiles runs.
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
 	verified := make(map[string]bool, len(femaleCast))
 	for _, name := range femaleCast {
 		if normalized := domain.NormalizeActorName(name); normalized != "" {
@@ -2519,6 +2525,10 @@ func (s *Service) reconcileIdentityGroup(ctx context.Context, survivor int) (int
 			continue
 		}
 		if err := s.mergeProfiles(ctx, canonical.profile.ID, other.profile.ID); err != nil {
+			if ent.IsNotFound(err) {
+				// The snapshot row was merged away before we got to it.
+				continue
+			}
 			return merged, err
 		}
 		merged++
@@ -2734,6 +2744,10 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 				continue
 			}
 			if err := s.mergeProfiles(ctx, canonical.profile.ID, other.profile.ID); err != nil {
+				if ent.IsNotFound(err) {
+					// The snapshot row was merged away before we got to it.
+					continue
+				}
 				return merged, err
 			}
 			merged++

@@ -340,10 +340,14 @@
   - 测试：`go test ./internal/... -count=1` 全过；`go build ./internal/...`、`go vet ./internal/...`、`gofmt -l` 通过。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-33-20261201/` 逐项核对，未发现高/中问题；确认 26 个注册实例策略覆盖完整、nil 处理与锁语义等价、merge 回退语义不变；采纳建议补齐 app 测试 stub 镜像，并新增 `policies_test.go` 守护策略值。
 
-- [ ] **BE-S-34｜低中｜并发约定** `MergeMovieCrossLanguage` 没有获取 `reconcileMu`
-  - 位置：`internal/actors/service.go:106-108`、`:661`、`:2202`、`:2211`
+- [x] **BE-S-34｜低中｜并发约定** `MergeMovieCrossLanguage` 没有获取 `reconcileMu`
+  - 位置：`internal/actors/service.go:106-108`、`:661`、`:2202`、`:2211`（行号已漂移）
   - 问题：它与 reconcile 并发执行时，快照可能已经过期，`tx.ActorProfile.Get(merged)` 返回 NotFound，导致整轮 reconcile 中断。
   - 建议：也先获取 `reconcileMu`；reconcile 遇到 NotFound 时跳过该组继续。
+  - 已处理（2026-12-01）：`MergeMovieCrossLanguage` 全函数获取 `reconcileMu`（defer 释放），与 `ReconcileIdentities`/`mergeAliasCollisions`/`rebuildIdentities` 串行化，快照在 `mergeProfiles` 前保持有效；`reconcileIdentityGroup` 与 `reconcileIdentitiesLocked` 的合并循环在 `mergeProfiles` 返回 `ent.NotFound` 时 `continue` 跳过（不计入 merged），不再中断整轮；`reconcileMu` 注释同步更新。
+  - 行为差异：`MergeMovieCrossLanguage` 现在与重建/对账串行，`RebuildIdentities` 期间 scrape 收尾合并会等待（预期代价）；锁序恒为 `reconcileMu -> persistMu -> db tx`，无反向嵌套。`MergeMovieCrossLanguage` 仅被 `library/scrape` 在提交事务后调用，无自锁。
+  - 测试：`go test ./internal/actors/ -count=1` 全过；`go build ./internal/...`、`go vet ./internal/actors/`、`gofmt -l` 通过。`-race` 在当前环境不可用（需要 cgo + gcc，未安装；安装后可运行 `go test -race ./internal/actors/`），锁序改由 review 核查。
+  - review 确认（2026-12-01）：只读子代理核对全部加锁点与调用链，未发现高/中问题；确认锁序一致、defer 覆盖所有返回路径、跳过逻辑不影响 canonical/normalize 与计数；指出 `fillProfileFrom` 的 NotFound 也会被跳过，但单进程内所有删除路径均在 `reconcileMu` 下，实际不可达（低风险，未改代码）。
 
 - [ ] **BE-S-35｜低｜ctx 语义** JavBus 的 singleflight 使用发起者的 ctx
   - 位置：`javbus/client.go:180-186` 对比 `freejavbt/client.go:153-156`、`metadata/service.go:358`
