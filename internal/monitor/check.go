@@ -135,7 +135,10 @@ func (service *Service) dueSubscriptions(ctx context.Context, kind subscription.
 func (service *Service) checkActor(ctx context.Context, record *ent.Subscription, checkTime string) error {
 	now := time.Now()
 	cursor := decodeCursor(record.Cursor)
-	fanzaID, javdbID, err := service.resolveActorSources(ctx, record, !cursor.Initialized)
+	// Source resolution is attempted once per subscription, independent of the
+	// cursor: a retry after a partially failed first check must keep the source
+	// that check already used.
+	fanzaID, javdbID, err := service.resolveActorSources(ctx, record, record.Checks == 0)
 	if err != nil {
 		return service.deferCheck(ctx, record, now, err)
 	}
@@ -149,6 +152,12 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 		return service.deferCheck(ctx, record, now, domain.E(domain.KindUpstream, "查询演员新作失败："+domain.PublicMessage(err), err))
 	}
 	today := now.Format(dateLayout)
+	var spawnErrors []error
+	spawn := func(movie domain.Movie) {
+		if err := service.spawnMovie(ctx, record, movie); err != nil {
+			spawnErrors = append(spawnErrors, err)
+		}
+	}
 	if !cursor.Initialized {
 		// First check: take the page as the baseline and track works released
 		// since the follow right away, without replaying the back catalogue.
@@ -157,27 +166,39 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 		cursor = snapshotCursor(movies, today)
 		for _, movie := range movies {
 			if movie.ReleaseDate == "" || movie.ReleaseDate >= since {
-				service.spawnMovie(ctx, record, movie)
+				spawn(movie)
 			}
 		}
 	} else {
 		for _, movie := range cursor.newWorks(movies) {
-			service.spawnMovie(ctx, record, movie)
+			spawn(movie)
 		}
 		cursor = cursor.advance(movies, today)
 	}
-	if err := record.Update().SetCursor(cursor.encode()).SetLastCheckedAt(now).SetNextCheckAt(nextDaily(now, checkTime)).
-		AddChecks(1).ClearError().Exec(ctx); err != nil && !ent.IsNotFound(err) {
+	update := record.Update().SetLastCheckedAt(now).SetNextCheckAt(nextDaily(now, checkTime)).
+		AddChecks(1).ClearError()
+	if len(spawnErrors) == 0 {
+		// Persist the cursor only when every new work was recorded: a failed
+		// spawn must stay new, otherwise the work would never be retried.
+		update = update.SetCursor(cursor.encode())
+	}
+	if err := update.Exec(ctx); err != nil && !ent.IsNotFound(err) {
 		return fmt.Errorf("update actor subscription %d: %w", record.ID, err)
 	}
 	service.tasks.NotifyMonitorChanged()
+	if len(spawnErrors) > 0 {
+		// The unchanged cursor keeps failed works new; successes are deduplicated
+		// by addMovie, so the next check retries only what is still missing.
+		return fmt.Errorf("subscription %s: %d works could not be tracked: %w", record.Code, len(spawnErrors), errors.Join(spawnErrors...))
+	}
 	return nil
 }
 
 // resolveActorSources resolves the ids an actor's works are listed by. The
 // library actor supplies the source ids and name spellings known locally;
-// FANZA is asked by name only on the first check, so a subscription that
-// started on JavDB never switches sources and mixes their id namespaces.
+// FANZA is asked by name only on the first check attempt, so a subscription
+// that started on JavDB never switches sources and mixes their id namespaces,
+// not even when that first check failed halfway and is retried.
 func (service *Service) resolveActorSources(ctx context.Context, record *ent.Subscription, first bool) (fanzaID, javdbID string, err error) {
 	fanzaID, javdbID = record.FanzaID, record.JavdbID
 	if fanzaID != "" || (!first && javdbID != "") {

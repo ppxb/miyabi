@@ -1,13 +1,30 @@
 package monitor
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 )
+
+// failMovieSpawn makes subscription creation for one work fail while enabled.
+func failMovieSpawn(client *ent.Client, targetID string, enabled *bool, failure error) {
+	client.Subscription.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
+			if m, ok := mutation.(*ent.SubscriptionMutation); ok && m.Op().Is(ent.OpCreate) && *enabled {
+				if id, _ := m.TargetID(); id == targetID {
+					return nil, failure
+				}
+			}
+			return next.Mutate(ctx, mutation)
+		})
+	})
+}
 
 func (f fixture) forceDue(t *testing.T, id int) {
 	t.Helper()
@@ -59,6 +76,145 @@ func TestActorSubscriptionSpawnsOnlyNewWorks(t *testing.T) {
 	}
 	if feed, _ = f.service.ActorFeed(ctx, actor.ID, 1, 10); len(feed) != 3 {
 		t.Fatalf("an unchanged page spawns nothing, got %d", len(feed))
+	}
+}
+
+func TestActorSubscriptionRetriesFailedWorks(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.actorMovies["actor-1"] = []domain.Movie{{ID: "act-old", Code: "OLD-1", ReleaseDate: "2020-01-01"}}
+	actor, err := f.service.AddActor(ctx, "actor-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatalf("first check: %v", err)
+	}
+	baseline := f.client.Subscription.GetX(ctx, actor.ID).Cursor
+
+	today := time.Now()
+	f.discover.actorMovies["actor-1"] = append([]domain.Movie{
+		{ID: "act-new", Code: "NEW-1", ReleaseDate: today.Format(dateLayout)},
+		// Released past the backfill tolerance: saving the advanced cursor while
+		// dropping only the failed ID would filter this work out on the retry.
+		{ID: "act-bad", Code: "BAD-1", ReleaseDate: today.AddDate(0, 0, -45).Format(dateLayout)},
+	}, f.discover.actorMovies["actor-1"]...)
+	failure := errors.New("fixture create failure")
+	fail := true
+	failMovieSpawn(f.client, "act-bad", &fail, failure)
+	f.forceDue(t, actor.ID)
+	if err := f.service.Check(ctx); !errors.Is(err, failure) {
+		t.Fatalf("spawn failure must surface: %v", err)
+	}
+	if got := f.client.Subscription.GetX(ctx, actor.ID).Cursor; got != baseline {
+		t.Fatalf("a failed spawn must leave the cursor untouched, got %s", got)
+	}
+	feed, _ := f.service.ActorFeed(ctx, actor.ID, 1, 10)
+	if len(feed) != 1 || feed[0].TargetID != "act-new" {
+		t.Fatalf("only the saved work may be tracked: %#v", feed)
+	}
+
+	fail = false
+	f.forceDue(t, actor.ID)
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatalf("retry check: %v", err)
+	}
+	targets := map[string]bool{}
+	feed, _ = f.service.ActorFeed(ctx, actor.ID, 1, 10)
+	for _, item := range feed {
+		targets[item.TargetID] = true
+	}
+	if len(feed) != 2 || !targets["act-new"] || !targets["act-bad"] {
+		t.Fatalf("the failed work must be retried exactly once: %#v", feed)
+	}
+	seen := decodeCursor(f.client.Subscription.GetX(ctx, actor.ID).Cursor).SeenMovieIDs
+	if !slices.Contains(seen, "act-new") || !slices.Contains(seen, "act-bad") {
+		t.Fatalf("the retry must mark the whole page seen: %v", seen)
+	}
+}
+
+func TestFirstActorCheckRetriesFailedWorks(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	today := time.Now().Format(dateLayout)
+	f.discover.actorMovies["actor-2"] = []domain.Movie{
+		{ID: "act-one", Code: "ONE-1", ReleaseDate: today},
+		{ID: "act-two", Code: "TWO-1", ReleaseDate: today},
+	}
+	actor, err := f.service.AddActor(ctx, "actor-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("fixture create failure")
+	fail := true
+	failMovieSpawn(f.client, "act-two", &fail, failure)
+	if err := f.service.Check(ctx); !errors.Is(err, failure) {
+		t.Fatalf("first-check spawn failure must surface: %v", err)
+	}
+	if record := f.client.Subscription.GetX(ctx, actor.ID); record.Cursor != "" {
+		t.Fatalf("a failed first check must not persist a baseline: %s", record.Cursor)
+	}
+	if feed, _ := f.service.ActorFeed(ctx, actor.ID, 1, 10); len(feed) != 1 || feed[0].TargetID != "act-one" {
+		t.Fatalf("only the saved work may be tracked: %#v", feed)
+	}
+
+	fail = false
+	f.forceDue(t, actor.ID)
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatalf("retry check: %v", err)
+	}
+	targets := map[string]bool{}
+	feed, _ := f.service.ActorFeed(ctx, actor.ID, 1, 10)
+	for _, item := range feed {
+		targets[item.TargetID] = true
+	}
+	if len(feed) != 2 || !targets["act-one"] || !targets["act-two"] {
+		t.Fatalf("the failed work must be retried exactly once: %#v", feed)
+	}
+	seen := decodeCursor(f.client.Subscription.GetX(ctx, actor.ID).Cursor).SeenMovieIDs
+	if !slices.Contains(seen, "act-one") || !slices.Contains(seen, "act-two") {
+		t.Fatalf("the completed baseline must mark the page seen: %v", seen)
+	}
+}
+
+func TestFirstCheckFailureKeepsTheResolvedSource(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	today := time.Now().Format(dateLayout)
+	f.fanza.resolveErr = errors.New("FANZA unreachable")
+	f.identities["7"] = ActorIdentity{Name: "河北彩花", Names: []string{"河北彩花"}, JavdbID: "ZY5eq"}
+	f.discover.actorMovies["ZY5eq"] = []domain.Movie{
+		{ID: "NEW-001", Code: "NEW-001", ReleaseDate: today},
+		{ID: "NEW-002", Code: "NEW-002", ReleaseDate: today},
+	}
+	actor, err := f.service.AddActor(ctx, "7")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("fixture create failure")
+	fail := true
+	failMovieSpawn(f.client, "NEW-002", &fail, failure)
+	if err := f.service.Check(ctx); !errors.Is(err, failure) {
+		t.Fatalf("first-check spawn failure must surface: %v", err)
+	}
+
+	// FANZA becomes resolvable before the retry: the first attempt already
+	// spawned a JavDB work, so switching sources would mix id namespaces.
+	f.fanza.resolveErr = nil
+	f.fanza.ids["河北彩花"] = "1044864"
+	f.fanza.works["1044864"] = []domain.Movie{{ID: "SNOS-535", Code: "SNOS-535", ReleaseDate: today}}
+	fail = false
+	f.forceDue(t, actor.ID)
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatalf("retry check: %v", err)
+	}
+	if record := f.client.Subscription.GetX(ctx, actor.ID); record.FanzaID != "" {
+		t.Fatalf("a retried first check must keep its JavDB source: %+v", record)
+	}
+	targets := map[string]bool{}
+	feed, _ := f.service.ActorFeed(ctx, actor.ID, 1, 10)
+	for _, item := range feed {
+		targets[item.TargetID] = true
+	}
+	if len(feed) != 2 || !targets["NEW-001"] || !targets["NEW-002"] {
+		t.Fatalf("the failed JavDB work must be retried without mixing a FANZA work: %#v", feed)
 	}
 }
 

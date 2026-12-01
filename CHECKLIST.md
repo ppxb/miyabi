@@ -403,11 +403,14 @@
   - 测试：新增 `TestReconcilePersistsRemovedExportsForRetry`（失败后 Stage=done + `RemovedCodes` 持久化，重试真正删除目录并清空列表）、`TestDrainRemovedExportsPreservesRecreatedMovie`、`TestReconcileBulkFailureKeepsCommittedBatchesForRetry`，`internal/library/scan_reuse_test.go` 新增 Stage=done 不复用子测试；`go test ./internal/library/... -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；只读子代理 review 复核，指出并修复了重建影片误删、测试未覆盖实际删除、Stage=done 复用三个问题。
   - 遗留风险：队列最多自动重试 3 次；仍失败时任务标为 failed、`RemovedCodes` 保留在 payload，需手动重试该任务才能继续清理，新的扫描任务不会接管旧任务的待清理列表（如需全自动，可改为待清理表 + 周期 worker，本次未做）。
 
-- [ ] **BE-L-03｜高｜数据丢失** 演员订阅 spawn 失败后游标照样推进
+- [x] **BE-L-03｜高｜数据丢失** 演员订阅 spawn 失败后游标照样推进
   - 位置：`internal/monitor/actor.go:81-89`、`internal/monitor/check.go:152-169`
   - 问题：`spawnMovie` 出错时只记 Warn；`checkActor` 不管 spawn 是否成功，都执行 `cursor = cursor.advance(movies, today)` 并写库。失败的作品被永久视为"已见"。
   - 依据：`for _, movie := range cursor.newWorks(movies) { service.spawnMovie(ctx, record, movie) }; cursor = cursor.advance(movies, today)` ✔已复核
   - 建议：`spawnMovie` 返回 error；有失败时不推进游标（或只推进到连续成功的位置），下一轮重试。
+  - 已处理（2026-12-01）：采用"有失败就不推进游标"。`spawnMovie` 记录 Warn 并返回 error；`checkActor` 收集本页全部 spawn 错误，仅当零错误时才把 snapshot/advance 后的游标写库（`LastCheckedAt`、`NextCheckAt`、`AddChecks`、`ClearError` 仍总是更新），失败作品保持"未见"并在下一轮重试；已成功作品靠 `addMovie` 既有的 `(kind,target_id)` 去重与唯一约束冲突回查保持幂等。首次检查部分失败时不落初始基线。复核发现该方案会让首次检查的重试再次进入"首次解析来源"：若首次因 FANZA 瞬时失败回退 JavDB 且部分 spawn 成功，重试时 FANZA 恢复会切换来源，混用两套作品 ID 名空间，故来源解析改按 `Checks == 0`（从未尝试过检查）判断，与游标是否初始化解耦（`check.go`）。聚合错误用 `%w` 包裹 `errors.Join`，`errors.Is` 可追溯具体原因。
+  - 测试：重写 `TestActorSubscriptionRetriesFailedWorks`（失败作品比页面最新作早 45 天，超过 `backfillToleranceDays=30`，旧"照样 advance 只剔除失败 ID"方案会在重试时过滤掉它；断言失败后游标逐字节不变、成功作品不重复、重试后整页标记已见）、`TestFirstActorCheckRetriesFailedWorks`（首次失败不落基线，重试后两件均入库且 seen）；新增 `TestFirstCheckFailureKeepsTheResolvedSource`（首次检查 FANZA 失败回退 JavDB 且部分 spawn 失败，重试时 FANZA 恢复也不切换来源、不混入 FANZA 作品）。`go test ./internal/monitor/ -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；只读子代理 review 复核，指出并修复了上述来源切换回归。
+  - 遗留风险：作品列表只取第 1 页（JavDB/FANZA 均 40 条）。失败作品若在被挤出第 1 页后才重试，仍无载体恢复（没有待重试表，失败 ID 只存在于未落库的游标与日志中）；部分失败时 `NextCheckAt` 仍为次日，订阅行不记录该错误（`ClearError` + 仅返回给调用方日志），持续失败的订阅每天最多重试一次；若 spawn 成功后的整条记录更新（含 `AddChecks`）本身失败，重试仍会重新解析来源，属既有极端故障窗口。
 
 - [ ] **BE-L-04｜高｜性能 / 数据增长** tasks 表无保留策略，且多处按 JSON payload 查询
   - 位置：仓库中搜不到 `Task.Delete`；`internal/library/workflow.go:45-47`、`:218-274`、`internal/library/retry.go:56-57`、`internal/maintenance/service.go:292`
