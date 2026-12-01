@@ -349,10 +349,14 @@
   - 测试：`go test ./internal/actors/ -count=1` 全过；`go build ./internal/...`、`go vet ./internal/actors/`、`gofmt -l` 通过。`-race` 在当前环境不可用（需要 cgo + gcc，未安装；安装后可运行 `go test -race ./internal/actors/`），锁序改由 review 核查。
   - review 确认（2026-12-01）：只读子代理核对全部加锁点与调用链，未发现高/中问题；确认锁序一致、defer 覆盖所有返回路径、跳过逻辑不影响 canonical/normalize 与计数；指出 `fillProfileFrom` 的 NotFound 也会被跳过，但单进程内所有删除路径均在 `reconcileMu` 下，实际不可达（低风险，未改代码）。
 
-- [ ] **BE-S-35｜低｜ctx 语义** JavBus 的 singleflight 使用发起者的 ctx
-  - 位置：`javbus/client.go:180-186` 对比 `freejavbt/client.go:153-156`、`metadata/service.go:358`
+- [x] **BE-S-35｜低｜ctx 语义** JavBus 的 singleflight 使用发起者的 ctx
+  - 位置：`javbus/client.go:180-186` 对比 `freejavbt/client.go:153-156`、`metadata/service.go:358`（行号已漂移）
   - 问题：磁力查询的发起方取消后，同一番号等待中的元数据请求会拿到 `context.Canceled`，被计为 javbus 失败。
   - 建议：用 `context.WithoutCancel(ctx)` 并单独设置超时。
+  - 已处理（2026-12-01）：`MoviePage` 的 singleflight 回调改用 `fetchPage(context.WithoutCancel(ctx), code)`，与 `freejavbt.detail` 一致；等待者仍通过 `DoChan` 的 select 以自身 ctx 限制等待；HTTP client 的 `FingerprintOptions.Timeout`（默认 15s）继续约束请求。适配两处测试：`TestClientContextErrorsDoNotDisableSource` 的 detail 分支改为 `release`/`flightDone` 握手并断言 flight 的请求 ctx 不再被调用者取消；`TestClientSharedRequestLimit` 在被取消调用返回后推进 2s 虚拟时间，让被限流的 flight 完成。
+  - 行为差异：发起者取消不再终止共享 flight（请求继续、由 HTTP 超时兜底，结果仍写入缓存）；等待者自身 ctx 到期仍立即返回。限流排队不受 HTTP 超时约束，与 freejavbt 相同（既有特性）。
+  - 测试：`go test ./internal/... -count=1` 全过；`go vet ./internal/javbus/`、`gofmt -l` 通过。`-race` 不可用（缺 cgo/gcc）。
+  - review 确认（2026-12-01）：只读子代理核对 flight ctx、等待者 select、缓存与错误路径，未发现高/中问题；确认两处测试改动能区分新旧行为且无死锁（mock 锁顺序、synctest 时间推进已核实）；限流排队无时间上界的特性与 freejavbt 一致，未扩大修改。
 
 - [ ] **BE-S-36｜低｜重复解析** avwho 对同一页面解析两次
   - 位置：`providers/avwho.go:91-98`

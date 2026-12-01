@@ -164,13 +164,14 @@ func (c *Client) MoviePage(ctx context.Context, code string) (string, error) {
 	if body, ok := c.cache.Get(code); ok {
 		return body, nil
 	}
-	// The request uses the initiating caller's context. Other callers wait on the
-	// shared result only, so their own context still bounds how long they wait.
+	// The flight is shared by every caller for this code, so it must not be
+	// cancelled by whichever caller happened to start it; the HTTP client's
+	// timeout still bounds the request. Waiters stop with their own context.
 	result := c.group.DoChan(code, func() (any, error) {
 		if body, ok := c.cache.Get(code); ok {
 			return body, nil
 		}
-		body, err := c.fetchPage(ctx, code)
+		body, err := c.fetchPage(context.WithoutCancel(ctx), code)
 		if err != nil {
 			return "", err
 		}

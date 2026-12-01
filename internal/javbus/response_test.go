@@ -187,5 +187,8 @@ func TestClientSharedRequestLimit(t *testing.T) {
 		if !errors.Is(err, context.Canceled) || mock.getCallCount("/SSIS-001") != 1 {
 			t.Fatalf("error = %v, detail calls = %d", err, mock.getCallCount("/SSIS-001"))
 		}
+		// The flight no longer follows the caller's context, so let the shared
+		// rate limiter release it before the bubble ends.
+		time.Sleep(2 * time.Second)
 	})
 }
