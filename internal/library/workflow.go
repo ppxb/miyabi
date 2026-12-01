@@ -238,6 +238,11 @@ func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source doma
 		if err != nil {
 			return nil, fmt.Errorf("read scan task %d: %w", record.ID, err)
 		}
+		// A completed scan may stay queued only to drain export cleanup; it
+		// cannot satisfy a new scan request.
+		if existing.Scan.Stage == "done" {
+			continue
+		}
 		if record.Status != task.StatusQueued {
 			if existing.MetadataOnly == metadataOnly && (incremental || !existing.Incremental) {
 				return record, nil

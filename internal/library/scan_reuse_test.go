@@ -75,6 +75,28 @@ func TestScanReuseRespectsRequestedMode(t *testing.T) {
 		finish(full.ID)
 	})
 
+	t.Run("completed cleanup retry does not absorb new scan", func(t *testing.T) {
+		source := domain.LibrarySource{AccountID: "100", Directory: domain.LibraryDirectory{ID: "d"}}
+		draining, err := lib.EnqueueSyncMode(ctx, source, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// A crash after the completion commit leaves the task queued with a
+		// done payload; it may only drain export cleanup.
+		payload := mode(t, draining.ID)
+		payload.Scan.Stage = "done"
+		encoded, err := tasks.EncodePayload(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		store.Client.Task.UpdateOneID(draining.ID).SetPayload(encoded).ExecX(ctx)
+		sync, err := lib.EnqueueSyncMode(ctx, source, false)
+		if err != nil || sync.ID == draining.ID || mode(t, sync.ID).Scan.Stage != "queued" {
+			t.Fatalf("new sync request reused a completed cleanup retry: %+v %v", sync, err)
+		}
+		finish(sync.ID)
+	})
+
 	t.Run("local mode follows the latest setting", func(t *testing.T) {
 		source := domain.LibrarySource{AccountID: domain.LocalAccountID, Directory: domain.LibraryDirectory{ID: "c"}}
 		local, err := lib.EnqueueScanMode(ctx, source, true)

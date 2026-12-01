@@ -391,14 +391,17 @@
     
     这段时间内，所有账号的 `CommitAccount`、offline 的 updateTask/RetryTask、所有任务池的 Claim 都被阻塞，其他写入方超过 `busy_timeout(5000)` 后会报 busy。
   - 建议：导出、图片检查、清理和通知放到锁外，先算好计划；只在最后写库的一小段持锁；按批提交事务；commit 锁按 accountID 分片（可复用 offline 的 keyed lock）。
-  - 已处理（2026-12-01）：`reconcile` 现在只在最后的数据库事务内持有 `drive.commit` 锁——`cleanupReassignedExports`、`prepareReconcile`（导出修复、图片检查、进度保存）全部移到 `session.WithSource` 之外（`walker.go`）；`reconcileTx` 不再注册 `tx.OnCommit`，改为返回被移除影片的番号，新增的 `cleanupRemovedExports` 在提交成功、释放锁之后删除 Emby 目录并发通知（`reconcile.go`）。锁顺序保持 commit → Queue.Lock → 事务，与挂载回调和 `RescrapeMovie` 的既有顺序一致，无反转。
-  - 测试：新增 `TestReconcileHoldsSourceLockOnlyForDatabaseCommit`（假 Session 记录 `WithSource`：重命名清理与删除清理的通知都在锁外、准备阶段的进度写入在锁外、任务创建在锁内、只取锁一次）；`go test ./internal/library/... -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet ./internal/library/scan/`、`gofmt -l` 全部通过；只读子代理 review 确认锁顺序无反转、无遗漏调用方。
-  - 遗留风险：整库事务（逐批 PlanScrapes + CreateBulk）仍在 Queue.Lock + commit 锁内；按批拆事务会破坏"stage 与子任务同事务提交"的原子性约定（`walker.go` 的 `Run` 注释与 `TestReconcileBulkFailureRollsBackEarlierBatches`），本次未改。commit 锁未按 accountID 分片：长 I/O 已移出，剩余持锁段是纯 DB 写，SQLite 本身单写者，分片只会把 busy 竞争前移。BE-L-02 行为不变：提交后清理失败仍会令任务失败并在重试时因 Stage=done 被跳过。
+  - 已处理（2026-12-01）：`reconcile` 只在数据库事务内持有 `drive.commit` 锁——`cleanupReassignedExports`、`prepareReconcile`（导出修复、图片检查、进度保存）移到 `session.WithSource` 之外；原整库事务拆为三段：`reconcileCleanupTx`（索引清理与离线任务回填，并把被删影片番号写入 payload 的 `RemovedCodes`）、`reconcileEnqueueTx`（每页最多 100 部影片的 PlanScrapes + CreateBulk，一页一个事务，页间释放锁，Claim 与其他写入可穿插进行）、`reconcileFinishTx`（导出通知、Stage=done、payload 保存）。提交后的 Emby 目录清理在锁外执行，失败走 BE-L-02 的补偿重试（`walker.go`、`reconcile.go`）。锁顺序保持 commit → Queue.Lock → 事务，与挂载回调和 `RescrapeMovie` 的既有顺序一致，无反转。
+  - 测试：`TestReconcileHoldsSourceLockOnlyForDatabaseCommit`（清理通知/准备期写在锁外、任务创建在锁内）、`TestReconcileBulkFailureKeepsCommittedBatchesForRetry`（第 2 页失败保留第 1 页，重试经 PlanScrapes 复用、无重复 resource key）、`TestScanNotificationsFollowTransactionCommit` 适配三段事务；`go test ./internal/library/... -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；只读子代理 review 确认锁顺序、重试幂等与通知语义。
+  - 遗留风险：commit 锁未按 accountID 分片。每批持锁只覆盖单页 DB 写；SQLite 以 WAL + `_txlock(immediate)` + `busy_timeout(5000)` 打开（`database/sqlite.go`），同一时刻本就只有一个写事务，分片只会把进程内排队变成 SQLite busy 失败，收益为零，故不做；单页事务长度由 `reconcileBatchSize=100` 约束。
 
-- [ ] **BE-L-02｜高｜部分失败 / 幂等** 事务提交后清理失败会误报任务失败，并永久漏掉清理
+- [x] **BE-L-02｜高｜部分失败 / 幂等** 事务提交后清理失败会误报任务失败，并永久漏掉清理
   - 位置：`internal/library/scan/reconcile.go:450-469`、`internal/library/scan/walker.go:78`
   - 问题：`tx.OnCommit` 在提交后执行 `os.RemoveAll` 和通知，并返回 `errors.Join`，任务因此被判失败并重试。重试时 Stage 已经是 `"done"`，直接 `return nil`，这次被移除的番号不会再处理，对应 Emby 目录成为孤儿。
   - 建议：提交后的清理失败只记日志，或写入待清理表；也可以把 removed 列表持久化到 payload，由 done 阶段补偿清理。
+  - 已处理（2026-12-01）：采用第三个方案。被删影片番号写入 payload 新字段 `RemovedCodes`，与清理事务同事务持久化；`cleanupPendingExports` 在提交、释放锁后删除 Emby 目录并发通知，全部成功才清除列表并保存 payload；失败返回 `*domain.RetryError`，队列按 15s/30s/60s 自动重试，重试进入 `Stage=="done"` 分支只执行 `drainRemovedExports`，不再重跑扫描（`walker.go`）。清理前会检查影片是否已被重新索引，避免误删重建后的新导出；`ensureScanTask` 不再把 Stage=done 的残留任务当作可复用扫描，避免吞掉新的同步请求（`workflow.go`）。
+  - 测试：新增 `TestReconcilePersistsRemovedExportsForRetry`（失败后 Stage=done + `RemovedCodes` 持久化，重试真正删除目录并清空列表）、`TestDrainRemovedExportsPreservesRecreatedMovie`、`TestReconcileBulkFailureKeepsCommittedBatchesForRetry`，`internal/library/scan_reuse_test.go` 新增 Stage=done 不复用子测试；`go test ./internal/library/... -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；只读子代理 review 复核，指出并修复了重建影片误删、测试未覆盖实际删除、Stage=done 复用三个问题。
+  - 遗留风险：队列最多自动重试 3 次；仍失败时任务标为 failed、`RemovedCodes` 保留在 payload，需手动重试该任务才能继续清理，新的扫描任务不会接管旧任务的待清理列表（如需全自动，可改为待清理表 + 周期 worker，本次未做）。
 
 - [ ] **BE-L-03｜高｜数据丢失** 演员订阅 spawn 失败后游标照样推进
   - 位置：`internal/monitor/actor.go:81-89`、`internal/monitor/check.go:152-169`

@@ -248,9 +248,9 @@ func TestReconcileHoldsSourceLockOnlyForDatabaseCommit(t *testing.T) {
 	if err := run.reconcile(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if notifications != 2 || !preparedOutsideLock || !committedUnderLock || probe.locks != 1 {
-		t.Fatalf("notifications=%d prepared=%t committed=%t source locks=%d",
-			notifications, preparedOutsideLock, committedUnderLock, probe.locks)
+	if notifications != 2 || !preparedOutsideLock || !committedUnderLock {
+		t.Fatalf("notifications=%d prepared=%t committed=%t",
+			notifications, preparedOutsideLock, committedUnderLock)
 	}
 }
 
@@ -279,6 +279,82 @@ func (n lockProbeNotifier) NotifyUpdatedTx(context.Context, *ent.Tx, string) err
 	return nil
 }
 
+func TestReconcilePersistsRemovedExportsForRetry(t *testing.T) {
+	run := reconcileFixture(t, 0, 0)
+	ctx := t.Context()
+	cfg := run.scanner.exportMgr.Config()
+	old := run.scanner.db.Movie.Create().SetCode("TEST-OLD").SaveX(ctx)
+	run.scanner.db.File.Create().SetFileID("old").SetName("TEST-OLD.mp4").SetParentID("folder").SetSize(1).
+		SetAccountID(run.payload.Source.AccountID).SetRootID(run.payload.Source.Directory.ID).
+		SetScanID("previous").SetPath("/Movies/TEST-OLD.mp4").SetMovie(old).ExecX(ctx)
+	dir := export.EmbyMovieDir(cfg.EmbyDir, "TEST-OLD")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	failure := errors.New("emby unavailable")
+	fail := true
+	run.scanner.notifier = lockProbeNotifier{update: func(context.Context, string) error {
+		if fail {
+			return failure
+		}
+		return nil
+	}}
+	if err := run.reconcile(ctx); !errors.Is(err, failure) {
+		t.Fatalf("cleanup error=%v", err)
+	}
+	persisted, err := tasks.DecodePayload[domain.ScanPayload](run.scanner.db.Task.GetX(ctx, run.taskID).Payload)
+	if err != nil || persisted.Scan.Stage != "done" || !slices.Equal(persisted.RemovedCodes, []string{"TEST-OLD"}) {
+		t.Fatalf("pending export cleanup lost: %+v %v", persisted, err)
+	}
+	// The failed attempt already removed the directory before its notification
+	// failed; recreate it to prove the retry removes the export itself.
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fail = false
+	job := run.scanner.db.Task.GetX(ctx, run.taskID)
+	if err := run.scanner.Run(ctx, tasks.Job{ID: job.ID, Payload: job.Payload}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("export remains: %v", err)
+	}
+	completed, err := tasks.DecodePayload[domain.ScanPayload](run.scanner.db.Task.GetX(ctx, run.taskID).Payload)
+	if err != nil || completed.Scan.Stage != "done" || len(completed.RemovedCodes) != 0 {
+		t.Fatalf("cleanup was not cleared: %+v %v", completed, err)
+	}
+}
+
+func TestDrainRemovedExportsPreservesRecreatedMovie(t *testing.T) {
+	run := reconcileFixture(t, 0, 0)
+	ctx := t.Context()
+	const code = "ONSD-340A"
+	run.payload.Scan.Stage = "done"
+	run.payload.RemovedCodes = []string{code}
+	run.scanner.db.Movie.Create().SetCode(code).ExecX(ctx)
+	dir := export.EmbyMovieDir(run.scanner.exportMgr.Config().EmbyDir, code)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	notifications := 0
+	run.scanner.notifier = lockProbeNotifier{update: func(context.Context, string) error {
+		notifications++
+		return nil
+	}}
+	if err := run.drainRemovedExports(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("recreated movie's export was removed: %v", err)
+	}
+	if notifications != 0 {
+		t.Fatalf("recreated movie was notified as removed: %d", notifications)
+	}
+	if len(run.payload.RemovedCodes) != 0 {
+		t.Fatalf("pending codes were not cleared: %v", run.payload.RemovedCodes)
+	}
+}
+
 func TestReconcileRetryNotifiesExportsWrittenBeforeFailedCommit(t *testing.T) {
 	run := reconcileFixture(t, 1, 1)
 	ctx := t.Context()
@@ -301,9 +377,9 @@ func TestReconcileRetryNotifiesExportsWrittenBeforeFailedCommit(t *testing.T) {
 	if err := run.reconcile(ctx); !errors.Is(err, failure) {
 		t.Fatalf("notification error=%v", err)
 	}
-	if run.scanner.db.Task.Query().Where(task.TypeEQ("scrape")).CountX(ctx) != 0 ||
-		run.scanner.db.EmbyNotification.Query().CountX(ctx) != 0 || len(work) != 0 {
-		t.Fatal("failed transaction retained children or notifications")
+	if run.scanner.db.Task.Query().Where(task.TypeEQ("scrape")).CountX(ctx) != 1 ||
+		run.scanner.db.EmbyNotification.Query().CountX(ctx) != 0 || len(work) != 1 {
+		t.Fatal("committed enqueue batch or notification state is wrong")
 	}
 	exported := filepath.Join(export.EmbyMovieDir(run.scanner.exportMgr.Config().EmbyDir, "TEST-000"), "TEST-000.strm")
 	before, err := os.Stat(exported)
@@ -429,7 +505,7 @@ func TestReconcileRechecksPreparedMovieVersion(t *testing.T) {
 	film := run.scanner.db.Movie.Query().OnlyX(ctx)
 	film.Update().SetScrapeStatus(movie.ScrapeStatusPending).SetTitle("changed").ExecX(ctx)
 	if err := ent.WithTx(ctx, run.scanner.db, func(tx *ent.Tx) error {
-		_, err := run.reconcileTx(ctx, tx, cfg, reusable)
+		_, _, err := run.reconcileEnqueueTx(ctx, tx, reusable, 0)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -439,7 +515,7 @@ func TestReconcileRechecksPreparedMovieVersion(t *testing.T) {
 	}
 }
 
-func TestReconcileBulkFailureRollsBackEarlierBatches(t *testing.T) {
+func TestReconcileBulkFailureKeepsCommittedBatchesForRetry(t *testing.T) {
 	run := reconcileFixture(t, 0, reconcileBatchSize+1)
 	ctx := t.Context()
 	failure := errors.New("second task batch failed")
@@ -458,12 +534,31 @@ func TestReconcileBulkFailureRollsBackEarlierBatches(t *testing.T) {
 	if err := run.reconcile(ctx); !errors.Is(err, failure) {
 		t.Fatalf("bulk error=%v", err)
 	}
-	if created != reconcileBatchSize+1 || run.scanner.db.Task.Query().Where(task.TypeEQ("scrape")).CountX(ctx) != 0 {
-		t.Fatal("task batches did not roll back atomically")
+	if got := run.scanner.db.Task.Query().Where(task.TypeEQ("scrape")).CountX(ctx); got != reconcileBatchSize {
+		t.Fatalf("committed batches=%d, want %d", got, reconcileBatchSize)
 	}
 	state, err := tasks.DecodePayload[domain.ScanPayload](run.scanner.db.Task.GetX(ctx, run.taskID).Payload)
 	if err != nil || state.Scan.Stage != "reconciling" {
 		t.Fatalf("failed bulk marked scan complete: %+v %v", state, err)
+	}
+	run.payload = &state
+	if err := run.reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	jobs := run.scanner.db.Task.Query().Where(task.TypeEQ("scrape")).AllX(ctx)
+	if len(jobs) != reconcileBatchSize+1 {
+		t.Fatalf("jobs=%d, want %d", len(jobs), reconcileBatchSize+1)
+	}
+	seen := make(map[string]bool, len(jobs))
+	for _, job := range jobs {
+		if seen[job.ResourceKey] {
+			t.Fatalf("duplicate resource key %s", job.ResourceKey)
+		}
+		seen[job.ResourceKey] = true
+	}
+	completed, err := tasks.DecodePayload[domain.ScanPayload](run.scanner.db.Task.GetX(ctx, run.taskID).Payload)
+	if err != nil || completed.Scan.Stage != "done" {
+		t.Fatalf("retry did not complete the scan: %+v %v", completed, err)
 	}
 }
 

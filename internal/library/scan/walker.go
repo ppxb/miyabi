@@ -73,10 +73,11 @@ func (s *Scanner) Run(ctx context.Context, job tasks.Job) error {
 	if payload.OfflineTaskID != 0 && (payload.TargetID == "" || payload.Code == "") {
 		return domain.E(domain.KindInvalid, "离线扫描缺少下载位置或 JavDB 影片信息", nil)
 	}
-	// Index reconciliation and the next jobs commit together. A restart after
-	// that commit only needs to finish this task, not enqueue the jobs again.
+	// The completion commit is durable once Stage is done; a restart only
+	// retries Emby removals whose cleanup failed after that commit.
+	run := scanRun{scanner: s, taskID: job.ID, payload: &payload}
 	if payload.Scan.Stage == "done" {
-		return nil
+		return run.drainRemovedExports(ctx)
 	}
 	sess, err := s.driveSvc.OpenSource(ctx, payload.Source)
 	if err != nil {
@@ -84,7 +85,7 @@ func (s *Scanner) Run(ctx context.Context, job tasks.Job) error {
 	}
 	source := sess.Source()
 	payload.Source = source
-	run := scanRun{scanner: s, session: sess, taskID: job.ID, payload: &payload}
+	run.session = sess
 	if payload.Scan.Stage == "reconciling" {
 		return run.reconcile(ctx)
 	}
@@ -150,33 +151,55 @@ func (r *scanRun) reconcile(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		var removed []string
-		commit := func() error {
-			// Enqueue decisions must observe a consistent queue; every enqueue
-			// path takes this lock before opening its transaction.
-			if r.scanner.tasksSvc != nil {
-				if err := r.scanner.tasksSvc.Queue().Lock(ctx); err != nil {
-					return err
-				}
-				defer r.scanner.tasksSvc.Queue().Unlock()
-			}
-			return ent.WithTx(ctx, r.scanner.db, func(tx *ent.Tx) error {
-				var err error
-				removed, err = r.reconcileTx(ctx, tx, expCfg, reusable)
-				return err
-			})
-		}
-		// Only the database commit takes the source lock; the source check
-		// still guards the index cleanup and enqueue transaction.
-		if r.session != nil {
-			if err := r.session.WithSource(ctx, commit); err != nil {
-				return err
-			}
-		} else if err := commit(); err != nil {
+		if err := r.withCommit(ctx, func(tx *ent.Tx) error {
+			return r.reconcileCleanupTx(ctx, tx)
+		}); err != nil {
 			return err
 		}
-		return r.cleanupRemovedExports(ctx, expCfg, removed)
+		// Each page commits on its own, so a restart replans the remaining pages
+		// and reuses the jobs already created by earlier ones.
+		r.payload.ReusedTasks = nil
+		for after := 0; ; {
+			next := 0
+			if err := r.withCommit(ctx, func(tx *ent.Tx) error {
+				var err error
+				next, _, err = r.reconcileEnqueueTx(ctx, tx, reusable, after)
+				return err
+			}); err != nil {
+				return err
+			}
+			if next == 0 {
+				break
+			}
+			after = next
+		}
+		if err := r.withCommit(ctx, func(tx *ent.Tx) error {
+			return r.reconcileFinishTx(ctx, tx, expCfg)
+		}); err != nil {
+			return err
+		}
+		// Emby removals are durable in the payload until this succeeds.
+		return r.cleanupPendingExports(ctx, expCfg)
 	})
+}
+
+// withCommit bounds one database transaction. The source lock verifies the
+// mount and the queue lock keeps enqueue decisions consistent with other
+// writers; neither is held during export or cleanup I/O.
+func (r *scanRun) withCommit(ctx context.Context, fn func(*ent.Tx) error) error {
+	commit := func() error {
+		if r.scanner.tasksSvc != nil {
+			if err := r.scanner.tasksSvc.Queue().Lock(ctx); err != nil {
+				return err
+			}
+			defer r.scanner.tasksSvc.Queue().Unlock()
+		}
+		return ent.WithTx(ctx, r.scanner.db, fn)
+	}
+	if r.session != nil {
+		return r.session.WithSource(ctx, commit)
+	}
+	return commit()
 }
 
 func (r *scanRun) runTarget(ctx context.Context, isResume bool) error {

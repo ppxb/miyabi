@@ -51,7 +51,13 @@ func TestScanNotificationsFollowTransactionCommit(t *testing.T) {
 				if operation == "page" {
 					err = run.processPageTx(ctx, tx, "/Movies", []Video{{File: pan.File{ID: "new", Name: "new.mp4", Size: 1}}}, nil)
 				} else {
-					_, err = run.reconcileTx(ctx, tx, export.Config{}, nil)
+					err = run.reconcileCleanupTx(ctx, tx)
+					if err == nil {
+						_, _, err = run.reconcileEnqueueTx(ctx, tx, nil, 0)
+					}
+					if err == nil {
+						err = run.reconcileFinishTx(ctx, tx, export.Config{})
+					}
 				}
 				if err != nil {
 					t.Fatal(err)
