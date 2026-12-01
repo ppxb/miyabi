@@ -36,10 +36,17 @@ func (s *TenMusume) Fetch(ctx context.Context, ref domain.MovieRef) (domain.Movi
 	return fetchPondoJSON(ctx, &s.client, code, strings.ReplaceAll(code, "-", "_"), "10musume", 2471)
 }
 
+// fetchPondoBody fetches the shared 1pondo-family movie JSON for movieID from
+// the client's site. It is shared by the generic parser and Pacopacomama,
+// whose JSON carries a richer schema.
+func fetchPondoBody(ctx context.Context, c *client, movieID string) ([]byte, error) {
+	return c.get(ctx, c.base+"dyn/phpauto/movie_details/movie_id/"+movieID+".json")
+}
+
 // fetchPondoJSON fetches and parses the shared 1pondo-family movie JSON for
 // movieID from the client's site.
 func fetchPondoJSON(ctx context.Context, c *client, code, movieID, providerID string, siteID int) (domain.MovieMetadata, error) {
-	body, err := c.get(ctx, c.base+"dyn/phpauto/movie_details/movie_id/"+movieID+".json")
+	body, err := fetchPondoBody(ctx, c, movieID)
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}

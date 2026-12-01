@@ -265,9 +265,13 @@
   - 测试：`go test ./internal/metadata/providers/... ./internal/netx/... -count=1` 全过；`go build ./internal/...` 通过。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-24-20261201/` 原实现逐项核对，未发现高/中风险；调用方 avmoo（`postJSON`）与 fanza_actress（`graphQL`）签名均未变。
 
-- [ ] **BE-S-25｜低中｜重复代码** Pacopacomama 重写了 D2Pass 的 JSON 接口
+- [x] **BE-S-25｜低中｜重复代码** Pacopacomama 重写了 D2Pass 的 JSON 接口
   - 位置：`providers/pacopacomama.go:63-105` 对比 `onepondo.go:38`、`muramura.go:32`、`tenmusume.go:42-51`
   - 建议：改为 `fetchPondoJSON(ctx, &s.client, code, id, "pacopacomama", 2469)`，图库作为后处理。
+  - 已处理（2026-12-01）：`providers/tenmusume.go` 抽出 `fetchPondoBody(ctx, c, movieID)`，统一 `dyn/phpauto/movie_details/movie_id/<id>.json` 的请求；`fetchPondoJSON` 与 `Pacopacomama.Fetch` 均改用它，图库仍由 Pacopacomama 后处理。
+  - 未直接改用 `fetchPondoJSON` 的原因：两者只是接口地址相同，JSON schema 与映射语义不同。Pacopacomama 的演员/标签/系列使用数字 ID（`ActorID`+`ActressesList`、`UC`+`UcNameList`、`SeriesID`），通用解析器以名字作 ID；Pacopacomama 还保留 Maker、多个经白名单校验的封面候选、`Status` 下架判定、身份/空标题错误分类（普通错误而非 `ErrNotFound`）与依赖原始 body 的图库流程。上述行为均被 `pacopacomama_test.go` 断言，直接替换会改变实体身份与错误分类；请求层是能共享的最大公共边界。
+  - 测试：`go test ./internal/metadata/providers/... -count=1` 全过；`go build ./internal/...` 通过。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-25-20261201/` 核对，`fetchPondoBody` 对两处调用方与原内联 GET 逐字等价，无遗漏调用方；确认直接复用通用解析器会破坏 9 类被测试锁定的语义，在不改断言的条件下没有更优拆分。
 
 - [ ] **BE-S-26｜低｜重复代码** 进程内 TTL 页面缓存写了两遍
   - 位置：`javbus/client.go:206-226` 对比 `freejavbt/client.go:171-195`

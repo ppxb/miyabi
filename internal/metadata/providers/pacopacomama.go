@@ -65,7 +65,7 @@ func (s *Pacopacomama) Fetch(ctx context.Context, ref domain.MovieRef) (domain.M
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	id := strings.ReplaceAll(ref.Code, "-", "_")
-	body, err := s.get(ctx, s.base+"dyn/phpauto/movie_details/movie_id/"+id+".json")
+	body, err := fetchPondoBody(ctx, &s.client, id)
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
