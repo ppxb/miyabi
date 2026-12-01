@@ -82,6 +82,14 @@ func New(options Options) (*Client, error) {
 // ID identifies the metadata source.
 func (*Client) ID() string { return "freejavbt" }
 
+// Policy reports how the metadata service treats this source: a supplemental
+// aggregator consulted after the official ones.
+func (*Client) Policy() metadata.SourcePolicy {
+	p := metadata.DefaultSourcePolicy()
+	p.Order = 1
+	return p
+}
+
 // Name identifies the magnet source.
 func (*Client) Name() string { return domain.MagnetSourceFreeJavBT }
 

@@ -7,6 +7,11 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
+// mergeForTest applies the production plot-fallback rule for merge tests.
+func mergeForTest(results []domain.MovieMetadata) domain.MovieMetadata {
+	return merge(results, func(provider string) bool { return provider == "javdb" })
+}
+
 func TestMergeFillsFieldsBySourceOrder(t *testing.T) {
 	official := completeFixture("fanza", "ABP-123")
 	official.Detail.Zone = domain.ZoneUnknown
@@ -28,7 +33,7 @@ func TestMergeFillsFieldsBySourceOrder(t *testing.T) {
 		{Provider: "javdb", Role: "preview", URL: "https://official.example/preview.jpg"},
 	}
 	input := []domain.MovieMetadata{official, catalogue}
-	got := merge(input)
+	got := mergeForTest(input)
 	// Source order wins: the first source (fanza) fills the fields it has; javdb
 	// only supplements what fanza leaves empty (origin title, series, director).
 	if got.Detail.Title != "fanza title" || got.Detail.OriginTitle != "Original title" ||
@@ -56,12 +61,12 @@ func TestMergePrefersOfficialPlotOverJavDB(t *testing.T) {
 		Sources: []domain.SourceID{{Provider: "javdb", ID: "x"}},
 		Code:    "HEYZO-1234", Title: "T", Plot: "javdb plot",
 	}}}
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if got.Detail.Plot != "official plot" || got.Detail.FieldSources["plot"] != "heyzo" {
 		t.Fatalf("plot priority = %q/%q", got.Detail.Plot, got.Detail.FieldSources["plot"])
 	}
 	official.Detail.Plot = ""
-	got = merge([]domain.MovieMetadata{official, catalogue})
+	got = mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if got.Detail.Plot != "javdb plot" || got.Detail.FieldSources["plot"] != "javdb" {
 		t.Fatalf("javdb plot fallback = %q/%q", got.Detail.Plot, got.Detail.FieldSources["plot"])
 	}
@@ -70,7 +75,7 @@ func TestMergePrefersOfficialPlotOverJavDB(t *testing.T) {
 func TestMergeOfficialFillsBeforeJavDBSupplements(t *testing.T) {
 	catalogue := fixture("javdb", "ABP-123", "Catalogue title")
 	official := completeFixture("fanza", "ABP-123")
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if got.Detail.Title != "fanza title" || got.Detail.Maker.Provider != "fanza" || got.Detail.Actors[0].Provider != "fanza" ||
 		len(got.Detail.PreviewImages) != 1 || got.Detail.FieldSources["title"] != "fanza" || got.Detail.FieldSources["tags"] != "fanza" {
 		t.Fatalf("official fields did not win: %+v", got)
@@ -82,7 +87,7 @@ func TestMergeTitlePrefersOriginTitle(t *testing.T) {
 		Sources: []domain.SourceID{{Provider: "x", ID: "1"}},
 		Code:    "ABP-1", Title: "本地化标题", OriginTitle: "日本語タイトル",
 	}}}
-	got := merge([]domain.MovieMetadata{source})
+	got := mergeForTest([]domain.MovieMetadata{source})
 	if got.Detail.Title != "日本語タイトル" || got.Detail.OriginTitle != "日本語タイトル" || got.Detail.FieldSources["title"] != "x" {
 		t.Fatalf("title should prefer the origin title: title=%q origin=%q src=%q", got.Detail.Title, got.Detail.OriginTitle, got.Detail.FieldSources["title"])
 	}
@@ -99,7 +104,7 @@ func TestMergeKeepsPreviewThumbnails(t *testing.T) {
 			{Provider: "avmoo", Role: "preview", URL: "https://jp.netcdn.space/sample-2.jpg"},
 		},
 	}
-	got := merge([]domain.MovieMetadata{source})
+	got := mergeForTest([]domain.MovieMetadata{source})
 	if len(got.Detail.PreviewImages) != 2 ||
 		got.Detail.PreviewImages[0].Thumbnail != "https://file.netcdn.space/sample-1.jpg" ||
 		got.Detail.PreviewImages[1].Thumbnail != "https://jp.netcdn.space/sample-2.jpg" {
@@ -113,7 +118,7 @@ func TestMergeKeepsTagsFromTheFirstSourceThatHasThem(t *testing.T) {
 	official := completeFixture("fanza", "ABP-123")
 	catalogue := completeFixture("javdb", "ABP-123")
 	catalogue.Detail.Tags = []domain.Tag{{Provider: "javdb", ID: "t1", Name: "中出"}}
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if len(got.Detail.Tags) != 1 || got.Detail.Tags[0].Provider != "fanza" || got.Detail.FieldSources["tags"] != "fanza" {
 		t.Fatalf("tags=%+v sources=%+v", got.Detail.Tags, got.Detail.FieldSources)
 	}
@@ -124,7 +129,7 @@ func TestMergeUsesLaterSourceTagsWhenPreferredHasNone(t *testing.T) {
 	official := completeFixture("fanza", "ABP-123")
 	official.Detail.Tags = nil
 	catalogue := completeFixture("javdb", "ABP-123")
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if len(got.Detail.Tags) != 1 || got.Detail.Tags[0].Provider != "javdb" || got.Detail.FieldSources["tags"] != "javdb" {
 		t.Fatalf("tags=%+v sources=%+v", got.Detail.Tags, got.Detail.FieldSources)
 	}
@@ -138,7 +143,7 @@ func TestMergeFillsMissingActorAvatarAndAdoptsItsSource(t *testing.T) {
 		Provider: "avmoo", ID: "avmoo-actor", Name: "shared actor",
 		Avatar: "https://file.netcdn.space/avatar/shared.jpg",
 	}}
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if len(got.Detail.Actors) != 1 {
 		t.Fatalf("actors=%+v", got.Detail.Actors)
 	}
@@ -159,7 +164,7 @@ func TestMergeKeepsActorIdentityThatAlreadyHasAnAvatar(t *testing.T) {
 		Provider: "avmoo", ID: "avmoo-actor", Name: "Shared Actor",
 		Avatar: "https://file.netcdn.space/avatar/shared.jpg",
 	}}
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if len(got.Detail.Actors) != 1 || got.Detail.Actors[0].Provider != "fanza" ||
 		got.Detail.Actors[0].Avatar != "https://pics.dmm.co.jp/avatar.jpg" {
 		t.Fatalf("actors=%+v", got.Detail.Actors)
@@ -173,7 +178,7 @@ func TestMergeFoldsActorSpellingsThatDifferOnlyByWhitespace(t *testing.T) {
 	official.Detail.Actors = []domain.Actor{{Provider: "fanza", ID: "1061586", Name: "森日向子"}}
 	catalogue := completeFixture("avmoo", "ABP-123")
 	catalogue.Detail.Actors = []domain.Actor{{Provider: "avmoo", ID: "njeypjk", Name: "森日　向子"}}
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if len(got.Detail.Actors) != 1 || got.Detail.Actors[0].Provider != "fanza" {
 		t.Fatalf("actors=%+v", got.Detail.Actors)
 	}
@@ -203,7 +208,7 @@ func TestMergeKeepsSharedActorIDOverAnotherSourcesAvatar(t *testing.T) {
 		Provider: "javbus", ID: "okq", Name: "三上悠亜",
 		Avatar: "https://www.javbus.com/pics/actress/okq_a.jpg",
 	}}
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	want := domain.Actor{Provider: "fanza", ID: "1030262", Name: "三上悠亜", Gender: "female"}
 	if len(got.Detail.Actors) != 1 || !reflect.DeepEqual(got.Detail.Actors[0], want) ||
 		got.Detail.FieldSources["actors"] != "fanza" {
@@ -224,7 +229,7 @@ func TestMergeDropsMalePerformers(t *testing.T) {
 		Provider: "javdb", ID: "m1", Name: "男優", Gender: "male",
 		Avatar: "https://c0.jdbstatic.com/actress/m1.jpg",
 	}}
-	got := merge([]domain.MovieMetadata{official, catalogue})
+	got := mergeForTest([]domain.MovieMetadata{official, catalogue})
 	if len(got.Detail.Actors) != 1 || got.Detail.Actors[0].Name != "松永さな" {
 		t.Fatalf("actors=%+v", got.Detail.Actors)
 	}

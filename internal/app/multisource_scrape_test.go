@@ -37,6 +37,22 @@ func (s *workflowSource) ID() string {
 	return "fixture"
 }
 func (*workflowSource) Supports(string) bool { return true }
+func (s *workflowSource) Policy() metadata.SourcePolicy {
+	p := metadata.DefaultSourcePolicy()
+	switch s.ID() {
+	case "fanza":
+		p.Order, p.Supplemental = -3, false
+	case "avwho":
+		p.Order, p.Timeout = -2, 12*time.Second
+	case "javdb":
+		p.Order, p.Timeout, p.Supplemental, p.PlotFallback = -1, 8*time.Second, false, true
+	case "avmoo":
+		p.Timeout = 12 * time.Second
+	case "freejavbt":
+		p.Order = 1
+	}
+	return p
+}
 func (s *workflowSource) Fetch(_ context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	code := ref.Code
 	s.queries++

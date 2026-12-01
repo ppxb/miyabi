@@ -331,9 +331,14 @@
   - 测试：`go test ./internal/actors/ ./internal/domain/ -count=1` 全过；`go build ./internal/...`、`go vet ./internal/actors/`、`gofmt -l`、`git diff --check` 通过。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-32-20261201/` 核对，未发现高危问题；逐处确认 41 处替换参数一致、无旧名残留、包级函数改名完整；指出并已修复 `service_test.go` 尾部多余空行（gofmt/CI 问题），并按建议在 domain 测试补幂等用例。
 
-- [ ] **BE-S-33｜低｜设计** 来源策略硬编码在 Service 中，与"No source is privileged"注释矛盾
-  - 位置：`metadata/service.go:71-84`、`:96-100`、`:189-193`、`:242-252`、`:349-357`、`merge.go:79-88`
+- [x] **BE-S-33｜低｜设计** 来源策略硬编码在 Service 中，与"No source is privileged"注释矛盾
+  - 位置：`metadata/service.go:71-84`、`:96-100`、`:189-193`、`:242-252`、`:349-357`、`merge.go:79-88`（行号已漂移）
   - 建议：给 `Source` 增加 `Policy()`，返回 `{Order, Timeout, Supplemental, PlotFallback}`，Service 不再按 ID 写 switch。
+  - 已处理（2026-12-01）：新增 `metadata/policy.go` 的 `SourcePolicy{Order, Timeout, Supplemental, PlotFallback}` 与 `DefaultSourcePolicy()`（25s、supplemental），`Source` 接口增加 `Policy()`；`service.go` 删除 `sourceOrder`/`authoritativeSource` 与 timeout switch，排序、validate、权威判定、`Fallback`、merge 的 plot 回退分别改用 `s.order`/`s.authoritative`/`Source.Policy().Timeout`（`cmp.Or` 兜底 25s）/`s.fallbackSource()`/`s.plotFallback`；`merge` 增加 `plotFallback func(string) bool` 参数。各 provider 策略集中在 `providers/policies.go`（fanza -3/非补充、avwho -2/12s、javdb -1/8s/非补充/plot 回退、avmoo 12s，其余默认），freejavbt 在 `client.go`（Order 1）。测试 stub 镜像策略，merge 测试改用 `mergeForTest`，新增 `providers/policies_test.go` 守护策略值。
+  - 行为差异：无。Order、权威/补充、超时、Fallback、plot 回退逐项与旧硬编码一致；未知来源 ID 仍按默认处理。新增语义：多个 PlotFallback 来源时按 settings 顺序取第一个（当前仅 JavDB）。
+  - 残留：`attachSourceIdentity` 的 JavDB catalogue ID 透出与 avwho femaleCast 仍按 ID 判断，不在本条目的四个策略字段内，未动。
+  - 测试：`go test ./internal/... -count=1` 全过；`go build ./internal/...`、`go vet ./internal/...`、`gofmt -l` 通过。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-33-20261201/` 逐项核对，未发现高/中问题；确认 26 个注册实例策略覆盖完整、nil 处理与锁语义等价、merge 回退语义不变；采纳建议补齐 app 测试 stub 镜像，并新增 `policies_test.go` 守护策略值。
 
 - [ ] **BE-S-34｜低中｜并发约定** `MergeMovieCrossLanguage` 没有获取 `reconcileMu`
   - 位置：`internal/actors/service.go:106-108`、`:661`、`:2202`、`:2211`

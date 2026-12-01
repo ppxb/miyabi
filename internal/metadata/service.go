@@ -28,6 +28,7 @@ type Source interface {
 	Supports(code string) bool
 	Fetch(context.Context, domain.MovieRef) (domain.MovieMetadata, error)
 	Media(context.Context, string) (domain.Media, error)
+	Policy() SourcePolicy
 }
 
 type Service struct {
@@ -61,27 +62,12 @@ func New(ctx context.Context, db *ent.Client, sources ...Source) (*Service, erro
 		s.settings = domain.MergeSourceToggles(settings, s.settings)
 	}
 	slices.SortStableFunc(s.settings, func(a, b domain.SourceToggle) int {
-		return cmp.Compare(sourceOrder(a.ID), sourceOrder(b.ID))
+		return cmp.Compare(s.order(a.ID), s.order(b.ID))
 	})
 	if err := s.validate(s.settings); err != nil {
 		return nil, err
 	}
 	return s, nil
-}
-
-func sourceOrder(id string) int {
-	switch id {
-	case "fanza":
-		return -3
-	case "avwho":
-		return -2
-	case "javdb":
-		return -1
-	case "freejavbt":
-		return 1
-	default:
-		return 0
-	}
 }
 
 func (s *Service) Settings() []domain.SourceToggle {
@@ -95,7 +81,7 @@ func (s *Service) validate(settings []domain.SourceToggle) error {
 		return err
 	}
 	for i, item := range settings {
-		if i > 0 && sourceOrder(settings[i-1].ID) > sourceOrder(item.ID) {
+		if i > 0 && s.order(settings[i-1].ID) > s.order(item.ID) {
 			return domain.E(domain.KindInvalid, "FANZA 必须为首选来源", nil)
 		}
 	}
@@ -145,7 +131,7 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 	// supplemental outage still leaves the scrape retryable.
 	authoritative := false
 	for _, setting := range settings {
-		if setting.Enabled && !skip[setting.ID] && authoritativeSource(setting.ID) {
+		if setting.Enabled && !skip[setting.ID] && s.authoritative(setting.ID) {
 			authoritative = true
 			break
 		}
@@ -194,7 +180,7 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 				if errors.Is(item.err, ErrNotFound) {
 					continue
 				}
-				if !authoritativeSource(item.id) {
+				if !s.authoritative(item.id) {
 					// Supplemental sources are best effort: their outage must not
 					// hide a title another source carries, block a weaker code layer,
 					// or surface as a network failure the main sources did not have.
@@ -227,7 +213,7 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 		}
 		var merged domain.MovieMetadata
 		if len(results) > 0 {
-			merged = merge(results)
+			merged = merge(results, s.plotFallback)
 			merged.FemaleCast = femaleCast
 			if len(femaleCast) > 0 {
 				// avwho confirmed this cast: its actress list is authoritative, so
@@ -254,13 +240,6 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 		return domain.MovieMetadata{}, domain.E(domain.KindUpstream, message, errors.Join(supplementalFailures...))
 	}
 	return domain.MovieMetadata{}, domain.E(domain.KindNotFound, "已启用的来源未找到可确认的影片资料", ErrNotFound)
-}
-
-// authoritativeSource reports whether losing this source can hide a title: the
-// remaining code layers stop and the scrape is reported as an upstream failure.
-// Every other source is a best-effort supplement (avwho, brand sites, aggregators).
-func authoritativeSource(id string) bool {
-	return id == "fanza" || id == "javdb"
 }
 
 // confirmedActors keeps only actors named in the confirmed avwho cast. Matching
@@ -344,10 +323,7 @@ func attachSourceIdentity(result domain.MovieMetadata) domain.MovieMetadata {
 // Fallback is used after independent artwork downloads fail. It checks only
 // the confirmed code, never downgrading to another film to obtain an image.
 func (s *Service) Fallback(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
-	if !s.enabled("javdb") {
-		return domain.MovieMetadata{}, ErrNotFound
-	}
-	source := s.sources["javdb"]
+	source := s.fallbackSource()
 	if source == nil {
 		return domain.MovieMetadata{}, ErrNotFound
 	}
@@ -390,17 +366,9 @@ func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef,
 		s.mu.Unlock()
 		defer s.wg.Done()
 		// Bound shared requests independently of one caller leaving a detail dialog.
-		// Community aggregators can stall on risk control or a dead proxy; bound them
-		// more tightly so they never hold the merge for long.
-		timeout := 25 * time.Second
-		switch source.ID() {
-		case "javdb":
-			timeout = 8 * time.Second
-		case "avmoo":
-			timeout = 12 * time.Second
-		case "avwho":
-			timeout = 12 * time.Second
-		}
+		// Community aggregators can stall on risk control or a dead proxy; their
+		// policy bounds them more tightly so they never hold the merge for long.
+		timeout := cmp.Or(source.Policy().Timeout, 25*time.Second)
 		queryCtx, cancel := context.WithTimeout(s.ctx, timeout)
 		defer cancel()
 		entry, err := s.db.MetadataCache.Query().Where(metadatacache.ProviderEQ(source.ID()), metadatacache.CodeEQ(code)).Only(queryCtx)

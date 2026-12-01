@@ -5,13 +5,14 @@ import "github.com/ppxb/miyabi/internal/domain"
 // merge combines confirmed results for the same film. No source is privileged:
 // single-value fields fill from the first source (in the caller's source order)
 // that has a value, and artwork keeps that same order. Actors are unioned across
-// providers (deduplicated by name) so every source contributes.
-func merge(results []domain.MovieMetadata) domain.MovieMetadata {
+// providers (deduplicated by name) so every source contributes. plotFallback
+// reports whether a provider's plot may only fill in when no other source has one.
+func merge(results []domain.MovieMetadata, plotFallback func(string) bool) domain.MovieMetadata {
 	var result domain.MovieMetadata
 	result.Detail.FieldSources = make(map[string]string)
 	images := make(map[string]bool)
 	actors := make(map[string]int)
-	javdbPlot, javdbPlotSource := "", ""
+	fallbackPlot, fallbackPlotSource := "", ""
 	for _, item := range results {
 		for _, image := range item.Images {
 			key := image.Role + ":" + image.URL
@@ -68,11 +69,11 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 		text("cover", &out.Cover, m.Cover)
 		text("thumbnail", &out.Thumbnail, m.Thumbnail)
 		text("preview_video", &out.PreviewVideo, m.PreviewVideo)
-		// Synopsis prefers any official source; JavDB is only the fallback.
+		// Synopsis prefers any official source; a PlotFallback source only fills it in.
 		if m.Plot != "" {
-			if provider == "javdb" {
-				if javdbPlot == "" {
-					javdbPlot, javdbPlotSource = m.Plot, provider
+			if plotFallback(provider) {
+				if fallbackPlot == "" {
+					fallbackPlot, fallbackPlotSource = m.Plot, provider
 				}
 			} else if out.Plot == "" {
 				out.Plot = m.Plot
@@ -142,9 +143,9 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 			out.FieldSources["tags"] = provider
 		}
 	}
-	if result.Detail.Plot == "" && javdbPlot != "" {
-		result.Detail.Plot = javdbPlot
-		result.Detail.FieldSources["plot"] = javdbPlotSource
+	if result.Detail.Plot == "" && fallbackPlot != "" {
+		result.Detail.Plot = fallbackPlot
+		result.Detail.FieldSources["plot"] = fallbackPlotSource
 	}
 	result.Detail.HasPreview = len(result.Detail.PreviewImages) > 0 || result.Detail.PreviewVideo != ""
 	return result

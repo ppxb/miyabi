@@ -29,6 +29,34 @@ func (s *sourceStub) Fetch(ctx context.Context, ref domain.MovieRef) (domain.Mov
 	return s.fetch(ctx, ref.Code)
 }
 func (*sourceStub) Media(context.Context, string) (domain.Media, error) { return domain.Media{}, nil }
+func (s *sourceStub) Policy() SourcePolicy                              { return sourcePolicy(s.id) }
+
+// sourcePolicy mirrors the production policies for the stub's known source IDs.
+func sourcePolicy(id string) SourcePolicy {
+	switch id {
+	case "fanza":
+		p := DefaultSourcePolicy()
+		p.Order, p.Supplemental = -3, false
+		return p
+	case "avwho":
+		p := DefaultSourcePolicy()
+		p.Order, p.Timeout = -2, 12*time.Second
+		return p
+	case "javdb":
+		p := DefaultSourcePolicy()
+		p.Order, p.Timeout, p.Supplemental, p.PlotFallback = -1, 8*time.Second, false, true
+		return p
+	case "avmoo":
+		p := DefaultSourcePolicy()
+		p.Timeout = 12 * time.Second
+		return p
+	case "freejavbt":
+		p := DefaultSourcePolicy()
+		p.Order = 1
+		return p
+	}
+	return DefaultSourcePolicy()
+}
 func fixture(provider, code, title string) domain.MovieMetadata {
 	return domain.MovieMetadata{Detail: domain.MovieDetail{Movie: domain.Movie{Code: code, Title: title, Sources: []domain.SourceID{{Provider: provider, ID: code}}}}}
 }
