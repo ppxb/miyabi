@@ -84,7 +84,15 @@ func (s *Service) Movie(ctx context.Context, id int) (MovieDetail, error) {
 	detail.HasPreview = len(detail.PreviewImages) > 0
 	// Derive the display flags from indexed files and subtitles so they survive
 	// metadata rescrapes and match the library lists.
-	providers, mounted := sourceBadgeMaps(s.mergeSources(ctx, s.mountList(ctx)))
+	mounts, err := s.mountList(ctx)
+	if err != nil {
+		return MovieDetail{}, err
+	}
+	sources, err := s.mergeSources(ctx, mounts)
+	if err != nil {
+		return MovieDetail{}, err
+	}
+	providers, mounted := sourceBadgeMaps(sources)
 	flags, err := movieflags.Load(ctx, s.database, []int{record.ID}, providers, mounted)
 	if err != nil {
 		return MovieDetail{}, err
@@ -109,7 +117,11 @@ func (s *Service) Preview(ctx context.Context, id, index int) (domain.ImageCandi
 }
 
 func (s *Service) detailRecord(ctx context.Context, id int) (*ent.Movie, error) {
-	record, err := s.database.Movie.Query().Where(movie.IDEQ(id), movie.HasFilesWith(s.scope(ctx))).
+	scope, err := s.scope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	record, err := s.database.Movie.Query().Where(movie.IDEQ(id), movie.HasFilesWith(scope)).
 		Only(ctx)
 	if ent.IsNotFound(err) {
 		return nil, domain.E(domain.KindNotFound, "影片不在当前媒体库中", err)

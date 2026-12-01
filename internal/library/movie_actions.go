@@ -36,7 +36,10 @@ const rescrapeFailedBatchSize = 500
 // maps to an enabled source. Queued movies are reported separately and moved to
 // pending; movies whose files no longer belong to a current source are skipped.
 func (s *Service) RescrapeFailed(ctx context.Context) (created, reused, skipped int, err error) {
-	scope := s.scope(ctx)
+	scope, err := s.scope(ctx)
+	if err != nil {
+		return 0, 0, 0, err
+	}
 	mounts, err := s.rescrapeMounts(ctx)
 	if err != nil {
 		return 0, 0, 0, err
@@ -69,7 +72,10 @@ func (s *Service) RescrapeFailed(ctx context.Context) (created, reused, skipped 
 // FailedRescrapeCount reports how many failed movies RescrapeFailed would
 // process now, using the same source resolution as the action itself.
 func (s *Service) FailedRescrapeCount(ctx context.Context) (int, error) {
-	scope := s.scope(ctx)
+	scope, err := s.scope(ctx)
+	if err != nil {
+		return 0, err
+	}
 	mounts, err := s.rescrapeMounts(ctx)
 	if err != nil {
 		return 0, err

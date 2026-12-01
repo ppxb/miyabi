@@ -434,10 +434,14 @@
   - 测试：`TestPoolKeepsRunningWhenATaskTypeHasNoHandler`（未知 scan 任务失败后 scrape 照常执行，取消返回 nil）、`TestPoolMarksTaskFailedWhenFinishKeepsFailing`（Finish 永久失败时恰好 3 次尝试后 Fail 一次，保留 handler 错误，worker 继续；旧代码会无限重试、测试超时）；`go test ./internal/tasks/ -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 通过；两轮只读子代理 review 复核，按第二轮意见修正了 ErrPaused 语义与兜底通知。
   - 遗留风险：兜底 `Fail` 本身也因数据库持续不可用而失败时，任务保持 `running`，worker 继续服务其他任务，但该任务及其 resource key 要等下次启动 `Recover` 才能恢复（没有周期性 running 回收；maintenance 只清理 done/failed）。兜底跳过 Finished hook，失败 scrape 的 `movie.scrape_status` 可能停在 pending（仍可重新刮削）。未注册 handler 路径只在"池声明了某 kind 但 Registry 缺 handler"时触发；当前 Pool 与 Queue 共用同一 Registry，app 为两个池都注册了 handler，正常不会命中。DB 中不属于任何池 kind 的历史遗留任务不会被认领，仅留在 queued（保留策略不清理），未做孤儿类型清扫。错误文案为英文原始诊断，会在任务视图直接展示。
 
-- [ ] **BE-L-06｜中｜静默降级** 挂载或来源查询出错时返回 nil，云端影片在前端"消失"
+- [x] **BE-L-06｜中｜静默降级** 挂载或来源查询出错时返回 nil，云端影片在前端"消失"
   - 位置：`internal/library/library.go:398-407`（mountList）、`:428-433`（mergeSources）
   - 依据：`if err != nil { return nil }`
   - 建议：把错误向上返回（列表接口返回 5xx），或至少记 Warn 并在响应中标记数据不完整。
+  - 已处理（2026-12-01）：采用第一方案。`mountList`、`mergeSources`、`cloudSources`、`scope` 改为返回 error（包装为 `load mounted sources` / `load configured sources`）；Movies、BrowseMovies、TopRated、FilterOptions、Movie 详情、PendingCount、MatchingMovies、RescrapeFailed、FailedRescrapeCount 在查询失败时直接返回错误，不再把范围悄悄缩小到本地库导致云端影片消失。API 经统一错误中间件返回 5xx，普通错误使用通用文案，不泄露内部信息。`Source()` 签名没有 error 返回（当前无调用者），失败时记 Warn 并降级为 nil，是唯一保留的容忍路径。
+  - 测试：新增 `TestLibraryReadsSurfaceSourceLookupErrors`（来源查询失败时上述读路径均返回错误，Movie 用 `errors.Is` 校验包装链）与 `TestLibraryReadsSurfaceMountLookupErrors`（`DROP TABLE pan_accounts` 制造挂载查询失败，Movies/Movie 返回的错误包含 `load mounted sources`）。`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet ./internal/...`、`gofmt -l internal/library` 全部通过。
+  - review 确认（2026-12-01）：只读子代理核对全部调用点、正常路径与 API 错误映射，未发现 high/medium 问题。指出的两处 low 已修：`Source()` 注释删去已不成立的 `catalogue.LocalState` 接口描述；Movie 的测试断言改为 `errors.Is` / 错误信息匹配，能区分新旧行为。
+  - 遗留风险：来源或挂载查询失败现在会让依赖云端范围的接口整体报 500，这是本条的预期行为；测试用 `DROP TABLE pan_accounts` 制造 mount 失败，依赖该表没有外键引用。
 
 - [ ] **BE-L-07｜中｜吞错** 订阅游标解码失败时静默重置
   - 位置：`internal/monitor/schedule.go:27-32`

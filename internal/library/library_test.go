@@ -3,8 +3,10 @@ package library
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -555,5 +557,55 @@ func TestLibraryMatchingMovies(t *testing.T) {
 	}
 	if !found1 || !found2 {
 		t.Fatalf("expected matches for film1 and film2, got %+v", matches)
+	}
+}
+
+func TestLibraryReadsSurfaceSourceLookupErrors(t *testing.T) {
+	lib, _, _ := libraryFixture(t)
+	sourceErr := errors.New("sources unavailable")
+	lib.sources = func(context.Context) ([]domain.LibrarySource, error) {
+		return nil, sourceErr
+	}
+	ctx := t.Context()
+	if _, err := lib.Movies(ctx, 1, 20); !errors.Is(err, sourceErr) {
+		t.Errorf("Movies error = %v, want %v", err, sourceErr)
+	}
+	if _, err := lib.BrowseMovies(ctx, BrowseFilter{Page: 1, Limit: 20}); err == nil {
+		t.Error("BrowseMovies ignored the failed source lookup")
+	}
+	if _, err := lib.TopRated(ctx, 12); err == nil {
+		t.Error("TopRated ignored the failed source lookup")
+	}
+	if _, err := lib.FilterOptions(ctx); err == nil {
+		t.Error("FilterOptions ignored the failed source lookup")
+	}
+	if _, err := lib.PendingCount(ctx); err == nil {
+		t.Error("PendingCount ignored the failed source lookup")
+	}
+	if _, err := lib.MatchingMovies(ctx, []string{"ABP-001"}); err == nil {
+		t.Error("MatchingMovies ignored the failed source lookup")
+	}
+	if _, err := lib.Movie(ctx, 1); !errors.Is(err, sourceErr) {
+		t.Errorf("Movie error = %v, want %v", err, sourceErr)
+	}
+	if _, _, _, err := lib.RescrapeFailed(ctx); err == nil {
+		t.Error("RescrapeFailed ignored the failed source lookup")
+	}
+	if _, err := lib.FailedRescrapeCount(ctx); err == nil {
+		t.Error("FailedRescrapeCount ignored the failed source lookup")
+	}
+}
+
+func TestLibraryReadsSurfaceMountLookupErrors(t *testing.T) {
+	lib, _, _ := libraryFixture(t)
+	ctx := t.Context()
+	if _, err := lib.database.ExecContext(ctx, "DROP TABLE pan_accounts"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.Movies(ctx, 1, 20); err == nil || !strings.Contains(err.Error(), "load mounted sources") {
+		t.Errorf("Movies error = %v, want mount lookup failure", err)
+	}
+	if _, err := lib.Movie(ctx, 1); err == nil || !strings.Contains(err.Error(), "load mounted sources") {
+		t.Errorf("Movie error = %v, want mount lookup failure", err)
 	}
 }
