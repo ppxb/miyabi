@@ -195,45 +195,96 @@ func TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending(t *testing.T) {
 	failed := db.Movie.Create().SetCode("IPX-002").SetScrapeStatus(movie.ScrapeStatusFailed).SaveX(ctx)
 	db.File.Create().SetFileID("102").SetName("IPX-002.mp4").SetSize(1 << 30).
 		SetAccountID(payload.Source.AccountID).SetRootID(payload.Source.Directory.ID).SetMovieID(failed.ID).ExecX(ctx)
+	// A second movie on the same source must share the cloud workflow.
+	failedSameSource := db.Movie.Create().SetCode("IPX-003").SetScrapeStatus(movie.ScrapeStatusFailed).SaveX(ctx)
+	db.File.Create().SetFileID("103").SetName("IPX-003.mp4").SetSize(1 << 30).
+		SetAccountID(payload.Source.AccountID).SetRootID(payload.Source.Directory.ID).SetMovieID(failedSameSource.ID).ExecX(ctx)
 
 	root, err := canonicalDirectory(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
+	root2, err := canonicalDirectory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	lib.localSources = func(context.Context) ([]domain.LocalScanTarget, error) {
-		return []domain.LocalScanTarget{{Path: root}}, nil
+		return []domain.LocalScanTarget{{Path: root}, {Path: root2}}, nil
 	}
 	local := db.Movie.Create().SetCode("LOC-001").SetScrapeStatus(movie.ScrapeStatusFailed).SaveX(ctx)
 	db.File.Create().SetFileID(domain.LocalFileIDPrefix + "1").SetName("LOC-001.mp4").SetSize(1).
 		SetAccountID(domain.LocalAccountID).SetRootID("local").
 		SetPath(filepath.Join(root, "LOC-001.mp4")).SetMovieID(local.ID).ExecX(ctx)
+	// A second local root shares the account but needs its own workflow.
+	localOtherRoot := db.Movie.Create().SetCode("LOC-004").SetScrapeStatus(movie.ScrapeStatusFailed).SaveX(ctx)
+	db.File.Create().SetFileID(domain.LocalFileIDPrefix + "4").SetName("LOC-004.mp4").SetSize(1).
+		SetAccountID(domain.LocalAccountID).SetRootID("local").
+		SetPath(filepath.Join(root2, "LOC-004.mp4")).SetMovieID(localOtherRoot.ID).ExecX(ctx)
 
 	count, err := lib.FailedRescrapeCount(ctx)
-	if err != nil || count != 2 {
+	if err != nil || count != 4 {
 		t.Fatalf("FailedRescrapeCount = %d, %v", count, err)
 	}
 	created, reused, skipped, err := lib.RescrapeFailed(ctx)
-	if err != nil || created != 2 || reused != 0 || skipped != 0 {
+	if err != nil || created != 4 || reused != 0 || skipped != 0 {
 		t.Fatalf("RescrapeFailed = created %d reused %d skipped %d err %v", created, reused, skipped, err)
 	}
 	payloads := scrapePayloadsByMovie(t, lib)
-	if len(payloads) != 2 {
-		t.Fatalf("scrape tasks = %d, want 2", len(payloads))
+	if len(payloads) != 4 {
+		t.Fatalf("scrape tasks = %d, want 4", len(payloads))
 	}
-	parent := db.Task.Query().Where(task.TypeEQ("scan")).Order(ent.Desc(task.FieldID)).FirstX(ctx)
-	if parent.Status != task.StatusDone {
-		t.Fatalf("bulk workflow status = %s", parent.Status)
+	// Each source gets its own bulk workflow so a job is never filed under a
+	// parent describing another account or directory.
+	parents := make(map[string]int)
+	for _, row := range db.Task.Query().Where(task.TypeEQ("scan")).Order(ent.Asc(task.FieldID)).AllX(ctx) {
+		input, err := tasks.DecodePayload[domain.ScanPayload](row.Payload)
+		if err != nil || !input.BulkRescrape {
+			continue
+		}
+		if row.Status != task.StatusDone {
+			t.Fatalf("bulk workflow status = %s", row.Status)
+		}
+		parents[input.Source.AccountID+"\x00"+input.Source.Directory.ID] = row.ID
 	}
-	if input, err := tasks.DecodePayload[domain.ScanPayload](parent.Payload); err != nil || !input.BulkRescrape {
-		t.Fatalf("bulk workflow payload = %+v, %v", input, err)
+	if len(parents) != 3 {
+		t.Fatalf("bulk workflows = %d, want one per source", len(parents))
+	}
+	jobParent := func(id int) (int, bool) {
+		job, ok := payloads[id]
+		return job.ScanTaskID, ok && !job.Rebuild
 	}
 	cloudJob, ok := payloads[failed.ID]
-	if !ok || cloudJob.Rebuild || cloudJob.Source != payload.Source || cloudJob.ScanTaskID != parent.ID {
+	if !ok || cloudJob.Rebuild || cloudJob.Source != payload.Source {
 		t.Fatalf("115 failed movie job = %+v", cloudJob)
 	}
+	cloudParent := parents[cloudJob.Source.AccountID+"\x00"+cloudJob.Source.Directory.ID]
+	if cloudParent == 0 || cloudJob.ScanTaskID != cloudParent {
+		t.Fatalf("115 job parent = %d, want %d", cloudJob.ScanTaskID, cloudParent)
+	}
+	if parent, ok := jobParent(failedSameSource.ID); !ok || parent != cloudParent {
+		t.Fatalf("second 115 job parent = %d, want shared %d", parent, cloudParent)
+	}
 	localJob, ok := payloads[local.ID]
-	if !ok || localJob.Rebuild || localJob.Source.AccountID != domain.LocalAccountID || localJob.ScanTaskID != parent.ID {
+	if !ok || localJob.Rebuild || localJob.Source.AccountID != domain.LocalAccountID {
 		t.Fatalf("local failed movie job = %+v", localJob)
+	}
+	localParent := parents[localJob.Source.AccountID+"\x00"+localJob.Source.Directory.ID]
+	if localParent == 0 || localJob.ScanTaskID != localParent {
+		t.Fatalf("local job parent = %d, want %d", localJob.ScanTaskID, localParent)
+	}
+	otherRootJob, ok := payloads[localOtherRoot.ID]
+	if !ok || otherRootJob.Rebuild || otherRootJob.Source.AccountID != domain.LocalAccountID {
+		t.Fatalf("second local root job = %+v", otherRootJob)
+	}
+	otherRootParent := parents[otherRootJob.Source.AccountID+"\x00"+otherRootJob.Source.Directory.ID]
+	if otherRootParent == 0 || otherRootJob.ScanTaskID != otherRootParent {
+		t.Fatalf("second local root parent = %d, want %d", otherRootJob.ScanTaskID, otherRootParent)
+	}
+	if otherRootJob.ScanTaskID == localJob.ScanTaskID {
+		t.Fatalf("different local roots shared workflow %d", localJob.ScanTaskID)
+	}
+	if cloudJob.ScanTaskID == localJob.ScanTaskID {
+		t.Fatalf("different sources shared workflow %d", cloudJob.ScanTaskID)
 	}
 	if canonical, err := canonicalDirectory(root); err != nil || localJob.Source.Directory.ID != canonical {
 		t.Fatalf("local source = %q, want %q (err %v)", localJob.Source.Directory.ID, canonical, err)
@@ -241,11 +292,10 @@ func TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending(t *testing.T) {
 	if _, ok := payloads[done.ID]; ok {
 		t.Fatal("completed movie was enqueued")
 	}
-	if got := db.Movie.GetX(ctx, failed.ID).ScrapeStatus; got != movie.ScrapeStatusPending {
-		t.Fatalf("cloud failed movie status = %s, want pending", got)
-	}
-	if got := db.Movie.GetX(ctx, local.ID).ScrapeStatus; got != movie.ScrapeStatusPending {
-		t.Fatalf("local failed movie status = %s, want pending", got)
+	for _, id := range []int{failed.ID, failedSameSource.ID, local.ID, localOtherRoot.ID} {
+		if got := db.Movie.GetX(ctx, id).ScrapeStatus; got != movie.ScrapeStatusPending {
+			t.Fatalf("failed movie %d status = %s, want pending", id, got)
+		}
 	}
 	if got := db.Movie.GetX(ctx, done.ID).ScrapeStatus; got != movie.ScrapeStatusDone {
 		t.Fatalf("completed movie status = %s, want done", got)
@@ -259,8 +309,8 @@ func TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending(t *testing.T) {
 	if err != nil || created != 0 || reused != 0 || skipped != 0 {
 		t.Fatalf("second RescrapeFailed = created %d reused %d skipped %d err %v", created, reused, skipped, err)
 	}
-	if count := db.Task.Query().Where(task.TypeEQ("scrape")).CountX(ctx); count != 2 {
-		t.Fatalf("scrape tasks after second retry = %d, want 2", count)
+	if count := db.Task.Query().Where(task.TypeEQ("scrape")).CountX(ctx); count != 4 {
+		t.Fatalf("scrape tasks after second retry = %d, want 4", count)
 	}
 }
 

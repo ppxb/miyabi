@@ -460,10 +460,14 @@
   - review 确认（2026-12-01，两轮只读子代理）：第一轮指出初版 scan_id 方案在生产不生效、空目录与"仍存在但未识别"文件存在误删风险，已改为此版；第二轮复核删除谓词、stat 容错、事务与测试，无 high 问题；按意见把 stat 移出写事务、保护改用媒体文件计数、路径变成目录也视为失效，并补齐进度断言与空目录/链接 STRM 用例。
   - 遗留风险：嵌套挂载点单独未挂载而根内其他目录仍有媒体时，全局保护不会触发，对应行仍会被删除；根目录被合法清空后扫描会持续报错（需恢复文件或移除来源），属安全取舍。Windows 下以不同大小写重配同一目录时旧路径行不会被新前缀匹配（既有 file_id 身份模型问题）。stat 与删除之间文件被重新创建时存在一次"行被删、下次扫描重建"的窗口。
 
-- [ ] **BE-L-09｜中｜业务流程** 失败重刮的父 workflow 只取 `jobs[0].Source`
+- [x] **BE-L-09｜中｜业务流程** 失败重刮的父 workflow 只取 `jobs[0].Source`
   - 位置：`internal/library/movie_actions.go:124`
   - 问题：jobs 跨多个 source 时，父任务的归属会出错。
   - 建议：按 source 分组，每组建一个父任务；或父任务不绑定 source。
+  - 已处理（2026-12-01）：采用第一方案，按 source 分组。`RescrapeFailed` 以 `account_id + "\x00" + directory_id` 为 key 维护父任务表；`rescrapeFailedPage` 在事务内为每个有新创建任务的来源各建一个父 workflow（同页先查共享表、再查页内表避免重复），只给 `plan.Create` 的任务回填各自来源的 `ScanTaskID`；提交成功后才把页内新父任务并入共享表，回滚不会留下失效 ID，跨页复用已提交的父任务。`plan.Reused` 的现有任务保持原父任务不变。删除了只取 `jobs[0].Source` 的单父逻辑。
+  - 测试：扩展 `TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending` 为 4 部失败影片、3 个来源（同一 115 挂载 2 部、本地两个目录各 1 部）：断言生成 3 个 BulkRescrape 父任务、同来源影片共享父任务、不同来源与不同本地目录各自成组、影片状态转 pending、二次执行不重复。`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet`、`gofmt` 全部通过。
+  - review 确认（2026-12-01）：只读子代理复核跨页复用、事务/回滚、`plan.Reused` 语义与下游（ListTasks/Workflows/metadataGroups、重试、前端任务列表），未发现 high/medium 问题；按意见补强测试，覆盖同来源共享与同 account 不同本地目录。前端 `useActiveScan` 只取一个活跃扫描，多来源批量重刮的进度环与完成通知按父任务分别展示（旧实现为单一汇总），属展示层取舍，未改动。
+  - 遗留风险：一次批量重刮可能生成多个父任务，任务列表与通知从 1 条变为每来源 1 条；设置页只显示前 3 条扫描，来源较多时部分父任务需进入完整任务列表查看。任务正确性、重试与计数不受影响。
 
 - [ ] **BE-L-10｜低｜生命周期** `warmMetadata` 在 `context.Background()` 上起 goroutine
   - 位置：`internal/offline/add.go:39-49`
