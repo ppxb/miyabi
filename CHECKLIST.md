@@ -1148,10 +1148,13 @@ go mod tidy
   - 测试：`npm run typecheck` 通过；`npm test -- --run` 通过（33 个测试文件、194 项）。videojs 目录已被 FE-V-01 的 `ignorePatterns` 排除，`fmt:check` 不受影响。
   - 遗留风险：容器不再参与 Tab 顺序，打开播放器时焦点落在容器上但无视觉提示（按 Tab 后才进入可见控件）；这是"观影时不出现焦点环"的产品取舍，清单原建议的 focus-visible 方案未采用。`controls.tsx` 的 `focus()` 未加 `focusVisible: false`，目前依赖 `outline-none` 抑制；若未来移除该 class，需要在归还焦点处显式关闭 focus-visible。
 
-- [ ] **FE-V-03｜低｜命名 / 文案** `CustomQualityMenu` 被当作通用子菜单使用
+- [x] **FE-V-03｜低｜命名 / 文案** `CustomQualityMenu` 被当作通用子菜单使用
   - 位置：`web/src/components/videojs/ui/custom-quality-menu.tsx:22`、`:26`、`:30`
   - 问题：字幕偏移菜单也在用它，名字有误导；找不到当前值时固定显示 `'原画'`，在字幕偏移菜单里是错误的。
   - 建议：改名为 `ChoiceSubmenu` / `Choice`，回退文案由调用方传入。
+  - 已处理（2026-12-01）：`CustomQualityMenu` → `ChoiceSubmenu`，`QualityChoice` → `Choice`，文件重命名为 `web/src/components/videojs/ui/choice-submenu.tsx`；去掉 `title = '清晰度'` 与 `icon = QualityIcon` 的默认值，由 `settings-menu.tsx` 的调用方显式传入；新增必填 `fallbackLabel`，当前值匹配不到选项时显示调用方文案——清晰度传 `'原画'`，字幕偏移传 `'不偏移'`。同步更新 `settings-menu.tsx` 与 `controls.tsx` 的类型引用。
+  - 测试：`npm run typecheck` 通过；`npm test -- --run` 通过（33 个测试文件、194 项）。videojs 目录在 FE-V-01 的 `ignorePatterns` 内，`fmt:check` 不受影响。
+  - 遗留风险：无（纯重命名 + 文案参数化）。`controls.tsx:17` 仍是行内 `import('...')` 类型写法，留给 FE-V-05。
 
 - [ ] **FE-V-04｜低｜重复** error-dialog 中有重复分支和重复 class
   - 位置：`web/src/components/videojs/ui/error-dialog.tsx:60-75`、`:83-85`、`:92-94`

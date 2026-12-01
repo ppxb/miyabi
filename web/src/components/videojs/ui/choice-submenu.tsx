@@ -1,6 +1,5 @@
 'use client'
 
-import { QualityIcon } from '@videojs/react/icons'
 import { Menu } from '@videojs/react'
 import type { ComponentType } from 'react'
 
@@ -8,26 +7,29 @@ import { MenuChevron } from '@/components/videojs/ui/menu-chevron'
 import { RadioItem } from '@/components/videojs/ui/radio-item'
 import { cn } from '@/lib/resolve-class-name'
 
-export type QualityChoice = { value: string; label: string }
+export type Choice = { value: string; label: string }
 
 /** A settings submenu of app-defined choices, such as quality or subtitle offset. */
-export interface CustomQualityMenuProps extends Omit<Menu.RootProps, 'children'> {
-  options: QualityChoice[]
+export interface ChoiceSubmenuProps extends Omit<Menu.RootProps, 'children'> {
+  options: Choice[]
   value: string
   onValueChange: (value: string) => void
-  title?: string
-  icon?: ComponentType<{ className?: string }>
+  /** Shown when no option matches the current value. */
+  fallbackLabel: string
+  title: string
+  icon: ComponentType<{ className?: string }>
 }
 
-export function CustomQualityMenu({
+export function ChoiceSubmenu({
   options,
   value,
   onValueChange,
-  title = '清晰度',
-  icon: Icon = QualityIcon,
+  fallbackLabel,
+  title,
+  icon: Icon,
   ...props
-}: CustomQualityMenuProps) {
-  const selected = options.find(option => option.value === value)?.label ?? '原画'
+}: ChoiceSubmenuProps) {
+  const selected = options.find(option => option.value === value)?.label ?? fallbackLabel
   return (
     <Menu.Root {...props}>
       <Menu.Trigger

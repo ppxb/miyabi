@@ -14,7 +14,7 @@ import { VideoSettingsMenu, type ChoiceMenu } from '../menus/settings-menu'
 
 export interface DefaultVideoControlsProps {
   renderThumbnail?: NonNullable<ComponentProps<typeof TimeSlider>>['renderThumbnail']
-  qualityOptions: import('@/components/videojs/ui/custom-quality-menu').QualityChoice[]
+  qualityOptions: import('@/components/videojs/ui/choice-submenu').Choice[]
   qualityValue: string
   onQualityChange: (value: string) => void
   onSettingsOpen?: () => void
