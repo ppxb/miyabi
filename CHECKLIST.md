@@ -451,10 +451,14 @@
   - 测试：新增 `TestActorSubscriptionSkipsCorruptCursor`（损坏游标使 Check 报错、游标原样保留、错误落到订阅行、NextCheckAt 推迟、不产生作品）；`TestActorCursor_Initialization` 增加空游标与损坏游标的解码断言，测试辅助改用 `mustDecodeCursor`。`go test ./internal/monitor ./internal/app -count=1`、`go build ./internal/...`、`go vet ./internal/monitor`、`gofmt -l internal/monitor` 全部通过。简单单点修改（一个辅助函数 + 三处调用），按 D2 免 review。
   - 遗留风险：损坏游标会让该订阅每小时重试并持续失败，需人工修复或重新关注；`Remove` 现在会因任一相关订阅的损坏游标而失败，这是为避免误删作品的有意取舍。
 
-- [ ] **BE-L-08｜中｜数据残留** 本地扫描只增不删
+- [x] **BE-L-08｜中｜数据残留** 本地扫描只增不删
   - 位置：`internal/library/local.go:84-115`
   - 问题：磁盘上已删除的文件，对应的 file 行永远不会删除；云端 reconcile 有 `removeUnreferencedMovies`，本地没有。
   - 建议：复用云端按 `(account_id, root_id, scan_id)` 清理过期行的逻辑，该索引已存在（`file.go:250-255`）。
+  - 已处理（2026-12-01）：没有照搬 scan_id 方案——本地扫描任务由 `ensureScanTask` 创建，payload 从不设置 `ScanID`（只有云端 walker 生成），照搬会在生产静默失效（首轮 review 发现）。改为按行内保存的绝对路径判断：走查完成后查询扫描根下的本地 file 行（`account_id=root_id=local`，用精确 `substr(path,1,length(?)) = ?` 前缀，避免 LIKE 大小写问题），逐个 `os.Stat`，只删除路径不存在或已变成目录的行，再复用 `removeUnreferencedMovies` 删除无文件的影片；结果写入扫描进度 `RemovedFiles/RemovedMovies`。仍存在但本次无法识别的文件（如临时读不到 NFO）会保留。`os.Stat` 在写事务外执行，避免慢盘长时间占用 SQLite 写锁（第二轮 review 意见）。空目录保护：走查未见到任何媒体文件且存在待删行时返回错误、不删除任何行，防止挂载点未挂载时清空本地库。
+  - 测试：新增 `TestLocalScanRemovesDeletedFilesAndUnreferencedMovies`、`TestLocalScanCleanupStaysWithinScannedRoot`、`TestLocalScanCleanupKeepsMoviesWithCloudFiles`、`TestLocalScanRemovesDeletedLinkedSTRM`、`TestLocalScanEmptyDirectoryWithoutIndexSucceeds`、`TestLocalScanKeepsIndexWhenDirectoryIsEmpty`、`TestLocalScanKeepsRowsForUnidentifiedFilesStillOnDisk`，以及经 `library.Service.Scan` 任务流的 `TestLocalScanRemovesDeletedFilesThroughTheTaskFlow`（断言进度字段）。`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet`、`gofmt` 全部通过。
+  - review 确认（2026-12-01，两轮只读子代理）：第一轮指出初版 scan_id 方案在生产不生效、空目录与"仍存在但未识别"文件存在误删风险，已改为此版；第二轮复核删除谓词、stat 容错、事务与测试，无 high 问题；按意见把 stat 移出写事务、保护改用媒体文件计数、路径变成目录也视为失效，并补齐进度断言与空目录/链接 STRM 用例。
+  - 遗留风险：嵌套挂载点单独未挂载而根内其他目录仍有媒体时，全局保护不会触发，对应行仍会被删除；根目录被合法清空后扫描会持续报错（需恢复文件或移除来源），属安全取舍。Windows 下以不同大小写重配同一目录时旧路径行不会被新前缀匹配（既有 file_id 身份模型问题）。stat 与删除之间文件被重新创建时存在一次"行被删、下次扫描重建"的窗口。
 
 - [ ] **BE-L-09｜中｜业务流程** 失败重刮的父 workflow 只取 `jobs[0].Source`
   - 位置：`internal/library/movie_actions.go:124`

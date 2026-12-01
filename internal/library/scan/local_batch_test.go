@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/embynotification"
 	"github.com/ppxb/miyabi/internal/ent/file"
@@ -83,8 +84,9 @@ func TestLocalScannerBatchesQueriesAndPreservesRemoteFileIdentity(t *testing.T) 
 			t.Fatal(err)
 		}
 		// Per batch: one completed-export lookup, then one file and one movie read.
-		if movieQueries != 3 || fileQueries != 6 {
-			t.Fatalf("run %d: movie queries=%d file queries=%d, want 3 and 6 for %d files", run, movieQueries, fileQueries, count)
+		// The post-scan stale-file lookup adds one file query per run.
+		if movieQueries != 3 || fileQueries != 7 {
+			t.Fatalf("run %d: movie queries=%d file queries=%d, want 3 and 7 for %d files", run, movieQueries, fileQueries, count)
 		}
 		wantAdded := count
 		if run == 1 {
@@ -348,4 +350,181 @@ func TestLocalArtworkPreparationAllowsWritesAndBlocksPruningUntilCommit(t *testi
 		t.Fatal("artwork lock leaked after commit")
 	}
 	scraper.UnlockArtwork()
+}
+
+func TestLocalScanRemovesDeletedFilesAndUnreferencedMovies(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx := t.Context()
+	root, other := t.TempDir(), t.TempDir()
+	writeLocalFile(t, root, "TEST-001.mp4", []byte("video"))
+	writeLocalFile(t, root, "TEST-002.mp4", []byte("video"))
+	writeLocalFile(t, other, "KEEP-001.mp4", []byte("video"))
+	if _, err := scanner.Scan(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	// A cloud row that happens to live under the scanned path is not local data.
+	scanner.db.File.Create().SetFileID("remote-1").SetName("REMOTE-1.mp4").SetSize(1).
+		SetAccountID("account").SetRootID("root").SetPath(filepath.Join(root, "REMOTE-1.mp4")).SaveX(ctx)
+
+	if err := os.Remove(filepath.Join(root, "TEST-001.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	writeLocalFile(t, root, "TEST-003.mp4", []byte("video"))
+	result, err := scanner.Scan(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RemovedFiles != 1 || result.RemovedMovies != 1 {
+		t.Fatalf("removals = %d files, %d movies, want 1 and 1", result.RemovedFiles, result.RemovedMovies)
+	}
+	if scanner.db.File.Query().Where(file.NameEQ("TEST-001.mp4")).ExistX(ctx) {
+		t.Fatal("deleted file row survived the rescan")
+	}
+	if scanner.db.Movie.Query().Where(movie.CodeEQ("TEST-001")).ExistX(ctx) {
+		t.Fatal("movie without files survived the rescan")
+	}
+	for _, name := range []string{"TEST-002.mp4", "TEST-003.mp4", "KEEP-001.mp4", "REMOTE-1.mp4"} {
+		if !scanner.db.File.Query().Where(file.NameEQ(name)).ExistX(ctx) {
+			t.Fatalf("file row %s was removed", name)
+		}
+	}
+}
+
+func TestLocalScanCleanupStaysWithinScannedRoot(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx := t.Context()
+	root, other := t.TempDir(), t.TempDir()
+	writeLocalFile(t, root, "TEST-001.mp4", []byte("video"))
+	writeLocalFile(t, root, "TEST-003.mp4", []byte("video"))
+	writeLocalFile(t, other, "TEST-002.mp4", []byte("video"))
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "TEST-001.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if scanner.db.File.Query().Where(file.NameEQ("TEST-001.mp4")).ExistX(ctx) {
+		t.Fatal("deleted file row survived the rescan")
+	}
+	for _, name := range []string{"TEST-002.mp4", "TEST-003.mp4"} {
+		if !scanner.db.File.Query().Where(file.NameEQ(name)).ExistX(ctx) {
+			t.Fatalf("cleanup removed the row for %s", name)
+		}
+	}
+}
+
+func TestLocalScanCleanupKeepsMoviesWithCloudFiles(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	writeLocalFile(t, root, "TEST-001.mp4", []byte("video"))
+	writeLocalFile(t, root, "TEST-002.mp4", []byte("video"))
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	film := scanner.db.Movie.Query().Where(movie.CodeEQ("TEST-001")).OnlyX(ctx)
+	scanner.db.File.Create().SetFileID("cloud-1").SetName("TEST-001.mp4").SetSize(1).
+		SetAccountID("account").SetRootID("root").SetPath("/Movies/TEST-001.mp4").SetMovieID(film.ID).SaveX(ctx)
+	if err := os.Remove(filepath.Join(root, "TEST-001.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if scanner.db.File.Query().Where(file.NameEQ("TEST-001.mp4"), file.AccountIDEQ(domain.LocalAccountID)).ExistX(ctx) {
+		t.Fatal("stale local file row survived the rescan")
+	}
+	if !scanner.db.Movie.Query().Where(movie.IDEQ(film.ID)).ExistX(ctx) {
+		t.Fatal("movie still backed by a cloud file was deleted")
+	}
+}
+
+func TestLocalScanRemovesDeletedLinkedSTRM(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	writeLocalFile(t, root, "LINK-001.strm", []byte("http://localhost/api/strm/play/remote-1"))
+	writeLocalFile(t, root, "TEST-002.mp4", []byte("video"))
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	row := scanner.db.File.Query().Where(file.FileIDEQ("remote-1")).OnlyX(ctx)
+	if row.AccountID != domain.LocalAccountID {
+		t.Fatalf("linked .strm row account = %s", row.AccountID)
+	}
+	if err := os.Remove(filepath.Join(root, "LINK-001.strm")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if scanner.db.File.Query().Where(file.FileIDEQ("remote-1")).ExistX(ctx) {
+		t.Fatal("deleted .strm row survived the rescan")
+	}
+}
+
+func TestLocalScanEmptyDirectoryWithoutIndexSucceeds(t *testing.T) {
+	scanner := localScannerFixture(t)
+	result, err := scanner.Scan(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.RemovedFiles != 0 || result.RemovedMovies != 0 {
+		t.Fatalf("removals = %d files, %d movies, want none", result.RemovedFiles, result.RemovedMovies)
+	}
+}
+
+func TestLocalScanKeepsIndexWhenDirectoryIsEmpty(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	writeLocalFile(t, root, "TEST-001.mp4", []byte("video"))
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(root, "TEST-001.mp4")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanner.Scan(ctx, root); err == nil {
+		t.Fatal("an empty local directory must not delete the indexed library")
+	}
+	if !scanner.db.File.Query().Where(file.NameEQ("TEST-001.mp4")).ExistX(ctx) {
+		t.Fatal("indexed file row was removed by an empty scan")
+	}
+}
+
+func TestLocalScanKeepsRowsForUnidentifiedFilesStillOnDisk(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	movieDir := filepath.Join(root, "无码影片")
+	if err := os.MkdirAll(movieDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeLocalFile(t, movieDir, "movie.mp4", []byte("video"))
+	nfoBytes, err := nfo.Encode(nfo.Movie{Code: "ABP-777", Title: "NFO only title"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLocalFile(t, movieDir, "movie.nfo", nfoBytes)
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	film := scanner.db.Movie.Query().Where(movie.CodeEQ("ABP-777")).OnlyX(ctx)
+	if err := os.Remove(filepath.Join(movieDir, "movie.nfo")); err != nil {
+		t.Fatal(err)
+	}
+	// Without its NFO the file can no longer be identified, but it still exists.
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	record := scanner.db.File.Query().Where(file.NameEQ("movie.mp4")).OnlyX(ctx)
+	if record.MovieID == nil || *record.MovieID != film.ID {
+		t.Fatalf("file still on disk lost its movie association: %+v", record)
+	}
 }

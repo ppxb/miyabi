@@ -111,6 +111,8 @@ func (s *Service) scanLocal(ctx context.Context, id int, payload domain.ScanPayl
 	payload.Scan.VideoFiles = result.MediaFiles
 	payload.Scan.MatchedFiles = result.MediaFiles
 	payload.Scan.Movies = result.MoviesAdded
+	payload.Scan.RemovedFiles = result.RemovedFiles
+	payload.Scan.RemovedMovies = result.RemovedMovies
 	return scan.ReportScan(ctx, s.database.Task, id, payload, s.tasks)
 }
 

@@ -8,10 +8,74 @@ import (
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/database"
+	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/task"
 	"github.com/ppxb/miyabi/internal/export"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
+
+func TestLocalScanRemovesDeletedFilesThroughTheTaskFlow(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	registry := tasks.NewRegistry()
+	queue := tasks.NewService(store.Client, registry)
+	root := t.TempDir()
+	mgr := export.NewManager(export.Config{EmbyDir: root})
+	lib := New(store.Client, nil, queue, nil, Options{ExportManager: mgr})
+	registry.Register(tasks.NewHandler(tasks.KindScan, lib.Scan, lib.Finished))
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	runScan := func() {
+		t.Helper()
+		if _, err := lib.startLocalScan(ctx); err != nil {
+			t.Fatal(err)
+		}
+		job, err := queue.Queue().Claim(ctx, []tasks.Kind{tasks.KindScan})
+		if err != nil || job == nil {
+			t.Fatalf("claim: %v %v", job, err)
+		}
+		if err := lib.Scan(ctx, *job); err != nil {
+			t.Fatal(err)
+		}
+		if err := queue.Queue().Finish(ctx, job.ID, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("ABC-123.strm", "https://example.com/video")
+	write("DEF-456.strm", "https://example.com/other")
+	runScan()
+	if count := store.Client.File.Query().CountX(ctx); count != 2 {
+		t.Fatalf("imported files: %d", count)
+	}
+	if err := os.Remove(filepath.Join(root, "ABC-123.strm")); err != nil {
+		t.Fatal(err)
+	}
+	runScan()
+	if count := store.Client.File.Query().CountX(ctx); count != 1 {
+		t.Fatalf("deleted file row survived the scan: %d", count)
+	}
+	if store.Client.Movie.Query().Where(movie.CodeEQ("ABC-123")).ExistX(ctx) {
+		t.Fatal("movie without files survived the scan")
+	}
+	latest := store.Client.Task.Query().Order(ent.Desc(task.FieldID)).FirstX(ctx)
+	payload, err := tasks.DecodePayload[domain.ScanPayload](latest.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if payload.Scan.RemovedFiles != 1 || payload.Scan.RemovedMovies != 1 {
+		t.Fatalf("scan progress removals = %d files, %d movies, want 1 and 1", payload.Scan.RemovedFiles, payload.Scan.RemovedMovies)
+	}
+}
 
 func TestLocalScanWorkflow(t *testing.T) {
 	ctx := t.Context()
