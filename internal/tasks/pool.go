@@ -13,11 +13,17 @@ import (
 
 var poolRetryDelay = 200 * time.Millisecond
 
+// finishAttempts bounds completion retries so a permanent error, such as a
+// missing row or an undecodable payload in the completion hook, cannot pin a
+// worker forever.
+const finishAttempts = 3
+
 // PoolQueue defines the queue operations required by the worker Pool.
 type PoolQueue interface {
 	Recover(context.Context, []Kind) error
 	Claim(context.Context, []Kind) (*Job, error)
 	Finish(context.Context, int, error) error
+	Fail(context.Context, int, error) error
 	NextRetry(context.Context, []Kind) (time.Time, error)
 }
 
@@ -114,7 +120,7 @@ func (pool *Pool) runWorker(ctx context.Context, pending <-chan struct{}) error 
 			// other queued tasks: record the failure and keep serving.
 			runError := fmt.Errorf("no handler registered for task type %s", job.Type)
 			pool.logger.ErrorContext(ctx, "task type has no registered handler", "task_id", job.ID, "type", string(job.Type))
-			if !pool.finish(ctx, job, runError) {
+			if _, keep := pool.finish(ctx, job, runError); !keep {
 				return nil
 			}
 			continue
@@ -126,8 +132,12 @@ func (pool *Pool) runWorker(ctx context.Context, pending <-chan struct{}) error 
 			// service shutdown as a failed user task.
 			return nil
 		}
-		if !pool.finish(ctx, job, runError) {
+		recorded, keep := pool.finish(ctx, job, runError)
+		if !keep {
 			return nil
+		}
+		if !recorded {
+			continue
 		}
 		if errors.Is(runError, ErrPaused) {
 			pool.logger.InfoContext(ctx, "task paused", "task_id", job.ID, "type", string(job.Type))
@@ -140,22 +150,43 @@ func (pool *Pool) runWorker(ctx context.Context, pending <-chan struct{}) error 
 	return nil
 }
 
-// finish records the job outcome, retrying transient database errors until it
-// succeeds or the worker shuts down.
-func (pool *Pool) finish(ctx context.Context, job *Job, runError error) bool {
-	for {
-		if err := pool.queue.Finish(ctx, job.ID, runError); err != nil {
-			if ctx.Err() != nil {
-				return false
-			}
-			pool.logger.ErrorContext(ctx, "failed to finish task, retrying", "task_id", job.ID, "type", string(job.Type), "error", err)
-			select {
-			case <-ctx.Done():
-				return false
-			case <-time.After(poolRetryDelay):
-			}
-			continue
+// finish records the job outcome, retrying transient database errors. It
+// reports whether the outcome was recorded and whether the worker should keep
+// running; a task whose completion keeps failing is marked failed directly.
+func (pool *Pool) finish(ctx context.Context, job *Job, runError error) (recorded, keep bool) {
+	var lastErr error
+	for attempt := 1; ; attempt++ {
+		err := pool.queue.Finish(ctx, job.ID, runError)
+		if err == nil {
+			return true, true
 		}
-		return true
+		if ctx.Err() != nil {
+			return false, false
+		}
+		lastErr = err
+		if attempt >= finishAttempts {
+			break
+		}
+		pool.logger.ErrorContext(ctx, "failed to finish task, retrying", "task_id", job.ID, "type", string(job.Type), "error", err)
+		select {
+		case <-ctx.Done():
+			return false, false
+		case <-time.After(poolRetryDelay):
+		}
 	}
+	if errors.Is(runError, ErrPaused) {
+		// A pause is not a failure: leave the task running and let startup
+		// recovery requeue it once the database is available again.
+		pool.logger.WarnContext(ctx, "pause could not be recorded; task will be requeued on restart", "task_id", job.ID, "type", string(job.Type), "error", lastErr)
+		return false, true
+	}
+	pool.logger.ErrorContext(ctx, "task outcome could not be recorded, marking it failed", "task_id", job.ID, "type", string(job.Type), "run_error", runError, "finish_error", lastErr)
+	cause := lastErr
+	if runError != nil {
+		cause = errors.Join(runError, lastErr)
+	}
+	if err := pool.queue.Fail(ctx, job.ID, cause); err != nil && ctx.Err() == nil {
+		pool.logger.ErrorContext(ctx, "failed to mark task failed", "task_id", job.ID, "type", string(job.Type), "error", err)
+	}
+	return false, true
 }

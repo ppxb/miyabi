@@ -430,9 +430,9 @@
   - 问题：`runWorker` 返回 error 会取消 errgroup。只要 DB 里有一条历史遗留或未知类型的任务，扫描池或刮削池就会整池退出，重启后复现。
   - 依据：`return fmt.Errorf("no handler registered for task type %s", job.Type)` ✔已复核
   - 建议：把该任务标记为永久失败，然后继续循环。
-  - 已处理（2026-12-01）：`runWorker` 查不到 handler 时不再返回错误。记录 Error 日志后调用 `Queue.Finish`，以 "no handler registered for task type ..." 作为任务错误，把任务置为 `failed`：`Queue.Finish` 对未注册类型不走重试策略，写入 `failed` 并清除 `retry_at`，资源键随之释放；随后 `continue` 继续领取同池其他任务。Finish 的瞬时错误重试循环提取为 `pool.finish`，未知类型与正常任务共用，shutdown 时仍优雅退出（`pool.go`）。
-  - 测试：新增 `TestPoolKeepsRunningWhenATaskTypeHasNoHandler`（同池中未知 scan 任务被标记失败后，scrape 任务照常执行，取消时 `Pool.Run` 返回 nil；旧代码会直接返回错误，测试超时失败）；`go test ./internal/tasks/ -count=1`、`go test ./internal/app/ -count=1`、`go vet`、`gofmt -l` 通过；只读子代理 review 未发现中高危问题。
-  - 遗留风险：该路径只在"池声明了某 kind 但 Registry 缺 handler"时触发；当前 Pool 与 Queue 共用同一 Registry，app 为两个池都注册了 handler，正常不会命中。DB 中不属于任何池 kind 的历史遗留任务不会被认领，也不会触发本路径，仅留在 queued（保留策略不清理它们），本次未做孤儿类型清扫。未注册 handler 的错误文案为英文原始诊断，会在任务视图中直接展示。Finish 遇到永久性数据库错误时 worker 会按既有逻辑持续重试，本次未改。
+  - 已处理（2026-12-01）：`runWorker` 查不到 handler 时不再返回错误：记录 Error 日志后调用 `Queue.Finish`，以 "no handler registered for task type ..." 作为任务错误置为 `failed`（未注册类型不走重试策略，清除 `retry_at`，资源键释放），随后 `continue` 服务同池其他任务。Finish 的瞬时错误重试循环提取为 `pool.finish` 并有界化：最多 3 次；仍失败则调用新增的 `Queue.Fail` 直接置 `failed`（跳过已失败的完成回调，清除 `retry_at` 并唤醒池），避免任务行被删除、payload 解码失败等永久错误无限钉住 worker；`ErrPaused` 特判为不降级失败，保留 running 等重启 `Recover` 重新入队（`pool.go`、`queue.go`）。
+  - 测试：`TestPoolKeepsRunningWhenATaskTypeHasNoHandler`（未知 scan 任务失败后 scrape 照常执行，取消返回 nil）、`TestPoolMarksTaskFailedWhenFinishKeepsFailing`（Finish 永久失败时恰好 3 次尝试后 Fail 一次，保留 handler 错误，worker 继续；旧代码会无限重试、测试超时）；`go test ./internal/tasks/ -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 通过；两轮只读子代理 review 复核，按第二轮意见修正了 ErrPaused 语义与兜底通知。
+  - 遗留风险：兜底 `Fail` 本身也因数据库持续不可用而失败时，任务保持 `running`，worker 继续服务其他任务，但该任务及其 resource key 要等下次启动 `Recover` 才能恢复（没有周期性 running 回收；maintenance 只清理 done/failed）。兜底跳过 Finished hook，失败 scrape 的 `movie.scrape_status` 可能停在 pending（仍可重新刮削）。未注册 handler 路径只在"池声明了某 kind 但 Registry 缺 handler"时触发；当前 Pool 与 Queue 共用同一 Registry，app 为两个池都注册了 handler，正常不会命中。DB 中不属于任何池 kind 的历史遗留任务不会被认领，仅留在 queued（保留策略不清理），未做孤儿类型清扫。错误文案为英文原始诊断，会在任务视图直接展示。
 
 - [ ] **BE-L-06｜中｜静默降级** 挂载或来源查询出错时返回 nil，云端影片在前端"消失"
   - 位置：`internal/library/library.go:398-407`（mountList）、`:428-433`（mergeSources）
