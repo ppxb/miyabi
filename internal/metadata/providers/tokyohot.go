@@ -156,10 +156,7 @@ func parseTokyoHot(body, base, code string) (domain.MovieMetadata, error) {
 	}
 	for _, p := range previews {
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: "tokyohot", URL: p, Role: "preview"})
-		m.PreviewImages = append(m.PreviewImages, domain.PreviewImage{Original: p, Thumbnail: p})
 	}
-	result.Detail.PreviewImages = m.PreviewImages
-	result.Detail.HasPreview = len(m.PreviewImages) > 0
 	return result, nil
 }
 

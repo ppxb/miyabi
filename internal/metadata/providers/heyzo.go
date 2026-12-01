@@ -147,10 +147,8 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 		if u != "" && !seen[u] {
 			seen[u] = true
 			result.Images = append(result.Images, domain.ImageCandidate{Provider: "heyzo", URL: u, Role: "preview"})
-			result.Detail.PreviewImages = append(result.Detail.PreviewImages, domain.PreviewImage{Original: u, Thumbnail: u})
 		}
 	}
-	result.Detail.HasPreview = len(result.Detail.PreviewImages) > 0
 	return result, nil
 }
 

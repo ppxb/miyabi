@@ -45,8 +45,8 @@ func TestDahliaParsesDetail(t *testing.T) {
 	if m.Detail.Cover != "https://cdn.faleno.net/x/cover.jpg" {
 		t.Fatalf("cover wrong (query must be stripped): %q", m.Detail.Cover)
 	}
-	if len(m.Detail.PreviewImages) != 1 {
-		t.Fatalf("preview wrong (foreign dropped): %+v", m.Detail.PreviewImages)
+	if len(previewCandidates(m)) != 1 {
+		t.Fatalf("preview wrong (foreign dropped): %+v", m.Images)
 	}
 }
 
@@ -98,8 +98,8 @@ func TestDugaParsesDetail(t *testing.T) {
 	if len(d.Actors) != 2 || len(d.Tags) != 1 || d.Director == nil || d.Maker == nil || d.Series == nil {
 		t.Fatalf("actors/tags/director/maker/series wrong: %+v", d)
 	}
-	if d.Cover != "https://img.duga.jp/x/cover.jpg" || len(d.PreviewImages) != 1 {
-		t.Fatalf("cover/preview wrong: %q %+v", d.Cover, d.PreviewImages)
+	if d.Cover != "https://img.duga.jp/x/cover.jpg" || len(previewCandidates(m)) != 1 {
+		t.Fatalf("cover/preview wrong: %q %+v", d.Cover, m.Images)
 	}
 }
 

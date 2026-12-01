@@ -50,8 +50,8 @@ func TestCaribbeanParsesDetail(t *testing.T) {
 	if m.Detail.Cover != "https://www.caribbeancom.com/moviepages/050422-001/images/l.jpg" {
 		t.Fatalf("cover wrong: %q", m.Detail.Cover)
 	}
-	if !m.Detail.HasPreview || len(m.Detail.PreviewImages) != 1 {
-		t.Fatalf("preview wrong (member must drop): %+v", m.Detail.PreviewImages)
+	if len(previewCandidates(m)) != 1 {
+		t.Fatalf("preview wrong (member must drop): %+v", m.Images)
 	}
 }
 

@@ -109,14 +109,8 @@ func parseFC2(body, base, productID string) (domain.MovieMetadata, error) {
 		if href := fc2MediaURL(base, attr(a, "href")); href != "" && !seen[href] {
 			seen[href] = true
 			result.Images = append(result.Images, domain.ImageCandidate{Provider: "fc2", URL: href, Role: "preview"})
-			thumbnail := fc2MediaURL(base, attr(tag(a, "img"), "src"))
-			if thumbnail == "" {
-				thumbnail = href
-			}
-			result.Detail.PreviewImages = append(result.Detail.PreviewImages, domain.PreviewImage{Original: href, Thumbnail: thumbnail})
 		}
 	}
-	result.Detail.HasPreview = len(result.Detail.PreviewImages) > 0
 	return result, nil
 }
 

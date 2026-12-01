@@ -104,9 +104,6 @@ func TestJav321ParsesDetail(t *testing.T) {
 	if len(m.Images) != 2 || m.Images[0].Role != "cover" || m.Images[1].Role != "preview" {
 		t.Fatalf("images wrong: %+v", m.Images)
 	}
-	if !m.Detail.HasPreview || len(m.Detail.PreviewImages) != 1 {
-		t.Fatalf("preview wrong: %+v", m.Detail.PreviewImages)
-	}
 }
 
 func TestJav321RejectsMismatchedNumber(t *testing.T) {

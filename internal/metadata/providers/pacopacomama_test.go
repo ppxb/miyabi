@@ -105,8 +105,7 @@ func TestPacopacomamaFetchesConfirmedMetadataAndPublicOriginals(t *testing.T) {
 		{Provider: "pacopacomama", Role: "preview", URL: pacopacomamaBase + "dyn/dla/images/movie_gallery/sample/010126_100/first.jpg"},
 		{Provider: "pacopacomama", Role: "preview", URL: pacopacomamaBase + "dyn/dla/images/movie_gallery/sample/010126_100/second.jpg"},
 	}
-	if !reflect.DeepEqual(d.Tags, wantTags) || !reflect.DeepEqual(m.Images, wantImages) || d.Cover != wantImages[0].URL ||
-		len(d.PreviewImages) != 2 || !d.HasPreview || d.PreviewImages[0].Original != wantImages[2].URL || calls.Load() != 2 {
+	if !reflect.DeepEqual(d.Tags, wantTags) || !reflect.DeepEqual(m.Images, wantImages) || d.Cover != wantImages[0].URL || calls.Load() != 2 {
 		t.Fatalf("wrong artwork, tags or requests: %+v calls=%d", m, calls.Load())
 	}
 	if d.Plot != "Excluded synopsis" {
@@ -203,7 +202,7 @@ func TestPacopacomamaGalleryAvailabilityAndFailures(t *testing.T) {
 				_, _ = w.Write([]byte(tt.gallery))
 			})
 			m, err := s.Fetch(t.Context(), domain.MovieRef{Code: "010126_100"})
-			if (err != nil) != tt.wantError || calls != tt.requests || len(m.Detail.PreviewImages) != tt.previews {
+			if (err != nil) != tt.wantError || calls != tt.requests || len(previewCandidates(m)) != tt.previews {
 				t.Fatalf("gallery result: %+v %v calls=%d", m, err, calls)
 			}
 			if !tt.wantError && m.Detail.Cover == "" {
@@ -215,7 +214,7 @@ func TestPacopacomamaGalleryAvailabilityAndFailures(t *testing.T) {
 					t.Fatalf("gallery failure bypassed shared cooldown: %v", err)
 				}
 			}
-			if tt.previews > 0 && m.Detail.PreviewImages[0].Original != pacopacomamaBase+"assets/sample/010126_100/l/g_b1.jpg" {
+			if tt.previews > 0 && previewCandidates(m)[0].URL != pacopacomamaBase+"assets/sample/010126_100/l/g_b1.jpg" {
 				t.Fatal("incorrect public gallery original")
 			}
 		})
@@ -292,7 +291,7 @@ func TestPacopacomamaLive(t *testing.T) {
 			if !codeid.IsFormatEquivalent(m.Detail.Code, code) || m.Detail.ID != "" || m.Detail.Title == "" || m.Detail.Duration == 0 || m.Detail.ReleaseDate == "" || len(m.Images) == 0 {
 				t.Fatal("missing identity or core metadata")
 			}
-			t.Logf("%s: %d public previews", code, len(m.Detail.PreviewImages))
+			t.Logf("%s: %d public previews", code, len(previewCandidates(m)))
 			for _, candidate := range m.Images {
 				media, err := s.Media(ctx, candidate.URL)
 				if err != nil {

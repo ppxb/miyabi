@@ -290,9 +290,7 @@ func fanzaMetadata(source fanzaMovie, rating float64) domain.MovieMetadata {
 		}
 		if url != "" {
 			result.Images = append(result.Images, domain.ImageCandidate{Provider: "fanza", URL: url, Thumbnail: image.ImageURL, Role: "preview"})
-			result.Detail.PreviewImages = append(result.Detail.PreviewImages, domain.PreviewImage{Original: url, Thumbnail: image.ImageURL})
 		}
 	}
-	result.Detail.HasPreview = len(result.Detail.PreviewImages) > 0
 	return result
 }

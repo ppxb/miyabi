@@ -56,8 +56,8 @@ func TestTokyoHotParsesDetail(t *testing.T) {
 		m.Detail.Thumbnail != "https://my.cdn.tokyo-hot.com/media/n1633/package/_v.jpg" {
 		t.Fatalf("cover/thumb wrong: %+v", m.Detail)
 	}
-	if len(m.Detail.PreviewImages) != 2 {
-		t.Fatalf("preview wrong (foreign host must be dropped): %+v", m.Detail.PreviewImages)
+	if len(previewCandidates(m)) != 2 {
+		t.Fatalf("preview wrong (foreign host must be dropped): %+v", m.Images)
 	}
 }
 
@@ -118,7 +118,7 @@ func TestTokyoHotLive(t *testing.T) {
 			if m.Detail.Code == "" || m.Detail.Title == "" || m.Detail.Cover == "" {
 				t.Fatalf("missing core metadata: %+v", m.Detail)
 			}
-			t.Logf("%s: release %q dur %d actors %d tags %d previews %d", code, m.Detail.ReleaseDate, m.Detail.Duration, len(m.Detail.Actors), len(m.Detail.Tags), len(m.Detail.PreviewImages))
+			t.Logf("%s: release %q dur %d actors %d tags %d previews %d", code, m.Detail.ReleaseDate, m.Detail.Duration, len(m.Detail.Actors), len(m.Detail.Tags), len(previewCandidates(m)))
 		})
 	}
 }

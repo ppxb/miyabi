@@ -54,8 +54,8 @@ func TestH0930ParsesDetail(t *testing.T) {
 	if m.Detail.Cover != "https://smovie.c0930.com/x/poster.jpg" {
 		t.Fatalf("cover wrong: %q", m.Detail.Cover)
 	}
-	if len(m.Detail.PreviewImages) != 1 {
-		t.Fatalf("preview wrong (member must drop): %+v", m.Detail.PreviewImages)
+	if len(previewCandidates(m)) != 1 {
+		t.Fatalf("preview wrong (member must drop): %+v", m.Images)
 	}
 }
 

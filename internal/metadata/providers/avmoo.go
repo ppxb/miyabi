@@ -156,6 +156,7 @@ func avmooMetadata(code string, source avmooMovie) domain.MovieMetadata {
 			m.Director = &domain.Director{Provider: "avmoo", ID: source.Director.ID, Name: name}
 		}
 	}
+	var previews []domain.PreviewImage
 	for index, url := range source.SampleLarge {
 		if url == "" {
 			continue
@@ -164,9 +165,8 @@ func avmooMetadata(code string, source avmooMovie) domain.MovieMetadata {
 		if index < len(source.SampleSmall) && source.SampleSmall[index] != "" {
 			thumbnail = source.SampleSmall[index]
 		}
-		m.PreviewImages = append(m.PreviewImages, domain.PreviewImage{Original: url, Thumbnail: thumbnail})
+		previews = append(previews, domain.PreviewImage{Original: url, Thumbnail: thumbnail})
 	}
-	m.HasPreview = len(m.PreviewImages) > 0
 
 	result := domain.MovieMetadata{Detail: domain.MovieDetail{Movie: m}}
 	for _, url := range []string{source.PosterLarge, source.PosterSmall} {
@@ -175,7 +175,7 @@ func avmooMetadata(code string, source avmooMovie) domain.MovieMetadata {
 		}
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: "avmoo", URL: url, Role: "cover"})
 	}
-	for _, image := range m.PreviewImages {
+	for _, image := range previews {
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: "avmoo", URL: image.Original, Thumbnail: image.Thumbnail, Role: "preview"})
 	}
 	return result

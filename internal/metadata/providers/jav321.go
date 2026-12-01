@@ -145,12 +145,7 @@ func parseJav321(body, base, code string) (domain.MovieMetadata, error) {
 			role = "cover"
 		}
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: "jav321", URL: url, Role: role})
-		if i > 0 {
-			m.PreviewImages = append(m.PreviewImages, domain.PreviewImage{Original: url, Thumbnail: url})
-		}
 	}
-	result.Detail.PreviewImages = m.PreviewImages
-	result.Detail.HasPreview = len(m.PreviewImages) > 0
 	return result, nil
 }
 

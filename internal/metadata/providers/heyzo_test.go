@@ -86,13 +86,8 @@ func TestHEYZOParsesIdentityMetadataAndPublicOriginals(t *testing.T) {
 		{Provider: "heyzo", Role: "preview", URL: prefix + "gallery/002.jpg"},
 		{Provider: "heyzo", Role: "preview", URL: prefix + "gallery/003.jpg"},
 	}
-	if !reflect.DeepEqual(m.Images, wantImages) || d.Cover != wantImages[0].URL || d.Thumbnail != d.Cover || len(d.PreviewImages) != 3 || !d.HasPreview {
+	if !reflect.DeepEqual(m.Images, wantImages) || d.Cover != wantImages[0].URL || d.Thumbnail != d.Cover {
 		t.Fatalf("wrong artwork: %+v", m)
-	}
-	for i, preview := range d.PreviewImages {
-		if preview.Original != wantImages[i+1].URL || preview.Thumbnail != preview.Original {
-			t.Fatalf("preview not available to local details: %+v", preview)
-		}
 	}
 	if d.Plot != "Excluded synopsis" {
 		t.Fatalf("plot = %q", d.Plot)
@@ -122,7 +117,7 @@ func TestHEYZOOptionalFieldsAndCoverOwnership(t *testing.T) {
 	for _, cover := range []string{"", "https://foreign.example/contents/3000/1234/images/player_thumbnail.jpg", "//www.heyzo.com/contents/3000/4321/images/player_thumbnail.jpg"} {
 		body := `<meta property="og:url" content="https://www.heyzo.com/moviepages/1234/index.html"><meta property="og:image" content="` + cover + `"><div id="movie"><h1>Title</h1></div>`
 		m, err := parseHEYZO(body, "https://www.heyzo.com/", "1234")
-		if err != nil || m.Detail.Title != "Title" || m.Detail.Cover != "" || len(m.Images) != 0 || m.Detail.HasPreview {
+		if err != nil || m.Detail.Title != "Title" || m.Detail.Cover != "" || len(m.Images) != 0 {
 			t.Fatalf("optional fields or cover ownership: %+v %v", m, err)
 		}
 	}
@@ -203,7 +198,7 @@ func TestHEYZOLive(t *testing.T) {
 			if m.Detail.Code != code || m.Detail.ID != "" || m.Detail.Title == "" || m.Detail.Duration == 0 || m.Detail.ReleaseDate == "" || len(m.Images) == 0 {
 				t.Fatal("missing identity or core metadata")
 			}
-			t.Logf("%s: %d public previews", code, len(m.Detail.PreviewImages))
+			t.Logf("%s: %d public previews", code, len(previewCandidates(m)))
 			for _, candidate := range m.Images {
 				media, err := s.Media(ctx, candidate.URL)
 				if err != nil {

@@ -135,11 +135,8 @@ func parseDahlia(decoded, base, code, siteID, providerID, defaultMaker string) (
 			}
 			seen[u] = true
 			result.Images = append(result.Images, domain.ImageCandidate{Provider: providerID, URL: u, Role: "preview"})
-			m.PreviewImages = append(m.PreviewImages, domain.PreviewImage{Original: u, Thumbnail: u})
 		}
 	}
-	result.Detail.PreviewImages = m.PreviewImages
-	result.Detail.HasPreview = len(m.PreviewImages) > 0
 	return result, nil
 }
 

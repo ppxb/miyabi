@@ -43,8 +43,8 @@ func TestFC2UsesDeclaredOriginalAndReadsSiblingProductDetails(t *testing.T) {
 		len(m.Images) != 3 || m.Images[0].URL != m.Detail.Cover || m.Images[1].URL != m.Detail.Thumbnail || m.Images[0].Layout != domain.CoverSingle {
 		t.Fatalf("official original not preferred: %+v", m)
 	}
-	if !m.Detail.HasPreview || len(m.Detail.PreviewImages) != 1 || m.Detail.PreviewImages[0].Original != "https://contents-thumbnail2.fc2.com/w1280/preview.jpeg" {
-		t.Fatalf("preview original missing or duplicated: %+v", m.Detail.PreviewImages)
+	if p := previewCandidates(m); len(p) != 1 || p[0].URL != "https://contents-thumbnail2.fc2.com/w1280/preview.jpeg" {
+		t.Fatalf("preview original missing or duplicated: %+v", m.Images)
 	}
 	body := strings.Replace(fc2ProductPage, "https://storage200000.contents.fc2.com/original.jpeg", "https://foreign.example/cover.jpeg", 1)
 	m, err = parseFC2(body, "https://adult.contents.fc2.com/", "1234567")
@@ -93,7 +93,7 @@ func TestFC2Live(t *testing.T) {
 			if !codeid.IsFormatEquivalent(code, m.Detail.Code) || m.Detail.ID != "" || m.Detail.ReleaseDate == "" || len(m.Images) == 0 {
 				t.Fatal("missing identity or core metadata")
 			}
-			t.Logf("%s: release %s, duration %d, previews %d", code, m.Detail.ReleaseDate, m.Detail.Duration, len(m.Detail.PreviewImages))
+			t.Logf("%s: release %s, duration %d, previews %d", code, m.Detail.ReleaseDate, m.Detail.Duration, len(previewCandidates(m)))
 			for _, candidate := range m.Images {
 				media, err := s.Media(ctx, candidate.URL)
 				if err != nil {

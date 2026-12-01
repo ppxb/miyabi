@@ -315,9 +315,13 @@
   - 行为差异：无。浅拷贝只用于遍历，原切片与合并结果均不受影响。
   - 测试：`go test ./internal/metadata/... -count=1` 全过；`go build ./internal/...` 通过。简单单点删除，按 D2 免 review。
 
-- [ ] **BE-S-31｜低｜浪费的工作** provider 计算的 `PreviewImages` 和 `HasPreview` 在合并时被丢弃
-  - 位置：`providers/fanza.go:320-323` 对比 `merge.go:22-36`、`:155`
+- [x] **BE-S-31｜低｜浪费的工作** provider 计算的 `PreviewImages` 和 `HasPreview` 在合并时被丢弃
+  - 位置：`providers/fanza.go:320-323` 对比 `merge.go:22-36`、`:155`（行号已漂移；该模式实际存在于 11 个 provider）
   - 建议：provider 只产出 `Images`。
+  - 已处理（2026-12-01）：删除 11 个 provider（fanza、avmoo、caribbeancom、dahlia、duga、fc2、h0930group、heyzo、jav321、pacopacomama、tokyohot）中对 `Detail.PreviewImages`/`Detail.HasPreview` 的写入；avmoo 改用局部 `previews` 切片供 `Images` 生成，fc2 删除仅供旧字段使用的 thumbnail 计算；`javdb.go:80` 保留（读取 catalogue 数据的 `PreviewImages` 来生成 `Images`，不是被丢弃的计算）。测试新增 `helpers_test.go` 的 `previewCandidates`，各 provider 断言改为检查 `Images` 中 `Role=="preview"` 的候选，语义等价。
+  - 行为差异：无。merge 只从 `Images`（`Role=="preview"`）重建 `PreviewImages` 并计算 `HasPreview`，provider 返回值中除这两个被删字段外完全不变。
+  - 测试：`go test ./internal/metadata/... -count=1` 全过；`go build ./internal/...`、`go vet ./internal/metadata/...` 通过。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-31-20261201/` 逐文件核对，未发现高/中问题；确认 avmoo 局部切片等价、fc2 删除的 thumbnail 计算无副作用、javdb 对 catalogue 数据的读取应保留；按 review 补回 avmoo 测试对第二个 preview 角色的断言；heyzo “Thumbnail=Original” 的覆盖已由 merge 层测试承担。
 
 - [ ] **BE-S-32｜低｜过度抽象** `normalizeName` 是一层薄包装；方法与包级函数同名
   - 位置：`internal/actors/service.go:167-170`、`:670`（方法 `s.mergeProfiles`）、`:1514`（包级函数 `mergeProfiles`）

@@ -197,8 +197,6 @@ func addPacopacomamaGallery(result *domain.MovieMetadata, body []byte, filenames
 		seen[name] = true
 		u := prefix + name
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: "pacopacomama", URL: u, Role: "preview"})
-		result.Detail.PreviewImages = append(result.Detail.PreviewImages, domain.PreviewImage{Original: u, Thumbnail: u})
 	}
-	result.Detail.HasPreview = len(result.Detail.PreviewImages) > 0
 	return nil
 }
