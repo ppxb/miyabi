@@ -273,9 +273,13 @@
   - 测试：`go test ./internal/metadata/providers/... -count=1` 全过；`go build ./internal/...` 通过。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-25-20261201/` 核对，`fetchPondoBody` 对两处调用方与原内联 GET 逐字等价，无遗漏调用方；确认直接复用通用解析器会破坏 9 类被测试锁定的语义，在不改断言的条件下没有更优拆分。
 
-- [ ] **BE-S-26｜低｜重复代码** 进程内 TTL 页面缓存写了两遍
+- [x] **BE-S-26｜低｜重复代码** 进程内 TTL 页面缓存写了两遍
   - 位置：`javbus/client.go:206-226` 对比 `freejavbt/client.go:171-195`
   - 建议：抽一个小型泛型 `ttlcache[K,V]`。
+  - 已处理（2026-12-01）：新增 `internal/ttlcache` 的 `Cache[K comparable, V any]`（`New(ttl, limit)`、`Get`、`Set`；过期视为未命中并返回零值，超过上限时任意淘汰一项，非正 TTL 禁用存储，互斥锁内置）。`javbus` 用 `Cache[string,string]` 替换 `detailCacheEntry`/`mu`/`cacheTTL`/`cacheCap` 与 `cachedPage`/`storePage`；`freejavbt` 用 `Cache[string,detail]` 替换 `cacheEntry`/`mu`/`cacheTTL`/`cacheSize` 与 `cached`/`store`。`CacheTTL`/`CacheSize` 选项与默认值不变。
+  - 行为差异（已确认）：freejavbt 在缓存已达上限且重新写入一个仍在 map 中的 key（只可能是过期条目重抓）时，旧实现会无条件淘汰一项、可能误删仍有效的无关条目，新实现只在插入新 key 时淘汰；javbus 的 `!exists` 淘汰条件与旧实现逐字一致，其旧代码缺少的 TTL 守卫因 TTL 恒为正而不可达。过期条目仍不主动删除，与旧实现相同。freejavbt 测试中零值字段构造的 client 改为显式 `ttlcache.New(0,0)`，保持“禁用缓存”的既有测试语义。
+  - 测试：新增 `internal/ttlcache/ttlcache_test.go`（TTL 过期、上限淘汰、覆盖不淘汰、非正 TTL 禁用）；`go test ./internal/ttlcache/... ./internal/javbus/... ./internal/freejavbt/... -count=1` 全过；`go build ./internal/...` 通过。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-26-20261201/` 逐项核对，未发现高/中问题；Get 的锁与过期判断、javbus 淘汰条件、两处调用点（singleflight 外层/内层检查、空 body 与解析失败不写缓存）均等价；全部 `&Client{}` 构造已初始化 cache，测试断言不依赖 map 迭代顺序。
 
 - [ ] **BE-S-27｜中｜规范化不一致** 演员名规范化有三套
   - 位置：`domain/actorkey.go:11-19`（去掉所有 Unicode 空白）、`gfriends/client.go:206-210`、`:324`（只去 ASCII 空格）、`metadata/merge.go:102` 与 `metadata/service.go:260`（只做 lower/trim）

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ttlcache"
 	"golang.org/x/time/rate"
 )
 
@@ -23,6 +24,8 @@ func newTestClient(body string) *Client {
 		})},
 		base:    defaultBaseURL,
 		limiter: rate.NewLimiter(rate.Inf, 0),
+		// Zero TTL keeps the old zero-value client behavior: storage disabled.
+		cache: ttlcache.New[string, detail](0, 0),
 	}
 	return client
 }
@@ -72,11 +75,9 @@ func TestDetailCacheSharesOneFetch(t *testing.T) {
 			calls++
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sampleHTML)), Header: make(http.Header)}, nil
 		})},
-		base:      defaultBaseURL,
-		limiter:   rate.NewLimiter(rate.Inf, 0),
-		cacheTTL:  time.Minute,
-		cacheSize: 16,
-		cache:     make(map[string]cacheEntry),
+		base:    defaultBaseURL,
+		limiter: rate.NewLimiter(rate.Inf, 0),
+		cache:   ttlcache.New[string, detail](time.Minute, 16),
 	}
 	defer client.Close()
 

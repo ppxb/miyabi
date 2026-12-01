@@ -7,13 +7,13 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
+	"github.com/ppxb/miyabi/internal/ttlcache"
 	"golang.org/x/sync/singleflight"
 	"golang.org/x/time/rate"
 )
@@ -37,23 +37,15 @@ type Options struct {
 	CacheSize int
 }
 
-type cacheEntry struct {
-	detail  detail
-	expires time.Time
-}
-
 // Client implements both metadata.Source and magnet.Source for freejavbt.com.
 // It caches parsed detail pages so metadata and magnet lookups for the same code
 // share one HTTP request.
 type Client struct {
-	http      *http.Client
-	limiter   *rate.Limiter
-	base      string
-	cacheTTL  time.Duration
-	cacheSize int
+	http    *http.Client
+	limiter *rate.Limiter
+	base    string
 
-	mu    sync.Mutex
-	cache map[string]cacheEntry
+	cache *ttlcache.Cache[string, detail]
 	group singleflight.Group
 }
 
@@ -80,12 +72,10 @@ func New(options Options) (*Client, error) {
 		httpClient = netx.NewSafeDownloadClient(options.Proxy, timeout)
 	}
 	return &Client{
-		http:      httpClient,
-		limiter:   rate.NewLimiter(2, 2),
-		base:      base,
-		cacheTTL:  cacheTTL,
-		cacheSize: cacheSize,
-		cache:     make(map[string]cacheEntry),
+		http:    httpClient,
+		limiter: rate.NewLimiter(2, 2),
+		base:    base,
+		cache:   ttlcache.New[string, detail](cacheTTL, cacheSize),
 	}, nil
 }
 
@@ -145,11 +135,11 @@ func (c *Client) get(ctx context.Context, target string) ([]byte, error) {
 }
 
 func (c *Client) detail(ctx context.Context, code string) (detail, error) {
-	if cached, ok := c.cached(code); ok {
+	if cached, ok := c.cache.Get(code); ok {
 		return cached, nil
 	}
 	value, err, _ := c.group.Do(code, func() (any, error) {
-		if cached, ok := c.cached(code); ok {
+		if cached, ok := c.cache.Get(code); ok {
 			return cached, nil
 		}
 		// The flight is shared by every caller for this code, so it must not be
@@ -163,38 +153,13 @@ func (c *Client) detail(ctx context.Context, code string) (detail, error) {
 		if parsed.Title == "" || (parsed.Code != "" && !codeid.IsFormatEquivalent(parsed.Code, code)) {
 			return detail{}, metadata.ErrNotFound
 		}
-		c.store(code, parsed)
+		c.cache.Set(code, parsed)
 		return parsed, nil
 	})
 	if err != nil {
 		return detail{}, err
 	}
 	return value.(detail), nil
-}
-
-func (c *Client) cached(code string) (detail, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, ok := c.cache[code]
-	if !ok || time.Now().After(entry.expires) {
-		return detail{}, false
-	}
-	return entry.detail, true
-}
-
-func (c *Client) store(code string, parsed detail) {
-	if c.cacheTTL <= 0 {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.cacheSize > 0 && len(c.cache) >= c.cacheSize {
-		for key := range c.cache {
-			delete(c.cache, key)
-			break
-		}
-	}
-	c.cache[code] = cacheEntry{detail: parsed, expires: time.Now().Add(c.cacheTTL)}
 }
 
 // Fetch resolves one movie's metadata.

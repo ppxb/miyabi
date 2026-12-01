@@ -8,12 +8,12 @@ import (
 	"math/rand/v2"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	http "github.com/bogdanfinn/fhttp"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
+	"github.com/ppxb/miyabi/internal/ttlcache"
 	"golang.org/x/sync/singleflight"
 	"golang.org/x/time/rate"
 )
@@ -40,11 +40,6 @@ type Options struct {
 	testClient HTTPClient
 }
 
-type detailCacheEntry struct {
-	body    string
-	expires time.Time
-}
-
 // Client accesses JavBus for movie magnets and metadata.
 type Client struct {
 	limiter *rate.Limiter
@@ -55,11 +50,7 @@ type Client struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	cacheTTL time.Duration
-	cacheCap int
-
-	mu    sync.Mutex
-	cache map[string]detailCacheEntry
+	cache *ttlcache.Cache[string, string]
 	group singleflight.Group
 }
 
@@ -84,12 +75,10 @@ func New(options Options) (*Client, error) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	client := &Client{
-		limiter:  rate.NewLimiter(rate.Limit(defaultRate), defaultBurst),
-		ctx:      ctx,
-		cancel:   cancel,
-		cacheTTL: detailCacheTTL,
-		cacheCap: detailCacheCap,
-		cache:    make(map[string]detailCacheEntry),
+		limiter: rate.NewLimiter(rate.Limit(defaultRate), defaultBurst),
+		ctx:     ctx,
+		cancel:  cancel,
+		cache:   ttlcache.New[string, string](detailCacheTTL, detailCacheCap),
 	}
 
 	if options.testClient != nil {
@@ -118,13 +107,11 @@ func NewForTest(testClients ...HTTPClient) *Client {
 		cl = testClients[0]
 	}
 	return &Client{
-		client:   cl,
-		limiter:  rate.NewLimiter(rate.Inf, 0),
-		ctx:      ctx,
-		cancel:   cancel,
-		cacheTTL: detailCacheTTL,
-		cacheCap: detailCacheCap,
-		cache:    make(map[string]detailCacheEntry),
+		client:  cl,
+		limiter: rate.NewLimiter(rate.Inf, 0),
+		ctx:     ctx,
+		cancel:  cancel,
+		cache:   ttlcache.New[string, string](detailCacheTTL, detailCacheCap),
 	}
 }
 
@@ -174,13 +161,13 @@ func (c *Client) ensureDetailParams(ctx context.Context, code string) (gid, uc, 
 // for the same code share one HTTP request. Callers must pass a normalized code
 // (the metadata and catalogue magnet paths both normalize before calling).
 func (c *Client) MoviePage(ctx context.Context, code string) (string, error) {
-	if body, ok := c.cachedPage(code); ok {
+	if body, ok := c.cache.Get(code); ok {
 		return body, nil
 	}
 	// The request uses the initiating caller's context. Other callers wait on the
 	// shared result only, so their own context still bounds how long they wait.
 	result := c.group.DoChan(code, func() (any, error) {
-		if body, ok := c.cachedPage(code); ok {
+		if body, ok := c.cache.Get(code); ok {
 			return body, nil
 		}
 		body, err := c.fetchPage(ctx, code)
@@ -188,7 +175,7 @@ func (c *Client) MoviePage(ctx context.Context, code string) (string, error) {
 			return "", err
 		}
 		if body != "" {
-			c.storePage(code, body)
+			c.cache.Set(code, body)
 		}
 		return body, nil
 	})
@@ -201,28 +188,6 @@ func (c *Client) MoviePage(ctx context.Context, code string) (string, error) {
 		}
 		return res.Val.(string), nil
 	}
-}
-
-func (c *Client) cachedPage(code string) (string, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry, ok := c.cache[code]
-	if !ok || time.Now().After(entry.expires) {
-		return "", false
-	}
-	return entry.body, true
-}
-
-func (c *Client) storePage(code, body string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if _, exists := c.cache[code]; !exists && c.cacheCap > 0 && len(c.cache) >= c.cacheCap {
-		for key := range c.cache {
-			delete(c.cache, key)
-			break
-		}
-	}
-	c.cache[code] = detailCacheEntry{body: body, expires: time.Now().Add(c.cacheTTL)}
 }
 
 // fetchPage performs the detail request without consulting the cache.
