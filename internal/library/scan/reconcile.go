@@ -49,7 +49,7 @@ func (r *scanRun) staleFiles() predicate.File {
 
 // Reassociation deletes old records during indexing. Keep their export cleanup
 // in the scan checkpoint so a failed removal or notification can be retried.
-// The caller holds the export configuration and source locks.
+// The caller holds the export configuration lock.
 func (r *scanRun) cleanupReassignedExports(ctx context.Context, cfg export.Config) error {
 	for _, code := range r.payload.ObsoleteCodes {
 		if err := ctx.Err(); err != nil {
@@ -159,55 +159,33 @@ func (r *scanRun) prepareReconcile(ctx context.Context, cfg export.Config) (_ ma
 }
 
 // reconcileTx performs database work only; removed exports are cleaned after commit.
-func (r *scanRun) reconcileTx(ctx context.Context, tx *ent.Tx, cfg export.Config, reusable map[int]time.Time) error {
+func (r *scanRun) reconcileTx(ctx context.Context, tx *ent.Tx, cfg export.Config, reusable map[int]time.Time) ([]string, error) {
 	stale := r.staleFiles()
 	movies, err := tx.File.Query().Where(stale).QueryMovie().IDs(ctx)
 	if err != nil {
-		return fmt.Errorf("find removed movie files: %w", err)
+		return nil, fmt.Errorf("find removed movie files: %w", err)
 	}
 	r.payload.Scan.RemovedFiles, err = tx.File.Delete().Where(stale).Exec(ctx)
 	if err != nil {
-		return fmt.Errorf("remove missing file indexes: %w", err)
+		return nil, fmt.Errorf("remove missing file indexes: %w", err)
 	}
 	removed, err := removeUnreferencedMovies(ctx, tx, movies)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	r.payload.Scan.RemovedMovies += len(removed)
-	if cfg.EmbyDir != "" && len(removed) > 0 {
-		tx.OnCommit(func(next ent.Committer) ent.Committer {
-			return ent.CommitFunc(func(ctx context.Context, tx *ent.Tx) error {
-				if err := next.Commit(ctx, tx); err != nil {
-					return err
-				}
-				var cleanupErrors []error
-				for _, code := range removed {
-					movieDir := export.EmbyMovieDir(cfg.EmbyDir, code)
-					if err := os.RemoveAll(movieDir); err != nil {
-						cleanupErrors = append(cleanupErrors, fmt.Errorf("remove exported movie %s after commit: %w", code, err))
-						continue
-					}
-					_ = os.Remove(filepath.Dir(movieDir)) // Keep non-empty prefix directories.
-					if r.scanner.notifier != nil {
-						cleanupErrors = append(cleanupErrors, r.scanner.notifier.NotifyUpdated(ctx, movieDir))
-					}
-				}
-				return errors.Join(cleanupErrors...)
-			})
-		})
-	}
 	indexed := file.And(database.LibraryFiles(r.payload.Source), file.ScanIDEQ(r.payload.ScanID))
 	if r.payload.OfflineTaskID != 0 {
 		files, err := tx.File.Query().Where(indexed).Select(file.FieldFileID).All(ctx)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		ids := make([]string, 0, len(files))
 		for _, entry := range files {
 			ids = append(ids, entry.FileID)
 		}
 		if err := tx.OfflineDownload.UpdateOneID(r.payload.OfflineTaskID).SetFileIds(ids).Exec(ctx); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	queued := false
@@ -221,7 +199,7 @@ func (r *scanRun) reconcileTx(ctx context.Context, tx *ent.Tx, cfg export.Config
 			Select(movie.FieldID, movie.FieldCode, movie.FieldManualCode, movie.FieldUpdatedAt).
 			Order(movie.ByID()).Limit(reconcileBatchSize).All(ctx)
 		if err != nil {
-			return fmt.Errorf("find scanned metadata jobs: %w", err)
+			return nil, fmt.Errorf("find scanned metadata jobs: %w", err)
 		}
 		if len(records) == 0 {
 			break
@@ -238,7 +216,7 @@ func (r *scanRun) reconcileTx(ctx context.Context, tx *ent.Tx, cfg export.Config
 		}
 		plan, err := PlanScrapes(ctx, tx, jobs, ScanScrapePolicy)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		builders := make([]*ent.TaskCreate, 0, len(plan.Create))
 		for _, record := range records {
@@ -253,13 +231,13 @@ func (r *scanRun) reconcileTx(ctx context.Context, tx *ent.Tx, cfg export.Config
 			}
 			create, err := NewScrapeTask(tx, byID[record.ID])
 			if err != nil {
-				return err
+				return nil, err
 			}
 			builders = append(builders, create)
 		}
 		if len(builders) > 0 {
 			if err := tx.Task.CreateBulk(builders...).Exec(ctx); err != nil {
-				return fmt.Errorf("enqueue movie metadata: %w", err)
+				return nil, fmt.Errorf("enqueue movie metadata: %w", err)
 			}
 			queued = true
 		}
@@ -270,19 +248,40 @@ func (r *scanRun) reconcileTx(ctx context.Context, tx *ent.Tx, cfg export.Config
 	if cfg.EmbyDir != "" && r.scanner.notifier != nil {
 		for _, code := range r.payload.ExportedCodes {
 			if err := r.scanner.notifier.NotifyUpdatedTx(ctx, tx, export.EmbyMovieDir(cfg.EmbyDir, code)); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
 	r.payload.ExportedCodes = nil
 	r.payload.Scan.Stage = "done"
 	if err := SaveScanProgress(ctx, tx.Task, r.taskID, *r.payload); err != nil {
-		return err
+		return nil, err
 	}
 	var change tasks.Change
 	if r.payload.Scan.RemovedFiles > 0 || r.payload.Scan.RemovedMovies > 0 {
 		change = tasks.ChangeLibrary
 	}
 	r.notifyAfterCommit(tx, change, queued)
-	return nil
+	return removed, nil
+}
+
+// cleanupRemovedExports deletes Emby directories of movies removed by the
+// reconciliation. It runs after the commit and outside the commit lock.
+func (r *scanRun) cleanupRemovedExports(ctx context.Context, cfg export.Config, codes []string) error {
+	if cfg.EmbyDir == "" {
+		return nil
+	}
+	var cleanupErrors []error
+	for _, code := range codes {
+		movieDir := export.EmbyMovieDir(cfg.EmbyDir, code)
+		if err := os.RemoveAll(movieDir); err != nil {
+			cleanupErrors = append(cleanupErrors, fmt.Errorf("remove exported movie %s after commit: %w", code, err))
+			continue
+		}
+		_ = os.Remove(filepath.Dir(movieDir)) // Keep non-empty prefix directories.
+		if r.scanner.notifier != nil {
+			cleanupErrors = append(cleanupErrors, r.scanner.notifier.NotifyUpdated(ctx, movieDir))
+		}
+	}
+	return errors.Join(cleanupErrors...)
 }

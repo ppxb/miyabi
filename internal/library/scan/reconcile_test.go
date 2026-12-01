@@ -14,6 +14,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/embynotification"
 	"github.com/ppxb/miyabi/internal/ent/movie"
@@ -208,6 +209,76 @@ func TestReconcilePagesPreparationWithoutHoldingDatabaseWriter(t *testing.T) {
 	}
 }
 
+func TestReconcileHoldsSourceLockOnlyForDatabaseCommit(t *testing.T) {
+	run := reconcileFixture(t, 3, 2)
+	probe := &sourceLockProbe{}
+	run.session = probe
+	ctx := t.Context()
+	cfg := run.scanner.exportMgr.Config()
+	old := run.scanner.db.Movie.Create().SetCode("TEST-OLD").SaveX(ctx)
+	run.scanner.db.File.Create().SetFileID("old").SetName("TEST-OLD.mp4").SetParentID("folder").SetSize(1).
+		SetAccountID(run.payload.Source.AccountID).SetRootID(run.payload.Source.Directory.ID).
+		SetScanID("previous").SetPath("/Movies/TEST-OLD.mp4").SetMovie(old).ExecX(ctx)
+	if err := os.MkdirAll(export.EmbyMovieDir(cfg.EmbyDir, "TEST-OLD"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run.payload.ObsoleteCodes = []string{"TEST-999"}
+	notifications := 0
+	run.scanner.notifier = lockProbeNotifier{update: func(context.Context, string) error {
+		if probe.held {
+			t.Error("export cleanup ran under the source commit lock")
+		}
+		notifications++
+		return nil
+	}}
+	preparedOutsideLock, committedUnderLock := false, false
+	run.scanner.db.Task.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
+			if mutation.Type() == ent.TypeTask {
+				if mutation.Op() == ent.OpUpdateOne && !probe.held {
+					preparedOutsideLock = true
+				}
+				if mutation.Op() == ent.OpCreate && probe.held {
+					committedUnderLock = true
+				}
+			}
+			return next.Mutate(ctx, mutation)
+		})
+	})
+	if err := run.reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if notifications != 2 || !preparedOutsideLock || !committedUnderLock || probe.locks != 1 {
+		t.Fatalf("notifications=%d prepared=%t committed=%t source locks=%d",
+			notifications, preparedOutsideLock, committedUnderLock, probe.locks)
+	}
+}
+
+type sourceLockProbe struct {
+	drive.Session
+	locks int
+	held  bool
+}
+
+func (p *sourceLockProbe) WithSource(ctx context.Context, fn func() error) error {
+	p.locks++
+	p.held = true
+	defer func() { p.held = false }()
+	return fn()
+}
+
+type lockProbeNotifier struct {
+	update func(context.Context, string) error
+}
+
+func (n lockProbeNotifier) NotifyUpdated(ctx context.Context, path string) error {
+	return n.update(ctx, path)
+}
+
+func (n lockProbeNotifier) NotifyUpdatedTx(context.Context, *ent.Tx, string) error {
+	return nil
+}
+
 func TestReconcileRetryNotifiesExportsWrittenBeforeFailedCommit(t *testing.T) {
 	run := reconcileFixture(t, 1, 1)
 	ctx := t.Context()
@@ -358,7 +429,8 @@ func TestReconcileRechecksPreparedMovieVersion(t *testing.T) {
 	film := run.scanner.db.Movie.Query().OnlyX(ctx)
 	film.Update().SetScrapeStatus(movie.ScrapeStatusPending).SetTitle("changed").ExecX(ctx)
 	if err := ent.WithTx(ctx, run.scanner.db, func(tx *ent.Tx) error {
-		return run.reconcileTx(ctx, tx, cfg, reusable)
+		_, err := run.reconcileTx(ctx, tx, cfg, reusable)
+		return err
 	}); err != nil {
 		t.Fatal(err)
 	}

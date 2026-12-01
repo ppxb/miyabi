@@ -382,7 +382,7 @@
 
 #### 业务流程与并发正确性
 
-- [ ] **BE-L-01｜高｜并发 / SQLite 写竞争** reconcile 在全局 commit 锁下执行长 I/O 和整库事务
+- [x] **BE-L-01｜高｜并发 / SQLite 写竞争** reconcile 在全局 commit 锁下执行长 I/O 和整库事务
   - 位置：`internal/library/scan/reconcile.go:133-168`、`:434-560`、`internal/drive/account_session.go:338-361`
   - 问题：`session.WithSource` 持有所有账号共用的 `drive.commit` 锁，在锁内依次执行：
     - `cleanupReassignedExports`、文件 I/O、通知；
@@ -391,6 +391,9 @@
     
     这段时间内，所有账号的 `CommitAccount`、offline 的 updateTask/RetryTask、所有任务池的 Claim 都被阻塞，其他写入方超过 `busy_timeout(5000)` 后会报 busy。
   - 建议：导出、图片检查、清理和通知放到锁外，先算好计划；只在最后写库的一小段持锁；按批提交事务；commit 锁按 accountID 分片（可复用 offline 的 keyed lock）。
+  - 已处理（2026-12-01）：`reconcile` 现在只在最后的数据库事务内持有 `drive.commit` 锁——`cleanupReassignedExports`、`prepareReconcile`（导出修复、图片检查、进度保存）全部移到 `session.WithSource` 之外（`walker.go`）；`reconcileTx` 不再注册 `tx.OnCommit`，改为返回被移除影片的番号，新增的 `cleanupRemovedExports` 在提交成功、释放锁之后删除 Emby 目录并发通知（`reconcile.go`）。锁顺序保持 commit → Queue.Lock → 事务，与挂载回调和 `RescrapeMovie` 的既有顺序一致，无反转。
+  - 测试：新增 `TestReconcileHoldsSourceLockOnlyForDatabaseCommit`（假 Session 记录 `WithSource`：重命名清理与删除清理的通知都在锁外、准备阶段的进度写入在锁外、任务创建在锁内、只取锁一次）；`go test ./internal/library/... -count=1`、`go test ./internal/app/ -count=1`、`go build ./internal/...`、`go vet ./internal/library/scan/`、`gofmt -l` 全部通过；只读子代理 review 确认锁顺序无反转、无遗漏调用方。
+  - 遗留风险：整库事务（逐批 PlanScrapes + CreateBulk）仍在 Queue.Lock + commit 锁内；按批拆事务会破坏"stage 与子任务同事务提交"的原子性约定（`walker.go` 的 `Run` 注释与 `TestReconcileBulkFailureRollsBackEarlierBatches`），本次未改。commit 锁未按 accountID 分片：长 I/O 已移出，剩余持锁段是纯 DB 写，SQLite 本身单写者，分片只会把 busy 竞争前移。BE-L-02 行为不变：提交后清理失败仍会令任务失败并在重试时因 Stage=done 被跳过。
 
 - [ ] **BE-L-02｜高｜部分失败 / 幂等** 事务提交后清理失败会误报任务失败，并永久漏掉清理
   - 位置：`internal/library/scan/reconcile.go:450-469`、`internal/library/scan/walker.go:78`

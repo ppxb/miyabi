@@ -140,14 +140,18 @@ func (r *scanRun) reconcile(ctx context.Context) error {
 		defer r.scanner.images.UnlockArtwork()
 	}
 	return r.scanner.exportMgr.WithConfig(func(expCfg export.Config) error {
-		finish := func() error {
-			if err := r.cleanupReassignedExports(ctx, expCfg); err != nil {
-				return err
-			}
-			reusable, err := r.prepareReconcile(ctx, expCfg)
-			if err != nil {
-				return err
-			}
+		// Export repair, artwork checks and directory cleanup are long I/O.
+		// Keep them outside the drive commit lock so other accounts' writes and
+		// task claims do not wait behind this scan.
+		if err := r.cleanupReassignedExports(ctx, expCfg); err != nil {
+			return err
+		}
+		reusable, err := r.prepareReconcile(ctx, expCfg)
+		if err != nil {
+			return err
+		}
+		var removed []string
+		commit := func() error {
 			// Enqueue decisions must observe a consistent queue; every enqueue
 			// path takes this lock before opening its transaction.
 			if r.scanner.tasksSvc != nil {
@@ -157,13 +161,21 @@ func (r *scanRun) reconcile(ctx context.Context) error {
 				defer r.scanner.tasksSvc.Queue().Unlock()
 			}
 			return ent.WithTx(ctx, r.scanner.db, func(tx *ent.Tx) error {
-				return r.reconcileTx(ctx, tx, expCfg, reusable)
+				var err error
+				removed, err = r.reconcileTx(ctx, tx, expCfg, reusable)
+				return err
 			})
 		}
+		// Only the database commit takes the source lock; the source check
+		// still guards the index cleanup and enqueue transaction.
 		if r.session != nil {
-			return r.session.WithSource(ctx, finish)
+			if err := r.session.WithSource(ctx, commit); err != nil {
+				return err
+			}
+		} else if err := commit(); err != nil {
+			return err
 		}
-		return finish()
+		return r.cleanupRemovedExports(ctx, expCfg, removed)
 	})
 }
 
