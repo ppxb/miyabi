@@ -1172,10 +1172,13 @@ go mod tidy
   - 测试：`npm run typecheck` 通过；`npm test -- --run` 通过（33 个测试文件、194 项）。videojs 目录在 FE-V-01 的 `ignorePatterns` 内，`fmt:check` 不受影响。简单单点修改，按 D2 免 review。
   - 遗留风险：无。
 
-- [ ] **FE-V-06｜低｜无效 CSS（来自上游）** 所有 ui 组件都 import 了 audio 主题
+- [x] **FE-V-06｜低｜无效 CSS（来自上游）** 所有 ui 组件都 import 了 audio 主题
   - 位置：各 `web/src/components/videojs/ui/*.tsx` 第 4 行的 `import '../styles/audio/theme.css'`
   - 问题：样式只对 `data-preset='audio'` 生效，而 skin 固定为 `video`（`skin.tsx:53`）。
   - 建议：保持与上游一致即可，影响很小。
+  - 已处理（2026-12-01，维持现状）：按条目建议不改代码。核实：`ui/` 下 25 个组件的第 4 行 import 了该文件；`styles/audio/theme.css` 的规则全部限定在 `.media-skin:is([data-preset='audio'], [data-preset='live-audio'])`；全前端只有 `video/skin.tsx:53` 写入 `data-preset="video"`，没有调用方覆盖，规则不会命中。删除 import 需改动 25 个 vendor 文件并扩大与上游的差异（与 FE-V-01 的初衷相反），收益仅是少量永不命中的 CSS，故保留。
+  - 测试：未改代码，未运行测试。videojs 目录在 FE-V-01 的 `ignorePatterns` 内，不受格式化影响。
+  - 遗留风险：无。若将来启用 audio preset，这些 import 正好符合上游预期。
 
 ---
 
