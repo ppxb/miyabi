@@ -110,7 +110,14 @@ func (pool *Pool) runWorker(ctx context.Context, pending <-chan struct{}) error 
 		}
 		handler, ok := pool.registry.Get(job.Type)
 		if !ok {
-			return fmt.Errorf("no handler registered for task type %s", job.Type)
+			// A stale or unknown task type must not stop the pool or block the
+			// other queued tasks: record the failure and keep serving.
+			runError := fmt.Errorf("no handler registered for task type %s", job.Type)
+			pool.logger.ErrorContext(ctx, "task type has no registered handler", "task_id", job.ID, "type", string(job.Type))
+			if !pool.finish(ctx, job, runError) {
+				return nil
+			}
+			continue
 		}
 		pool.logger.InfoContext(ctx, "task started", "task_id", job.ID, "type", string(job.Type))
 		runError := handler.Handle(ctx, *job)
@@ -119,22 +126,7 @@ func (pool *Pool) runWorker(ctx context.Context, pending <-chan struct{}) error 
 			// service shutdown as a failed user task.
 			return nil
 		}
-		for ctx.Err() == nil {
-			if err := pool.queue.Finish(ctx, job.ID, runError); err != nil {
-				if ctx.Err() != nil {
-					return nil
-				}
-				pool.logger.ErrorContext(ctx, "failed to finish task, retrying", "task_id", job.ID, "type", string(job.Type), "error", err)
-				select {
-				case <-ctx.Done():
-					return nil
-				case <-time.After(poolRetryDelay):
-				}
-				continue
-			}
-			break
-		}
-		if ctx.Err() != nil {
+		if !pool.finish(ctx, job, runError) {
 			return nil
 		}
 		if errors.Is(runError, ErrPaused) {
@@ -146,4 +138,24 @@ func (pool *Pool) runWorker(ctx context.Context, pending <-chan struct{}) error 
 		}
 	}
 	return nil
+}
+
+// finish records the job outcome, retrying transient database errors until it
+// succeeds or the worker shuts down.
+func (pool *Pool) finish(ctx context.Context, job *Job, runError error) bool {
+	for {
+		if err := pool.queue.Finish(ctx, job.ID, runError); err != nil {
+			if ctx.Err() != nil {
+				return false
+			}
+			pool.logger.ErrorContext(ctx, "failed to finish task, retrying", "task_id", job.ID, "type", string(job.Type), "error", err)
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(poolRetryDelay):
+			}
+			continue
+		}
+		return true
+	}
 }

@@ -425,11 +425,14 @@
   - 测试：`TestPruneTasksDeletesOnlyOldFinishedScrapes`（31 天前的 done/failed scrape 被删；新 done、旧 queued/running、旧 done scan 保留）；`go test ./internal/maintenance/ ./internal/app/ -count=1`、`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；只读子代理 review 复核，据此把清理范围从全部任务收窄到 scrape。
   - 遗留风险：scan 任务仍无限累积（每次同步/扫描一行，含较大的 ScanProgress payload），量级远低于 scrape；若后续要清理 scan 任务，需同时处理离线下载引用、active 子任务的父行引用和 `RemovedCodes`。原建议第二项（payload 常用字段提为真实列并建索引）未做，30 天窗口内的 JSON 表达式查询仍无索引，但规模已从无限增长变为有界；任务历史页只保留 30 天内的 scrape 记录。
 
-- [ ] **BE-L-05｜中｜健壮性** 遇到未注册的任务类型会让整个任务池停摆
+- [x] **BE-L-05｜中｜健壮性** 遇到未注册的任务类型会让整个任务池停摆
   - 位置：`internal/tasks/pool.go:111-113`
   - 问题：`runWorker` 返回 error 会取消 errgroup。只要 DB 里有一条历史遗留或未知类型的任务，扫描池或刮削池就会整池退出，重启后复现。
   - 依据：`return fmt.Errorf("no handler registered for task type %s", job.Type)` ✔已复核
   - 建议：把该任务标记为永久失败，然后继续循环。
+  - 已处理（2026-12-01）：`runWorker` 查不到 handler 时不再返回错误。记录 Error 日志后调用 `Queue.Finish`，以 "no handler registered for task type ..." 作为任务错误，把任务置为 `failed`：`Queue.Finish` 对未注册类型不走重试策略，写入 `failed` 并清除 `retry_at`，资源键随之释放；随后 `continue` 继续领取同池其他任务。Finish 的瞬时错误重试循环提取为 `pool.finish`，未知类型与正常任务共用，shutdown 时仍优雅退出（`pool.go`）。
+  - 测试：新增 `TestPoolKeepsRunningWhenATaskTypeHasNoHandler`（同池中未知 scan 任务被标记失败后，scrape 任务照常执行，取消时 `Pool.Run` 返回 nil；旧代码会直接返回错误，测试超时失败）；`go test ./internal/tasks/ -count=1`、`go test ./internal/app/ -count=1`、`go vet`、`gofmt -l` 通过；只读子代理 review 未发现中高危问题。
+  - 遗留风险：该路径只在"池声明了某 kind 但 Registry 缺 handler"时触发；当前 Pool 与 Queue 共用同一 Registry，app 为两个池都注册了 handler，正常不会命中。DB 中不属于任何池 kind 的历史遗留任务不会被认领，也不会触发本路径，仅留在 queued（保留策略不清理它们），本次未做孤儿类型清扫。未注册 handler 的错误文案为英文原始诊断，会在任务视图中直接展示。Finish 遇到永久性数据库错误时 worker 会按既有逻辑持续重试，本次未改。
 
 - [ ] **BE-L-06｜中｜静默降级** 挂载或来源查询出错时返回 nil，云端影片在前端"消失"
   - 位置：`internal/library/library.go:398-407`（mountList）、`:428-433`（mergeSources）
