@@ -206,10 +206,13 @@
   - review 补测（2026-11-30）：新增 `TestApplyProfilesBatchesImagesAndAliases`（多 provider 的顺序/position、重复执行不重复写、别名批量计数）；`TestEnrichMergesAliasCollision` 增加"重复 alias 只保留一条"的断言。
   - 仍存覆盖缺口（既有）：仅由"新增 alias"触发合并的用例、enrichment 多轮之间图片去重的端到端用例尚未添加。
 
-- [ ] **BE-S-18｜低｜手写实现** AVLeague 持锁 sleep，等于手写了一个限速器
+- [x] **BE-S-18｜低｜手写实现** AVLeague 持锁 sleep，等于手写了一个限速器
   - 位置：`internal/actors/avleague.go:186-201`
   - 问题：`wait` 持有 `a.mu` 最长 sleep 1 分钟，期间 `coolingDown`、`proxyActive`、`resetForbidden` 都被阻塞。
   - 建议：改用 `rate.NewLimiter(rate.Every(time.Minute), 1).Wait(ctx)`，熔断状态继续单独用 mu 保护。
+  - 已处理（2026-12-01）：`AVLeague` 的 `minInterval`/`next` 字段替换为 `limiter *rate.Limiter`（`NewAVLeague` 构造 `rate.NewLimiter(rate.Every(avLeagueMinInterval), 1)`；nil 表示不限速，测试沿用此入口）；`wait` 改为直接 `a.limiter.Wait(ctx)`，不再触碰 `a.mu`，熔断状态（`directOnly`/`forbidden`/`cooldownUntil`）仍由 mu 单独保护。请求节奏与旧实现一致（首次立即放行、相邻请求开始间隔约 1 分钟，重试仍在每次 attempt 前过限速），但等待期间 `coolingDown`/`recordForbidden`/`proxyActive` 不再被阻塞。
+  - 测试：更新 `TestAvLeagueSpacesRequests`（limiter 构造）、`TestNewAVLeagueWiresDirectClientAndInterval`（断言限速与 burst）；新增 `TestAvLeagueWaitDoesNotBlockBreakerState`（限速等待期间熔断状态方法可立即返回）；`go test ./internal/actors -count=1` 全过。
+  - 遗留风险：`rate.Limiter.Wait(ctx)` 在 ctx deadline 不足时返回自定义错误而非 `context.DeadlineExceeded`；已确认 actors 包内无基于该错误类型的判断，错误仅透传。
 
 - [ ] **BE-S-19｜中｜ctx 取消** minnano 请求不响应 ctx
   - 位置：`internal/actors/minnano.go:121-128`

@@ -2,6 +2,7 @@ package actors
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
+	"golang.org/x/time/rate"
 )
 
 func TestParseMeasurements(t *testing.T) {
@@ -122,7 +124,7 @@ func TestAvLeagueSpacesRequests(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	}))
 	defer srv.Close()
-	a := &AVLeague{http: srv.Client(), base: srv.URL + "/", minInterval: 100 * time.Millisecond}
+	a := &AVLeague{http: srv.Client(), base: srv.URL + "/", limiter: rate.NewLimiter(rate.Every(100*time.Millisecond), 1)}
 
 	start := time.Now()
 	for range 2 {
@@ -136,6 +138,43 @@ func TestAvLeagueSpacesRequests(t *testing.T) {
 	if got := atomic.LoadInt32(&hits); got != 2 {
 		t.Fatalf("hits = %d, want 2", got)
 	}
+}
+
+// The limiter must not hold the state lock while it waits: a 403 has to reach
+// the circuit breaker even while another request is waiting for its turn.
+func TestAvLeagueWaitDoesNotBlockBreakerState(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	a := &AVLeague{http: srv.Client(), base: srv.URL + "/", limiter: rate.NewLimiter(rate.Every(time.Hour), 1)}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, err := a.get(ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = a.get(ctx, srv.URL) // blocks in the limiter: the token is exhausted
+	}()
+	time.Sleep(20 * time.Millisecond)
+
+	stateOK := make(chan struct{})
+	go func() {
+		defer close(stateOK)
+		a.coolingDown()
+		a.recordForbidden()
+		a.proxyActive()
+	}()
+	select {
+	case <-stateOK:
+	case <-time.After(2 * time.Second):
+		t.Fatal("breaker state is blocked behind the limiter wait")
+	}
+	cancel()
+	<-done
 }
 
 func TestAvLeagueHonorsRetryAfter(t *testing.T) {
@@ -302,8 +341,14 @@ func TestNewAVLeagueWiresDirectClientAndInterval(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := NewAVLeague(proxy)
-	if got := a.minInterval; got != time.Minute {
-		t.Fatalf("minInterval = %v, want a minute", got)
+	if a.limiter == nil {
+		t.Fatal("limiter = nil, want request spacing")
+	}
+	if got := a.limiter.Limit(); got != rate.Every(time.Minute) {
+		t.Fatalf("limiter rate = %v, want one request per minute", got)
+	}
+	if got := a.limiter.Burst(); got != 1 {
+		t.Fatalf("limiter burst = %d, want 1", got)
 	}
 	direct, ok := a.direct.Transport.(*http.Transport)
 	if !ok || direct.Proxy != nil {

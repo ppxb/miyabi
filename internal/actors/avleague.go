@@ -17,6 +17,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -38,10 +39,9 @@ type AVLeague struct {
 	proxy  *netx.ProxyManager
 	base   string
 
-	// minInterval spaces requests; zero disables throttling (used by tests).
-	minInterval time.Duration
-	mu          sync.Mutex
-	next        time.Time
+	// limiter spaces requests; nil disables throttling (used by tests).
+	limiter *rate.Limiter
+	mu      sync.Mutex
 	// directOnly is set once the configured proxy is refused with 403; later
 	// requests then bypass it.
 	directOnly bool
@@ -53,11 +53,11 @@ type AVLeague struct {
 
 func NewAVLeague(proxy *netx.ProxyManager) *AVLeague {
 	return &AVLeague{
-		http:        netx.NewSafeDownloadClient(proxy, 25*time.Second),
-		direct:      netx.NewSafeDownloadClient(nil, 25*time.Second),
-		proxy:       proxy,
-		base:        "https://www.av-league.com/",
-		minInterval: avLeagueMinInterval,
+		http:    netx.NewSafeDownloadClient(proxy, 25*time.Second),
+		direct:  netx.NewSafeDownloadClient(nil, 25*time.Second),
+		proxy:   proxy,
+		base:    "https://www.av-league.com/",
+		limiter: rate.NewLimiter(rate.Every(avLeagueMinInterval), 1),
 	}
 }
 
@@ -182,22 +182,13 @@ func (a *AVLeague) directClient() *http.Client {
 	return a.http
 }
 
-// wait spaces requests by minInterval so the site's rate limiter is not hit.
+// wait spaces requests through the rate limiter so the site's rate limiter is
+// not hit. It never touches mu, so waiting does not block the circuit breaker.
 func (a *AVLeague) wait(ctx context.Context) error {
-	if a.minInterval <= 0 {
+	if a.limiter == nil {
 		return nil
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if d := time.Until(a.next); d > 0 {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(d):
-		}
-	}
-	a.next = time.Now().Add(a.minInterval)
-	return nil
+	return a.limiter.Wait(ctx)
 }
 
 func (a *AVLeague) coolingDown() bool {
