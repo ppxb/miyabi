@@ -15,6 +15,7 @@ import (
 	cloudscraper "github.com/Advik-B/cloudscraper/lib"
 	"github.com/Advik-B/cloudscraper/lib/proxy"
 	useragent "github.com/Advik-B/cloudscraper/lib/user_agent"
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -189,9 +190,9 @@ func minnanoIsList(doc *html.Node) bool {
 }
 
 // minnanoListMatch finds the result-list entry whose name equals the search
-// name, tolerating the spacing variants normalizeName drops.
+// name, tolerating the spacing variants NormalizeActorName drops.
 func minnanoListMatch(doc *html.Node, name string) string {
-	want := normalizeName(name)
+	want := domain.NormalizeActorName(name)
 	for _, link := range nodes(doc, func(n *html.Node) bool {
 		return n.Data == "a" && minnanoActressURL.MatchString(attr(n, "href"))
 	}) {
@@ -201,7 +202,7 @@ func minnanoListMatch(doc *html.Node, name string) string {
 				label = attr(img, "alt")
 			}
 		}
-		if normalizeName(label) != want {
+		if domain.NormalizeActorName(label) != want {
 			continue
 		}
 		if m := minnanoActressURL.FindStringSubmatch(attr(link, "href")); m != nil {

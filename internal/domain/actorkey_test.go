@@ -8,6 +8,7 @@ import (
 func TestNormalizeActorName(t *testing.T) {
 	cases := map[string]string{
 		" 七ツ森 りり ": "七ツ森りり",
+		"七ツ森りり":    "七ツ森りり",
 		"ABC":      "abc",
 		"　全角 空 白":  "全角空白",
 		"ＡＢＣ　１２３":  "abc123",

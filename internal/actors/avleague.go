@@ -237,7 +237,7 @@ func (a *AVLeague) searchID(ctx context.Context, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	want := normalizeName(name)
+	want := domain.NormalizeActorName(name)
 	for _, e := range nodes(doc, func(n *html.Node) bool {
 		return n.Data == "div" && hasClass(n, "l-name")
 	}) {
@@ -245,7 +245,7 @@ func (a *AVLeague) searchID(ctx context.Context, name string) (string, error) {
 		if link == nil {
 			continue
 		}
-		if normalizeName(text(link)) != want {
+		if domain.NormalizeActorName(text(link)) != want {
 			continue
 		}
 		href := attr(link, "href")

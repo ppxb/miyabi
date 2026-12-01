@@ -197,11 +197,6 @@ func (s *Service) sourceEnabled(ctx context.Context, id string) bool {
 	return true
 }
 
-// normalizeName lowercases and drops all whitespace so "... りり" == "...りり".
-func normalizeName(name string) string {
-	return domain.NormalizeActorName(name)
-}
-
 // translationOnlyProviders list actor sources whose names are third-party
 // translations rather than identity. Their rows stay attached to the movie for
 // display, join an existing profile only by an exact spelling, and never create
@@ -229,7 +224,7 @@ func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, erro
 		limit = 20
 	}
 	where := []predicate.ActorProfile{actorprofile.HasSourcesWith(actor.HasMovies())}
-	if q := normalizeName(filter.Query); q != "" {
+	if q := domain.NormalizeActorName(filter.Query); q != "" {
 		where = append(where, actorprofile.Or(
 			actorprofile.MatchKeyContains(q),
 			actorprofile.HasAliasesWith(actoralias.NormalizedContains(q)),
@@ -465,7 +460,7 @@ func (s *Service) loadProfile(ctx context.Context, id int) (*ent.ActorProfile, e
 func (s *Service) profileByNames(ctx context.Context, primary string, names []string) (*ent.ActorProfile, error) {
 	norms := make([]string, 0, len(names)+1)
 	for _, name := range append([]string{primary}, names...) {
-		if norm := normalizeName(name); norm != "" {
+		if norm := domain.NormalizeActorName(name); norm != "" {
 			norms = append(norms, norm)
 		}
 	}
@@ -676,7 +671,7 @@ type actorSig struct {
 func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, femaleCast []string) (int, error) {
 	verified := make(map[string]bool, len(femaleCast))
 	for _, name := range femaleCast {
-		if normalized := normalizeName(name); normalized != "" {
+		if normalized := domain.NormalizeActorName(name); normalized != "" {
 			verified[normalized] = true
 		}
 	}
@@ -701,13 +696,13 @@ func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, fema
 	for _, r := range records {
 		// A male performer is never the other-language profile of an actress, with
 		// or without a confirmed cast; merging them is irreversible.
-		if normalizeName(r.Name) == "" || r.Edges.Profile == nil || r.Gender == actor.GenderMale {
+		if domain.NormalizeActorName(r.Name) == "" || r.Edges.Profile == nil || r.Gender == actor.GenderMale {
 			continue
 		}
 		sig := actorSig{name: r.Name, script: scriptOf(r.Name), profileID: r.Edges.Profile.ID}
 		switch sig.script {
 		case "ja":
-			if len(verified) > 0 && !verified[normalizeName(r.Name)] {
+			if len(verified) > 0 && !verified[domain.NormalizeActorName(r.Name)] {
 				continue
 			}
 			if ja == nil {
@@ -1605,7 +1600,7 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	p := mergeProfiles(found)
+	p := mergeProviderProfiles(found)
 	cur, err := tx.ActorProfile.Get(ctx, pid)
 	if err != nil {
 		return 0, false, err
@@ -1662,7 +1657,7 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 	renamed := ""
 	renameBlocked := false
 	if p.Name != "" && p.Name != cur.Name && japaneseNameRank(p.Name) > japaneseNameRank(cur.Name) {
-		norm := normalizeName(p.Name)
+		norm := domain.NormalizeActorName(p.Name)
 		conflict, err := tx.ActorProfile.Query().
 			Where(actorprofile.MatchKeyEQ(norm), actorprofile.IDNEQ(pid)).
 			Exist(ctx)
@@ -1726,7 +1721,7 @@ func appendProfileAliases(ctx context.Context, tx *ent.Tx, pid int, aliases []st
 	}
 	builders := make([]*ent.ActorAliasCreate, 0, len(aliases))
 	for _, alias := range aliases {
-		normalized := normalizeName(alias)
+		normalized := domain.NormalizeActorName(alias)
 		if normalized == "" || seen[normalized] {
 			continue
 		}
@@ -1753,10 +1748,10 @@ func profileSourceURLs(found []providerProfile) map[string]string {
 	return urls
 }
 
-// mergeProfiles folds the providers' profiles into one record. Providers are
-// consulted in registration order and the first non-empty value wins; aliases
+// mergeProviderProfiles folds the providers' profiles into one record. Providers
+// are consulted in registration order and the first non-empty value wins; aliases
 // are combined in order.
-func mergeProfiles(found []providerProfile) *Profile {
+func mergeProviderProfiles(found []providerProfile) *Profile {
 	merged := &Profile{}
 	for _, item := range found {
 		p := item.profile
@@ -1855,7 +1850,7 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 	idOwner := make(map[string]int)
 	for _, row := range rows {
 		primary, former := domain.SplitActorName(row.Name)
-		if normalizeName(primary) == "" {
+		if domain.NormalizeActorName(primary) == "" {
 			continue
 		}
 		entry := &actorNameEntry{
@@ -1869,7 +1864,7 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 		index := set.add()
 		entries = append(entries, entry)
 		for _, spelling := range entry.spellings {
-			norm := normalizeName(spelling)
+			norm := domain.NormalizeActorName(spelling)
 			if norm == "" {
 				continue
 			}
@@ -1912,7 +1907,7 @@ func groupActorNames(rows []*ent.Actor) []*actorNameGroup {
 				group.idKeys[entry.idKey] = true
 			}
 			for _, alias := range entry.former {
-				group.former[normalizeName(alias)] = true
+				group.former[domain.NormalizeActorName(alias)] = true
 			}
 			for _, spelling := range entry.spellings {
 				if spelling == "" || seen[spelling] {
@@ -1944,7 +1939,7 @@ func candidatesFromSpellings(spellings []string, id int) []nameCandidate {
 		primary, former := domain.SplitActorName(spelling)
 		for _, name := range append([]string{primary}, former...) {
 			name = strings.TrimSpace(name)
-			norm := normalizeName(name)
+			norm := domain.NormalizeActorName(name)
 			if norm == "" || seen[norm] {
 				continue
 			}
@@ -1964,7 +1959,7 @@ func preferNameCandidate(a, b nameCandidate, former map[string]bool) bool {
 	if jaA != jaB {
 		return jaA
 	}
-	if ac, bc := !former[normalizeName(a.name)], !former[normalizeName(b.name)]; ac != bc {
+	if ac, bc := !former[domain.NormalizeActorName(a.name)], !former[domain.NormalizeActorName(b.name)]; ac != bc {
 		return ac
 	}
 	if ra, rb := japaneseNameRank(a.name), japaneseNameRank(b.name); ra != rb {
@@ -1992,7 +1987,7 @@ func chooseActorPrimary(entries []*actorNameEntry) string {
 	var candidates []nameCandidate
 	for _, entry := range entries {
 		for _, alias := range entry.former {
-			former[normalizeName(alias)] = true
+			former[domain.NormalizeActorName(alias)] = true
 		}
 		candidates = append(candidates, candidatesFromSpellings(entry.spellings, entry.actor.ID)...)
 	}
@@ -2005,15 +2000,15 @@ func chooseActorPrimary(entries []*actorNameEntry) string {
 // name is already current or the two names are former names of each other.
 func newerGroupName(group *actorNameGroup, profileName string) string {
 	profilePrimary, profileFormer := domain.SplitActorName(profileName)
-	if !group.former[normalizeName(profilePrimary)] {
+	if !group.former[domain.NormalizeActorName(profilePrimary)] {
 		return ""
 	}
 	for _, alias := range profileFormer {
-		if normalizeName(alias) == normalizeName(group.primary) {
+		if domain.NormalizeActorName(alias) == domain.NormalizeActorName(group.primary) {
 			return ""
 		}
 	}
-	if normalizeName(group.primary) == normalizeName(profilePrimary) {
+	if domain.NormalizeActorName(group.primary) == domain.NormalizeActorName(profilePrimary) {
 		return ""
 	}
 	return group.primary
@@ -2096,7 +2091,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	normSet := make(map[string]bool)
 	for _, group := range groups {
 		for _, spelling := range group.spellings {
-			if norm := normalizeName(spelling); norm != "" {
+			if norm := domain.NormalizeActorName(spelling); norm != "" {
 				normSet[norm] = true
 			}
 		}
@@ -2169,7 +2164,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	var creates []*ent.ActorProfileCreate
 	var created []int
 	for i, group := range groups {
-		namePID := pidBySpelling[normalizeName(group.primary)]
+		namePID := pidBySpelling[domain.NormalizeActorName(group.primary)]
 		idPID := 0
 		idCandidates := make(map[int]bool, len(group.idKeys))
 		for key := range group.idKeys {
@@ -2199,7 +2194,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 		if pid == 0 {
 			counts := make(map[int]int, len(group.spellings))
 			for _, spelling := range group.spellings {
-				if candidate := pidBySpelling[normalizeName(spelling)]; candidate != 0 {
+				if candidate := pidBySpelling[domain.NormalizeActorName(spelling)]; candidate != 0 {
 					counts[candidate]++
 				}
 			}
@@ -2214,7 +2209,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 		if pid == 0 {
 			first := group.actors[0]
 			creates = append(creates, tx.ActorProfile.Create().
-				SetMatchKey(normalizeName(group.primary)).
+				SetMatchKey(domain.NormalizeActorName(group.primary)).
 				SetName(group.primary).
 				SetNillableAvatar(nonEmpty(first.Avatar)))
 			created = append(created, i)
@@ -2251,10 +2246,10 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 		if name == "" {
 			continue
 		}
-		if owner := pidBySpelling[normalizeName(name)]; owner != 0 && owner != pid {
+		if owner := pidBySpelling[domain.NormalizeActorName(name)]; owner != 0 && owner != pid {
 			continue
 		}
-		if err := tx.ActorProfile.UpdateOneID(pid).SetName(name).SetMatchKey(normalizeName(name)).Exec(ctx); err != nil {
+		if err := tx.ActorProfile.UpdateOneID(pid).SetName(name).SetMatchKey(domain.NormalizeActorName(name)).Exec(ctx); err != nil {
 			return err
 		}
 		renamedFrom[pid] = profileNames[pid]
@@ -2291,7 +2286,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	var aliases []*ent.ActorAliasCreate
 	addAlias := func(pid int, spelling string) {
 		spelling = strings.TrimSpace(spelling)
-		norm := normalizeName(spelling)
+		norm := domain.NormalizeActorName(spelling)
 		if pid == 0 || norm == "" || have[pid][spelling] {
 			return
 		}
@@ -2352,7 +2347,7 @@ func linkCastOnly(ctx context.Context, tx *ent.Tx, rows []*ent.Actor) error {
 		names := append([]string{primary, row.Name}, former...)
 		spellings[row] = names
 		for _, name := range names {
-			if norm := normalizeName(name); norm != "" {
+			if norm := domain.NormalizeActorName(name); norm != "" {
 				normSet[norm] = true
 			}
 		}
@@ -2391,7 +2386,7 @@ func linkCastOnly(ctx context.Context, tx *ent.Tx, rows []*ent.Actor) error {
 	for row, names := range spellings {
 		pid := 0
 		for _, name := range names {
-			if candidate := pidByNorm[normalizeName(name)]; candidate != 0 && (pid == 0 || candidate < pid) {
+			if candidate := pidByNorm[domain.NormalizeActorName(name)]; candidate != 0 && (pid == 0 || candidate < pid) {
 				pid = candidate
 			}
 		}
@@ -2458,7 +2453,7 @@ func (s *Service) reconcileIdentityGroup(ctx context.Context, survivor int) (int
 		entry := newProfileIdentity(p, idKeys[p.ID])
 		entries[p.ID] = entry
 		for _, spelling := range entry.index {
-			norm := normalizeName(spelling)
+			norm := domain.NormalizeActorName(spelling)
 			if norm != "" && !queuedSpellings[norm] {
 				queuedSpellings[norm] = true
 				spellings = append(spellings, norm)
@@ -2624,8 +2619,8 @@ func newProfileIdentity(p *ent.ActorProfile, idKeys map[string]bool) *profileIde
 	entry.spellings = append(entry.spellings, former...)
 	entry.index = append(entry.index, former...)
 	known := map[string]bool{
-		normalizeName(p.Name):  true,
-		normalizeName(primary): true,
+		domain.NormalizeActorName(p.Name):  true,
+		domain.NormalizeActorName(primary): true,
 	}
 	if p.MatchKey != "" {
 		known[p.MatchKey] = true
@@ -2638,7 +2633,7 @@ func newProfileIdentity(p *ent.ActorProfile, idKeys map[string]bool) *profileIde
 		// "X（Y）" added when a linked actor was renamed. Split them when
 		// their outer name is one this profile already answers to.
 		aliasPrimary, aliasFormer := domain.SplitActorName(alias.Alias)
-		if len(aliasFormer) == 0 || !known[normalizeName(aliasPrimary)] {
+		if len(aliasFormer) == 0 || !known[domain.NormalizeActorName(aliasPrimary)] {
 			continue
 		}
 		entry.former = append(entry.former, aliasFormer...)
@@ -2694,7 +2689,7 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 		index := set.add()
 		entries = append(entries, entry)
 		for _, spelling := range entry.index {
-			norm := normalizeName(spelling)
+			norm := domain.NormalizeActorName(spelling)
 			if norm == "" {
 				continue
 			}
@@ -2878,7 +2873,7 @@ func chooseProfilePrimary(group []*profileIdentity) (*profileIdentity, string) {
 	var candidates []nameCandidate
 	for _, entry := range group {
 		for _, alias := range entry.former {
-			former[normalizeName(alias)] = true
+			former[domain.NormalizeActorName(alias)] = true
 		}
 		// Only spellings of the stored name compete for canonical; aliases are
 		// for search and must not replace a current Japanese stage name.
@@ -2903,13 +2898,13 @@ func chooseProfilePrimary(group []*profileIdentity) (*profileIdentity, string) {
 // every other known spelling as an alias. It skips the write when nothing
 // changed.
 func (s *Service) normalizeProfileIdentity(ctx context.Context, canonical *profileIdentity, name string, group []*profileIdentity) error {
-	primaryNorm := normalizeName(name)
+	primaryNorm := domain.NormalizeActorName(name)
 	aliases := make([]string, 0, len(canonical.spellings))
 	seen := make(map[string]bool)
 	for _, entry := range group {
 		for _, spelling := range entry.spellings {
 			spelling = strings.TrimSpace(spelling)
-			if spelling == "" || normalizeName(spelling) == primaryNorm || seen[spelling] {
+			if spelling == "" || domain.NormalizeActorName(spelling) == primaryNorm || seen[spelling] {
 				continue
 			}
 			seen[spelling] = true
@@ -2924,7 +2919,7 @@ func (s *Service) normalizeProfileIdentity(ctx context.Context, canonical *profi
 		}
 		missing := false
 		for _, alias := range aliases {
-			if !have[normalizeName(alias)] {
+			if !have[domain.NormalizeActorName(alias)] {
 				missing = true
 				break
 			}

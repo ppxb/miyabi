@@ -323,9 +323,13 @@
   - 测试：`go test ./internal/metadata/... -count=1` 全过；`go build ./internal/...`、`go vet ./internal/metadata/...` 通过。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-31-20261201/` 逐文件核对，未发现高/中问题；确认 avmoo 局部切片等价、fc2 删除的 thumbnail 计算无副作用、javdb 对 catalogue 数据的读取应保留；按 review 补回 avmoo 测试对第二个 preview 角色的断言；heyzo “Thumbnail=Original” 的覆盖已由 merge 层测试承担。
 
-- [ ] **BE-S-32｜低｜过度抽象** `normalizeName` 是一层薄包装；方法与包级函数同名
-  - 位置：`internal/actors/service.go:167-170`、`:670`（方法 `s.mergeProfiles`）、`:1514`（包级函数 `mergeProfiles`）
+- [x] **BE-S-32｜低｜过度抽象** `normalizeName` 是一层薄包装；方法与包级函数同名
+  - 位置：`internal/actors/service.go:167-170`、`:670`（方法 `s.mergeProfiles`）、`:1514`（包级函数 `mergeProfiles`）（现值 `:200-203`、`:738`、`:1759`）
   - 建议：直接调用 domain 中的函数；包级函数改名为 `mergeProviderProfiles`。
+  - 已处理（2026-12-01）：删除 `service.go` 的 `normalizeName` 包装，包内 41 处调用（service.go 37、avleague.go 2、minnano.go 2）全部改为 `domain.NormalizeActorName`，`minnano.go` 补 `domain` import 并同步注释；包级 `mergeProfiles` 改名 `mergeProviderProfiles`（定义与唯一调用点），方法 `(*Service).mergeProfiles` 不变；删除 `service_test.go` 的 `TestNormalizeMergesWhitespaceAndCase`（用例已由 `domain.TestNormalizeActorName` 覆盖），并在 domain 测试补已归一化输入的幂等用例。
+  - 行为差异：无。`normalizeName` 仅转发 `domain.NormalizeActorName`，替换后参数与结果用途逐处一致；重命名只涉及包级函数。
+  - 测试：`go test ./internal/actors/ ./internal/domain/ -count=1` 全过；`go build ./internal/...`、`go vet ./internal/actors/`、`gofmt -l`、`git diff --check` 通过。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-32-20261201/` 核对，未发现高危问题；逐处确认 41 处替换参数一致、无旧名残留、包级函数改名完整；指出并已修复 `service_test.go` 尾部多余空行（gofmt/CI 问题），并按建议在 domain 测试补幂等用例。
 
 - [ ] **BE-S-33｜低｜设计** 来源策略硬编码在 Service 中，与"No source is privileged"注释矛盾
   - 位置：`metadata/service.go:71-84`、`:96-100`、`:189-193`、`:242-252`、`:349-357`、`merge.go:79-88`
