@@ -477,10 +477,13 @@
   - 测试：新增 `TestWarmMetadataCloseCancelsAndWaits`（Resolve 阻塞直到 ctx 取消，Close 返回前预热必须结束）。`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet`、`gofmt` 全部通过。简单生命周期修改（3 个源码文件 + 1 个测试），按 D2 免 review。
   - 遗留风险：`Close` 依赖调用方在停止接收新请求之后调用（当前 `App.Run` 先 `Shutdown` HTTP 再 `Close`）；若将来有其他入口在关停后继续调用 `AddForAccount`，`WaitGroup.Add` 与 `Wait` 并发属误用，需要额外的关闭态保护。
 
-- [ ] **BE-L-11｜低｜吞错** `distinctMovieNames` 中错误处理不一致
+- [x] **BE-L-11｜低｜吞错** `distinctMovieNames` 中错误处理不一致
   - 位置：`internal/library/library.go:921-933`
   - 问题：maker/series 查询失败返回空列表，同一函数里 actor 查询失败却返回 err。
   - 建议：统一返回 error。
+  - 已处理（2026-12-01）：`distinctMovieNames` 改为返回 `([]FilterOption, error)`，查询失败时包装为 `list <field> filter values` 向上返回；`FilterOptions` 对 maker、series 两次调用都检查错误，与 actor 查询一致。
+  - 测试：新增 `TestFilterOptionsSurfacesMovieQueryErrors`（用 ent 拦截器让 MovieQuery 返回错误，断言 FilterOptions 通过 `errors.Is` 返回该错误）。`go test ./internal/library/ ./internal/app -count=1`、`go build ./internal/...`、`go vet ./internal/library/`、`gofmt` 全部通过。简单单点修改，按 D2 免 review。
+  - 遗留风险：无。筛选值查询失败现在会让筛选接口返回 500，这是本条的预期行为。
 
 - [ ] **BE-L-12｜低｜吞错** 扫描中有多处吞错
   - 位置：`internal/library/scan/walker.go:213`、`:224`、`internal/library/scan/local_ingest.go:328`

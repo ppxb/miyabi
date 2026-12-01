@@ -609,3 +609,19 @@ func TestLibraryReadsSurfaceMountLookupErrors(t *testing.T) {
 		t.Errorf("Movie error = %v, want mount lookup failure", err)
 	}
 }
+
+func TestFilterOptionsSurfacesMovieQueryErrors(t *testing.T) {
+	lib, _, _ := libraryFixture(t)
+	failure := errors.New("filter value query failed")
+	lib.database.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, query ent.Query) (ent.Value, error) {
+			if _, ok := query.(*ent.MovieQuery); ok {
+				return nil, failure
+			}
+			return next.Query(ctx, query)
+		})
+	}))
+	if _, err := lib.FilterOptions(t.Context()); !errors.Is(err, failure) {
+		t.Fatalf("FilterOptions error = %v, want %v", err, failure)
+	}
+}

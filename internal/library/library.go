@@ -954,14 +954,20 @@ func (s *Service) FilterOptions(ctx context.Context) (FilterOptions, error) {
 	}
 	result.Actors = namedOptions(actors)
 
-	result.Makers = s.distinctMovieNames(ctx, movieInScope, movie.FieldMakerName, movie.MakerNameNotNil(), movie.MakerNameNEQ(""))
-	result.Series = s.distinctMovieNames(ctx, movieInScope, movie.FieldSeriesName, movie.SeriesNameNotNil(), movie.SeriesNameNEQ(""))
+	result.Makers, err = s.distinctMovieNames(ctx, movieInScope, movie.FieldMakerName, movie.MakerNameNotNil(), movie.MakerNameNEQ(""))
+	if err != nil {
+		return result, err
+	}
+	result.Series, err = s.distinctMovieNames(ctx, movieInScope, movie.FieldSeriesName, movie.SeriesNameNotNil(), movie.SeriesNameNEQ(""))
+	if err != nil {
+		return result, err
+	}
 	return result, nil
 }
 
 // distinctMovieNames collects the distinct non-empty values of a movie name
 // column (maker/series) within the library scope, sorted for stable display.
-func (s *Service) distinctMovieNames(ctx context.Context, scope predicate.Movie, field string, extra ...predicate.Movie) []FilterOption {
+func (s *Service) distinctMovieNames(ctx context.Context, scope predicate.Movie, field string, extra ...predicate.Movie) ([]FilterOption, error) {
 	preds := append([]predicate.Movie{scope}, extra...)
 	names, err := s.database.Movie.Query().
 		Where(preds...).
@@ -970,9 +976,9 @@ func (s *Service) distinctMovieNames(ctx context.Context, scope predicate.Movie,
 		Select(field).
 		Strings(ctx)
 	if err != nil {
-		return []FilterOption{}
+		return nil, fmt.Errorf("list %s filter values: %w", field, err)
 	}
-	return namedOptions(names)
+	return namedOptions(names), nil
 }
 
 // namedOptions turns distinct names into filter options keyed by name. The
