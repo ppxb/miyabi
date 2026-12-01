@@ -443,10 +443,13 @@
   - review 确认（2026-12-01）：只读子代理核对全部调用点、正常路径与 API 错误映射，未发现 high/medium 问题。指出的两处 low 已修：`Source()` 注释删去已不成立的 `catalogue.LocalState` 接口描述；Movie 的测试断言改为 `errors.Is` / 错误信息匹配，能区分新旧行为。
   - 遗留风险：来源或挂载查询失败现在会让依赖云端范围的接口整体报 500，这是本条的预期行为；测试用 `DROP TABLE pan_accounts` 制造 mount 失败，依赖该表没有外键引用。
 
-- [ ] **BE-L-07｜中｜吞错** 订阅游标解码失败时静默重置
+- [x] **BE-L-07｜中｜吞错** 订阅游标解码失败时静默重置
   - 位置：`internal/monitor/schedule.go:27-32`
   - 问题：`_ = json.Unmarshal(...)` 失败后游标归零，会重放基线，导致重复提交或重新走"首次订阅不下载"的逻辑。
   - 建议：返回错误，本轮跳过该订阅。
+  - 已处理（2026-12-01）：`decodeCursor` 改为返回 `(ActorCursor, error)`，空游标仍是正常的未初始化状态。`checkActor` 解码失败时走 `deferCheck`：本轮不检查该订阅、不写游标，记录错误并推迟 1 小时重试，Check 汇总返回该错误。另外两处调用同步收紧：`Update` 恢复订阅时解码失败直接返回错误，不再当作"未初始化"提前重检；`Remove` 迁移作品时任一相关游标损坏会中止删除事务，而不是按空已见集合误删作品。
+  - 测试：新增 `TestActorSubscriptionSkipsCorruptCursor`（损坏游标使 Check 报错、游标原样保留、错误落到订阅行、NextCheckAt 推迟、不产生作品）；`TestActorCursor_Initialization` 增加空游标与损坏游标的解码断言，测试辅助改用 `mustDecodeCursor`。`go test ./internal/monitor ./internal/app -count=1`、`go build ./internal/...`、`go vet ./internal/monitor`、`gofmt -l internal/monitor` 全部通过。简单单点修改（一个辅助函数 + 三处调用），按 D2 免 review。
+  - 遗留风险：损坏游标会让该订阅每小时重试并持续失败，需人工修复或重新关注；`Remove` 现在会因任一相关订阅的损坏游标而失败，这是为避免误删作品的有意取舍。
 
 - [ ] **BE-L-08｜中｜数据残留** 本地扫描只增不删
   - 位置：`internal/library/local.go:84-115`

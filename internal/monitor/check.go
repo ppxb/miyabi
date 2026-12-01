@@ -134,7 +134,10 @@ func (service *Service) dueSubscriptions(ctx context.Context, kind subscription.
 
 func (service *Service) checkActor(ctx context.Context, record *ent.Subscription, checkTime string) error {
 	now := time.Now()
-	cursor := decodeCursor(record.Cursor)
+	cursor, err := decodeCursor(record.Cursor)
+	if err != nil {
+		return service.deferCheck(ctx, record, now, err)
+	}
 	// Source resolution is attempted once per subscription, independent of the
 	// cursor: a retry after a partially failed first check must keep the source
 	// that check already used.

@@ -24,12 +24,15 @@ type ActorCursor struct {
 	SeenMovieIDs      []string `json:"seen_movie_ids"`
 }
 
-func decodeCursor(raw string) ActorCursor {
+func decodeCursor(raw string) (ActorCursor, error) {
 	var cursor ActorCursor
-	if raw != "" {
-		_ = json.Unmarshal([]byte(raw), &cursor)
+	if raw == "" {
+		return cursor, nil
 	}
-	return cursor
+	if err := json.Unmarshal([]byte(raw), &cursor); err != nil {
+		return ActorCursor{}, fmt.Errorf("decode subscription cursor: %w", err)
+	}
+	return cursor, nil
 }
 
 func (cursor ActorCursor) encode() string {

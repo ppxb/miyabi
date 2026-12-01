@@ -33,6 +33,15 @@ func (f fixture) forceDue(t *testing.T, id int) {
 	}
 }
 
+func mustDecodeCursor(t *testing.T, raw string) ActorCursor {
+	t.Helper()
+	cursor, err := decodeCursor(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cursor
+}
+
 func TestActorSubscriptionSpawnsOnlyNewWorks(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	actorRef := []domain.Actor{{ID: "actor-1", Name: "Yua Mikami", Avatar: "https://example.com/avatar.jpg"}}
@@ -126,7 +135,7 @@ func TestActorSubscriptionRetriesFailedWorks(t *testing.T) {
 	if len(feed) != 2 || !targets["act-new"] || !targets["act-bad"] {
 		t.Fatalf("the failed work must be retried exactly once: %#v", feed)
 	}
-	seen := decodeCursor(f.client.Subscription.GetX(ctx, actor.ID).Cursor).SeenMovieIDs
+	seen := mustDecodeCursor(t, f.client.Subscription.GetX(ctx, actor.ID).Cursor).SeenMovieIDs
 	if !slices.Contains(seen, "act-new") || !slices.Contains(seen, "act-bad") {
 		t.Fatalf("the retry must mark the whole page seen: %v", seen)
 	}
@@ -169,7 +178,7 @@ func TestFirstActorCheckRetriesFailedWorks(t *testing.T) {
 	if len(feed) != 2 || !targets["act-one"] || !targets["act-two"] {
 		t.Fatalf("the failed work must be retried exactly once: %#v", feed)
 	}
-	seen := decodeCursor(f.client.Subscription.GetX(ctx, actor.ID).Cursor).SeenMovieIDs
+	seen := mustDecodeCursor(t, f.client.Subscription.GetX(ctx, actor.ID).Cursor).SeenMovieIDs
 	if !slices.Contains(seen, "act-one") || !slices.Contains(seen, "act-two") {
 		t.Fatalf("the completed baseline must mark the page seen: %v", seen)
 	}
@@ -421,6 +430,35 @@ func TestCheckFallsBackToJavDBWhenFANZAFails(t *testing.T) {
 	}
 	if err := f.service.Check(ctx); err == nil {
 		t.Fatal("without a JavDB id the FANZA failure must surface from the check")
+	}
+}
+
+func TestActorSubscriptionSkipsCorruptCursor(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.actorMovies["actor-1"] = []domain.Movie{{ID: "act-old", Code: "OLD-1", ReleaseDate: "2020-01-01"}}
+	actor, err := f.service.AddActor(ctx, "actor-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.client.Subscription.UpdateOneID(actor.ID).SetCursor("{not json").Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.forceDue(t, actor.ID)
+	if err := f.service.Check(ctx); err == nil {
+		t.Fatal("a corrupt cursor must surface from the check")
+	}
+	record := f.client.Subscription.GetX(ctx, actor.ID)
+	if record.Cursor != "{not json" {
+		t.Fatalf("the corrupt cursor must not be reset, got %s", record.Cursor)
+	}
+	if record.Error == nil {
+		t.Fatal("the skipped check must record its error")
+	}
+	if record.NextCheckAt == nil || !record.NextCheckAt.After(time.Now()) {
+		t.Fatalf("the skipped check must be deferred, got %v", record.NextCheckAt)
+	}
+	if feed, err := f.service.ActorFeed(ctx, actor.ID, 1, 10); err != nil || len(feed) != 0 {
+		t.Fatalf("a skipped check must not record works: %#v %v", feed, err)
 	}
 }
 

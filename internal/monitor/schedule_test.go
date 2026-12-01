@@ -87,8 +87,17 @@ func TestActorCursor_Initialization(t *testing.T) {
 	}
 
 	encoded := snapEmpty.encode()
-	decoded := decodeCursor(encoded)
+	decoded, err := decodeCursor(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !decoded.Initialized {
 		t.Fatal("decoded cursor must preserve initialized flag")
+	}
+	if cursor, err := decodeCursor(""); err != nil || cursor.Initialized {
+		t.Fatalf("empty cursor = %+v, %v", cursor, err)
+	}
+	if _, err := decodeCursor("{not json"); err == nil {
+		t.Fatal("a corrupt cursor must return an error")
 	}
 }

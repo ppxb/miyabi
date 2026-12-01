@@ -74,7 +74,11 @@ func (service *Service) Update(ctx context.Context, id int, opts UpdateOptions) 
 		update.SetStatus(status)
 		if status == subscription.StatusActive {
 			next := nextDaily(time.Now(), service.config(ctx).CheckTime)
-			if !decodeCursor(record.Cursor).Initialized {
+			cursor, err := decodeCursor(record.Cursor)
+			if err != nil {
+				return Item{}, fmt.Errorf("decode subscription %d cursor: %w", id, err)
+			}
+			if !cursor.Initialized {
 				// Paused before its first check: the baseline is still due now.
 				next = time.Now()
 			}
@@ -106,7 +110,11 @@ func (service *Service) Remove(ctx context.Context, id int) error {
 			}
 			seenBy := make(map[string]int)
 			for _, other := range others {
-				for _, movieID := range decodeCursor(other.Cursor).SeenMovieIDs {
+				cursor, err := decodeCursor(other.Cursor)
+				if err != nil {
+					return fmt.Errorf("decode subscription %d cursor: %w", other.ID, err)
+				}
+				for _, movieID := range cursor.SeenMovieIDs {
 					seenBy[movieID] = other.ID
 				}
 			}
