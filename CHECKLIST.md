@@ -308,9 +308,12 @@
 
 #### 过度设计、无效代码与并发约定
 
-- [ ] **BE-S-30｜低｜无效代码** `results = slices.Clone(results)` 没有作用
-  - 位置：`internal/metadata/merge.go:38-39`
+- [x] **BE-S-30｜低｜无效代码** `results = slices.Clone(results)` 没有作用
+  - 位置：`internal/metadata/merge.go:38-39`（现值 `:37`）
   - 建议：删除。
+  - 已处理（2026-12-01）：删除 `merge` 中的 `results = slices.Clone(results)` 及不再使用的 `slices` import（import 块改为单行）；函数内 `results` 仅被 `range` 遍历、从未写入，克隆无任何作用。
+  - 行为差异：无。浅拷贝只用于遍历，原切片与合并结果均不受影响。
+  - 测试：`go test ./internal/metadata/... -count=1` 全过；`go build ./internal/...` 通过。简单单点删除，按 D2 免 review。
 
 - [ ] **BE-S-31｜低｜浪费的工作** provider 计算的 `PreviewImages` 和 `HasPreview` 在合并时被丢弃
   - 位置：`providers/fanza.go:320-323` 对比 `merge.go:22-36`、`:155`

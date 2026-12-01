@@ -1,10 +1,6 @@
 package metadata
 
-import (
-	"slices"
-
-	"github.com/ppxb/miyabi/internal/domain"
-)
+import "github.com/ppxb/miyabi/internal/domain"
 
 // merge combines confirmed results for the same film. No source is privileged:
 // single-value fields fill from the first source (in the caller's source order)
@@ -34,7 +30,6 @@ func merge(results []domain.MovieMetadata) domain.MovieMetadata {
 		}
 	}
 	// Keep the caller's source order; no provider is privileged.
-	results = slices.Clone(results)
 	for _, item := range results {
 		m := item.Detail
 		if m.Code == "" {
