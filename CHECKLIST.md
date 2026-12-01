@@ -214,10 +214,13 @@
   - 测试：更新 `TestAvLeagueSpacesRequests`（limiter 构造）、`TestNewAVLeagueWiresDirectClientAndInterval`（断言限速与 burst）；新增 `TestAvLeagueWaitDoesNotBlockBreakerState`（限速等待期间熔断状态方法可立即返回）；`go test ./internal/actors -count=1` 全过。
   - 遗留风险：`rate.Limiter.Wait(ctx)` 在 ctx deadline 不足时返回自定义错误而非 `context.DeadlineExceeded`；已确认 actors 包内无基于该错误类型的判断，错误仅透传。
 
-- [ ] **BE-S-19｜中｜ctx 取消** minnano 请求不响应 ctx
+- [x] **BE-S-19｜中｜ctx 取消** minnano 请求不响应 ctx
   - 位置：`internal/actors/minnano.go:121-128`
   - 问题：`scraper.Get(target)` 不接收 ctx，`enrichTimeout` 和 `enrichRunBudget` 都管不住它，请求期间还一直持有 `getMu`。
   - 建议：如果库支持 `Do(req)`，就用 `http.NewRequestWithContext`；否则放进 goroutine，用 select 监听 ctx 并在超时后放弃结果。
+  - 已处理（2026-12-01，治标）：确认 cloudscraper v0.0.0-20260710121900 只导出 `Get(url)`/`Post(...)`，执行请求的 `do(req)` 未导出，第一方案不可行。`MinNano.get` 改为把 `scraper.Get`、状态码检查、读 body（仍限 4MB）和 `Body.Close` 放进 goroutine，结果经带缓冲 channel 返回，调用方 `select` 监听 `ctx.Done()`，超时/取消立即返回 `ctx.Err()`。`getMu` 在 goroutine 结束时才释放，避免与仍在运行的旧 Get 并发（库的 `Transport.Proxy` 每请求无锁替换，并发 Get 会 race）；因此取消只能让上层停止等待，不能中止底层请求，下一次 get 仍需等旧请求结束。
+  - 测试：新增 `TestMinNanoGetHonorsContextCancellation`（服务器挂起请求，取消 ctx 后 `get` 在 2s 内返回 `context.Canceled`）；`go test ./internal/actors -count=1` 全过。`-race` 未运行（环境 cgo 未启用）。
+  - 遗留风险：底层 HTTP 请求与 getMu 占用无法根治；根治需 cloudscraper 导出 `Do(req)` 以配合 `http.NewRequestWithContext`，计划另开新项目处理。
 
 - [ ] **BE-S-20｜低｜循环内查询** resolve 时对每个来源单独查一次缓存
   - 位置：`internal/metadata/service.go:360`（被 `:165-170` 中每个来源的 goroutine 调用）

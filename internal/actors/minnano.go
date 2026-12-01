@@ -120,19 +120,40 @@ func (m *MinNano) scraperFor() (*cloudscraper.Scraper, error) {
 
 func (m *MinNano) get(ctx context.Context, scraper *cloudscraper.Scraper, target string) ([]byte, error) {
 	m.getMu.Lock()
-	defer m.getMu.Unlock()
 	if err := ctx.Err(); err != nil {
+		m.getMu.Unlock()
 		return nil, err
 	}
-	resp, err := scraper.Get(target)
-	if err != nil {
-		return nil, err
+	type result struct {
+		body []byte
+		err  error
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("minnano-av status %d", resp.StatusCode)
+	// cloudscraper cannot bind a request to a context, so the request itself
+	// keeps running after ctx ends. getMu is released only when the request
+	// actually finishes: the library swaps Transport.Proxy per request without
+	// synchronization, so overlapping Gets on one scraper race.
+	done := make(chan result, 1)
+	go func() {
+		defer m.getMu.Unlock()
+		resp, err := scraper.Get(target)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			done <- result{err: fmt.Errorf("minnano-av status %d", resp.StatusCode)}
+			return
+		}
+		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+		done <- result{body: body, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-done:
+		return res.body, res.err
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 }
 
 var minnanoActressURL = regexp.MustCompile(`actress(\d+)\.html`)

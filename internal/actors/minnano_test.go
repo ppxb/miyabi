@@ -1,12 +1,14 @@
 package actors
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	cloudscraper "github.com/Advik-B/cloudscraper/lib"
 	"github.com/Advik-B/cloudscraper/lib/stealth"
@@ -137,5 +139,39 @@ func TestMinNanoLookupUnrecognizedPageIsAnError(t *testing.T) {
 	})
 	if _, err := m.Lookup(t.Context(), "三上悠亜"); err == nil || errors.Is(err, ErrProviderNotFound) {
 		t.Fatalf("err = %v, want a retryable error", err)
+	}
+}
+
+// A lookup must stop waiting when its context ends even though the
+// cloudscraper request itself cannot be cancelled.
+func TestMinNanoGetHonorsContextCancellation(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	defer close(release)
+	m := testMinNano(t, func(w http.ResponseWriter, _ *http.Request) {
+		started <- struct{}{}
+		<-release
+		_, _ = w.Write([]byte("ok"))
+	})
+	scraper, err := m.scraperFor()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() {
+		_, err := m.get(ctx, scraper, m.base+"slow")
+		done <- err
+	}()
+	<-started
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("get did not return after context cancellation")
 	}
 }
