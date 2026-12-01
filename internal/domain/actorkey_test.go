@@ -5,6 +5,24 @@ import (
 	"testing"
 )
 
+func TestNormalizeActorName(t *testing.T) {
+	cases := map[string]string{
+		" 七ツ森 りり ": "七ツ森りり",
+		"ABC":      "abc",
+		"　全角 空 白":  "全角空白",
+		"ＡＢＣ　１２３":  "abc123",
+		"ﾃｽﾄ":      "テスト",
+		"ｶﾞ":       "ガ",
+		"が":       "が",
+		"塚":        "塚",
+	}
+	for in, want := range cases {
+		if got := NormalizeActorName(in); got != want {
+			t.Errorf("NormalizeActorName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestSplitActorName(t *testing.T) {
 	tests := []struct {
 		name    string

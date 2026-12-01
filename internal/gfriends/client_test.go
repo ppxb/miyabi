@@ -66,6 +66,7 @@ func TestGFriendsClient_LookupAndCache(t *testing.T) {
 		{"三上悠亜", "Content/S/三上悠亜.jpg?t=12345", true},
 		{"Yua Mikami", "Content/S/三上悠亜.jpg?t=12345", true},
 		{"yua mikami", "Content/S/三上悠亜.jpg?t=12345", true},
+		{"三上　悠亜", "Content/S/三上悠亜.jpg?t=12345", true},
 		{"相沢みなみ", "Content/A/相沢みなみ.jpg?t=67890", true},
 		{"未知演员", "", false},
 	}
@@ -137,6 +138,9 @@ func TestGFriendsClient_PrefersFirstFolderDeterministically(t *testing.T) {
 		client.allImages = buildAllIndex(tree)
 		if rel, _ := client.Lookup("三上悠亜"); rel != "Content/0-Manual/三上悠亜.jpg?t=0" {
 			t.Fatalf("Lookup chose %q", rel)
+		}
+		if rel, _ := client.Lookup("三上 悠亜"); rel != "Content/0-Manual/三上悠亜.jpg?t=0" {
+			t.Fatalf("spaced Lookup chose %q", rel)
 		}
 	}
 }

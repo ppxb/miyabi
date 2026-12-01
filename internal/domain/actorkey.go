@@ -6,11 +6,15 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
-// NormalizeActorName lowercases and removes all whitespace so provider-specific
-// spellings of the same actor collapse to one identity.
+// NormalizeActorName applies NFKC compatibility normalization, lowercases and
+// removes all whitespace so provider-specific spellings of the same actor
+// collapse to one identity.
 func NormalizeActorName(name string) string {
+	name = norm.NFKC.String(name)
 	name = strings.ToLower(strings.TrimSpace(name))
 	return strings.Map(func(r rune) rune {
 		if unicode.IsSpace(r) {

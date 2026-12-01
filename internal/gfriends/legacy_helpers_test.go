@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/ppxb/miyabi/internal/domain"
 )
 
 // The production client now keeps a single allImages index. These helpers keep
@@ -19,15 +21,13 @@ func buildIndex(tree fileTree) map[string]string {
 		for _, alias := range slices.Sorted(maps.Keys(tree.Content[folder])) {
 			target := tree.Content[folder][alias]
 			name := strings.TrimSuffix(strings.TrimSuffix(alias, ".jpg"), ".png")
-			norm := normalizeName(name)
+			norm := domain.NormalizeActorName(name)
 			if norm == "" || strings.TrimSpace(target) == "" {
 				continue
 			}
 			rel := fmt.Sprintf("Content/%s/%s", folder, target)
-			for _, key := range []string{norm, strings.ReplaceAll(norm, " ", "")} {
-				if _, found := index[key]; !found {
-					index[key] = rel
-				}
+			if _, found := index[norm]; !found {
+				index[norm] = rel
 			}
 		}
 	}

@@ -281,10 +281,15 @@
   - 测试：新增 `internal/ttlcache/ttlcache_test.go`（TTL 过期、上限淘汰、覆盖不淘汰、非正 TTL 禁用）；`go test ./internal/ttlcache/... ./internal/javbus/... ./internal/freejavbt/... -count=1` 全过；`go build ./internal/...` 通过。
   - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-26-20261201/` 逐项核对，未发现高/中问题；Get 的锁与过期判断、javbus 淘汰条件、两处调用点（singleflight 外层/内层检查、空 body 与解析失败不写缓存）均等价；全部 `&Client{}` 构造已初始化 cache，测试断言不依赖 map 迭代顺序。
 
-- [ ] **BE-S-27｜中｜规范化不一致** 演员名规范化有三套
+- [x] **BE-S-27｜中｜规范化不一致** 演员名规范化有三套
   - 位置：`domain/actorkey.go:11-19`（去掉所有 Unicode 空白）、`gfriends/client.go:206-210`、`:324`（只去 ASCII 空格）、`metadata/merge.go:102` 与 `metadata/service.go:260`（只做 lower/trim）
   - 问题：这是 BE-S-01、BE-S-03 的根源，而且三处都没做全角/半角（NFKC）归一。
   - 建议：统一使用 `domain.NormalizeActorName`，可在其中先做 `norm.NFKC`（`golang.org/x/text` 已在依赖中）。
+  - 已处理（2026-12-01）：`domain.NormalizeActorName` 开头增加 `norm.NFKC`（随后 ToLower、TrimSpace、删除全部 Unicode 空白）；`gfriends` 删除只做 lower/trim 的本地 `normalizeName`，`Lookup`、`buildAllIndex`、`Images` 与测试辅助 `buildIndex` 全部改用 `domain.NormalizeActorName`，三处 `strings.ReplaceAll(norm, " ", "")` 的 noSpace 回退因已去除全部空白而删除。审计中 `metadata/merge.go`、`metadata/service.go` 的旧行号已过期，现均直接使用 `domain.NormalizeActorName`，无需再改。
+  - 行为差异（已确认）：查询含空格时不再优先命中“带空格键”，而是与无空格查询返回同一首图（如 `三上 悠亜` 与 `三上悠亜` 一致），属身份一致性修正；NFKC 扩大等价类（全角字母/数字、半角片假名、组合浊音、CJK 兼容汉字如 塚→塚），metadata 合并键与启动 reconcile 的 `match_key` 会随之合并。`gfriends_tree.json` 存的是原始 Filetree.json，键在加载时用当前代码重建，不存在旧键缓存问题。
+  - 遗留风险：启动 `ReconcileIdentities` 会全量重写 `match_key` 并按新键合并 profile，NFKC 等价（尤其兼容汉字）的既有演员会被不可逆合并，建议发布前只读确认库内是否存在此类拼写；`alias.normalized` 不回填，可能为同一别名补出旧/新两行（无唯一约束）；reconcile 失败只记日志，旧 `match_key` 会保留并导致精确查找漏配。另：NFKC 后再删空白对“基字符 + 空格 + 组合记号”的极端输入不再组合（如 `か ゙` 与 `が` 不相等），现实演员名不会出现。
+  - 测试：`domain/actorkey_test.go` 新增 `TestNormalizeActorName`（空白、全角字母数字、半角片假名、NFKC 组合、兼容汉字）；`gfriends/client_test.go` 增加全角空格查询与带空格查询首图一致性断言。`go test ./internal/domain/... ./internal/gfriends/... ./internal/actors/... ./internal/metadata/... ./internal/emby/... ./internal/catalogue/... ./internal/library/... -count=1` 全过；`go build ./internal/...` 通过。
+  - review 确认（2026-12-01）：只读子代理对照 `backups/be-s-27-20261201/` 核对，未发现高/中问题；确认 NFKC 顺序正确、范围内无遗留 lower/trim 实现；指出并已补测 NFKC 组合形式、兼容汉字与带空格查询首图；更正 gfriends 磁盘缓存不存规范化键。
 
 - [ ] **BE-S-28｜低｜重复代码** union-find 写了两遍
   - 位置：`internal/actors/service.go:1618-1630` 对比 `:2248-2260`
