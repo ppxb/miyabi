@@ -230,10 +230,13 @@
   - review 修正（2026-12-01）：(1) 原测试在快路径失效时仍会通过（回退后的 DB 缓存给出相同结果），改为手工构造预取 map、DB 留空、来源返回不同标题，快路径失效即失败；(2) stub 中的 `t.Fatal` 会在 singleflight 的 goroutine 里执行，改为正常返回并用调用计数断言；(3) 快路径绕过 `s.closed`，`Close()` 后命中缓存不再返回 `context.Canceled`，`fetch` 快路径补上 closed 检查并新增 closed 用例；全包测试与 `go build ./internal/...` 通过。
   - 遗留风险：预取使用调用方 ctx，查询失败仅回退不报错（与改动前行为一致）；未命中/过期路径仍保留 singleflight 内的一次点查询（批量预取只覆盖命中快路径）；预取快照的时间点从 fetch 入口前移到每层启动前，并发 refresh 的可见窗口略变（无强一致保证，与旧实现同属最终一致）。
 
-- [ ] **BE-S-21｜低｜冗余** `enrichPendingProfile` 中有重复查询和无效计算
+- [x] **BE-S-21｜低｜冗余** `enrichPendingProfile` 中有重复查询和无效计算
   - 位置：`internal/actors/service.go:1144`、`:1309`、`:1324`、`:2583-2591`
   - 问题：`ActorProfile.Get` 执行了两次；`imageRels` 每轮都会对所有名字查 gfriends 索引，而 `persistImages` 在已有 gfriends 行时会直接返回。
   - 建议：把 `p` 传下去；先 Count，再计算 rels。
+  - 已处理（2026-12-01）：`enrichProfile` 拆成 `enrichProfile`（保留原签名，加载后转调，测试与其他调用不受影响）和 `enrichLoadedProfile`（接收已加载的 `*ent.ActorProfile`）；`enrichPendingProfile` 直接调用后者，`ActorProfile.Get` 从两次降为一次。新增 `seedGfriendsImages`：先用一次廉价 COUNT 判断 profile 是否已有 gfriends 行，命中直接返回，不再对各名字执行 gfriends 索引查询；未命中才计算 `imageRels` 并调用原 `persistImages`。`persistImages` 内部在 `persistMu` 下的 COUNT+批量插入保持不变，保证检查与写入原子。
+  - 测试：`TestPersistGFriendsPortraitsOnce` 改为调用 `seedGfriendsImages`（覆盖首次写入与重复短路），并在已有行后把 `svc.gfriends` 置 nil 再调一次——若仍查询索引会 panic；`TestEnrich*` 全套通过；`go test ./internal/actors -count=1` 全过。
+  - 遗留风险：`enrichPendingProfile` 传入的 `p` 读取于 `persistImages` 之前（该步骤只写 ActorImage，不改 profile 行）；并发删除/合并 profile 的极端场景下与原先“enrichProfile 内重新读取”有细微差异，生产单实例且有 `lockEnrichment` 兜底。条目中的 `:2583-2591`（`identityNeighbors` 的 sharedIDs 循环）没有对应的问题描述项，未改动。
 
 #### 跨 provider 的重复代码
 

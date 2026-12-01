@@ -274,7 +274,7 @@ func TestPersistGFriendsPortraitsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := svc.persistImages(ctx, pid, svc.imageRels(ctx, names)); err != nil {
+		if err := svc.seedGfriendsImages(ctx, pid, names); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -299,6 +299,12 @@ func TestPersistGFriendsPortraitsOnce(t *testing.T) {
 	}
 	if _, err := svc.Detail(ctx, pid+100); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown profile: %v", err)
+	}
+	// With portraits already stored the seed must skip the gfriends index
+	// entirely; a nil client would panic if it looked them up again.
+	svc.gfriends = nil
+	if err := svc.seedGfriendsImages(ctx, pid, names); err != nil {
+		t.Fatalf("seed with stored portraits = %v", err)
 	}
 }
 

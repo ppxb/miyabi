@@ -1235,6 +1235,12 @@ func (s *Service) enrichProfile(ctx context.Context, pid int, display string, ow
 	if err != nil {
 		return err
 	}
+	return s.enrichLoadedProfile(ctx, pid, p, display, owned)
+}
+
+// enrichLoadedProfile is enrichProfile for a profile the caller already
+// loaded, so enrichPendingProfile does not read the same row twice.
+func (s *Service) enrichLoadedProfile(ctx context.Context, pid int, p *ent.ActorProfile, display string, owned func(string) bool) error {
 	if p.EnrichedAt != nil {
 		return nil
 	}
@@ -1556,12 +1562,12 @@ func (s *Service) enrichPendingProfile(ctx context.Context, pid int, timeout tim
 		}
 		return err
 	}
-	if err := s.persistImages(ctx, pid, s.imageRels(ctx, names)); err != nil {
+	if err := s.seedGfriendsImages(ctx, pid, names); err != nil {
 		return err
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return s.enrichProfile(lookupCtx, pid, providerDisplayName(p.Name, names), owned)
+	return s.enrichLoadedProfile(lookupCtx, pid, p, providerDisplayName(p.Name, names), owned)
 }
 
 // providerDisplayName prefers the strongest Japanese spelling among the linked
@@ -2984,6 +2990,20 @@ func nonEmpty(v *string) *string {
 		return nil
 	}
 	return v
+}
+
+// seedGfriendsImages stores the actor's gfriends portraits once. The cheap row
+// count runs before the per-name gfriends index lookups, so a profile that
+// already has portraits skips them; persistImages repeats the count under
+// persistMu to keep the check atomic with the insert.
+func (s *Service) seedGfriendsImages(ctx context.Context, pid int, names []string) error {
+	count, err := s.db.ActorImage.Query().
+		Where(actorimage.HasActorWith(actorprofile.ID(pid)), actorimage.ProviderEQ("gfriends")).
+		Count(ctx)
+	if err != nil || count > 0 {
+		return err
+	}
+	return s.persistImages(ctx, pid, s.imageRels(ctx, names))
 }
 
 // persistImages seeds the actor's gfriends portraits once, only while the
