@@ -1156,10 +1156,13 @@ go mod tidy
   - 测试：`npm run typecheck` 通过；`npm test -- --run` 通过（33 个测试文件、194 项）。videojs 目录在 FE-V-01 的 `ignorePatterns` 内，`fmt:check` 不受影响。
   - 遗留风险：无（纯重命名 + 文案参数化）。`controls.tsx:17` 仍是行内 `import('...')` 类型写法，留给 FE-V-05。
 
-- [ ] **FE-V-04｜低｜重复** error-dialog 中有重复分支和重复 class
+- [x] **FE-V-04｜低｜重复** error-dialog 中有重复分支和重复 class
   - 位置：`web/src/components/videojs/ui/error-dialog.tsx:60-75`、`:83-85`、`:92-94`
   - 问题：Title 和 Description 按 `undecodable` 各写了两个分支；MPV 按钮复制了 Close 按钮那一长串 `!` class。
   - 建议：每个只写一份，用 children 区分；按钮 class 抽成常量。
+  - 已处理（2026-12-01）：Title 与 Description 各合并为一个元素，`undecodable` 时传入自带文案，否则传 `null`。已核对上游是 `children ?? 默认文案`（`@videojs/react` 的 `title.js:13`、`description.js:16`），`null` 与无 children 走同一默认分支，行为不变。两个按钮共用的 class 串抽成模块级常量 `primaryButtonClass`。
+  - 测试：`npm run typecheck` 通过；`npm test -- --run` 通过（33 个测试文件、194 项）。videojs 目录在 FE-V-01 的 `ignorePatterns` 内，`fmt:check` 不受影响。简单等价重构，按 D2 免 review。
+  - 遗留风险：无。
 
 - [ ] **FE-V-05｜低｜过时注释 / 写法**
   - 位置：`web/src/lib/resolve-class-name.ts:10`、`web/src/components/videojs/video/layout/controls.tsx:17`
