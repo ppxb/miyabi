@@ -1140,10 +1140,13 @@ go mod tidy
   - 测试：`npm run fmt:check` 通过（222 files）；`npx oxfmt "src/components/videojs/**" src/lib/resolve-class-name.ts --check` 返回 "All matched files may have been excluded by ignore rules"，确认两条规则均生效。纯格式化配置变更，未跑构建/类型检查。
   - 遗留风险：videojs 代码不再受项目格式化约束，重新拉取上游后仍需人工只保留语义改动；清单中提到的 `@jsxImportSource` 差异仍存在，本次未处理（忽略规则不会消除已有差异，只是防止未来 `fmt` 再改写）。
 
-- [ ] **FE-V-02｜低｜可访问性回退** 播放器容器的焦点环被去掉
+- [x] **FE-V-02｜低｜可访问性回退** 播放器容器的焦点环被去掉
   - 位置：`web/src/components/videojs/ui/container.tsx:21`、`web/src/lib/resolve-class-name.ts:27`、`web/src/components/videojs/video/layout/controls.tsx:145-149`
   - 问题：为了解决"拖动后归还焦点时出现焦点环"，直接改成了 `outline-none`，键盘用户看不到焦点位置。
   - 建议：保留 `focus-visible` 焦点环，在 `controls.tsx:148` 改为 `focus({ focusVisible: false })`。
+  - 已处理（2026-12-01）：按产品要求不恢复容器焦点环——播放器获得焦点（打开即聚焦、点击/拖动后归还焦点）时出现整块 outline 对观影干扰大。改为把播放器容器移出 Tab 顺序：`Container` 默认 `tabIndex=-1`（上游默认 0），仍保留脚本聚焦能力，打开播放器与拖动进度条后的 `focus()` 照常工作、热键不受影响；Tab 不再停在不可见的容器焦点上，而是直接进入带 `focus-ring-media` 的控件，键盘用户可通过控件自身的 `focus-visible` 焦点环定位。`outline-none` 继续保留。
+  - 测试：`npm run typecheck` 通过；`npm test -- --run` 通过（33 个测试文件、194 项）。videojs 目录已被 FE-V-01 的 `ignorePatterns` 排除，`fmt:check` 不受影响。
+  - 遗留风险：容器不再参与 Tab 顺序，打开播放器时焦点落在容器上但无视觉提示（按 Tab 后才进入可见控件）；这是"观影时不出现焦点环"的产品取舍，清单原建议的 focus-visible 方案未采用。`controls.tsx` 的 `focus()` 未加 `focusVisible: false`，目前依赖 `outline-none` 抑制；若未来移除该 class，需要在归还焦点处显式关闭 focus-visible。
 
 - [ ] **FE-V-03｜低｜命名 / 文案** `CustomQualityMenu` 被当作通用子菜单使用
   - 位置：`web/src/components/videojs/ui/custom-quality-menu.tsx:22`、`:26`、`:30`
