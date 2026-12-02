@@ -685,14 +685,22 @@
 
 #### 网盘客户端与重试限流
 
-- [ ] **BE-L-31｜中｜无界增长** 光鸭客户端每次同步拉取全部历史任务，名称映射只增不减
-  - 位置：`internal/guangya/client.go:837-850`、`:892-915`、`:933-958`
+- [x] **BE-L-31｜中｜无界增长** 光鸭客户端每次同步拉取全部历史任务，名称映射只增不减
+  - 位置：`internal/guangya/client.go:852-868`、`:915-949`、`:971-1000`、`internal/guangya/client_test.go:184-403`
   - 问题：
     - `cloudTasks` 每 30 秒拉取状态 0-5 的全部任务；
     - `RemoveOffline` 列出全部任务后只删一个；
     - `names` 映射没有淘汰，`nameOf` 和 `pathFor` 吞掉错误；
     - `OfflineTasks` 在 page>1 时返回空。
   - 建议：只查未完成状态，或按时间增量拉取；names 改为有容量上限的 LRU，或按需查询；补全分页语义。
+  - 已处理（2026-12-02）：
+    - `names` 改为容量 1024 的 LRU（`container/list` + map）：读命中提升热度，更新已存在项不会重复入表，溢出淘汰最久未用项。`List`/`Info` 现在只缓存目录名（`item.directory()`），文件名不再挤占路径缓存。
+    - `cloudTasks` 抽出 `walkCloudTasks(visit)`；`RemoveOffline` 命中 hash 后立即停止翻页并删除，不再先把全部历史任务聚合成切片。`cloudTasks` 仍聚合全部游标页供 `OfflineTasks` 使用。
+    - `OfflineTasks(page>1)` 与 `nameOf`/`pathFor` 保留原语义并补注释：前者因所有游标页已聚合成 page 1 才返回空页（`WalkOfflinePages` 在 `PageCount=1` 时不会请求第 2 页）；后者路径名是 best-effort，祖先目录缺失不应让整次文件列表失败。
+    - 未改 `status 0-5` 过滤：`internal/offline/sync.go` 的 `syncSource` 需要 status 2 触发 `completeTask`/扫描、status 3-5 写入远端失败状态；只查未完成会把已完成任务误判为 missing。仓库内也没有时间增量参数的证据，按 D5 不以猜测实现。
+    - 全量历史拉取的根治需要接口改造：现有 `drive.Session.OfflineTasks(ctx, page)` 无法携带关心的 hash 集合或 cursor，跨调用缓存 cursor 会在并发 sync/submit 间互相覆盖并可能漏项，逐页从头重走是 O(n²)。review 确认现有接口内没有安全方案，留作后续访问者式接口（如 `WalkOfflineTasks`）设计。
+  - 测试：新增 `TestNameCacheEvictsLeastRecentlyUsed`（1024 满后更新已有项不增长、访问提升、溢出淘汰最久未用）、`TestRemoveOfflineStopsPagingAfterMatch`（首页命中只发 1 次 list）、`TestRemoveOfflineFindsTaskOnLaterPage`（第 2 页命中，断言 2 次 list 且删除 t2）、`TestRemoveOfflineWalksAllPagesWhenMissing`（无匹配遍历全部页且不删除）、`TestOfflineTasksAggregatesCursorPages`（两页游标聚合为 PageCount=1 的两条任务）；既有 `TestOfflineTasksMapsStatusAndPagination` 增加请求体 status 必须含 0-5 的断言。新用例 `-count=10` 稳定；`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/guangya/`、`gofmt` 通过。
+  - 遗留风险：30 秒同步仍会拉取全部历史状态任务（含已完成/失败），这是当前 `OfflineTasks` 契约下的已知上限；`walkCloudTasks` 沿用旧行为，cursor 非空但 list 为空时静默结束，若上游异常返回该组合会截断列表并可能让 sync 误标 missing（非本次引入）；LRU 上限 1024 在极宽目录树下仍可能淘汰仍需复用的目录名，导致额外 `get_file_detail` 调用（受 5 req/s 限流，仅影响延迟）；`nameOf`/`pathFor` 仍吞掉错误并返回空名称（best-effort）。
 
 - [ ] **BE-L-32｜中｜重复 / 能力不对等** 光鸭和 115 各写了一套 HTTP 栈
   - 位置：`internal/guangya/client.go:38-63`、`internal/pan/client.go:133-177`

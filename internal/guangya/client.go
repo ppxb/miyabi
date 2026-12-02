@@ -5,6 +5,7 @@ package guangya
 
 import (
 	"bytes"
+	"container/list"
 	"context"
 	"crypto/md5"
 	"crypto/rand"
@@ -43,8 +44,17 @@ type Client struct {
 	accountBase string
 	apiBase     string
 
-	mu    sync.Mutex
-	names map[string]string
+	mu        sync.Mutex
+	names     map[string]*list.Element
+	nameOrder *list.List
+}
+
+// nameCacheLimit bounds directory/file name lookups; entries are evicted LRU.
+const nameCacheLimit = 1024
+
+type nameCacheEntry struct {
+	id   string
+	name string
 }
 
 func New() *Client { return NewWithBases(accountBase, apiBase) }
@@ -58,7 +68,8 @@ func NewWithBases(accountURL, apiURL string) *Client {
 		did:         newDeviceID(),
 		accountBase: accountURL,
 		apiBase:     apiURL,
-		names:       make(map[string]string),
+		names:       make(map[string]*list.Element),
+		nameOrder:   list.New(),
 	}
 }
 
@@ -583,7 +594,9 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 		HasMore: offset+len(data.List) < data.Total,
 	}
 	for i, item := range data.List {
-		c.rememberName(item.FileID, item.Name)
+		if item.directory() {
+			c.rememberName(item.FileID, item.Name)
+		}
 		result.Files[i] = item.file()
 	}
 	result.Path = c.pathFor(ctx, accessToken, directoryID, data.List)
@@ -601,7 +614,9 @@ func (c *Client) Info(ctx context.Context, accessToken, fileID string) (pan.File
 	if item.GCID == "" {
 		item.GCID = videoGCID
 	}
-	c.rememberName(item.FileID, item.Name)
+	if item.directory() {
+		c.rememberName(item.FileID, item.Name)
+	}
 	file := item.file()
 	file.PickCode = fileID
 	return pan.FileInfo{
@@ -835,22 +850,30 @@ func (c *Client) AddOffline(ctx context.Context, accessToken, uri, directoryID s
 }
 
 func (c *Client) RemoveOffline(ctx context.Context, accessToken, hash string) error {
-	tasks, err := c.cloudTasks(ctx, accessToken)
+	taskID := ""
+	err := c.walkCloudTasks(ctx, accessToken, func(tasks []cloudTask) (bool, error) {
+		for _, task := range tasks {
+			if strings.EqualFold(magnetHashOfTask(task), hash) {
+				taskID = task.TaskID
+				return false, nil
+			}
+		}
+		return true, nil
+	})
 	if err != nil {
 		return err
 	}
-	for _, task := range tasks {
-		if strings.EqualFold(magnetHashOfTask(task), hash) {
-			var result struct{}
-			return c.callAPI(ctx, accessToken, "/nd.bizcloudcollection.s/v2/delete_task",
-				map[string]any{"taskIds": []string{task.TaskID}}, &result)
-		}
+	if taskID == "" {
+		return nil
 	}
-	return nil
+	var result struct{}
+	return c.callAPI(ctx, accessToken, "/nd.bizcloudcollection.s/v2/delete_task",
+		map[string]any{"taskIds": []string{taskID}}, &result)
 }
 
 func (c *Client) OfflineTasks(ctx context.Context, accessToken string, page int) (pan.OfflinePage, error) {
 	if page > 1 {
+		// cloudTasks aggregates every cursor page into page 1.
 		return pan.OfflinePage{PageCount: 1}, nil
 	}
 	tasks, err := c.cloudTasks(ctx, accessToken)
@@ -891,6 +914,19 @@ func (c *Client) OfflineTasks(ctx context.Context, accessToken string, page int)
 
 func (c *Client) cloudTasks(ctx context.Context, accessToken string) ([]cloudTask, error) {
 	var all []cloudTask
+	err := c.walkCloudTasks(ctx, accessToken, func(page []cloudTask) (bool, error) {
+		all = append(all, page...)
+		return true, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return all, nil
+}
+
+// walkCloudTasks pages through the upstream task list and stops when visit
+// returns false.
+func (c *Client) walkCloudTasks(ctx context.Context, accessToken string, visit func([]cloudTask) (bool, error)) error {
 	cursor := ""
 	for {
 		var data struct {
@@ -902,13 +938,15 @@ func (c *Client) cloudTasks(ctx context.Context, accessToken string) ([]cloudTas
 			"cursor":   cursor,
 			"pageSize": 50,
 		}
-		err := c.callAPI(ctx, accessToken, "/nd.bizcloudcollection.s/v1/list_task", body, &data)
-		if err != nil {
-			return nil, err
+		if err := c.callAPI(ctx, accessToken, "/nd.bizcloudcollection.s/v1/list_task", body, &data); err != nil {
+			return err
 		}
-		all = append(all, data.List...)
-		if data.Cursor == "" || len(data.List) == 0 {
-			return all, nil
+		more, err := visit(data.List)
+		if err != nil {
+			return err
+		}
+		if !more || data.Cursor == "" || len(data.List) == 0 {
+			return nil
 		}
 		cursor = data.Cursor
 	}
@@ -935,16 +973,33 @@ func (c *Client) rememberName(id, name string) {
 		return
 	}
 	c.mu.Lock()
-	c.names[id] = name
-	c.mu.Unlock()
+	defer c.mu.Unlock()
+	if element, ok := c.names[id]; ok {
+		element.Value.(*nameCacheEntry).name = name
+		c.nameOrder.MoveToFront(element)
+		return
+	}
+	c.names[id] = c.nameOrder.PushFront(&nameCacheEntry{id: id, name: name})
+	if c.nameOrder.Len() > nameCacheLimit {
+		oldest := c.nameOrder.Back()
+		c.nameOrder.Remove(oldest)
+		delete(c.names, oldest.Value.(*nameCacheEntry).id)
+	}
 }
 
 func (c *Client) cachedName(id string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.names[id]
+	element, ok := c.names[id]
+	if !ok {
+		return ""
+	}
+	c.nameOrder.MoveToFront(element)
+	return element.Value.(*nameCacheEntry).name
 }
 
+// nameOf resolves a display name on a best-effort basis: path metadata must
+// not fail a file listing, so lookup errors leave the name empty.
 func (c *Client) nameOf(ctx context.Context, accessToken, id string) string {
 	if name := c.cachedName(id); name != "" {
 		return name

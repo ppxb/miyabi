@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -193,6 +194,17 @@ func TestOfflineTasksMapsStatusAndPagination(t *testing.T) {
 		if size, _ := body["pageSize"].(float64); size <= 0 || size > 50 {
 			t.Errorf("pageSize = %v, want 1..50", body["pageSize"])
 		}
+		// All statuses are required: offline sync resolves completions and
+		// failures from this list instead of treating missing rows as failures.
+		statuses, _ := body["status"].([]any)
+		if len(statuses) != 6 {
+			t.Fatalf("status filter = %v, want 0-5", body["status"])
+		}
+		for i, raw := range statuses {
+			if raw != float64(i) {
+				t.Fatalf("status filter = %v, want 0-5", body["status"])
+			}
+		}
 		writeJSON(w, `{"msg":"success","data":{"cursor":"","list":[
 			{"taskId":"t1","status":1,"progress":45.5,"fileName":"a.mp4","totalSize":"100",
 			 "fileId":"f1","isDir":false,"res":"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311"},
@@ -242,6 +254,154 @@ func TestRemoveOfflineFindsTaskByHash(t *testing.T) {
 	}
 	if len(deleted) != 1 || !strings.Contains(deleted[0], "t1") {
 		t.Fatalf("deleted = %+v", deleted)
+	}
+}
+
+func TestRemoveOfflineStopsPagingAfterMatch(t *testing.T) {
+	listCalls := 0
+	var deleted []string
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/nd.bizcloudcollection.s/v1/list_task":
+			listCalls++
+			if listCalls > 1 {
+				t.Error("followed cursor after finding the task")
+				writeJSON(w, `{"msg":"success","data":{"cursor":"","list":[]}}`)
+				return
+			}
+			writeJSON(w, `{"msg":"success","data":{"cursor":"next","list":[
+				{"taskId":"t1","status":2,"fileId":"f1","res":"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311"}]}}`)
+		case "/nd.bizcloudcollection.s/v2/delete_task":
+			body, _ := io.ReadAll(r.Body)
+			deleted = append(deleted, string(body))
+			writeJSON(w, `{"msg":"success","data":{}}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	err := client.RemoveOffline(context.Background(), "token",
+		"62cb85b6c39d7038b330ef922fe7bb830394e311")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listCalls != 1 || len(deleted) != 1 || !strings.Contains(deleted[0], "t1") {
+		t.Fatalf("list calls=%d deleted=%+v", listCalls, deleted)
+	}
+}
+
+func TestRemoveOfflineFindsTaskOnLaterPage(t *testing.T) {
+	listCalls := 0
+	var deleted []string
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/nd.bizcloudcollection.s/v1/list_task":
+			listCalls++
+			switch listCalls {
+			case 1:
+				writeJSON(w, `{"msg":"success","data":{"cursor":"next","list":[
+					{"taskId":"t1","status":2,"res":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}}`)
+			case 2:
+				writeJSON(w, `{"msg":"success","data":{"cursor":"","list":[
+					{"taskId":"t2","status":2,"res":"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311"}]}}`)
+			default:
+				t.Error("unexpected extra list call")
+				writeJSON(w, `{"msg":"success","data":{"cursor":"","list":[]}}`)
+			}
+		case "/nd.bizcloudcollection.s/v2/delete_task":
+			body, _ := io.ReadAll(r.Body)
+			deleted = append(deleted, string(body))
+			writeJSON(w, `{"msg":"success","data":{}}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	err := client.RemoveOffline(context.Background(), "token",
+		"62cb85b6c39d7038b330ef922fe7bb830394e311")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listCalls != 2 || len(deleted) != 1 || !strings.Contains(deleted[0], "t2") {
+		t.Fatalf("list calls=%d deleted=%+v", listCalls, deleted)
+	}
+}
+
+func TestRemoveOfflineWalksAllPagesWhenMissing(t *testing.T) {
+	listCalls := 0
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/nd.bizcloudcollection.s/v1/list_task":
+			listCalls++
+			cursor := ""
+			if listCalls == 1 {
+				cursor = "next"
+			}
+			writeJSON(w, fmt.Sprintf(`{"msg":"success","data":{"cursor":%q,"list":[
+				{"taskId":"t1","status":2,"res":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}]}}`, cursor))
+		case "/nd.bizcloudcollection.s/v2/delete_task":
+			t.Error("deleted a task for an unmatched hash")
+			writeJSON(w, `{"msg":"success","data":{}}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	err := client.RemoveOffline(context.Background(), "token",
+		"62cb85b6c39d7038b330ef922fe7bb830394e311")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listCalls != 2 {
+		t.Fatalf("list calls = %d", listCalls)
+	}
+}
+
+func TestOfflineTasksAggregatesCursorPages(t *testing.T) {
+	listCalls := 0
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/nd.bizcloudcollection.s/v1/list_task" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+			return
+		}
+		listCalls++
+		cursor := ""
+		if listCalls == 1 {
+			cursor = "next"
+		}
+		writeJSON(w, fmt.Sprintf(`{"msg":"success","data":{"cursor":%q,"list":[
+			{"taskId":"t%d","status":1,"progress":10,"res":"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311"}]}}`, cursor, listCalls))
+	})
+	page, err := client.OfflineTasks(context.Background(), "token", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listCalls != 2 || page.PageCount != 1 || len(page.Tasks) != 2 || page.Tasks[1].Hash == "" {
+		t.Fatalf("list calls=%d page=%+v", listCalls, page)
+	}
+}
+
+func TestNameCacheEvictsLeastRecentlyUsed(t *testing.T) {
+	client := testClient(t, func(http.ResponseWriter, *http.Request) {})
+	for i := 0; i < nameCacheLimit; i++ {
+		client.rememberName(fmt.Sprintf("id-%d", i), fmt.Sprintf("name-%d", i))
+	}
+	client.rememberName("id-500", "renamed")
+	if got := client.cachedName("id-500"); got != "renamed" {
+		t.Fatalf("updated entry = %q", got)
+	}
+	if got := client.nameOrder.Len(); got != nameCacheLimit {
+		t.Fatalf("cache size after update = %d", got)
+	}
+	if got := client.cachedName("id-0"); got != "name-0" {
+		t.Fatalf("cached id-0 = %q", got)
+	}
+	client.rememberName("overflow", "overflow")
+	if got := client.cachedName("id-0"); got != "name-0" {
+		t.Fatalf("recently used entry evicted: %q", got)
+	}
+	if got := client.cachedName("id-1"); got != "" {
+		t.Fatalf("least recently used entry retained: %q", got)
+	}
+	if got := client.cachedName("overflow"); got != "overflow" {
+		t.Fatalf("new entry missing: %q", got)
 	}
 }
 
