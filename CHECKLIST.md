@@ -588,9 +588,13 @@
   - 测试：新增 `TestMountsCacheFollowsMountVersion`（Drive：连续两次 `Mounts` 只查 1 次 PanAccount；换挂载、断开账号后版本递增并重新查询）、`TestMovieComputesScopeOnce`（模拟生产 `Sources` 回调也读挂载，详情请求只解析一次 sources）。`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet ./internal/drive/ ./internal/library/`、`gofmt` 全部通过；子代理只读 review 发现“生产 Sources 回调仍会二次查询挂载”，已通过缓存下沉修复。
   - 遗留风险：挂载版本是进程内状态，与 BE-L-18 相同的单实例假设；其他进程绕过 Drive 直接修改 `pan_accounts` 不会使缓存失效。写入成功到版本递增之间的微秒窗口内缓存可能短暂返回旧挂载。缓存没有主动清除入口，挂载变更前一直持有最近一次挂载快照（数据量很小）。
 
-- [ ] **BE-L-21｜中｜重复解析** 同一页的 file 行查了两次
-  - 位置：`internal/library/scan/walker.go:310-319`、`internal/library/scan/persist.go:37-42`
+- [x] **BE-L-21｜中｜重复解析** 同一页的 file 行查了两次
+  - 位置：`internal/library/scan/walker.go:398-403`（`indexDirectory` 的 `applyKnownCodes`）、`internal/library/scan/persist.go:37-45`（`processPageTx` 的 previous 查询）
   - 建议：把第一次查到的结果随 page 传给 persist。
+  - 已评估（2026-12-02）：**不实施**。两次查询之间隔着 `ResolveNFOCodes`，它会读取 sidecar NFO；读取期间可能发生并发身份确认（测试中的 `readMetadata` 会把影片从 Failed 改为 Done）。persist 的 `directoryPartConflict` 与 unchanged 判断必须读取自己事务内的最新 file/movie 行，复用 `applyKnownCodes` 在 NFO 解析前加载的快照会漏检并发确认。该查询本身也不是 persist 所需数据的超集：`preserveUnchanged` 为真时只取 `HasMovie` 行（为假时只取手工码行），且字段缺少 unchanged 判断所需的 `ParentID/PickCode/UploadTime/RootID/Path`。实际尝试（`applyKnownCodes` 返回 map，`savePage`/`processPageTx` 增加 `previousFiles` 参数）后，`TestScanRetriesWholePartGroupWhenAnIdentityIsConfirmedConcurrently` 立即失败（`expected an identity retry, got <nil>`），说明复用会把已确认身份的分段错误并入目录级影片。只对 `video.DirectoryCode != ""` 的行重读也不可取：unchanged 判断同样使用该快照，其余行仍可能覆盖并发更新。
+  - 未改动代码。若后续要减少这次查询，需要把 `applyKnownCodes`/`ResolveNFOCodes` 一并重构进页级事务，并重新设计目录级 shared/firstCode 判定，属于较大改动，不在本轮范围。
+  - 测试：回退后 `go test ./internal/library/scan/ ./internal/library/ -count=1`（含上述并发重试测试）与 `go test ./internal/... -count=1` 全量通过。
+  - 遗留风险：存在 sidecar 的目录每页保留两次 file 读取（目录级一次 + 每页事务内一次）；这是当前并发安全语义的边界，查询按 `file_id` IN 索引，单页最多 100 行，开销可控。
 
 - [ ] **BE-L-22｜低｜全量加载** `rescrapeMounts` 取回全部 file 行后在 Go 里去重
   - 位置：`internal/library/movie_actions.go:216-237`
