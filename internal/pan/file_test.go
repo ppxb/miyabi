@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
+	"testing/synctest"
+
+	"github.com/ppxb/miyabi/internal/netx"
 )
 
 func TestFileListDecodesNumericAndStringCountsAndSizes(t *testing.T) {
@@ -64,13 +66,13 @@ func TestClientRetryPolicy(t *testing.T) {
 	t.Run("POST does not retry on network error", func(t *testing.T) {
 		client := New()
 		defer client.Close()
-		client.http.SetRetryWaitTime(1 * time.Millisecond)
 
 		var calls int
-		client.http.SetTransport(offlineRoundTrip(func(request *http.Request) (*http.Response, error) {
+		transport := client.http.GetClient().Transport.(*netx.ThrottleTransport)
+		transport.Base = offlineRoundTrip(func(*http.Request) (*http.Response, error) {
 			calls++
 			return nil, io.ErrUnexpectedEOF
-		}))
+		})
 
 		_, err := client.RefreshToken(t.Context(), "sample-refresh-token")
 		if err == nil {
@@ -82,63 +84,67 @@ func TestClientRetryPolicy(t *testing.T) {
 	})
 
 	t.Run("GET retries on network error", func(t *testing.T) {
-		client := New()
-		defer client.Close()
-		client.http.SetRetryWaitTime(1 * time.Millisecond)
+		synctest.Test(t, func(t *testing.T) {
+			client := New()
+			defer client.Close()
 
-		var calls int
-		client.http.SetTransport(offlineRoundTrip(func(request *http.Request) (*http.Response, error) {
-			calls++
-			if calls < 3 {
-				return nil, io.ErrUnexpectedEOF
+			var calls int
+			transport := client.http.GetClient().Transport.(*netx.ThrottleTransport)
+			transport.Base = offlineRoundTrip(func(request *http.Request) (*http.Response, error) {
+				calls++
+				if calls < 3 {
+					return nil, io.ErrUnexpectedEOF
+				}
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"state":true,"code":0,"cid":"1","count":0,"data":[],"path":[{"cid":"1","name":"root"}]}`)),
+					Request:    request,
+				}, nil
+			})
+
+			_, err := client.List(t.Context(), "token", "1", 0, 10)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
 			}
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": {"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{"state":true,"code":0,"cid":"1","count":0,"data":[],"path":[{"cid":"1","name":"root"}]}`)),
-				Request:    request,
-			}, nil
-		}))
-
-		_, err := client.List(t.Context(), "token", "1", 0, 10)
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if calls != 3 {
-			t.Fatalf("expected GET to retry (calls = %d, want 3)", calls)
-		}
+			if calls != 3 {
+				t.Fatalf("expected GET to retry (calls = %d, want 3)", calls)
+			}
+		})
 	})
 
 	t.Run("POST retries on 429", func(t *testing.T) {
-		client := New()
-		defer client.Close()
-		client.http.SetRetryWaitTime(1 * time.Millisecond)
+		synctest.Test(t, func(t *testing.T) {
+			client := New()
+			defer client.Close()
 
-		var calls int
-		client.http.SetTransport(offlineRoundTrip(func(request *http.Request) (*http.Response, error) {
-			calls++
-			if calls == 1 {
+			var calls int
+			transport := client.http.GetClient().Transport.(*netx.ThrottleTransport)
+			transport.Base = offlineRoundTrip(func(request *http.Request) (*http.Response, error) {
+				calls++
+				if calls == 1 {
+					return &http.Response{
+						StatusCode: http.StatusTooManyRequests,
+						Header:     http.Header{"Retry-After": {"0"}},
+						Body:       io.NopCloser(strings.NewReader(`too many requests`)),
+						Request:    request,
+					}, nil
+				}
 				return &http.Response{
-					StatusCode: http.StatusTooManyRequests,
-					Header:     http.Header{"Retry-After": {"0"}},
-					Body:       io.NopCloser(strings.NewReader(`too many requests`)),
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": {"application/json"}},
+					Body:       io.NopCloser(strings.NewReader(`{"state":1,"code":0,"data":{"access_token":"a","refresh_token":"r","expires_in":3600}}`)),
 					Request:    request,
 				}, nil
-			}
-			return &http.Response{
-				StatusCode: http.StatusOK,
-				Header:     http.Header{"Content-Type": {"application/json"}},
-				Body:       io.NopCloser(strings.NewReader(`{"state":1,"code":0,"data":{"access_token":"a","refresh_token":"r","expires_in":3600}}`)),
-				Request:    request,
-			}, nil
-		}))
+			})
 
-		tokens, err := client.RefreshToken(t.Context(), "sample-refresh-token")
-		if err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		if calls != 2 || tokens.AccessToken != "a" {
-			t.Fatalf("expected POST to retry on 429 (calls = %d, want 2)", calls)
-		}
+			tokens, err := client.RefreshToken(t.Context(), "sample-refresh-token")
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if calls != 2 || tokens.AccessToken != "a" {
+				t.Fatalf("expected POST to retry on 429 (calls = %d, want 2)", calls)
+			}
+		})
 	})
 }

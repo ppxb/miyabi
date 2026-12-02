@@ -702,15 +702,29 @@
   - 测试：新增 `TestNameCacheEvictsLeastRecentlyUsed`（1024 满后更新已有项不增长、访问提升、溢出淘汰最久未用）、`TestRemoveOfflineStopsPagingAfterMatch`（首页命中只发 1 次 list）、`TestRemoveOfflineFindsTaskOnLaterPage`（第 2 页命中，断言 2 次 list 且删除 t2）、`TestRemoveOfflineWalksAllPagesWhenMissing`（无匹配遍历全部页且不删除）、`TestOfflineTasksAggregatesCursorPages`（两页游标聚合为 PageCount=1 的两条任务）；既有 `TestOfflineTasksMapsStatusAndPagination` 增加请求体 status 必须含 0-5 的断言。新用例 `-count=10` 稳定；`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/guangya/`、`gofmt` 通过。
   - 遗留风险：30 秒同步仍会拉取全部历史状态任务（含已完成/失败），这是当前 `OfflineTasks` 契约下的已知上限；`walkCloudTasks` 沿用旧行为，cursor 非空但 list 为空时静默结束，若上游异常返回该组合会截断列表并可能让 sync 误标 missing（非本次引入）；LRU 上限 1024 在极宽目录树下仍可能淘汰仍需复用的目录名，导致额外 `get_file_detail` 调用（受 5 req/s 限流，仅影响延迟）；`nameOf`/`pathFor` 仍吞掉错误并返回空名称（best-effort）。
 
-- [ ] **BE-L-32｜中｜重复 / 能力不对等** 光鸭和 115 各写了一套 HTTP 栈
+- [x] **BE-L-32｜中｜重复 / 能力不对等** 光鸭和 115 各写了一套 HTTP 栈
   - 位置：`internal/guangya/client.go:38-63`、`internal/pan/client.go:133-177`
   - 问题：光鸭只有 `rate.NewLimiter(5,5)`，没有 429/Retry-After 处理和重试；media client 没有 `ResponseHeaderTimeout`。115 则这些都有。
   - 建议：把"限流 + Retry-After + 有界重试 + 超时"抽成共享的 `http.RoundTripper`。
+  - 已处理（2026-12-02）：
+    - 新增 `internal/netx/throttle.go` 的 `ThrottleTransport`：统一限流、`MaxInFlight`、共享 Retry-After 冷却、每次尝试超时（仅覆盖到响应体 EOF/Close）与有界短重试；请求体经 `GetBody` 重放，不可重放则不重试。429 对任意可重放方法重试；408/502/503/504/网络错误只对 GET/HEAD 重试。
+    - 长冷却不再占住 worker：`Retry-After` 超过 `MaxRetryWait` 时结束内联重试并把完整 hint 交回上层；共享冷却也截断到 `MaxRetryWait`，后续请求最多等 5s 而不是完整 hint（review 修订，避免一小时级 429 让所有 115 槽位和 worker 原地睡眠）。
+    - 115 `New()` 迁移到该 transport：Limiter 250ms/burst 1、MaxInFlight 2、Timeout 35s、Retries 2、RetryWait 1s、MaxRetryWait 5s；删除 `panTransport`/`timedResponseBody` 以及 resty 的 `SetRetryCount`/`SetRetryWaitTime`/`SetRetryMaxWaitTime`/`AddRetryCondition`。错误仍映射为带 `Retry-After` 的 `domain.HTTPError`。
+    - 光鸭 API 客户端迁移到同一 transport（Limiter 5/s burst 5、不限 MaxInFlight、其余参数同 115），删除 `limiter` 字段与两处手动 `Wait`；media 改用 `http.DefaultTransport.Clone()` 并设置 `ResponseHeaderTimeout=35s`，保留系统代理行为。
+    - 光鸭非 2xx（含 `ReadMetadata` 的 CDN 状态）改用 `statusError`：保留中文消息与上游 detail，`DomainKind=KindUpstream`，408/429/5xx `Retryable` 且 `RetryWait=Retry-After`，使任务/恢复层能按 hint 调度。`PollDeviceLogin` 保留 `KindRateLimited` 的可读登录提示：它是浏览器驱动的轮询，不经过 `domain.RetryDelay`，hint 已由 transport 的短重试消费。
+    - `MaxInFlight` 语义与旧 `panTransport` 一致，只约束到响应头返回；选项注释已写明响应体在释放槽位后流式读取（review 低风险项，未改语义）。
+  - 测试：`internal/netx/throttle_test.go` 覆盖限流下的重试间隔、并发上限、429 短等待重试、共享截止时间延长后重查、取消释放槽位、每次尝试重新计算 35s 截止时间与请求体重放、长 hint 不内联等待且后续请求只等待截断后的 5s、非幂等请求仅 429 重试、非幂等 5xx 不重试、不可重放 body 不重试、响应头/体超时与 body 生命周期。`internal/pan/client_test.go` 改为注入 `ThrottleTransport.Base`，覆盖长 hint 返回 `HTTPError`、resty POST body 重放、35s 头/体超时；`metadata_test.go`/`file_test.go` 迁移到同一注入方式。光鸭新增长 hint 交给 `domain.RetryDelay`、429+body 重放、`ReadMetadata` 保留 503/Retry-After hint、media `ResponseHeaderTimeout` 测试。`go test ./internal/... -count=1` 全量通过；`go vet`、`gofmt` 通过。
+  - 遗留风险：115 的 HTTP 层重试从 resty 3 次（4 次尝试）降为 2 次（3 次尝试）；共享冷却截断后，长 429 期间每 5s 仍可能有少量后续请求到达上游并再次收到 429（每次都能拿到 hint 调度，受 limiter 限制不会形成风暴）；`MaxInFlight` 不覆盖响应体读取阶段（API 响应体很小，窗口有限）；`PollDeviceLogin` 不使用 Retry-After hint；当前环境 `CGO_ENABLED=0` 未执行 `-race`；`go build ./...` 会被 `backups/` 下历史快照的同名包干扰（非本次引入），本次用 `go test ./internal/...` 覆盖内部包编译。
 
-- [ ] **BE-L-33｜中｜重试叠加** 115 请求有三层重试叠加
+- [x] **BE-L-33｜中｜重试叠加** 115 请求有三层重试叠加
   - 位置：`internal/pan/client.go:133-177`、`internal/tasks/queue.go:137-144`、`internal/offline/recovery.go:204-225`
   - 问题：resty 层 3 次（429 最长等 120 秒），任务层 3 次（15s<<n），offline 的 deferAction 再一层。最坏情况下一个操作要等数十分钟，期间一直占着 worker。
   - 建议：只在一层做重试：transport 层对 429/5xx 做短重试，任务层只处理可恢复的业务错误。
+  - 已处理（2026-12-02）：
+    - 删除 resty 的全部重试配置与最长 120s 的内联等待；立即重试只保留在 `ThrottleTransport`（Retries=2、RetryWait=1s、MaxRetryWait=5s）。`Retry-After > 5s` 时 transport 立即返回响应/错误及 hint，不再持有 worker 等待。
+    - 任务队列（`internal/tasks/queue.go`）与 offline 恢复（`internal/offline/recovery.go`）保留原有的 `retry_at` 调度式重试，逻辑未改，仅补注释说明「transport 只做短重试，本层只负责延后调度」，避免重复叠加忙等。
+  - 测试：`TestThrottleTransportLongRetryAfterSkipsInlineRetry`（60s hint 只尝试 1 次、0 等待）、`TestThrottleTransportLongRetryAfterCapsSharedCooldown`（后续请求最多等 5s）、`TestPanClientLongRetryAfterReturnsHintWithoutInlineWait`（GET/POST、60/120s 都返回 `HTTPError` 且 attempts=1）、`TestLongRetryAfterIsScheduledNotWaited`（光鸭 `domain.RetryDelay` 得到 60s/true）、`TestReadMetadataKeepsRetryHint`（503 + 30s hint 不被内联等待）；既有 tasks/offline 全量测试通过。
+  - 遗留风险：层级仍有三层，但职责已分离为「transport 立即短重试；任务/恢复层按 retry_at 延后」；极端情况下一个 Scan 任务仍可能经历 transport 3 次尝试加任务层 3 次调度（每次之间有退避，不再有 120s 内联等待）；重试参数硬编码在各客户端构造函数，未新增配置项。
 
 - [ ] **BE-L-34｜低｜双重限流** walker 每页额外 sleep 350-500ms，与 transport 层限流重复
   - 位置：`internal/library/scan/walker.go:26-34`

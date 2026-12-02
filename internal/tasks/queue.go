@@ -135,6 +135,9 @@ func (q *Queue) Finish(ctx context.Context, id int, runError error) error {
 			}
 		}
 		if registered && handler.Retry != nil {
+			// The HTTP transport already retried transient I/O and 429 briefly.
+			// This layer only defers work the upstream asked us to reschedule,
+			// so a worker never waits out a long Retry-After.
 			if wait, retry := handler.Retry(runError); retry && record.RetryCount < MaxRetries {
 				// Backoff starts at 15s; jitter avoids a simultaneous retry burst.
 				delay := (15 * time.Second) << record.RetryCount

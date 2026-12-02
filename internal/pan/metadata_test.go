@@ -11,14 +11,15 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 )
 
 func metadataTestClient(t *testing.T, media http.RoundTripper) *Client {
 	t.Helper()
 	client := New()
 	t.Cleanup(client.Close)
-	transport := client.http.GetClient().Transport.(*panTransport)
-	transport.base = offlineRoundTrip(func(req *http.Request) (*http.Response, error) {
+	transport := client.http.GetClient().Transport.(*netx.ThrottleTransport)
+	transport.Base = offlineRoundTrip(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host != "proapi.115.com" || req.URL.Path != "/open/ufile/downurl" || req.Method != http.MethodPost {
 			t.Fatalf("unexpected API request: %s %s", req.Method, req.URL)
 		}
@@ -147,10 +148,6 @@ func TestReadMetadataRetriesTransientDownloads(t *testing.T) {
 				body, err := client.ReadMetadata(t.Context(), "fixture-token", "fixture-pick", 5)
 				if err != nil || string(body) != "nfo" || calls != 2 || time.Since(start) != test.wait {
 					t.Fatalf("body=%q calls=%d elapsed=%v err=%v", body, calls, time.Since(start), err)
-				}
-				transport := client.http.GetClient().Transport.(*panTransport)
-				if !transport.retryAfter.IsZero() {
-					t.Fatal("CDN Retry-After blocked unrelated API requests")
 				}
 			})
 		})

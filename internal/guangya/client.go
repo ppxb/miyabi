@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
 	"golang.org/x/time/rate"
 )
@@ -39,7 +40,6 @@ const (
 type Client struct {
 	http        *http.Client
 	media       *http.Client
-	limiter     *rate.Limiter
 	did         string
 	accountBase string
 	apiBase     string
@@ -61,10 +61,19 @@ func New() *Client { return NewWithBases(accountBase, apiBase) }
 
 // NewWithBases allows tests to point the client at a local server.
 func NewWithBases(accountURL, apiURL string) *Client {
+	apiTransport := netx.NewThrottleTransport(netx.ThrottleOptions{
+		Base:         http.DefaultTransport,
+		Limiter:      rate.NewLimiter(rate.Limit(5), 5),
+		Timeout:      35 * time.Second,
+		Retries:      2,
+		RetryWait:    time.Second,
+		MaxRetryWait: 5 * time.Second,
+	})
+	mediaTransport := http.DefaultTransport.(*http.Transport).Clone()
+	mediaTransport.ResponseHeaderTimeout = 35 * time.Second
 	return &Client{
-		http:        &http.Client{Timeout: 35 * time.Second},
-		media:       &http.Client{},
-		limiter:     rate.NewLimiter(rate.Limit(5), 5),
+		http:        &http.Client{Transport: apiTransport},
+		media:       &http.Client{Transport: mediaTransport},
 		did:         newDeviceID(),
 		accountBase: accountURL,
 		apiBase:     apiURL,
@@ -127,18 +136,35 @@ func (e *envelope) err() error {
 	return &apiError{code: e.Code, msg: e.Msg}
 }
 
-func (c *Client) do(ctx context.Context, method, address string, headers map[string]string, body any) (int, []byte, error) {
+// statusError keeps the upstream response message while exposing retry
+// metadata, so a long Retry-After can be scheduled instead of waited inline.
+type statusError struct {
+	message    string
+	status     int
+	retryAfter time.Duration
+}
+
+func (e *statusError) Error() string           { return e.message }
+func (e *statusError) PublicMessage() string   { return e.message }
+func (e *statusError) DomainKind() domain.Kind { return domain.KindUpstream }
+func (e *statusError) Retryable() bool {
+	return e.status == http.StatusRequestTimeout || e.status == http.StatusTooManyRequests ||
+		e.status >= 500 && e.status < 600
+}
+func (e *statusError) RetryWait() time.Duration { return e.retryAfter }
+
+func (c *Client) do(ctx context.Context, method, address string, headers map[string]string, body any) (int, []byte, time.Duration, error) {
 	var reader io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
 		if err != nil {
-			return 0, nil, err
+			return 0, nil, 0, err
 		}
 		reader = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, address, reader)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, 0, err
 	}
 	for key, value := range headers {
 		req.Header.Set(key, value)
@@ -146,23 +172,20 @@ func (c *Client) do(ctx context.Context, method, address string, headers map[str
 	if body != nil {
 		req.Header.Set("content-type", "application/json")
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
-		return 0, nil, err
-	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return 0, nil, domain.E(domain.KindUpstream, "光鸭请求失败", err)
+		return 0, nil, 0, domain.E(domain.KindUpstream, "光鸭请求失败", err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return 0, nil, domain.E(domain.KindUpstream, "读取光鸭响应失败", err)
+		return 0, nil, 0, domain.E(domain.KindUpstream, "读取光鸭响应失败", err)
 	}
-	return resp.StatusCode, raw, nil
+	return resp.StatusCode, raw, domain.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now()), nil
 }
 
 func (c *Client) call(ctx context.Context, method, address string, headers map[string]string, body any, out any) error {
-	status, raw, err := c.do(ctx, method, address, headers, body)
+	status, raw, retryAfter, err := c.do(ctx, method, address, headers, body)
 	if err != nil {
 		return err
 	}
@@ -170,8 +193,11 @@ func (c *Client) call(ctx context.Context, method, address string, headers map[s
 		return pan.ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
-		return domain.E(domain.KindUpstream,
-			fmt.Sprintf("光鸭返回 HTTP %d%s", status, upstreamDetail(raw)), nil)
+		return &statusError{
+			message:    fmt.Sprintf("光鸭返回 HTTP %d%s", status, upstreamDetail(raw)),
+			status:     status,
+			retryAfter: retryAfter,
+		}
 	}
 	if out != nil {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -197,7 +223,7 @@ func (c *Client) callAPI(ctx context.Context, token, path string, body any, out 
 	return nil
 }
 
-func (c *Client) accountCall(ctx context.Context, method, token, path string, body any, extra map[string]string) (int, []byte, error) {
+func (c *Client) accountCall(ctx context.Context, method, token, path string, body any, extra map[string]string) (int, []byte, time.Duration, error) {
 	headers := c.accountHeaders()
 	if token != "" {
 		headers["authorization"] = "Bearer " + token
@@ -209,7 +235,7 @@ func (c *Client) accountCall(ctx context.Context, method, token, path string, bo
 }
 
 func (c *Client) callAccount(ctx context.Context, method, token, path string, body any, out any, extra map[string]string) error {
-	status, raw, err := c.accountCall(ctx, method, token, path, body, extra)
+	status, raw, retryAfter, err := c.accountCall(ctx, method, token, path, body, extra)
 	if err != nil {
 		return err
 	}
@@ -217,8 +243,11 @@ func (c *Client) callAccount(ctx context.Context, method, token, path string, bo
 		return pan.ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
-		return domain.E(domain.KindUpstream,
-			fmt.Sprintf("光鸭返回 HTTP %d%s", status, upstreamDetail(raw)), nil)
+		return &statusError{
+			message:    fmt.Sprintf("光鸭返回 HTTP %d%s", status, upstreamDetail(raw)),
+			status:     status,
+			retryAfter: retryAfter,
+		}
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -470,7 +499,7 @@ func (c *Client) BeginDeviceLogin(ctx context.Context) (DeviceLogin, error) {
 // PollDeviceLogin performs one device authorization check. OAuth pending and
 // slow_down responses are waiting states, not errors.
 func (c *Client) PollDeviceLogin(ctx context.Context, deviceCode string) (pan.Tokens, pan.LoginState, error) {
-	status, raw, err := c.accountCall(ctx, http.MethodPost, "", "/v1/auth/token", map[string]string{
+	status, raw, _, err := c.accountCall(ctx, http.MethodPost, "", "/v1/auth/token", map[string]string{
 		"grant_type":  "urn:ietf:params:oauth:grant-type:device_code",
 		"device_code": deviceCode,
 		"client_id":   clientID,
@@ -730,17 +759,17 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 	}
 	req.Header.Set("range", fmt.Sprintf("bytes=0-%d", limit-1))
 	req.Header.Set("user-agent", pan.MediaUserAgent)
-	if err := c.limiter.Wait(ctx); err != nil {
-		return nil, err
-	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, domain.E(domain.KindUpstream, "读取光鸭文件失败", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return nil, domain.E(domain.KindUpstream,
-			fmt.Sprintf("读取光鸭文件返回 HTTP %d", resp.StatusCode), nil)
+		return nil, &statusError{
+			message:    fmt.Sprintf("读取光鸭文件返回 HTTP %d", resp.StatusCode),
+			status:     resp.StatusCode,
+			retryAfter: domain.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
+		}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {

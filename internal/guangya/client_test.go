@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/pan"
@@ -497,5 +498,96 @@ func TestMagnetHash(t *testing.T) {
 	}
 	if _, ok := magnetHash("magnet:?xt=urn:btih:not-hex"); ok {
 		t.Fatal("accepted invalid hash")
+	}
+}
+
+func TestLongRetryAfterIsScheduledNotWaited(t *testing.T) {
+	attempts := 0
+	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		attempts++
+		w.Header().Set("Retry-After", "60")
+		w.WriteHeader(http.StatusTooManyRequests)
+		writeJSON(w, `{"msg":"slow down"}`)
+	})
+	start := time.Now()
+	err := client.call(context.Background(), http.MethodPost, client.apiBase+"/slow",
+		map[string]string{}, map[string]string{}, nil)
+	if err == nil || !strings.Contains(err.Error(), "光鸭返回 HTTP 429") ||
+		!strings.Contains(err.Error(), "slow down") {
+		t.Fatalf("err = %v", err)
+	}
+	if wait, retry := domain.RetryDelay(err); !retry || wait != time.Minute {
+		t.Fatalf("retry delay = %v, retry = %v", wait, retry)
+	}
+	if !domain.IsKind(err, domain.KindUpstream) {
+		t.Fatalf("kind = %v", domain.KindOf(err))
+	}
+	if attempts != 1 || time.Since(start) > 5*time.Second {
+		t.Fatalf("attempts = %d elapsed = %v", attempts, time.Since(start))
+	}
+}
+
+func TestRetryAfterRetriesWithReplayedBody(t *testing.T) {
+	var bodies []string
+	attempts := 0
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(body))
+		if attempts == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		writeJSON(w, `{"msg":"success","data":{"ok":true}}`)
+	})
+	var out struct {
+		OK bool `json:"ok"`
+	}
+	err := client.callAPI(context.Background(), "token", "/retry", map[string]string{"album": "ABC-123"}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if attempts != 2 || len(bodies) != 2 || bodies[0] != bodies[1] || !strings.Contains(bodies[0], "ABC-123") || !out.OK {
+		t.Fatalf("attempts = %d bodies = %q out = %+v", attempts, bodies, out)
+	}
+}
+
+func TestMediaTransportBoundsResponseHeaders(t *testing.T) {
+	client := NewWithBases("http://account.invalid", "http://api.invalid")
+	transport, ok := client.media.Transport.(*http.Transport)
+	if !ok || transport.ResponseHeaderTimeout != 35*time.Second {
+		t.Fatalf("media response header timeout = %v", transport.ResponseHeaderTimeout)
+	}
+}
+
+func TestReadMetadataKeepsRetryHint(t *testing.T) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/nd.bizuserres.s/v1/get_res_download_url":
+			writeJSON(w, `{"msg":"success","data":{"signedURL":"`+server.URL+`/cdn"}}`)
+		case "/cdn":
+			w.Header().Set("Retry-After", "30")
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	client := NewWithBases(server.URL, server.URL)
+	start := time.Now()
+	_, err := client.ReadMetadata(context.Background(), "token", "file", 5)
+	if err == nil || !strings.Contains(err.Error(), "读取光鸭文件返回 HTTP 503") {
+		t.Fatalf("err = %v", err)
+	}
+	if wait, retry := domain.RetryDelay(err); !retry || wait != 30*time.Second {
+		t.Fatalf("retry delay = %v, retry = %v", wait, retry)
+	}
+	if !domain.IsKind(err, domain.KindUpstream) {
+		t.Fatalf("kind = %v", domain.KindOf(err))
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("long Retry-After waited inline: %v", time.Since(start))
 	}
 }

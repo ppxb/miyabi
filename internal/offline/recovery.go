@@ -216,6 +216,8 @@ func (s *Service) deferAction(ctx context.Context, record *ent.OfflineDownload, 
 		state = recovery(current, state.Preferences)
 	}
 	state.Failures++
+	// Recovery retries are scheduled, not waited: the next poll observes
+	// RetryAt, so a long upstream cooldown never occupies a worker.
 	wait := time.Minute * time.Duration(1<<min(state.Failures-1, 6))
 	if delay, ok := domain.RetryDelay(cause); ok {
 		wait = max(wait, delay)
