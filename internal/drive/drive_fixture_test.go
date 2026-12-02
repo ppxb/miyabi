@@ -34,6 +34,7 @@ type stubClient struct {
 	offlineTasks  func(context.Context, string, int) (pan.OfflinePage, error)
 	playURL       func(context.Context, string, string, string) ([]pan.PlaySource, error)
 	downloadURL   func(context.Context, string, string) (string, error)
+	openMedia     func(context.Context, string, string, http.Header) (*http.Response, error)
 }
 
 func (c *stubClient) Close() {}
@@ -129,7 +130,10 @@ func (c *stubClient) DownloadURL(ctx context.Context, token, pickCode, userAgent
 	return "https://cdn.example/download/" + pickCode, nil
 }
 
-func (c *stubClient) OpenMedia(context.Context, string, string, http.Header) (*http.Response, error) {
+func (c *stubClient) OpenMedia(ctx context.Context, method, address string, headers http.Header) (*http.Response, error) {
+	if c.openMedia != nil {
+		return c.openMedia(ctx, method, address, headers)
+	}
 	return nil, fmt.Errorf("media streaming is not stubbed")
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/pan"
 )
@@ -91,13 +92,25 @@ func TestProbeSendsHEADToTheCDN(t *testing.T) {
 		header := http.Header{"Content-Type": {"video/mp4"}}
 		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(""))}, nil
 	}
-	response, err := relay.Probe(t.Context(), "https://cdn.example/video.mp4", http.Header{"Range": {"bytes=0-1"}})
+	response, err := relay.Probe(t.Context(), "101", "https://cdn.example/video.mp4", http.Header{"Range": {"bytes=0-1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK || response.Header.Get("Content-Type") != "video/mp4" {
 		t.Fatalf("unexpected probe response: %+v", response)
+	}
+}
+
+func TestProbeRequiresIndexedFile(t *testing.T) {
+	relay, client := relayFixture(t, "pick-101")
+	client.openMedia = func(context.Context, string, string, http.Header) (*http.Response, error) {
+		t.Fatal("probed without an indexed file")
+		return nil, nil
+	}
+	_, err := relay.Probe(t.Context(), "missing", "https://cdn.example/video.mp4", http.Header{})
+	if !domain.IsKind(err, domain.KindNotFound) {
+		t.Fatalf("probe missing file = %v, want NotFound", err)
 	}
 }
 
@@ -144,7 +157,7 @@ func TestStreamURLAndProbeConsistentUserAgent(t *testing.T) {
 		t.Fatalf("StreamURL with empty UA must preserve %q, got %q", "", capturedDownloadUA)
 	}
 
-	resp, err := relay.Probe(t.Context(), url, http.Header{})
+	resp, err := relay.Probe(t.Context(), "101", url, http.Header{})
 	if err != nil {
 		t.Fatalf("Probe failed: %v", err)
 	}

@@ -747,11 +747,17 @@
   - 测试：新增 `TestOpenFileSourceVerifiesMountedRoot`（成功返回 session/source；root 不匹配与账户缺失均返回 `ErrSourceChanged`）；`go test ./internal/drive/ ./internal/strm/ ./internal/playback/ -count=1` 通过，`go test ./internal/... -count=1` 全量通过，`go vet`、`gofmt`、`git diff --check` 通过。
   - 遗留风险：`playback.openFileRecord` 现在把 `OpenSource` 返回的 `ErrSourceChanged` 也映射为 `KindNotFound`（旧实现只映射 Mount 后的 root 校验，OpenSource 内部的同类错误原样返回 `KindConflict`）；该差异仅在 Mount 与 OpenSource 之间发生挂载变更的竞态下出现，两者都要求重新扫描，影响可忽略。按 fileID 的查询仍存在两份。
 
-- [ ] **BE-L-36｜低｜多网盘正确性｜⚠待实测** STRM 的 HEAD 探测固定走 115 客户端
+- [x] **BE-L-36｜低｜多网盘正确性｜⚠待实测** STRM 的 HEAD 探测固定走 115 客户端
   - 位置：`internal/strm/relay.go:66-68`、`internal/drive/drive.go:181-187`、调用方 `internal/api/strm.go:38-39`
   - 问题：`StreamURL` 对任意账号的文件都返回地址，但 `Probe` 调用的 `OpenMedia` 固定使用 115 客户端，光鸭文件的 HEAD 探测会用错客户端。探测失败时有降级，影响是 Emby 读不到媒体信息。
   - 依据：`client, ok := d.providerClient(Provider115)` ✔已复核
   - 建议：改用 `OpenMediaFor(ctx, accountID, ...)`。
+  - 已处理（2026-12-02）：
+    - `api.STRMRelay.Probe` 增加 `fileID` 参数；`strmStreamHandler` 传入 URI 中的 fileID。
+    - `strm.Relay.Probe` 先通过新增的 `indexedFile`（复用 `sessionForFile` 的 file 行查询与 NotFound 映射）读取文件的 `AccountID`，再调用 `drive.OpenMediaFor`；后者按账号 `Provider` 选择 115 或光鸭客户端。不再使用固定 115 的 `drive.OpenMedia`。
+    - HEAD 探测失败时保留原有降级：忽略 Probe 错误并 302 跳转到 `streamURL`。
+  - 测试：新增 `TestProbeRequiresIndexedFile`（未索引文件返回 NotFound 且不发起 HEAD）与 `TestOpenMediaForRoutesToAccountProvider`（光鸭账号只调用光鸭 stub，115 stub 调用 0 次）；`TestSTRMStreamHandlerForwardsHEAD` 增加 Probe 收到请求 fileID 的断言；更新既有 Probe 调用。`go test ./internal/drive/ ./internal/strm/ ./internal/api/ ./internal/app/ -count=1` 与全量 `go test ./internal/... -count=1` 通过，`go vet`、`gofmt`、`git diff --check` 通过。
+  - 遗留风险：未做真实光鸭 STRM HEAD / Emby 探测实测（无可用账号环境），本次只验证了 provider 路由和 fileID 传递；Probe 每次 HEAD 增加一次按 file_id 的索引查询；若光鸭 CDN 的 HEAD 响应与 115 不同，仍可能走降级并影响 Emby 读取媒体信息，需实测确认。
 
 #### 过度设计与冗余
 

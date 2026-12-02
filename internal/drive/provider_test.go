@@ -2,6 +2,7 @@ package drive
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/database"
@@ -51,5 +52,46 @@ func TestFilesForRoutesToAccountProvider(t *testing.T) {
 	}
 	if used != ProviderGuangya {
 		t.Fatalf("used provider = %q, want %q", used, ProviderGuangya)
+	}
+}
+
+func TestOpenMediaForRoutesToAccountProvider(t *testing.T) {
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	calls := map[string]int{}
+	media := func(provider string) func(context.Context, string, string, http.Header) (*http.Response, error) {
+		return func(_ context.Context, method, address string, _ http.Header) (*http.Response, error) {
+			if method != http.MethodHead || address != "https://cdn.example/video.mp4" {
+				t.Errorf("media request = %s %s", method, address)
+			}
+			calls[provider]++
+			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: http.NoBody}, nil
+		}
+	}
+	d, err := newDrive(t.Context(), store.Client, map[string]Client{
+		Provider115:     &stubClient{openMedia: media(Provider115)},
+		ProviderGuangya: &stubClient{openMedia: media(ProviderGuangya)},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Client.PanAccount.Create().
+		SetAccountID("gy-account").
+		SetProvider(ProviderGuangya).
+		SetAccessToken("token").
+		Save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	response, err := d.OpenMediaFor(t.Context(), "gy-account", http.MethodHead, "https://cdn.example/video.mp4", http.Header{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if calls[ProviderGuangya] != 1 || calls[Provider115] != 0 {
+		t.Fatalf("provider calls = %v, want only %q", calls, ProviderGuangya)
 	}
 }

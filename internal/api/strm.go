@@ -12,7 +12,7 @@ import (
 // STRMRelay resolves the fixed URLs written into exported .strm files.
 type STRMRelay interface {
 	StreamURL(ctx context.Context, fileID, userAgent string) (string, error)
-	Probe(context.Context, string, http.Header) (*http.Response, error)
+	Probe(ctx context.Context, fileID, address string, headers http.Header) (*http.Response, error)
 }
 
 // strmStreamHandler redirects media servers to a valid 115 stream URL.
@@ -36,7 +36,7 @@ func strmStreamHandler(relay STRMRelay, token string, gate AccessGate) gin.Handl
 			return
 		}
 		if c.Request.Method == http.MethodHead {
-			if response, err := relay.Probe(c.Request.Context(), streamURL, c.Request.Header); err == nil {
+			if response, err := relay.Probe(c.Request.Context(), uri.FileID, streamURL, c.Request.Header); err == nil {
 				defer response.Body.Close()
 				for _, name := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"} {
 					if value := response.Header.Get(name); value != "" {

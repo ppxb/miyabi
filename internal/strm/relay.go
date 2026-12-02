@@ -61,22 +61,34 @@ func bestStream(sources []pan.PlaySource) string {
 	return best
 }
 
-// Probe forwards a HEAD request to the 115 CDN so media servers can read
-// stream metadata without following the redirect.
-func (relay *Relay) Probe(ctx context.Context, address string, headers http.Header) (*http.Response, error) {
-	return relay.drive.OpenMedia(ctx, http.MethodHead, address, headers)
+// Probe forwards a HEAD request through the client that owns the indexed file,
+// so 115 and Guangya media are probed by their own provider.
+func (relay *Relay) Probe(ctx context.Context, fileID, address string, headers http.Header) (*http.Response, error) {
+	record, err := relay.indexedFile(ctx, fileID)
+	if err != nil {
+		return nil, err
+	}
+	return relay.drive.OpenMediaFor(ctx, record.AccountID, http.MethodHead, address, headers)
+}
+
+func (relay *Relay) indexedFile(ctx context.Context, fileID string) (*ent.File, error) {
+	record, err := relay.database.File.Query().Where(file.FileIDEQ(fileID)).
+		Select(file.FieldAccountID, file.FieldRootID, file.FieldPickCode).First(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, domain.E(domain.KindNotFound, "视频索引不存在，请重新扫描媒体库", err)
+		}
+		return nil, fmt.Errorf("read indexed video: %w", err)
+	}
+	return record, nil
 }
 
 // sessionForFile opens the session for the storage account that owns the
 // indexed video, so STRM streams also work for files from any account.
 func (relay *Relay) sessionForFile(ctx context.Context, fileID string) (drive.Session, domain.LibrarySource, string, error) {
-	record, err := relay.database.File.Query().Where(file.FileIDEQ(fileID)).
-		Select(file.FieldAccountID, file.FieldRootID, file.FieldPickCode).First(ctx)
+	record, err := relay.indexedFile(ctx, fileID)
 	if err != nil {
-		if ent.IsNotFound(err) {
-			return nil, domain.LibrarySource{}, "", domain.E(domain.KindNotFound, "视频索引不存在，请重新扫描媒体库", err)
-		}
-		return nil, domain.LibrarySource{}, "", fmt.Errorf("read indexed video: %w", err)
+		return nil, domain.LibrarySource{}, "", err
 	}
 	sess, source, err := relay.drive.OpenFileSource(ctx, record.AccountID, record.RootID)
 	if err != nil {

@@ -20,6 +20,7 @@ type strmRelayStub struct {
 	headStatus  int
 	headErr     error
 	probeCalls  int
+	probeFileID string
 }
 
 func (s *strmRelayStub) StreamURL(ctx context.Context, fileID, userAgent string) (string, error) {
@@ -29,8 +30,9 @@ func (s *strmRelayStub) StreamURL(ctx context.Context, fileID, userAgent string)
 	return s.streamURL, nil
 }
 
-func (s *strmRelayStub) Probe(ctx context.Context, address string, headers http.Header) (*http.Response, error) {
+func (s *strmRelayStub) Probe(ctx context.Context, fileID, address string, headers http.Header) (*http.Response, error) {
 	s.probeCalls++
+	s.probeFileID = fileID
 	if s.headErr != nil {
 		return nil, s.headErr
 	}
@@ -154,6 +156,9 @@ func TestSTRMStreamHandlerForwardsHEAD(t *testing.T) {
 	}
 	if rec.Header().Get("Accept-Ranges") != "bytes" {
 		t.Fatalf("expected Accept-Ranges bytes, got %s", rec.Header().Get("Accept-Ranges"))
+	}
+	if stub.probeFileID != "12345" {
+		t.Fatalf("probe file ID = %q, want the request file ID", stub.probeFileID)
 	}
 }
 
