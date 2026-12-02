@@ -615,9 +615,14 @@
   - 测试：`TestWatchHistorySaveResumeAndClear` 增加评分断言（影片 `SetRating(4.5)`，hook 派生 `rating10=9`，History 返回 9，锁定查询确实读取派生列而不是遗漏 Select 后取零值）；`go test ./internal/playback/ -count=1`、`go test ./internal/... -count=1` 全量通过；`gofmt` 无差异。
   - 遗留风险：`rating10` 是 2026-11-20（45eca33）引入的派生列，没有历史数据回填；升级前已存在且此后未再写入 rating/metadata 的影片，rating10 保持默认 0。影片库列表自该提交起已使用 rating10，历史页现在与其一致（均可能显示 0），重新刮削/更新后恢复。hook 在仅更新 rating 而不带 metadata 时按 5 分制归一化，可能与旧历史页用 `metadata.rating_max` 重算的结果不同，现在统一为列表所用的规范值。
 
-- [ ] **BE-L-24｜低｜全量加载** 每次预览图请求都加载完整的 movie 行
-  - 位置：`internal/library/detail.go:343-353`
+- [x] **BE-L-24｜低｜全量加载** 每次预览图请求都加载完整的 movie 行
+  - 位置：`internal/library/detail.go:105-113`、`:117-137`
   - 建议：只 Select 需要的列。
+  - 已处理（2026-12-02）：
+    - `Preview` 改为调用 `detailRecord(ctx, id, movie.FieldMetadata)`；`detailRecord`/`detailRecordInScope` 增加可选 `fields ...string`，传入字段时使用 `Select(fields...).Only(ctx)`。预览图请求只读取 `metadata` 一列，仍保留 `HasFilesWith(scope)` 的媒体库范围校验与 404 映射。
+    - 影片详情等其他调用不传字段，继续加载完整行，行为不变。
+  - 测试：现有 `TestSavedDetailNeedsNoJavDBAndKeepsSourceIdentities`（预览图候选、index 越界 404、移出 scope 后 404）与 `TestDetailSourceRequiresMountedAccount` 通过；`go test ./internal/library/ -count=1`、`go test ./internal/... -count=1` 全量通过；`gofmt` 无差异。
+  - 遗留风险：预览图请求仍需先执行一次挂载/scope 计算（权限校验必需），本次只减少读取列、不减少 SQL 次数；`metadata` 是 JSON 列，仍是该请求的主要数据量。
 
 - [ ] **BE-L-25｜低｜全量加载** `retainedArtwork` 加载全部影片和所有未完成任务
   - 位置：`internal/maintenance/service.go:287-326`

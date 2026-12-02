@@ -103,7 +103,7 @@ func (s *Service) Movie(ctx context.Context, id int) (MovieDetail, error) {
 }
 
 func (s *Service) Preview(ctx context.Context, id, index int) (domain.ImageCandidate, error) {
-	record, err := s.detailRecord(ctx, id)
+	record, err := s.detailRecord(ctx, id, movie.FieldMetadata)
 	if err != nil {
 		return domain.ImageCandidate{}, err
 	}
@@ -114,17 +114,23 @@ func (s *Service) Preview(ctx context.Context, id, index int) (domain.ImageCandi
 	return candidates[index], nil
 }
 
-func (s *Service) detailRecord(ctx context.Context, id int) (*ent.Movie, error) {
+func (s *Service) detailRecord(ctx context.Context, id int, fields ...string) (*ent.Movie, error) {
 	scope, err := s.scope(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return s.detailRecordInScope(ctx, id, scope)
+	return s.detailRecordInScope(ctx, id, scope, fields...)
 }
 
-func (s *Service) detailRecordInScope(ctx context.Context, id int, scope predicate.File) (*ent.Movie, error) {
-	record, err := s.database.Movie.Query().Where(movie.IDEQ(id), movie.HasFilesWith(scope)).
-		Only(ctx)
+func (s *Service) detailRecordInScope(ctx context.Context, id int, scope predicate.File, fields ...string) (*ent.Movie, error) {
+	query := s.database.Movie.Query().Where(movie.IDEQ(id), movie.HasFilesWith(scope))
+	var record *ent.Movie
+	var err error
+	if len(fields) > 0 {
+		record, err = query.Select(fields...).Only(ctx)
+	} else {
+		record, err = query.Only(ctx)
+	}
 	if ent.IsNotFound(err) {
 		return nil, domain.E(domain.KindNotFound, "影片不在当前媒体库中", err)
 	}
