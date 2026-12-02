@@ -47,22 +47,42 @@ func (r *scanRun) staleFiles() predicate.File {
 	return stale
 }
 
+// recreatedMovieCodes answers the "was this movie recreated?" check for a
+// whole cleanup batch. Codes are queried in chunks to stay under SQLite's
+// bound parameter limit when a large removal list accumulates.
+func (r *scanRun) recreatedMovieCodes(ctx context.Context, codes []string) (map[string]bool, error) {
+	recreated := make(map[string]bool, len(codes))
+	for start := 0; start < len(codes); start += 500 {
+		end := min(start+500, len(codes))
+		var found []string
+		if err := r.scanner.db.Movie.Query().Where(movie.CodeIn(codes[start:end]...)).
+			Select(movie.FieldCode).Scan(ctx, &found); err != nil {
+			return nil, err
+		}
+		for _, code := range found {
+			recreated[code] = true
+		}
+	}
+	return recreated, nil
+}
+
 // Reassociation deletes old records during indexing. Keep their export cleanup
 // in the scan checkpoint so a failed removal or notification can be retried.
 // The caller holds the export configuration lock.
 func (r *scanRun) cleanupReassignedExports(ctx context.Context, cfg export.Config) error {
+	var recreated map[string]bool
+	if cfg.EmbyDir != "" {
+		var err error
+		recreated, err = r.recreatedMovieCodes(ctx, r.payload.ObsoleteCodes)
+		if err != nil {
+			return err
+		}
+	}
 	for _, code := range r.payload.ObsoleteCodes {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if cfg.EmbyDir == "" {
-			continue
-		}
-		exists, err := r.scanner.db.Movie.Query().Where(movie.CodeEQ(code)).Exist(ctx)
-		if err != nil {
-			return err
-		}
-		if exists {
+		if cfg.EmbyDir == "" || recreated[code] {
 			continue
 		}
 		dir := export.EmbyMovieDir(cfg.EmbyDir, code)
@@ -284,17 +304,16 @@ func (r *scanRun) reconcileFinishTx(ctx context.Context, tx *ent.Tx, cfg export.
 // cleanupRemovedExports deletes Emby directories of movies removed by the
 // reconciliation. It runs after the commit and outside the commit lock.
 func (r *scanRun) cleanupRemovedExports(ctx context.Context, cfg export.Config, codes []string) error {
-	if cfg.EmbyDir == "" {
+	if cfg.EmbyDir == "" || len(codes) == 0 {
 		return nil
+	}
+	recreated, err := r.recreatedMovieCodes(ctx, codes)
+	if err != nil {
+		return fmt.Errorf("check recreated movies: %w", err)
 	}
 	var cleanupErrors []error
 	for _, code := range codes {
-		exists, err := r.scanner.db.Movie.Query().Where(movie.CodeEQ(code)).Exist(ctx)
-		if err != nil {
-			cleanupErrors = append(cleanupErrors, fmt.Errorf("check recreated movie %s: %w", code, err))
-			continue
-		}
-		if exists {
+		if recreated[code] {
 			// A later scan recreated the movie; keep its fresh export.
 			continue
 		}

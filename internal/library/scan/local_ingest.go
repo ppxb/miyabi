@@ -267,10 +267,20 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 			return err
 		}
 		manualMovies := make(map[int]bool)
+		var movieIDs []int
+		seenMovies := make(map[int]bool)
 		for _, group := range matcher {
 			for _, record := range group {
 				manualMovies[record.ID] = record.ManualCode != ""
+				if !seenMovies[record.ID] {
+					seenMovies[record.ID] = true
+					movieIDs = append(movieIDs, record.ID)
+				}
 			}
+		}
+		subtitles, err := loadLocalSubtitleIndex(ctx, tx, movieIDs)
+		if err != nil {
+			return err
 		}
 		directories := make(map[string]bool)
 		for _, media := range batch {
@@ -297,7 +307,7 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 			// read and Emby already has the directory.
 			if settled[media.fileID] && existing != nil && existing.MovieID != nil {
 				for _, subPath := range media.subPaths {
-					if err := indexLocalSubtitle(ctx, tx, *existing.MovieID, subPath); err != nil {
+					if err := indexLocalSubtitle(ctx, tx, subtitles, *existing.MovieID, subPath); err != nil {
 						return err
 					}
 				}
@@ -311,7 +321,7 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 						result.addPending(current.ID)
 					}
 					for _, subPath := range media.subPaths {
-						if err := indexLocalSubtitle(ctx, tx, current.ID, subPath); err != nil {
+						if err := indexLocalSubtitle(ctx, tx, subtitles, current.ID, subPath); err != nil {
 							return err
 						}
 					}
@@ -383,7 +393,7 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 				files[media.fileID] = updated
 			}
 			for _, subPath := range media.subPaths {
-				if err := indexLocalSubtitle(ctx, tx, record.ID, subPath); err != nil {
+				if err := indexLocalSubtitle(ctx, tx, subtitles, record.ID, subPath); err != nil {
 					return err
 				}
 			}

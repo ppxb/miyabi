@@ -127,6 +127,53 @@ func TestLocalScannerBatchesQueriesAndPreservesRemoteFileIdentity(t *testing.T) 
 	}
 }
 
+func TestLocalScannerIndexesSubtitlesWithOneBatchQuery(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	scanner.db.Movie.Create().SetCode("TEST-001").ExecX(ctx)
+	for _, name := range []string{
+		"TEST-001.mp4", "TEST-001.srt", "TEST-001.zh-CN.srt",
+		"TEST-002.mp4", "TEST-002.srt",
+	} {
+		writeLocalFile(t, root, name, []byte("data"))
+	}
+	var subtitleQueries int
+	scanner.db.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, query ent.Query) (ent.Value, error) {
+			if _, ok := query.(*ent.SubtitleQuery); ok {
+				subtitleQueries++
+			}
+			return next.Query(ctx, query)
+		})
+	}))
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if subtitleQueries != 1 {
+		t.Fatalf("subtitle queries=%d, want one batch prefetch", subtitleQueries)
+	}
+	if got := scanner.db.Subtitle.Query().CountX(ctx); got != 3 {
+		t.Fatalf("subtitles=%d, want 3", got)
+	}
+}
+
+func TestLocalScannerSkipsSubtitleCoveredByExportedTrack(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	film := scanner.db.Movie.Create().SetCode("TEST-001").SaveX(ctx)
+	scanner.db.Subtitle.Create().SetMovieID(film.ID).SetName("track.srt").
+		SetFormat("srt").SetLanguage("zh-CN").SetVersionTag("standard").
+		SetSource("online").SetSourceURL("https://example.com/track.srt").ExecX(ctx)
+	writeLocalFile(t, root, "TEST-001.mp4", []byte("data"))
+	writeLocalFile(t, root, "TEST-001.srt", []byte("data"))
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if got := scanner.db.Subtitle.Query().CountX(ctx); got != 1 {
+		t.Fatalf("subtitles=%d, want the exported track only", got)
+	}
+}
+
 func TestLocalImportSkipsCompletedExportsWithCachedArtwork(t *testing.T) {
 	for _, cached := range []bool{true, false} {
 		t.Run(fmt.Sprint("cached=", cached), func(t *testing.T) {

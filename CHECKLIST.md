@@ -634,9 +634,14 @@
   - 测试：新增 `TestDataCleanupReadsArtworkReferencesInBatches`（填充 500 条影片/任务，让带图片引用的最后一条落在第 501 行，断言两段查询的后续分页引用在 `ClearCache` 后都保留）；现有 `TestDataCleanupPreservesAllLibraryAndUnfinishedTaskReferences`、`TestDataCleanupRetainsArtworkWhenCoverFinishesBetweenReferenceQueries` 等通过。`go test ./internal/maintenance/ -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/maintenance/`、`gofmt` 通过。
   - 遗留风险：retained 集合本身仍随影片总数线性增长（`Prune`/`Stats` 需要完整集合判断缓存文件是否仍被引用），分页只降低峰值行切片与单次结果集大小；两段查询之间没有事务级快照，仍依赖 artwork 锁与“先任务后影片”的读取顺序保证不误删。
 
-- [ ] **BE-L-26｜低｜N+1** 两处在循环中执行 `.Exist`
-  - 位置：`internal/library/scan/reconcile.go:325-353`、`internal/library/scan/local.go:278`
+- [x] **BE-L-26｜低｜N+1** 两处在循环中执行 `.Exist`
+  - 位置：`internal/library/scan/reconcile.go:52-100`、`:305-330`、`internal/library/scan/local.go:338-398`、`internal/library/scan/local_ingest.go:281`
   - 建议：先用 `CodeIn(...)` 查出存在集合，再在内存中判断。
+  - 已处理（2026-12-02）：
+    - 导出清理：新增 `recreatedMovieCodes`，用 `movie.CodeIn(chunk...).Select(movie.FieldCode)` 按 500 个番号分批查出仍存在的集合（分批同时规避 SQLite 绑定变量上限）；`cleanupReassignedExports` 与 `cleanupRemovedExports` 中逐项 `.Exist` 改为内存判断。`EmbyDir` 或代码列表为空时不发查询；查询失败时不再逐项删目录，`RemovedCodes`/`ObsoleteCodes` 保持原样等待重试。
+    - 本地字幕：新增 `localSubtitleIndex`，`ingestBatch` 在事务内按候选影片 ID 一次 `Subtitle.MovieIDIn(...)` 预取已有字幕的 storage_path 与“已导出轨道”键；`indexLocalSubtitle` 改为内存判重，并登记本事务内新建的行，同一批后续文件仍能命中。
+  - 测试：新增 `TestExportCleanupChecksRecreatedMoviesInOneQuery`（reassigned/removed 两个场景各 2 个番号，断言只发 1 次 Movie 查询，且重建影片的导出保留、被删影片的导出移除）；新增 `TestLocalScannerIndexesSubtitlesWithOneBatchQuery`（一批 3 个字幕文件只发 1 次 Subtitle 查询，并写入 3 行）与 `TestLocalScannerSkipsSubtitleCoveredByExportedTrack`（source_url 非空 + language/version/format 相同的已导出轨道不重复入库）。现有 `TestDrainRemovedExportsPreservesRecreatedMovie`、`TestReconcileHoldsSourceLockOnlyForDatabaseCommit`、`TestLocalScannerBatchesQueriesAndPreservesRemoteFileIdentity`、`TestLocalBatchCommitRollbackAndCancellation` 等通过。`go test ./internal/library/scan/ -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/library/scan/`、`gofmt` 通过；子代理只读 review 复核语义与测试有效性。
+  - 遗留风险：目录删除仍逐项执行（`os.RemoveAll` + 通知），本次只去掉逐项存在性查询；检查按 500 分批、与逐项删除交错进行，若检查后有并发扫描重建影片，窗口比原逐项查询略大，最坏误删一次导出（后续扫描会重建），未引入新故障类别。本地字幕预取基于事务首次读取的快照，事务内新建的行由索引自身登记；当前没有其他写路径创建 Subtitle。
 
 - [ ] **BE-L-27｜低｜算法** `addPending` 线性查重，遍历 map 的顺序不稳定
   - 位置：`internal/library/scan/local.go:30-37`

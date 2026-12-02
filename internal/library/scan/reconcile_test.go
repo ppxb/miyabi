@@ -355,6 +355,62 @@ func TestDrainRemovedExportsPreservesRecreatedMovie(t *testing.T) {
 	}
 }
 
+func TestExportCleanupChecksRecreatedMoviesInOneQuery(t *testing.T) {
+	for _, scenario := range []string{"reassigned", "removed"} {
+		t.Run(scenario, func(t *testing.T) {
+			run := reconcileFixture(t, 0, 0)
+			ctx := t.Context()
+			cfg := run.scanner.exportMgr.Config()
+			const kept, dropped = "TEST-KEEP", "TEST-DROP"
+			run.scanner.db.Movie.Create().SetCode(kept).ExecX(ctx)
+			for _, code := range []string{kept, dropped} {
+				if err := os.MkdirAll(export.EmbyMovieDir(cfg.EmbyDir, code), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "reassigned" {
+				run.payload.ObsoleteCodes = []string{kept, dropped}
+			} else {
+				run.payload.Scan.Stage = "done"
+				run.payload.RemovedCodes = []string{kept, dropped}
+			}
+			movieQueries := 0
+			run.scanner.db.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+				return ent.QuerierFunc(func(ctx context.Context, query ent.Query) (ent.Value, error) {
+					if _, ok := query.(*ent.MovieQuery); ok {
+						movieQueries++
+					}
+					return next.Query(ctx, query)
+				})
+			}))
+			var err error
+			if scenario == "reassigned" {
+				err = run.cleanupReassignedExports(ctx, cfg)
+			} else {
+				err = run.drainRemovedExports(ctx)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if movieQueries != 1 {
+				t.Fatalf("movie existence queries=%d, want one batch query", movieQueries)
+			}
+			if _, err := os.Stat(export.EmbyMovieDir(cfg.EmbyDir, kept)); err != nil {
+				t.Fatalf("recreated movie's export was removed: %v", err)
+			}
+			if _, err := os.Stat(export.EmbyMovieDir(cfg.EmbyDir, dropped)); !os.IsNotExist(err) {
+				t.Fatalf("removed movie's export remains: %v", err)
+			}
+			if scenario == "reassigned" && len(run.payload.ObsoleteCodes) != 0 {
+				t.Fatalf("obsolete codes were not cleared: %v", run.payload.ObsoleteCodes)
+			}
+			if scenario == "removed" && len(run.payload.RemovedCodes) != 0 {
+				t.Fatalf("removed codes were not cleared: %v", run.payload.RemovedCodes)
+			}
+		})
+	}
+}
+
 func TestReconcileRetryNotifiesExportsWrittenBeforeFailedCommit(t *testing.T) {
 	run := reconcileFixture(t, 1, 1)
 	ctx := t.Context()
