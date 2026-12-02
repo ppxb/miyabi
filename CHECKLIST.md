@@ -501,10 +501,17 @@
 
 #### 性能（DB、索引、全量加载）
 
-- [ ] **BE-L-13｜中｜写放大** 扫描时每个目录都序列化剩余目录列表并写库
+- [x] **BE-L-13｜中｜写放大** 扫描时每个目录都序列化剩余目录列表并写库
   - 位置：`internal/library/scan/walker.go:230-247`、`internal/tasks/pause.go:24-33`、`:67-90`
   - 问题：`json.Marshal(r.directories[next:])` 每个目录执行一次，总量为 O(N²)，写库 O(N) 次。每次 `Checkpoint` 都从 DB 读设置，没用 queue 已缓存的暂停状态。
   - 建议：按时间（如 5 秒）或每 K 个目录节流；只存游标，目录列表只在开始时写一次；Checkpoint 读内存中的暂停状态。
+  - 已处理（2026-12-02）：
+    - walk 改为每 25 个目录（`checkpointEvery`）才调用新增的 `saveCheckpoint` 序列化剩余目录并写库，写次数从 O(N) 降为 O(N/25)；暂停检出时先精确 flush 到当前目录再返回 `ErrPaused`，flush 失败用 `errors.Join` 保留暂停语义。
+    - 目录是在遍历中增量发现的，剩余列表必须持久化才能避免漏扫，因此未采用“只存游标”方案；崩溃/暂停最多重扫最近 25 个目录，scan marker 与分块提交已支持幂等重扫。
+    - chunk 提交落库的计数改为 checkpoint 时刻的快照（`saveCheckpoint` 同时设置 `checkpointProgress`），保证与持久的 `Checkpoint` 边界一致，修复了只读 review 发现的“节流窗口内崩溃导致恢复后计数重复累加”问题。
+    - 新增 `tasks.Service.Checkpoint`：暂停检查走 `queue.libraryPaused` 的内存缓存（`SetLibraryPaused` 是唯一写者），walk 与 reconcile 不再每目录/每批读 settings 表；`tasksSvc` 为空时回退到原 `tasks.Checkpoint`。
+  - 测试：新增 `TestScanThrottlesCheckpointWrites`（30 个目录恰好写 2 次）、`TestScanCheckpointCountersMatchResumePoint`（第 3 个 chunk 提交后中断，断言落库计数属于 checkpoint 边界、恢复后 `DirectoriesScanned=30`/`FilesScanned=3` 无重复；已验证旧实现会失败）、`TestServiceCheckpointUsesCachedPauseState`（旁路写库不触发重读、`SetLibraryPaused` 后立即生效）。`go test ./internal/tasks/ ./internal/library/ ./internal/library/scan/ ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；子代理两轮只读 review，第一轮发现的计数问题已修复，第二轮确认无遗留问题。
+  - 遗留风险：崩溃/取消最多重扫 25 个目录（幂等，但多耗网盘请求）；两次 checkpoint 之间 chunk 提交写的是 checkpoint 时刻的计数，扫描期间的 UI 进度会落后于实际，下一次 checkpoint 或结束时追平；暂停缓存为进程内状态，绕过 `SetLibraryPaused` 直接改库不会被运行中的扫描感知（与 queue 既有假设一致）。
 
 - [ ] **BE-L-14｜中｜CPU / 画质** 本地重扫没有变更检测，图片每次都重新编码
   - 位置：`internal/library/scan/local_ingest.go:380-418`、`:519-538`、`:542-547`、`internal/image/cache.go:82-130`

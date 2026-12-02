@@ -98,7 +98,7 @@ func (r *scanRun) prepareReconcile(ctx context.Context, cfg export.Config) (_ ma
 	retained := file.And(database.LibraryFiles(r.payload.Source), file.Not(r.staleFiles()))
 	reusable := make(map[int]time.Time)
 	for after := 0; ; {
-		if err := tasks.Checkpoint(ctx, r.scanner.db); err != nil {
+		if err := r.checkpoint(ctx); err != nil {
 			return nil, err
 		}
 		query := r.scanner.db.Movie.Query().Where(movie.IDGT(after), movie.ScrapeStatusEQ(movie.ScrapeStatusDone), movie.HasFilesWith(indexed)).

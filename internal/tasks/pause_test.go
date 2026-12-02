@@ -1,6 +1,7 @@
 package tasks
 
 import (
+	"errors"
 	"testing"
 	"time"
 
@@ -110,6 +111,34 @@ func TestSetLibraryPausedUpdatesCachedState(t *testing.T) {
 	// The same service must observe the toggle without reloading from the DB.
 	if job, err := svc.Queue().Claim(ctx, []Kind{KindScan}); err != nil || job != nil {
 		t.Fatalf("cached pause ignored: %+v %v", job, err)
+	}
+}
+
+func TestServiceCheckpointUsesCachedPauseState(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	svc := NewService(store.Client, NewRegistry())
+	// Prime the cache with the persisted (unpaused) value.
+	if err := svc.Checkpoint(ctx); err != nil {
+		t.Fatalf("unpaused checkpoint: %v", err)
+	}
+	// A settings write that bypasses SetLibraryPaused must not send hot loops
+	// back to the database on every iteration.
+	if err := database.SaveSetting(ctx, store.Client, libraryPauseKey, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Checkpoint(ctx); err != nil {
+		t.Fatalf("checkpoint reread the setting: %v", err)
+	}
+	if err := svc.SetLibraryPaused(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Checkpoint(ctx); !errors.Is(err, ErrPaused) {
+		t.Fatalf("checkpoint ignored cached pause: %v", err)
 	}
 }
 

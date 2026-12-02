@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
@@ -122,7 +123,8 @@ type scanRun struct {
 	directories []Directory
 	seen        map[string]bool
 	codes       map[string]bool
-	// Persist directory-start counters while its chunks commit independently.
+	// Counters saved with the last checkpoint; chunk commits persist these so a
+	// restart never double-counts work the checkpoint will replay.
 	checkpointProgress *domain.ScanProgress
 }
 
@@ -258,6 +260,35 @@ func resumeDirectories(ctx context.Context, checkpoint string) []Directory {
 	return directories
 }
 
+// checkpointEvery bounds how often a walk persists its resume point. A restart
+// re-indexes at most this many directories, and indexing the same directory
+// twice is already handled by the scan marker.
+const checkpointEvery = 25
+
+// saveCheckpoint persists the directories remaining from next so a restart
+// resumes there instead of at the source root. The counters are snapshotted
+// here too: chunk commits keep rewriting the payload while later directories
+// are indexed, and their counters must match the checkpoint they carry.
+func (r *scanRun) saveCheckpoint(ctx context.Context, next int) error {
+	data, err := json.Marshal(r.directories[next:])
+	if err != nil {
+		return fmt.Errorf("encode scan checkpoint: %w", err)
+	}
+	r.payload.Checkpoint = string(data)
+	progress := r.payload.Scan
+	r.checkpointProgress = &progress
+	return ReportScan(ctx, r.scanner.db.Task, r.taskID, *r.payload, r.scanner.tasksSvc)
+}
+
+// checkpoint yields to a pause. It prefers the queue's cached flag, so walking
+// every directory does not issue a settings query per directory.
+func (r *scanRun) checkpoint(ctx context.Context) error {
+	if r.scanner.tasksSvc != nil {
+		return r.scanner.tasksSvc.Checkpoint(ctx)
+	}
+	return tasks.Checkpoint(ctx, r.scanner.db)
+}
+
 func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) error {
 	r.seen = make(map[string]bool)
 	r.directories = resumeDirectories(ctx, r.payload.Checkpoint)
@@ -281,20 +312,23 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 	for next := 0; next < len(r.directories); next++ {
 		directory := r.directories[next]
 		r.payload.Scan.CurrentPath = directory.Path
-		data, _ := json.Marshal(r.directories[next:])
-		r.payload.Checkpoint = string(data)
-		if err := ReportScan(ctx, r.scanner.db.Task, r.taskID, *r.payload, r.scanner.tasksSvc); err != nil {
+		// Pause checks are cheap and run for every directory; progress writes
+		// are throttled because the payload grows with the remaining list.
+		if err := r.checkpoint(ctx); err != nil {
+			// Persist the exact resume point before yielding to the pause.
+			if saveErr := r.saveCheckpoint(ctx, next); saveErr != nil {
+				return errors.Join(err, saveErr)
+			}
 			return err
 		}
-		if err := tasks.Checkpoint(ctx, r.scanner.db); err != nil {
-			return err
+		if next%checkpointEvery == 0 {
+			if err := r.saveCheckpoint(ctx, next); err != nil {
+				return err
+			}
 		}
-		progress := r.payload.Scan
-		r.checkpointProgress = &progress
 		if err := r.indexDirectory(ctx, directory); err != nil {
 			return err
 		}
-		r.checkpointProgress = nil
 	}
 
 	r.payload.Checkpoint = ""

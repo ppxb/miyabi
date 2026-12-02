@@ -58,6 +58,146 @@ func TestScanPausesAtDirectoryCheckpointAndResumesRemainingWork(t *testing.T) {
 	}
 }
 
+func TestScanThrottlesCheckpointWrites(t *testing.T) {
+	lib, client := panConcurrencyFixture(t)
+	ctx := t.Context()
+	source := *lib.drive.Source()
+	children := emptyScanChildren(29)
+	client.list = func(_ context.Context, _, id string, offset, _ int) (pan.FilePage, error) {
+		if offset != 0 {
+			return pan.FilePage{}, nil
+		}
+		if id == source.Directory.ID {
+			return pan.FilePage{Files: children, Total: len(children), Path: []pan.Directory{{ID: source.Directory.ID}}}, nil
+		}
+		return pan.FilePage{Path: []pan.Directory{{ID: source.Directory.ID}}}, nil
+	}
+	saves := 0
+	lib.database.Task.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
+			if m, ok := mutation.(*ent.TaskMutation); ok {
+				if raw, ok := m.Payload(); ok {
+					if payload, err := tasks.DecodePayload[domain.ScanPayload](raw); err == nil && payload.Scan.Stage == "scanning" {
+						saves++
+					}
+				}
+			}
+			return next.Mutate(ctx, mutation)
+		})
+	})
+	queued := lib.database.Task.Query().Where(task.TypeEQ("scan")).OnlyX(ctx)
+	if err := lib.Scan(ctx, tasks.Job{ID: queued.ID, Payload: queued.Payload}); err != nil {
+		t.Fatal(err)
+	}
+	// 30 empty directories only checkpoint at indices 0 and 25.
+	if saves != 2 {
+		t.Fatalf("walk saved progress %d times for %d directories", saves, len(children)+1)
+	}
+}
+
+func TestScanCheckpointCountersMatchResumePoint(t *testing.T) {
+	lib, client := panConcurrencyFixture(t)
+	ctx := t.Context()
+	source := *lib.drive.Source()
+	children := emptyScanChildren(29)
+	// These videos sit past the second checkpoint (index 25), so their chunk
+	// commits rewrite the payload while the checkpoint still points back.
+	videos := map[string]string{"child-25": "ABP-001.mp4", "child-26": "ABP-002.mp4", "child-27": "ABP-003.mp4"}
+	client.list = func(ctx context.Context, _, id string, offset, _ int) (pan.FilePage, error) {
+		if err := ctx.Err(); err != nil {
+			return pan.FilePage{}, err
+		}
+		if offset != 0 {
+			return pan.FilePage{}, nil
+		}
+		if id == source.Directory.ID {
+			return pan.FilePage{Files: children, Total: len(children), Path: []pan.Directory{{ID: source.Directory.ID}}}, nil
+		}
+		var files []pan.File
+		if name, ok := videos[id]; ok {
+			files = []pan.File{{ID: "video-" + id, ParentID: id, Name: name, Size: domain.MinVideoSize}}
+		}
+		return pan.FilePage{Files: files, Total: len(files), Path: []pan.Directory{{ID: source.Directory.ID}}}, nil
+	}
+	interrupted, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stopped := false
+	chunks := 0
+	lib.database.Task.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
+			result, err := next.Mutate(ctx, mutation)
+			if err != nil || stopped {
+				return result, err
+			}
+			m, ok := mutation.(*ent.TaskMutation)
+			if !ok {
+				return result, err
+			}
+			raw, ok := m.Payload()
+			if !ok {
+				return result, err
+			}
+			payload, err := tasks.DecodePayload[domain.ScanPayload](raw)
+			if err != nil || payload.Scan.Stage != "scanning" || payload.Checkpoint == "" {
+				return result, err
+			}
+			tx, txErr := m.Tx()
+			if txErr != nil {
+				return result, err
+			}
+			// Abort right after the third chunk commits, as a crash in the
+			// throttle window would: only the checkpoint's counters may persist.
+			tx.OnCommit(func(next ent.Committer) ent.Committer {
+				return ent.CommitFunc(func(ctx context.Context, tx *ent.Tx) error {
+					if commitErr := next.Commit(ctx, tx); commitErr != nil {
+						return commitErr
+					}
+					chunks++
+					if chunks == 3 {
+						stopped = true
+						cancel()
+					}
+					return nil
+				})
+			})
+			return result, err
+		})
+	})
+	queued := lib.database.Task.Query().Where(task.TypeEQ("scan")).OnlyX(ctx)
+	if err := lib.Scan(interrupted, tasks.Job{ID: queued.ID, Payload: queued.Payload}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("scan interruption: %v", err)
+	}
+	saved := lib.database.Task.GetX(ctx, queued.ID)
+	before, err := tasks.DecodePayload[domain.ScanPayload](saved.Payload)
+	if err != nil || before.Checkpoint == "" {
+		t.Fatalf("restart context missing: %+v %v", before, err)
+	}
+	// The persisted counters must belong to the checkpoint, not to the
+	// directories whose chunks already committed.
+	if before.Scan.DirectoriesScanned != 25 || before.Scan.FilesScanned != 0 || before.Scan.MatchedFiles != 0 {
+		t.Fatalf("chunk commit outran the checkpoint: %+v", before.Scan)
+	}
+	if err := lib.Scan(ctx, tasks.Job{ID: saved.ID, Payload: saved.Payload}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := tasks.DecodePayload[domain.ScanPayload](lib.database.Task.GetX(ctx, queued.ID).Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Scan.Stage != "done" || after.Scan.DirectoriesScanned != 30 || after.Scan.DirectoriesDiscovered != 30 ||
+		after.Scan.FilesScanned != 3 || after.Scan.VideoFiles != 3 || after.Scan.MatchedFiles != 3 || after.Scan.Movies != 3 {
+		t.Fatalf("resume double-counted the checkpoint window: %+v", after)
+	}
+}
+
+func emptyScanChildren(count int) []pan.File {
+	children := make([]pan.File, count)
+	for i := range children {
+		children[i] = pan.File{ID: fmt.Sprintf("child-%d", i+1), Name: fmt.Sprintf("Child%d", i+1), IsDirectory: true}
+	}
+	return children
+}
+
 func TestScanResumesCanceledDirectoryAndPersistsAllChunks(t *testing.T) {
 	lib, client := panConcurrencyFixture(t)
 	ctx := t.Context()
