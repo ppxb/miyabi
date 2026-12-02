@@ -791,9 +791,14 @@
   - 测试：更新 `TestLibraryPagesContainTwentyDistinctMoviesAndTheRemainder`（越界页改为断言夹到末页）、`TestLibraryListingReusesTheRecentTotalCount`（两次列表的 File 查询 3→2，计数改走 Movie 查询）与 `TestLibraryPageLoadsCardMetadataWithScopedCounts`（Movie 查询 1→2、File 查询 2→1）；`go test ./internal/library/... ./internal/api/... ./internal/app/... -count=1` 与全量 `go test ./internal/... -count=1` 通过；`go vet`、`gofmt`、`git diff --check` 通过。
   - 遗留风险：`/api/library/movies?page=越界` 现在返回末页内容而非空列表；若有调用方依赖原“越界为空”语义需要适配。计数查询从 file 表改为 movie 表，执行计划不同，但 `/api/library/browse` 已在用同一查询。
 
-- [ ] **BE-L-40｜低｜手写实现** 分批时手写 min，同文件其他地方已经在用内置 `min`
-  - 位置：`internal/library/scan/enqueue.go`（分批循环）
-  - 建议：改为 `end := min(start+batch, len(x))`。
+ - [x] **BE-L-40｜低｜手写实现** 分批时手写 min，同文件其他地方已经在用内置 `min`
+   - 位置：`internal/library/scan/enqueue.go`（分批循环）
+   - 建议：改为 `end := min(start+batch, len(x))`。
+   - 已处理（2026-12-02）：
+     - `PlanScrapes` 与 `CreateScrapeTasks` 两处分批循环均改为 `end := min(start+scrapeEnqueueBatchSize, len(keys/jobs))`，删除后面的 `if end > len(...)` 夹取；与同包 `walker.go`、`identity.go`、`persist.go`、`reconcile.go` 的写法一致（`go.mod` 为 go 1.27，内置 `min` 可用）。
+     - 纯等价改写，批次边界与切片的 `[start:end]` 范围不变，无行为差异。
+   - 测试：`gofmt -l` 无输出、`go vet ./internal/library/scan/...` 通过、`go test ./internal/library/scan/... -count=1` 通过。
+   - 遗留风险：无。
 
 - [ ] **BE-L-41｜低｜锁粒度 / 增长** 改写 playlist 时持有服务级全局锁；session.resources 只增不减
   - 位置：`internal/playback/proxy.go:165-172`、`internal/app/app.go:114`

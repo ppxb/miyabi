@@ -97,10 +97,7 @@ func PlanScrapes(ctx context.Context, tx *ent.Tx, jobs []ScrapeJob, policy Scrap
 	}
 	active := make(map[string][]ActiveScrape, len(keys))
 	for start := 0; start < len(keys); start += scrapeEnqueueBatchSize {
-		end := start + scrapeEnqueueBatchSize
-		if end > len(keys) {
-			end = len(keys)
-		}
+		end := min(start+scrapeEnqueueBatchSize, len(keys))
 		records, err := tx.Task.Query().
 			Where(task.TypeEQ(tasks.KindScrape.String()), task.ResourceKeyIn(keys[start:end]...),
 				task.StatusIn(task.StatusQueued, task.StatusRunning)).
@@ -162,10 +159,7 @@ func NewScrapeTask(tx *ent.Tx, job ScrapeJob) (*ent.TaskCreate, error) {
 // be chunked to stay below SQLite's bind-variable limit.
 func CreateScrapeTasks(ctx context.Context, tx *ent.Tx, jobs []ScrapeJob) error {
 	for start := 0; start < len(jobs); start += scrapeEnqueueBatchSize {
-		end := start + scrapeEnqueueBatchSize
-		if end > len(jobs) {
-			end = len(jobs)
-		}
+		end := min(start+scrapeEnqueueBatchSize, len(jobs))
 		builders := make([]*ent.TaskCreate, 0, end-start)
 		for _, job := range jobs[start:end] {
 			create, err := NewScrapeTask(tx, job)
