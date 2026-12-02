@@ -2,8 +2,9 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"strconv"
+	"slices"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -156,21 +157,126 @@ func metadataGroups(ctx context.Context, database *ent.Client, records []*ent.Ta
 	if err != nil {
 		return nil, err
 	}
+	reused := make(map[int][]int, len(records))
+	ids := make(map[int]struct{})
 	for _, record := range records {
-		input := payloads[record.ID]
-		if len(input.ReusedTasks) == 0 {
+		refs := payloads[record.ID].ReusedTasks
+		if len(refs) == 0 {
 			continue
 		}
-		// Expand the saved reference array in SQLite instead of binding one
-		// parameter per movie, which exceeds SQLite's limit for large libraries.
-		filter := sql.ExprP(children.C(task.FieldID)+" IN (SELECT value FROM json_each(?, '$.reused_tasks'))", string(record.Payload))
-		groups, err := queryMetadataGroups(ctx, database, "CAST("+strconv.Itoa(record.ID)+" AS INTEGER)", filter)
-		if err != nil {
-			return nil, err
+		seen := make(map[int]struct{}, len(refs))
+		unique := make([]int, 0, len(refs))
+		for _, id := range refs {
+			if _, ok := seen[id]; ok {
+				continue
+			}
+			seen[id] = struct{}{}
+			unique = append(unique, id)
+			ids[id] = struct{}{}
 		}
-		result = append(result, groups...)
+		reused[record.ID] = unique
+	}
+	if len(reused) == 0 {
+		return result, nil
+	}
+	entries, err := loadReusedTaskEntries(ctx, database, ids)
+	if err != nil {
+		return nil, err
+	}
+	for parentID, refs := range reused {
+		result = append(result, groupReusedTasks(parentID, refs, entries)...)
 	}
 	return result, nil
+}
+
+type reusedTaskEntry struct {
+	ID            int         `json:"id"`
+	Status        task.Status `json:"status"`
+	Error         *string     `json:"error"`
+	UpdatedAt     time.Time   `json:"updated_at"`
+	RetryAt       *time.Time  `json:"retry_at"`
+	MetadataReady bool        `json:"metadata_ready"`
+}
+
+// loadReusedTaskEntries loads every referenced scrape task in one query. The
+// reference array is expanded in SQLite to stay below its bind limit.
+func loadReusedTaskEntries(ctx context.Context, database *ent.Client, ids map[int]struct{}) (map[int]reusedTaskEntry, error) {
+	list := make([]int, 0, len(ids))
+	for id := range ids {
+		list = append(list, id)
+	}
+	slices.Sort(list)
+	idsJSON, err := json.Marshal(list)
+	if err != nil {
+		return nil, err
+	}
+	children := sql.Table(task.Table)
+	filter := sql.ExprP(children.C(task.FieldID)+" IN (SELECT value FROM json_each(?))", string(idsJSON))
+	reused := sql.Select(
+		children.C(task.FieldID),
+		children.C(task.FieldStatus),
+		children.C(task.FieldError),
+		children.C(task.FieldUpdatedAt),
+		children.C(task.FieldRetryAt),
+		sql.As("coalesce("+tasks.JSONExtract(children.C(task.FieldPayload), "metadata_ready")+", 0)", "metadata_ready"),
+	).From(children).Where(sql.And(
+		sql.EQ(children.C(task.FieldType), string(tasks.KindScrape)), filter)).As("reused_tasks")
+	var rows []reusedTaskEntry
+	if err := database.Task.Query().Where(func(s *sql.Selector) {
+		s.Join(reused).On(s.C(task.FieldID), reused.C(task.FieldID))
+		s.Select(s.C(task.FieldID), s.C(task.FieldStatus), s.C(task.FieldError), s.C(task.FieldUpdatedAt), s.C(task.FieldRetryAt), reused.C("metadata_ready"))
+	}).Select(task.FieldID).Scan(ctx, &rows); err != nil {
+		return nil, err
+	}
+	entries := make(map[int]reusedTaskEntry, len(rows))
+	for _, row := range rows {
+		entries[row.ID] = row
+	}
+	return entries, nil
+}
+
+// groupReusedTasks mirrors the parent/type/status grouping used for direct
+// scan_task_id children; one referenced task may belong to several parents.
+func groupReusedTasks(parentID int, refs []int, entries map[int]reusedTaskEntry) []metadataTaskGroup {
+	groups := make(map[task.Status]*metadataTaskGroup, len(refs))
+	latest := make(map[task.Status]int, len(refs))
+	order := make([]task.Status, 0, len(refs))
+	for _, id := range refs {
+		entry, ok := entries[id]
+		if !ok {
+			continue
+		}
+		group, ok := groups[entry.Status]
+		if !ok {
+			group = &metadataTaskGroup{
+				ParentID:  parentID,
+				Type:      string(tasks.KindScrape),
+				Status:    entry.Status,
+				Error:     entry.Error,
+				UpdatedAt: entry.UpdatedAt,
+			}
+			groups[entry.Status] = group
+			latest[entry.Status] = entry.ID
+			order = append(order, entry.Status)
+		}
+		group.Count++
+		if entry.Status == task.StatusQueued && entry.RetryAt != nil {
+			group.Retrying++
+		}
+		if entry.MetadataReady {
+			group.MetadataReady = true
+		}
+		if entry.UpdatedAt.After(group.UpdatedAt) ||
+			entry.UpdatedAt.Equal(group.UpdatedAt) && entry.ID > latest[entry.Status] {
+			group.UpdatedAt, group.Error = entry.UpdatedAt, entry.Error
+			latest[entry.Status] = entry.ID
+		}
+	}
+	result := make([]metadataTaskGroup, 0, len(groups))
+	for _, status := range order {
+		result = append(result, *groups[status])
+	}
+	return result
 }
 
 func queryMetadataGroups(ctx context.Context, database *ent.Client, parent string, filter *sql.Predicate) ([]metadataTaskGroup, error) {

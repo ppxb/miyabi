@@ -19,6 +19,7 @@ import {
   type OfflineSubmission
 } from '@/api/offline'
 import { usePanAccounts } from '@/api/pan'
+import { useTaskStreamConnected } from '@/api/task-stream'
 import { InlineError } from '@/components/error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -101,8 +102,9 @@ export function MovieMagnets({
           provider: status.provider === 'guangya' ? 'guangya' : '115'
         }))
   const hasAccounts = (panAccounts.data?.length ?? 0) > 0
-  const offline = useMovieOfflineTasks(movieID)
-  const tasks = new Map((offline.data ?? []).map(task => [task.hash, task] as const))
+  const connected = useTaskStreamConnected()
+  const offline = useMovieOfflineTasks(movieID, !connected)
+  const tasks = new Map((offline.data?.tasks ?? []).map(task => [task.hash, task] as const))
   const checkingStatus = offline.isPending
   const [copiedHash, setCopiedHash] = useState('')
   const [copyError, setCopyError] = useState(false)
@@ -184,7 +186,7 @@ function MagnetCard({
   onCopy: () => void
 }) {
   const add = useAddOffline(movieID)
-  const next = useOfflineControl('next')
+  const next = useOfflineControl('next', movieID)
   const submitted = task !== undefined && task.phase !== 'available'
   const busy = add.isPending || (checkingStatus && !submitted)
   const providers = new Set(accounts.map(account => account.provider))

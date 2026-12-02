@@ -42,7 +42,8 @@ export type OfflineActivity = { source?: LibrarySource; tasks: OfflineSubmission
 
 export const offlineKeys = {
   all: ['offline'] as const,
-  activity: ['offline', 'activity'] as const
+  activity: ['offline', 'activity'] as const,
+  code: (code: string) => ['offline', 'code', code] as const
 }
 
 const activityOptions = queryOptions({
@@ -66,59 +67,89 @@ export function useOfflineActivity(poll = true) {
   return useQuery(offlineActivityOptions(poll))
 }
 
-export function useMovieOfflineTasks(movieID: string) {
-  return useQuery({
-    ...activityOptions,
-    select: activity => activity.tasks.filter(task => task.code === movieID)
-  })
+export function useMovieOfflineTasks(movieID: string, poll = true) {
+  return useQuery(
+    queryOptions({
+      queryKey: offlineKeys.code(movieID),
+      queryFn: ({ signal }) => apiGet<OfflineActivity>('/api/offline/tasks', { code: movieID }, signal),
+      staleTime: Infinity,
+      refetchOnMount: 'always',
+      refetchInterval: query =>
+        poll && query.state.data?.tasks.some(isOfflineTaskActive) ? 5000 : false
+    })
+  )
+}
+
+function mergeSubmission(activity: OfflineActivity | undefined, submission: OfflineSubmission) {
+  return activity
+    ? {
+        ...activity,
+        tasks: [
+          submission,
+          ...activity.tasks.filter(
+            task => task.task_id !== submission.task_id && task.hash !== submission.hash
+          )
+        ]
+      }
+    : activity
+}
+
+function replaceSubmission(activity: OfflineActivity | undefined, submission: OfflineSubmission) {
+  return activity
+    ? {
+        ...activity,
+        tasks: activity.tasks.map(task => (task.task_id === submission.task_id ? submission : task))
+      }
+    : activity
 }
 
 export function useAddOffline(movieID: string) {
   const queryClient = useQueryClient()
+  const codeKey = offlineKeys.code(movieID)
   return useMutation({
     mutationFn: ({ accountID, hash }: { accountID: string; hash: string }) =>
       apiPost<OfflineSubmission>(`/api/discover/movies/${encodeURIComponent(movieID)}/offline`, {
         account_id: accountID,
         hash
       }),
-    onMutate: () => queryClient.getQueryData<OfflineActivity>(offlineKeys.activity),
+    onMutate: () => ({
+      activity: queryClient.getQueryData<OfflineActivity>(offlineKeys.activity),
+      code: queryClient.getQueryData<OfflineActivity>(codeKey)
+    }),
     onSuccess: (submission, _vars, previous) => {
       // Merge the new task unless a read/SSE refresh already superseded it.
-      updateIfCurrent(queryClient, offlineKeys.activity, previous, activity =>
-        activity
-          ? {
-              ...activity,
-              tasks: [
-                submission,
-                ...activity.tasks.filter(
-                  task => task.task_id !== submission.task_id && task.hash !== submission.hash
-                )
-              ]
-            }
-          : activity
+      updateIfCurrent(queryClient, offlineKeys.activity, previous.activity, activity =>
+        mergeSubmission(activity, submission)
+      )
+      updateIfCurrent(queryClient, codeKey, previous.code, activity =>
+        mergeSubmission(activity, submission)
       )
       void refreshQueries(queryClient, movieStateKeys.all, offlineKeys.all)
     }
   })
 }
 
-export function useOfflineControl(action: 'cancel' | 'next') {
+export function useOfflineControl(action: 'cancel' | 'next', movieID?: string) {
   const queryClient = useQueryClient()
+  const codeKey = movieID ? offlineKeys.code(movieID) : undefined
   return useMutation({
     mutationFn: (taskID: number) =>
       apiPost<OfflineSubmission>(`/api/offline/tasks/${taskID}/${action}`),
-    onMutate: () => queryClient.getQueryData<OfflineActivity>(offlineKeys.activity),
+    onMutate: () => ({
+      activity: queryClient.getQueryData<OfflineActivity>(offlineKeys.activity),
+      code: codeKey ? queryClient.getQueryData<OfflineActivity>(codeKey) : undefined
+    }),
     onSuccess: (submission, _taskID, previous) => {
-      updateIfCurrent(queryClient, offlineKeys.activity, previous, activity =>
+      updateIfCurrent(queryClient, offlineKeys.activity, previous.activity, activity =>
         activity && sameSource(activity.source, submission)
-          ? {
-              ...activity,
-              tasks: activity.tasks.map(task =>
-                task.task_id === submission.task_id ? submission : task
-              )
-            }
+          ? replaceSubmission(activity, submission)
           : activity
       )
+      if (codeKey && previous.code !== undefined) {
+        updateIfCurrent(queryClient, codeKey, previous.code, activity =>
+          replaceSubmission(activity, submission)
+        )
+      }
       void refreshQueries(queryClient, movieStateKeys.all)
     },
     onSettled: () => refreshQueries(queryClient, offlineKeys.all),

@@ -11,6 +11,7 @@ import (
 type OfflineManager interface {
 	AddForAccount(context.Context, string, string, string) (domain.OfflineSubmission, error)
 	ActivityForAccount(context.Context, string) (offline.Activity, error)
+	ActivityForCode(context.Context, string) (offline.Activity, error)
 	Cancel(context.Context, int) (domain.OfflineSubmission, error)
 	TryNext(context.Context, int) (domain.OfflineSubmission, error)
 }
@@ -34,9 +35,15 @@ func offlineControlHandler(manager OfflineManager, next bool) gin.HandlerFunc {
 	}
 }
 
-func offlineActivityHandler(offline OfflineManager) gin.HandlerFunc {
+func offlineActivityHandler(manager OfflineManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		activity, err := offline.ActivityForAccount(c.Request.Context(), c.Query("account_id"))
+		var activity offline.Activity
+		var err error
+		if code := c.Query("code"); code != "" {
+			activity, err = manager.ActivityForCode(c.Request.Context(), code)
+		} else {
+			activity, err = manager.ActivityForAccount(c.Request.Context(), c.Query("account_id"))
+		}
 		respond(c, activity, err)
 	}
 }

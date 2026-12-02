@@ -1,8 +1,10 @@
 package offline
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/codeid"
@@ -63,14 +65,69 @@ func (service *Service) ActivityForAccount(ctx context.Context, accountID string
 	return service.activityFor(ctx, source)
 }
 
+// activityHistoryLimit bounds the finished history per mount for the
+// notification stream; the movie page queries its own records by code, and
+// running (or awaiting-location) tasks are always kept.
+const activityHistoryLimit = 50
+
+// ActivityForCode summarizes every account's offline tasks for one movie code.
+// The movie page uses this instead of the notification history window.
+func (service *Service) ActivityForCode(ctx context.Context, code string) (Activity, error) {
+	sources, err := service.drive.Mounts(ctx)
+	if err != nil {
+		return Activity{}, err
+	}
+	result := Activity{Tasks: []domain.OfflineSubmission{}}
+	code = codeid.Normalize(code)
+	for _, source := range sources {
+		records, err := latestOfflineTasks(ctx, service.database.OfflineDownload.Query().Where(
+			offlinedownload.AccountIDEQ(source.AccountID),
+			offlinedownload.DirectoryIDEQ(source.Directory.ID),
+			offlinedownload.CodeEQ(code)), 0)
+		if err != nil {
+			return Activity{}, fmt.Errorf("load offline activity: %w", err)
+		}
+		items, err := service.submissions(ctx, records, &source)
+		if err != nil {
+			return Activity{}, err
+		}
+		result.Tasks = append(result.Tasks, items...)
+	}
+	return result, nil
+}
+
 func (service *Service) activityFor(ctx context.Context, source domain.LibrarySource) (Activity, error) {
 	result := Activity{Source: &source, Tasks: []domain.OfflineSubmission{}}
-	records, err := latestOfflineTasks(ctx, service.database.OfflineDownload.Query().Where(
-		offlinedownload.AccountIDEQ(source.AccountID), offlinedownload.DirectoryIDEQ(source.Directory.ID)))
+	scope := func() *ent.OfflineDownloadQuery {
+		return service.database.OfflineDownload.Query().Where(
+			offlinedownload.AccountIDEQ(source.AccountID), offlinedownload.DirectoryIDEQ(source.Directory.ID))
+	}
+	active, err := latestOfflineTasks(ctx, scope().Where(offlinedownload.Or(
+		offlinedownload.StatusEQ(offlinedownload.StatusRunning),
+		offlinedownload.And(offlinedownload.StatusEQ(offlinedownload.StatusDone),
+			offlinedownload.AwaitingLocationEQ(true)))), 0)
 	if err != nil {
 		return result, fmt.Errorf("load offline activity: %w", err)
 	}
-	result.Tasks, err = service.submissions(ctx, records, &source)
+	finished, err := latestOfflineTasks(ctx, scope().Where(
+		offlinedownload.StatusNEQ(offlinedownload.StatusRunning)), activityHistoryLimit)
+	if err != nil {
+		return result, fmt.Errorf("load offline activity: %w", err)
+	}
+	records := append(active, finished...)
+	slices.SortFunc(records, func(a, b *ent.OfflineDownload) int { return cmp.Compare(b.ID, a.ID) })
+	// The buckets are deduplicated per hash on their own; keep only the newest
+	// record per magnet when its states landed in both buckets.
+	seen := make(map[string]struct{}, len(records))
+	unique := records[:0]
+	for _, record := range records {
+		if _, ok := seen[record.Hash]; ok {
+			continue
+		}
+		seen[record.Hash] = struct{}{}
+		unique = append(unique, record)
+	}
+	result.Tasks, err = service.submissions(ctx, unique, &source)
 	return result, err
 }
 
@@ -216,10 +273,18 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 	return result, nil
 }
 
-func latestOfflineTasks(ctx context.Context, query *ent.OfflineDownloadQuery) ([]*ent.OfflineDownload, error) {
-	// Scope first, then keep each magnet's newest record without a history limit.
+func latestOfflineTasks(ctx context.Context, query *ent.OfflineDownloadQuery, limit int) ([]*ent.OfflineDownload, error) {
+	// Scope first, then keep each magnet's newest record. The limit applies to
+	// the deduplicated set, not to raw history rows.
+	if limit > 0 {
+		// Window by last change, not submission ID: a slow download that only
+		// just finished must stay in the notification history.
+		query = query.Order(ent.Desc(offlinedownload.FieldUpdatedAt), ent.Desc(offlinedownload.FieldID)).Limit(limit)
+	} else {
+		query = query.Order(ent.Desc(offlinedownload.FieldID))
+	}
 	return query.Where(func(s *sql.Selector) {
 		latest := s.Clone().Select(sql.Max(s.C(offlinedownload.FieldID))).GroupBy(s.C(offlinedownload.FieldHash))
 		s.Where(sql.In(s.C(offlinedownload.FieldID), latest))
-	}).Order(ent.Desc(offlinedownload.FieldID)).All(ctx)
+	}).All(ctx)
 }

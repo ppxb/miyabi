@@ -536,14 +536,26 @@
   - 测试：新增 `TestOfflineSyncThrottlesUnchangedObservationWrites`（窗口内未变化不重写 ObservedAt；到达 45 秒只刷新观察时间、`ProgressAt` 保持不变；进度变化与 Waiting→Running 状态变化均立即持久化）。`go test ./internal/offline/ -count=1`、`go build ./internal/...`、`go vet ./internal/offline/`、`gofmt -l internal/offline/` 全部通过；子代理只读 review 确认无漏写/漏通知、ObservedAt 陈旧上界小于 `observationGap`、惰性挂载保持换挂载语义，已按其建议补充测试断言与注释。
   - 遗留风险：未按条目建议限频到 5 分钟——`recoverSource`/`markStalled` 依赖 `ObservedAt` 距 now ≤ `observationGap`（90s）判定观察新鲜，超过会阻断 stall 检测，因此刷新间隔取 45s；进度不变的任务仍至少每 45 秒写一次，无法完全零写；`ProgressUnknown` 的任务仍每轮写（既有语义：每轮重置 ProgressAt）。完成路径仍会查询一次挂载（数量与完成事件同级，且是语义必需）；该查询现在位于写事务内，当前连接池未限流且为 WAL、无阻塞，若将来限制为单连接需移回事务外。
 
-- [ ] **BE-L-16｜中｜全量加载** 离线活动页没有 limit
-  - 位置：`internal/offline/projection.go:184-231`、`:243-373`、`:375-381`
-  - 问题：`latestOfflineTasks` 不设上限，随后的 `library.Workflows` 又触发 N 次查询（见 BE-L-17）。
+- [x] **BE-L-16｜中｜全量加载** 离线活动页没有 limit
+  - 位置：`internal/offline/projection.go:71-134`、`:276-285`、`internal/api/offline.go:38-49`
+  - 问题：`latestOfflineTasks` 不设上限，随后的 `library.Workflows` 又触发 N 次查询（见 BE-L-17）。“离线活动页”实际是 `GET /api/offline/tasks` 接口，由全局任务通知组件轮询消费，并非独立页面。
   - 建议：分页或限定时间窗口；Workflows 改为批量查询。
+  - 已处理（2026-12-02）：
+    - 通知流有界：`activityFor` 分两次查询，所有 running 与等待文件位置的 done 任务不限量，其余终态记录按 hash 取最新后按 `updated_at DESC, id DESC` 取前 50（`activityHistoryLimit`）；合并后按 ID 降序并按 hash 只保留最新一条，避免同 hash 跨状态重复。窗口按最后变更时间而非提交 ID，慢下载刚完成时不会被新提交挤出通知流。
+    - 电影详情页不再复用通知流：新增 `ActivityForCode` 与 `GET /api/offline/tasks?code=...`，跨挂载返回该影片每个 hash 的最新记录，不受通知窗口限制；前端 `useMovieOfflineTasks` 改用独立 query（key `['offline','code',code]`），SSE 与添加/控制操作经 `offlineKeys.all` 前缀失效刷新。
+    - 乐观更新覆盖两个 query：`useAddOffline` 与 `useOfflineControl`（新增可选 `movieID` 参数）在 `onMutate` 快照并通过 `updateIfCurrent` 同时更新通知流与对应 code query，避免电影页按钮在刷新完成前回退为可再次提交；`magnets.tsx` 改用 `useTaskStreamConnected()`（无 Provider 时安全返回 false）决定是否轮询。
+    - 通知组件仍请求不带 code 的列表；接口字段不变。
+  - 测试：新增 `TestOfflineActivityForCodeIsIndependentOfHistoryLimit`（55 条同 code 终态 + 1 running：code 查询返回 56、通知流只返回 51）、`TestOfflineActivityLimitsFinishedHistory`（55 done + 旧 running + 旧 done-awaiting → 52）、`TestOfflineActivityWindowFollowsLastUpdate`（最低 ID 的 running 任务最后完成并更新 updated_at 后仍在 50 条窗口内）、`TestOfflineActivityKeepsNewestRecordPerHash`、`TestOfflineActivityLimitAppliesAfterGrouping`（300 条终态/50 个 hash 返回 50，验证 limit 作用于分组后）。`go test ./internal/offline/ ./internal/library/ ./internal/api/ ./internal/app/ ./internal/tasks/ -count=1`、`go build ./internal/...`、`go vet ./internal/offline/ ./internal/api/`、`gofmt -l`、`npm run typecheck`、`npm run lint`、`npm test`（194 tests）全部通过；子代理只读 review 发现“同 hash 跨状态重复返回”“done-awaiting 可能被截断”“code query 缺乐观更新”“完成窗口按提交 ID 可能丢通知”，均已修复并补测试。
+  - 遗留风险：通知流只保留最近变更的 50 条终态，更早任务的 toast 会 dismiss 且不再通知（历史可通过电影页 code 查询看到）；failed 等待重试、done 但扫描仍 queued/running 的长尾任务若持续无变更且超出窗口会从通知流消失（后台流程不受影响）；`latestOfflineTasks` 的按 hash 去重子查询仍扫描该挂载全部历史行（返回量受限，扫描量未变）；code 查询不设上限，单影片不同 hash 的历史数量理论上无界（实际远小于全库历史）。
 
-- [ ] **BE-L-17｜中｜N+1** `metadataGroups` 对每个父任务单独查询 ReusedTasks
-  - 位置：`internal/library/workflow.go:29-71`、`:159-172`
+- [x] **BE-L-17｜中｜N+1** `metadataGroups` 对每个父任务单独查询 ReusedTasks
+  - 位置：`internal/library/workflow.go:149-278`
   - 建议：收集所有 id 后用一次 `IDIn(...)` 查询，在内存中分组。
+  - 已处理（2026-12-02）：
+    - 先在 Go 中汇总并去重所有父任务 `ReusedTasks` 的引用（同一父任务内重复引用只计一次），`loadReusedTaskEntries` 用一次 SQL 加载全部被引用的 scrape 任务（id/status/error/updated_at/retry_at，`metadata_ready` 在 SQLite 内提取；ID 数组经 `json_each(?)` 展开，规避绑定参数上限）。
+    - `groupReusedTasks` 在内存中按 parent/type/status 复现原窗口函数分组：count、retrying（queued 且 retry_at 非空）、metadata_ready 取或、Error/UpdatedAt 取最新（平局 id 最大）；同一子任务被多个父任务引用时分别计入。
+  - 测试：现有 `TestReusedTasksContributeProgressAndCanBeRetried`（复用任务进度与重试）、`TestLargeSharedWorkflowAvoidsSQLiteParameterLimit`（40,000 个重复引用，验证去重与参数上限）通过；`go test ./internal/library/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt` 全部通过。
+  - 遗留风险：一次查询会把所有被引用子任务的轻量列加载到内存（不解码完整 payload），父任务/引用数极大时内存占用随引用总量增长；分组结果顺序不再由 SQL 决定，但调用方按 parent 桶累加，不受影响。
 
 - [ ] **BE-L-18｜中｜重复往返** 网盘的每次 List/Info 都至少查 2 次 DB
   - 位置：`internal/drive/account_session.go:239-260`
