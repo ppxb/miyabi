@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -154,6 +155,32 @@ func TestLocalScannerIndexesSubtitlesWithOneBatchQuery(t *testing.T) {
 	}
 	if got := scanner.db.Subtitle.Query().CountX(ctx); got != 3 {
 		t.Fatalf("subtitles=%d, want 3", got)
+	}
+}
+
+func TestLocalScannerDeduplicatesPendingMoviesInSortedOrder(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	var films []*ent.Movie
+	for _, code := range []string{"ZZZ-001", "YYY-001", "XXX-001", "WWW-001", "VVV-001", "AAA-001"} {
+		films = append(films, scanner.db.Movie.Create().SetCode(code).SaveX(ctx))
+	}
+	// Lexicographic file order inserts the movie IDs in descending order, and
+	// the second AAA-001 file must dedupe to the same pending ID.
+	for _, code := range []string{"AAA-001", "VVV-001", "WWW-001", "XXX-001", "YYY-001", "ZZZ-001"} {
+		writeLocalFile(t, root, code+".mp4", []byte("data"))
+	}
+	writeLocalFile(t, root, "AAA-001.wmv", []byte("data"))
+	result, err := scanner.Scan(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := make([]int, len(films))
+	for i, film := range films {
+		want[i] = film.ID
+	}
+	if !slices.Equal(result.PendingMovieIDs, want) {
+		t.Fatalf("pending movie ids=%v, want %v", result.PendingMovieIDs, want)
 	}
 }
 

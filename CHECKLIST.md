@@ -643,9 +643,14 @@
   - 测试：新增 `TestExportCleanupChecksRecreatedMoviesInOneQuery`（reassigned/removed 两个场景各 2 个番号，断言只发 1 次 Movie 查询，且重建影片的导出保留、被删影片的导出移除）；新增 `TestLocalScannerIndexesSubtitlesWithOneBatchQuery`（一批 3 个字幕文件只发 1 次 Subtitle 查询，并写入 3 行）与 `TestLocalScannerSkipsSubtitleCoveredByExportedTrack`（source_url 非空 + language/version/format 相同的已导出轨道不重复入库）。现有 `TestDrainRemovedExportsPreservesRecreatedMovie`、`TestReconcileHoldsSourceLockOnlyForDatabaseCommit`、`TestLocalScannerBatchesQueriesAndPreservesRemoteFileIdentity`、`TestLocalBatchCommitRollbackAndCancellation` 等通过。`go test ./internal/library/scan/ -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/library/scan/`、`gofmt` 通过；子代理只读 review 复核语义与测试有效性。
   - 遗留风险：目录删除仍逐项执行（`os.RemoveAll` + 通知），本次只去掉逐项存在性查询；检查按 500 分批、与逐项删除交错进行，若检查后有并发扫描重建影片，窗口比原逐项查询略大，最坏误删一次导出（后续扫描会重建），未引入新故障类别。本地字幕预取基于事务首次读取的快照，事务内新建的行由索引自身登记；当前没有其他写路径创建 Subtitle。
 
-- [ ] **BE-L-27｜低｜算法** `addPending` 线性查重，遍历 map 的顺序不稳定
-  - 位置：`internal/library/scan/local.go:30-37`
+- [x] **BE-L-27｜低｜算法** `addPending` 线性查重，遍历 map 的顺序不稳定
+  - 位置：`internal/library/scan/local.go:24-41`、`:185-192`
   - 建议：用 `map[string]struct{}` 去重，遍历前对 key 排序。
+  - 已处理（2026-12-02）：
+    - `LocalScanResult` 增加未导出的 `pending map[int]struct{}`（ID 是 int，故用 int 键而非建议中的 string）；`addPending` 由线性遍历切片改为 O(1) 集合写入。
+    - `Scan` 结束前把集合导出为 `PendingMovieIDs` 并按 ID 排序。目录遍历使用的是 `dirs` map，原插入顺序不确定；排序后下游 `applyLocalMetadataMode` 收到的待处理顺序稳定。
+  - 测试：新增 `TestLocalScannerDeduplicatesPendingMoviesInSortedOrder`（6 部影片按与文件名相反的顺序创建，扫描后断言待处理 ID 去重且升序；若改回切片插入顺序会确定性失败，若漏掉排序则 6 个 ID 随机有序的概率仅 1/720）。`go test ./internal/library/scan/ -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/library/scan/`、`gofmt` 通过。
+  - 遗留风险：只稳定了 `PendingMovieIDs` 的顺序；扫描仍按 `dirs` map 的随机顺序处理目录，任务入队与 Emby 通知的先后顺序不变（无正确性影响）。
 
 - [ ] **BE-L-28｜低｜缺失索引** BrowseMovies 的筛选列没有索引
   - 位置：`internal/ent/schema/movie.go:130-136`、`internal/library/library.go:807-834`

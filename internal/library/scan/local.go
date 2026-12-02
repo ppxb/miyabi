@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"entgo.io/ent/dialect/sql"
@@ -29,15 +30,14 @@ type LocalScanResult struct {
 	RemovedFiles    int   `json:"removed_files"`
 	RemovedMovies   int   `json:"removed_movies"`
 	PendingMovieIDs []int `json:"-"`
+	pending         map[int]struct{}
 }
 
 func (r *LocalScanResult) addPending(movieID int) {
-	for _, existing := range r.PendingMovieIDs {
-		if existing == movieID {
-			return
-		}
+	if r.pending == nil {
+		r.pending = make(map[int]struct{})
 	}
-	r.PendingMovieIDs = append(r.PendingMovieIDs, movieID)
+	r.pending[movieID] = struct{}{}
 }
 
 // LocalScanner scans a local directory structure containing .strm and video files.
@@ -182,6 +182,13 @@ func (s *LocalScanner) Scan(ctx context.Context, rootDir string) (*LocalScanResu
 		return nil, err
 	}
 	result.RemovedFiles, result.RemovedMovies = removedFiles, removedMovies
+	// Publish the deduplicated IDs in a stable order: directories are visited
+	// through a map, so the insertion order is not deterministic.
+	result.PendingMovieIDs = make([]int, 0, len(result.pending))
+	for movieID := range result.pending {
+		result.PendingMovieIDs = append(result.PendingMovieIDs, movieID)
+	}
+	slices.Sort(result.PendingMovieIDs)
 	return result, nil
 }
 
