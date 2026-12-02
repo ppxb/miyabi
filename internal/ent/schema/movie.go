@@ -84,6 +84,10 @@ func (Movie) Indexes() []ent.Index {
 		index.Fields("created_at", "id"),
 		index.Fields("release_date", "id"),
 		index.Fields("rating10", "id"),
+		// BrowseMovies filters on these columns; equality and IN predicates.
+		index.Fields("scrape_status"),
+		index.Fields("maker_name"),
+		index.Fields("series_name"),
 	}
 }
 

@@ -652,10 +652,15 @@
   - 测试：新增 `TestLocalScannerDeduplicatesPendingMoviesInSortedOrder`（6 部影片按与文件名相反的顺序创建，扫描后断言待处理 ID 去重且升序；若改回切片插入顺序会确定性失败，若漏掉排序则 6 个 ID 随机有序的概率仅 1/720）。`go test ./internal/library/scan/ -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/library/scan/`、`gofmt` 通过。
   - 遗留风险：只稳定了 `PendingMovieIDs` 的顺序；扫描仍按 `dirs` map 的随机顺序处理目录，任务入队与 Emby 通知的先后顺序不变（无正确性影响）。
 
-- [ ] **BE-L-28｜低｜缺失索引** BrowseMovies 的筛选列没有索引
-  - 位置：`internal/ent/schema/movie.go:130-136`、`internal/library/library.go:807-834`
+- [x] **BE-L-28｜低｜缺失索引** BrowseMovies 的筛选列没有索引
+  - 位置：`internal/ent/schema/movie.go:81-92`、`internal/ent/migrate/schema.go:278-292`、`internal/database/movie_indexes_test.go`
   - 问题：按 scrape_status、maker_name、series_name 筛选，这几列都没有索引。
   - 建议：按实际筛选频率补加索引。
+  - 已处理（2026-12-02）：
+    - `Movie.Indexes` 增加 `scrape_status`、`maker_name`、`series_name` 三个单列索引并重新生成 ent 代码（只有 `internal/ent/migrate/schema.go` 变化）；现有数据库启动时由 `Schema.Create` 的增量迁移自动补建，无需手工迁移。
+    - 未做复合索引：三个筛选条件（等值 / IN）与三种排序（created_at、release_date、rating10）组合会膨胀出 9 个索引，收益不确定；按审计建议只补筛选列。
+  - 测试：新增 `TestMovieFilterIndexesSurviveReopen`：删除三个索引后重开数据库，断言增量迁移自动重建；插入 5 部影片后用 EXPLAIN 确认 `scrape_status=`、`maker_name IN`、`series_name IN` 分别命中三个索引。`go test ./internal/database/ -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/database/ ./internal/ent/...`、`gofmt` 通过。
+  - 遗留风险：`scrape_status` 只有 3 个取值，单列索引选择性低；实际 BrowseMovies 查询含 `HasFilesWith` EXISTS 与排序，SQLite 可能选择排序索引或 files 表驱动，本次只保证筛选列有可用索引。三个索引会增加少量写入开销，大库升级后首次启动多一次 `CREATE INDEX` 耗时。
 
 - [ ] **BE-L-29｜低｜冗余索引** task 的 `(type,status)` 是 `(type,status,retry_at)` 的前缀
   - 位置：`internal/ent/schema/task.go:43-47`

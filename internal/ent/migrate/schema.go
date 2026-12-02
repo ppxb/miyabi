@@ -275,6 +275,21 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{MoviesColumns[16], MoviesColumns[0]},
 			},
+			{
+				Name:    "movie_scrape_status",
+				Unique:  false,
+				Columns: []*schema.Column{MoviesColumns[22]},
+			},
+			{
+				Name:    "movie_maker_name",
+				Unique:  false,
+				Columns: []*schema.Column{MoviesColumns[12]},
+			},
+			{
+				Name:    "movie_series_name",
+				Unique:  false,
+				Columns: []*schema.Column{MoviesColumns[14]},
+			},
 		},
 	}
 	// OfflineDownloadsColumns holds the columns for the "offline_downloads" table.
