@@ -726,10 +726,16 @@
   - 测试：`TestThrottleTransportLongRetryAfterSkipsInlineRetry`（60s hint 只尝试 1 次、0 等待）、`TestThrottleTransportLongRetryAfterCapsSharedCooldown`（后续请求最多等 5s）、`TestPanClientLongRetryAfterReturnsHintWithoutInlineWait`（GET/POST、60/120s 都返回 `HTTPError` 且 attempts=1）、`TestLongRetryAfterIsScheduledNotWaited`（光鸭 `domain.RetryDelay` 得到 60s/true）、`TestReadMetadataKeepsRetryHint`（503 + 30s hint 不被内联等待）；既有 tasks/offline 全量测试通过。
   - 遗留风险：层级仍有三层，但职责已分离为「transport 立即短重试；任务/恢复层按 retry_at 延后」；极端情况下一个 Scan 任务仍可能经历 transport 3 次尝试加任务层 3 次调度（每次之间有退避，不再有 120s 内联等待）；重试参数硬编码在各客户端构造函数，未新增配置项。
 
-- [ ] **BE-L-34｜低｜双重限流** walker 每页额外 sleep 350-500ms，与 transport 层限流重复
+- [x] **BE-L-34｜低｜双重限流** walker 每页额外 sleep 350-500ms，与 transport 层限流重复
   - 位置：`internal/library/scan/walker.go:26-34`
   - 问题：115 的 transport 已经有 `rate.Every(250ms)` 加 maxInFlight=2。
   - 建议：去掉 walker 层的 pacing，或在 transport 已限流时设为 0。
+  - 已处理（2026-12-02）：
+    - `scan.New` 不再把 `DefaultPacing` 作为默认值：未显式传入 pacing 时 `Scanner.pace` 为 nil，`indexDirectory` 不再在每页 `List` 前额外 sleep 350-500ms；页面节奏完全交给 `ThrottleTransport`（115 250ms/burst 1 + MaxInFlight=2，光鸭 5/s burst 5）。
+    - 保留 `DefaultPacing` 与 `library.Options.Pacing` 作为显式 opt-in，便于未来接入没有 transport 限流的 drive；`Options.Pacing` 注释改为“production 留 nil，transport 已限流”。
+    - 生产装配（`internal/app`）没有传入 `Pacing`，仅测试传 no-op，因此默认行为立即生效。
+  - 测试：`TestScannerPacingIsOptIn` 断言默认 `pace == nil`、显式 opt-in 仍生效、`DefaultPacing` 的取消/超时语义不变；`go test ./internal/library/... ./internal/app/... ./internal/offline/... -count=1` 通过，`go vet`、`gofmt` 通过。
+  - 遗留风险：scan 页间隔现在由 transport 决定（115 约 250ms/页，光鸭受 5/s 限制）；若上游风控要求更慢的冷启动节奏，需要显式传入 `scan.DefaultPacing`（当前生产未传）。
 
 - [ ] **BE-L-35｜低｜重复代码** "查 file 行 → Mount → 校验 root → OpenSource"的流程写了两遍
   - 位置：`internal/strm/relay.go:72-93`、`internal/playback/files.go:58-87`、`:235-244`

@@ -8,24 +8,28 @@ import (
 	"time"
 )
 
-func TestScannerDefaultPacingAndCancellation(t *testing.T) {
+// Drive transports already throttle every page request, so the walker must not
+// add a second delay unless a caller explicitly opts in.
+func TestScannerPacingIsOptIn(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		scanner := New(nil, nil, nil, nil, nil, nil)
+		if scanner := New(nil, nil, nil, nil, nil, nil); scanner.pace != nil {
+			t.Fatal("scanner paces pages by default; the transport already throttles")
+		}
 		start := time.Now()
-		if err := scanner.pace(t.Context()); err != nil {
+		if err := DefaultPacing(t.Context()); err != nil {
 			t.Fatal(err)
 		}
 		if !time.Now().After(start) {
-			t.Fatal("default scanner did not throttle requests")
+			t.Fatal("DefaultPacing did not throttle")
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		if err := scanner.pace(ctx); !errors.Is(err, context.Canceled) {
+		if err := DefaultPacing(ctx); !errors.Is(err, context.Canceled) {
 			t.Fatalf("pacing cancellation: %v", err)
 		}
 		deadline, stop := context.WithTimeout(t.Context(), 50*time.Millisecond)
 		defer stop()
-		if err := scanner.pace(deadline); !errors.Is(err, context.DeadlineExceeded) {
+		if err := DefaultPacing(deadline); !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("pacing deadline: %v", err)
 		}
 		fast := New(nil, nil, nil, nil, nil, func(context.Context) error { return nil })

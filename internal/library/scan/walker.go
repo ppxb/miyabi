@@ -24,7 +24,9 @@ import (
 	"github.com/ppxb/miyabi/internal/tasks"
 )
 
-// DefaultPacing provides ~2-3 req/s with 150ms jitter for 115 cold-start traversal.
+// DefaultPacing is an optional extra delay between scan pages. Transports
+// already throttle requests, so New leaves pacing disabled unless a caller
+// explicitly passes this function.
 func DefaultPacing(ctx context.Context) error {
 	delay := 350*time.Millisecond + time.Duration(rand.N(150))*time.Millisecond
 	select {
@@ -42,15 +44,14 @@ type Scanner struct {
 	images    *mediaimage.Cache
 	tasksSvc  *tasks.Service
 	exportMgr *export.Manager
-	pace      func(context.Context) error
-	notifier  export.MediaNotifier
+	// pace optionally delays pages for callers that need extra pacing; the
+	// drive transports throttle requests, so it stays nil unless provided.
+	pace     func(context.Context) error
+	notifier export.MediaNotifier
 }
 
 // New creates a new Scanner with the provided dependencies.
 func New(driveSvc *drive.Drive, db *ent.Client, images *mediaimage.Cache, tasksSvc *tasks.Service, exportMgr *export.Manager, pace func(context.Context) error) *Scanner {
-	if pace == nil {
-		pace = DefaultPacing
-	}
 	return &Scanner{
 		driveSvc:  driveSvc,
 		db:        db,

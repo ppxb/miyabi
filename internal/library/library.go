@@ -139,7 +139,8 @@ type Options struct {
 	Sources func(context.Context) ([]domain.LibrarySource, error)
 	// LocalSources supplies the enabled local source directories.
 	LocalSources func(context.Context) ([]domain.LocalScanTarget, error)
-	// Pacing defaults to scan.DefaultPacing; tests can provide a no-op.
+	// Pacing optionally delays scan pages. Drive transports already throttle
+	// requests, so production leaves it nil; tests may provide a no-op.
 	Pacing func(context.Context) error
 }
 
