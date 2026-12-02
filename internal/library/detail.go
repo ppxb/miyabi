@@ -8,6 +8,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/movie"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/movieflags"
 	"github.com/ppxb/miyabi/internal/nfo"
 )
@@ -22,7 +23,11 @@ type MovieDetail struct {
 // Movie reads saved metadata within the same scope as the library list. Opening
 // a detail never resolves a catalogue identity or starts a scraping task.
 func (s *Service) Movie(ctx context.Context, id int) (MovieDetail, error) {
-	record, err := s.detailRecord(ctx, id)
+	sources, err := s.cloudSources(ctx)
+	if err != nil {
+		return MovieDetail{}, err
+	}
+	record, err := s.detailRecordInScope(ctx, id, fileScope(sources))
 	if err != nil {
 		return MovieDetail{}, err
 	}
@@ -83,15 +88,8 @@ func (s *Service) Movie(ctx context.Context, id int) (MovieDetail, error) {
 	}
 	detail.HasPreview = len(detail.PreviewImages) > 0
 	// Derive the display flags from indexed files and subtitles so they survive
-	// metadata rescrapes and match the library lists.
-	mounts, err := s.mountList(ctx)
-	if err != nil {
-		return MovieDetail{}, err
-	}
-	sources, err := s.mergeSources(ctx, mounts)
-	if err != nil {
-		return MovieDetail{}, err
-	}
+	// metadata rescrapes and match the library lists. The sources loaded for the
+	// scope check are reused here instead of querying mounts a second time.
 	providers, mounted := sourceBadgeMaps(sources)
 	flags, err := movieflags.Load(ctx, s.database, []int{record.ID}, providers, mounted)
 	if err != nil {
@@ -121,6 +119,10 @@ func (s *Service) detailRecord(ctx context.Context, id int) (*ent.Movie, error) 
 	if err != nil {
 		return nil, err
 	}
+	return s.detailRecordInScope(ctx, id, scope)
+}
+
+func (s *Service) detailRecordInScope(ctx context.Context, id int, scope predicate.File) (*ent.Movie, error) {
 	record, err := s.database.Movie.Query().Where(movie.IDEQ(id), movie.HasFilesWith(scope)).
 		Only(ctx)
 	if ent.IsNotFound(err) {

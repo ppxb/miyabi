@@ -87,6 +87,8 @@ type Drive struct {
 	// in-flight sessions; account data itself lives in PanAccount rows.
 	accountCredVersions map[string]uint64
 	accountAuthVersions map[string]uint64
+	mountVersion        uint64
+	mountsCache         *mountsSnapshot
 	accountRefresh      singleflight.Group
 	refreshStop         chan struct{}
 }

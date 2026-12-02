@@ -578,9 +578,15 @@
   - 测试：新增 `TestResourceUsesSessionAuthorizationVersion`（数据库/客户端为 nil 的 Drive + 版本一致的会话可通过，锁定 `resource` 不再访问 `OpenSource`）与 `TestResourceRejectsChangedAuthorizationVersion`（版本不一致返回 NotFound 并释放会话）；更新 `createSession`/`resource` 的调用与测试。`go test ./internal/drive/ ./internal/playback/ ./internal/strm/ ./internal/api/ ./internal/app/ -count=1`、`go build ./internal/...`、`go vet ./internal/drive/ ./internal/playback/`、`gofmt` 全部通过；子代理只读 review 未发现高/中风险。
   - 遗留风险：播放会话在 TTL 内使用创建时的 provider 与授权版本快照。版本比较比旧的“目录 ID + token 是否为空”更严格：挂载/账号变更、重新登录（登录会 bump 授权版本）都会立即打断正在播放的会话并提示重新播放，即使目录实际未变（幂等重挂载/重新登录属误杀，重试即可恢复）；token 自动刷新不 bump，不影响播放。极窄的 Close 与分片并发窗口不再检查 `closedState`，最坏向已关闭的 client 发一次请求。授权版本是进程内状态，与 BE-L-18 相同的单实例假设。
 
-- [ ] **BE-L-20｜中｜重复查询** 同一个详情请求加载了两次挂载
-  - 位置：`internal/library/library.go:531-532`、`:785-786`、`internal/library/detail.go:331`、`:356`
+- [x] **BE-L-20｜中｜重复查询** 同一个详情请求加载了两次挂载
+  - 位置：`internal/library/detail.go:24-105`、`internal/library/library.go:415-440`、`internal/drive/accounts.go:117-150`
   - 建议：每个请求只算一次 scope 并往下传；挂载列表按 drive 的 revision 做进程内缓存。
+  - 已处理（2026-12-02）：
+    - `Movie` 详情请求先加载一次合并后的 sources，用 `detailRecordInScope` 复用 `fileScope(sources)` 查询影片；随后的 source badge/flags 直接复用同一份 sources，不再第二次调用 `mountList`/`mergeSources`。`Preview` 仍走 `detailRecord`（内部只算一次 scope）。
+    - 挂载缓存下沉到 `Drive.Mounts`：按内部挂载版本缓存查询结果，缓存命中返回副本；`saveAccountMount` 写库成功与 `removeAccount` 删除成功后递增版本。生产装配下 `Options.Sources`（`source.LibrarySources`）内部还会再调用一次 `Drive.Mounts`，下沉后命中同一缓存——详情请求的挂载 DB 查询从冷启动 2 次/热缓存 1 次降为冷启动 1 次/热缓存 0 次，其他列表请求同样受益。`mergeSources` 每次仍执行以合并可能变化的配置来源。
+    - 未做单飞：并发首次请求可能各自查询一次，结果一致；查询期间版本变化时本次仍返回查询到的快照，下次重新加载，与无缓存时的语义一致。
+  - 测试：新增 `TestMountsCacheFollowsMountVersion`（Drive：连续两次 `Mounts` 只查 1 次 PanAccount；换挂载、断开账号后版本递增并重新查询）、`TestMovieComputesScopeOnce`（模拟生产 `Sources` 回调也读挂载，详情请求只解析一次 sources）。`go test ./internal/... -count=1`、`go build ./internal/...`、`go vet ./internal/drive/ ./internal/library/`、`gofmt` 全部通过；子代理只读 review 发现“生产 Sources 回调仍会二次查询挂载”，已通过缓存下沉修复。
+  - 遗留风险：挂载版本是进程内状态，与 BE-L-18 相同的单实例假设；其他进程绕过 Drive 直接修改 `pan_accounts` 不会使缓存失效。写入成功到版本递增之间的微秒窗口内缓存可能短暂返回旧挂载。缓存没有主动清除入口，挂载变更前一直持有最近一次挂载快照（数据量很小）。
 
 - [ ] **BE-L-21｜中｜重复解析** 同一页的 file 行查了两次
   - 位置：`internal/library/scan/walker.go:310-319`、`internal/library/scan/persist.go:37-42`

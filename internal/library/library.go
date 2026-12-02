@@ -412,7 +412,8 @@ func (s *Service) cloudSources(ctx context.Context) ([]domain.LibrarySource, err
 	return s.mergeSources(ctx, mounts)
 }
 
-// mountList loads every mounted 115 account's library source once.
+// mountList loads every mounted 115 account's library source once. The drive
+// caches the list until a mount or account row changes.
 func (s *Service) mountList(ctx context.Context) ([]domain.LibrarySource, error) {
 	if s.drive == nil {
 		return nil, nil

@@ -3,6 +3,7 @@ package drive
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -123,6 +124,12 @@ func (d *Drive) AuthorizationVersion(accountID string) uint64 {
 	return d.accountAuthVersions[accountID]
 }
 
+func (d *Drive) bumpMountsVersion() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.mountVersion++
+}
+
 // bumpAccountCredential invalidates commits that were authorized by older credentials.
 func (d *Drive) bumpAccountCredential(accountID string) {
 	if accountID == "" {
@@ -166,6 +173,7 @@ func (d *Drive) saveAccountMount(ctx context.Context, accountID string, mount mo
 	// Bump after the write completes so a session created while the mount was
 	// changing cannot pair the new version with the old directory snapshot.
 	d.bumpAccountAuthorization(accountID)
+	d.bumpMountsVersion()
 	return nil
 }
 
@@ -180,6 +188,7 @@ func (d *Drive) removeAccount(ctx context.Context, accountID string) error {
 	}
 	d.bumpAccountCredential(accountID)
 	d.bumpAccountAuthorization(accountID)
+	d.bumpMountsVersion()
 	return nil
 }
 
@@ -196,9 +205,23 @@ func (d *Drive) Mount(ctx context.Context, accountID string) (domain.LibrarySour
 	return record.Directory.source(), true, nil
 }
 
+// mountsSnapshot caches the mounted sources at one mount version.
+type mountsSnapshot struct {
+	version uint64
+	sources []domain.LibrarySource
+}
+
 // Mounts returns every stored account's mounted library source, without
 // verifying credentials, so callers can operate each account independently.
+// The list is cached until a mount or account row changes.
 func (d *Drive) Mounts(ctx context.Context) ([]domain.LibrarySource, error) {
+	d.mu.Lock()
+	version := d.mountVersion
+	cache := d.mountsCache
+	d.mu.Unlock()
+	if cache != nil && cache.version == version {
+		return slices.Clone(cache.sources), nil
+	}
 	rows, err := d.database.PanAccount.Query().
 		Where(panaccount.DirectoryIDNEQ("")).
 		Order(ent.Asc(panaccount.FieldAccountID), ent.Asc(panaccount.FieldDirectoryID)).
@@ -210,6 +233,9 @@ func (d *Drive) Mounts(ctx context.Context) ([]domain.LibrarySource, error) {
 	for _, row := range rows {
 		result = append(result, recordOf(row).Directory.source())
 	}
+	d.mu.Lock()
+	d.mountsCache = &mountsSnapshot{version: version, sources: slices.Clone(result)}
+	d.mu.Unlock()
 	return result, nil
 }
 
