@@ -212,11 +212,9 @@ func libraryMoviesHandler(library LibraryManager) gin.HandlerFunc {
 
 func libraryScanHandler(library LibraryManager, emby EmbyManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if emby != nil {
-			if err := emby.RetryPending(c.Request.Context()); err != nil {
-				c.Error(err)
-				return
-			}
+		if err := emby.RetryPending(c.Request.Context()); err != nil {
+			c.Error(err)
+			return
 		}
 		task, err := library.StartScan(c.Request.Context())
 		accepted(c, task, err)

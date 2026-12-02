@@ -45,9 +45,6 @@ type Dependencies struct {
 func NewRouter(deps Dependencies) *gin.Engine {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
-	if deps.Logger == nil {
-		deps.Logger = slog.Default()
-	}
 
 	if err := router.SetTrustedProxies(deps.TrustedProxies); err != nil {
 		// Config validation should prevent this; fall back to trusting no proxy.
@@ -107,9 +104,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.PUT("/actor-sources", actorSourceUpdateHandler(deps.Actors))
 	settingsAPI.GET("/system", dataInfoHandler(deps.Maintenance))
 	settingsAPI.DELETE("/cache", dataClearCacheHandler(deps.Maintenance))
-	if deps.Logs != nil {
-		settingsAPI.GET("/logs", dataLogsHandler(deps.Logs))
-	}
+	settingsAPI.GET("/logs", dataLogsHandler(deps.Logs))
 	settingsAPI.GET("/network", networkHandler(deps.Network))
 	settingsAPI.PUT("/network", networkUpdateHandler(deps.Network))
 	settingsAPI.GET("/emby", embyConfigHandler(deps.Emby))

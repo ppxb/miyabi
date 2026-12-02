@@ -945,10 +945,14 @@
   - 测试：新增 `TestContentlessMutationsReturnNoContent`（播放释放/字幕删除 204）、`TestRecoveryUsesStandardErrorBody`、helpers 的 nil→204 用例；`discover_viewed` 成功改为断言 204；前端新增 204 分支测试、viewed mock 改为真实 204；`npm run typecheck`、`npm run lint`、`npm test`（195 个测试）与全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：204 无 body 改变了几处 API 契约，外部调用方若读取 `{"deleted":true}` / `{"released":true}` 需适配；`abortAccessUnauthorized` 依赖 errorMiddleware（NewRouter 固定安装）；`respond(c, nil, nil)` 统一 204 后无法再显式返回 200 `null`；`respondWithStatus` 的 nil 分支忽略传入的 2xx 状态。
 
-- [ ] **BE-I-14｜低｜过度防御** 三处判空永远为真
+- [x] **BE-I-14｜低｜过度防御** 三处判空永远为真
   - 位置：`internal/api/movie.go:213`、`internal/api/router.go:48-50`、`:109`
   - 问题：`emby`、`Logger`、`Logs` 在 `app/app.go:241`、`:255`、`:257` 一定会注入。
   - 建议：删除这些判空。
+  - 已处理（2026-12-02）：删除 `libraryScanHandler` 的 `emby != nil` 判空、`NewRouter` 的 `Logger == nil` 回退与 `Logs != nil` 路由条件；`/api/settings/logs` 现在固定注册。
+  - 说明：生产装配 `app.New` 始终注入三者；测试中仅 3 处 `NewRouter` 未传 Logger（`auth_test`、`discover_detail_test`、`removed_routes_test`），已补齐 discard logger。`Dependencies.Logger` 现在隐式必需，nil 会在 `NewRouter` 构造时直接 panic，契约更明确。
+  - 测试：`removed_routes_test` 增加 `GET /api/settings/logs` 必须注册的断言；既有 `emby_scan_retry_test` 覆盖手动扫描前重试 Emby；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`Logger`/`Emby`/`Logs` 从"可降级"变为隐式必需，未来新增装配路径漏传会在运行时 panic（Logger/Emby）或调用 `/api/settings/logs` 时 panic（Logs），而不是静默降级。
 
 - [ ] **BE-I-15｜低｜冗余** `ent.IsNotFound` 特判写了两遍
   - 位置：`internal/api/error.go:353-364`、`:386-393`

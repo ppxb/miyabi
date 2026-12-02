@@ -30,7 +30,10 @@ func (dummyDataStub) ClearCache(context.Context) (maintenance.Info, error) {
 }
 
 func TestLoginRejectsOversizedRequestBody(t *testing.T) {
-	router := NewRouter(Dependencies{Access: NewAccessGateService("", "")})
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
 
 	body := `{"password":"` + strings.Repeat("a", maxRequestBodySize) + `"}`
 	login := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(body))

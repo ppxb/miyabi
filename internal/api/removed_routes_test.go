@@ -1,9 +1,16 @@
 package api
 
-import "testing"
+import (
+	"io"
+	"log/slog"
+	"testing"
+)
 
 func TestRemovedRoutesLeaveActiveWorkflowsRegistered(t *testing.T) {
-	router := NewRouter(Dependencies{Access: NewAccessGateService("", "")})
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
 	routes := make(map[string]bool)
 	for _, route := range router.Routes() {
 		routes[route.Method+" "+route.Path] = true
@@ -32,6 +39,7 @@ func TestRemovedRoutesLeaveActiveWorkflowsRegistered(t *testing.T) {
 		"POST /api/library/scrape-failed",
 		"POST /api/discover/movies/:id/offline",
 		"GET /api/offline/tasks",
+		"GET /api/settings/logs",
 	} {
 		if !routes[route] {
 			t.Errorf("active route removed: %s", route)

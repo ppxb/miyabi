@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -21,7 +23,11 @@ func (stub *recordingCatalogue) DetailWithRecommendations(_ context.Context, id,
 
 func TestDiscoverMovieHandlerPassesPathAndQueryCode(t *testing.T) {
 	stub := &recordingCatalogue{}
-	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Catalogue: stub})
+	router := NewRouter(Dependencies{
+		Access:    NewAccessGateService("", ""),
+		Catalogue: stub,
+		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
 
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/discover/movies/movie-exact?code=SSIS-001", nil))
