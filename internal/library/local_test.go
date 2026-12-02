@@ -1,8 +1,6 @@
 package library
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -164,18 +162,6 @@ func TestLocalScanWorkflow(t *testing.T) {
 	current, err := lib.startLocalScan(ctx)
 	if err != nil || current.Source.Directory.ID == old.Source.Directory.ID {
 		t.Fatalf("stale config: %+v %v", current, err)
-	}
-
-	// Waiting scans respect cancellation while another scan holds the lock.
-	if err := lib.scanLock.Lock(ctx); err != nil {
-		t.Fatal(err)
-	}
-	waitCtx, cancel := context.WithCancel(ctx)
-	cancel()
-	err = lib.Scan(waitCtx, *oldJob)
-	lib.scanLock.Unlock()
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("waiting scan: %v", err)
 	}
 
 	mgr.Set(export.Config{EmbyDir: filepath.Join(t.TempDir(), "not-created")})

@@ -761,9 +761,16 @@
 
 #### 过度设计与冗余
 
-- [ ] **BE-L-37｜低｜冗余串行化** 扫描池大小已经是 1，Scan 内部还多了一把全局锁
+- [x] **BE-L-37｜低｜冗余串行化** 扫描池大小已经是 1，Scan 内部还多了一把全局锁
   - 位置：`internal/library/library.go:285-305`、`internal/app/task_workers.go:12-16`
   - 建议：二者保留其一。
+  - 已处理（2026-12-02）：
+    - 保留 KindScan 单 worker 池作为唯一串行化点：生产的 `Scan` 只通过 `tasks.KindScan` handler 调用（`internal/app/app.go:240`），由池大小为 1 的 worker 串行执行，内部 `scanLock` 属于重复保护。
+    - `library.Service` 删除 `scanLock syncx.ContextLock` 字段与 `Scan` 内的 Lock/Unlock，并删除不再使用的 `syncx` import；`Scan` 注释明确“由单 worker KindScan 池串行化，禁止并发调用”。
+    - `internal/app/task_workers.go` 注释补充该池大小为 1 同时承担扫描串行化职责，避免后续误调大小。
+    - `internal/library/local_test.go` 删除仅用于验证锁等待可取消的场景（锁已不存在），并清理不再使用的 `context`/`errors` import。
+  - 测试：`go test ./internal/library/... ./internal/app/... -count=1` 与全量 `go test ./internal/... -count=1` 通过；`go vet`、`gofmt`、`git diff --check` 通过。
+  - 遗留风险：串行化现在完全依赖装配层（KindScan 池大小 1）；若未来把该池调大或在池外并发调用 `library.Scan`，扫描会并行并破坏“同一时间只写库/导出”的既有假设（已由 `Scan` 注释标明）。
 
 - [ ] **BE-L-38｜低｜仅测试使用** 三个导出函数只有测试调用（已 grep 确认）
   - 位置：`internal/library/scan/persist.go:18-24`（ProcessScanPage）、`internal/library/scan/reconcile.go:28-31`（ReconcileScan）、`internal/drive/drive.go:204-210`（Drive.Source，内部用 `context.Background()`）

@@ -24,7 +24,6 @@ import (
 	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/library/scan"
 	"github.com/ppxb/miyabi/internal/movieflags"
-	"github.com/ppxb/miyabi/internal/syncx"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
 
@@ -126,7 +125,6 @@ type Service struct {
 	scanner      *scan.Scanner
 	localScanner *scan.LocalScanner
 	exportMgr    *export.Manager
-	scanLock     syncx.ContextLock
 	sources      func(context.Context) ([]domain.LibrarySource, error)
 	localSources func(context.Context) ([]domain.LocalScanTarget, error)
 	countMu      sync.Mutex
@@ -288,11 +286,9 @@ func (s *Service) SetMediaNotifier(notifier export.MediaNotifier) {
 	s.localScanner.SetMediaNotifier(notifier)
 }
 
+// Scan performs one library scan. The single-worker KindScan pool serializes
+// scans, so callers must not invoke this concurrently.
 func (s *Service) Scan(ctx context.Context, job tasks.Job) error {
-	if err := s.scanLock.Lock(ctx); err != nil {
-		return err
-	}
-	defer s.scanLock.Unlock()
 	payload, err := tasks.DecodePayload[domain.ScanPayload](job.Payload)
 	if err != nil {
 		return err

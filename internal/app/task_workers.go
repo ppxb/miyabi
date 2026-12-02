@@ -8,7 +8,8 @@ import (
 
 func newTaskPools(service *tasks.Service, logger *slog.Logger) []*tasks.Pool {
 	return []*tasks.Pool{
-		// Directory traversal cannot be starved by a large scraping backlog.
+		// One scan worker serializes scans; a large scraping backlog cannot
+		// starve directory traversal.
 		tasks.NewPool(service.Queue(), service, service.Registry(),
 			[]tasks.Kind{tasks.KindScan}, 1, logger),
 		// Per-source rate limits and resource keys bound parallel scraping.
