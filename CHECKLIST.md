@@ -830,11 +830,15 @@
   - 建议：首次启动生成 32 字节随机 secret，存入 settings 表或数据目录，JWT 和 STRM token 都由它派生。
   - 结论（2026-12-02）：按现状接受，不修改。评估认为当前部署形态下风险可接受；原问题与建议保留，若威胁模型变化（.strm 文件或 Emby 目录可能外泄、需要独立吊销 token）再按原建议引入随机 secret。
 
-- [ ] **BE-I-02｜中｜DoS** 没有请求体大小限制
+- [x] **BE-I-02｜中｜DoS** 没有请求体大小限制
   - 位置：`internal/api/router.go:58-64`、`internal/api/helpers.go:12-18`、`internal/app/app.go:266-271`
   - 问题：未鉴权的 `POST /api/auth/login` 直接 `ShouldBindJSON`；`http.Server` 只设置了 `ReadHeaderTimeout`。
   - 依据：全仓库搜不到 `MaxBytesReader` ✔已复核
   - 建议：加全局中间件 `c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20)`。媒体流都是 GET/HEAD，不受影响。
+  - 已处理（2026-12-02）：`NewRouter` 全局注册 `requestBodyLimitMiddleware(maxRequestBodySize)`，用 `http.MaxBytesReader` 把请求体限制为 1 MiB，覆盖所有路由（含未鉴权的 `/api/auth/login`）。
+  - 说明：超限请求在 JSON 绑定时返回 400，内存占用在读取阶段即被限制；`internal/api` 没有 multipart/文件上传路由，所有绑定体都是元数据类 JSON，1 MiB 足够。媒体与字幕流都是 GET/HEAD，不受影响。
+  - 测试：新增 `TestLoginRejectsOversizedRequestBody`（`/api/auth/login` 发送超过 1 MiB 的 JSON，断言返回 400），`-count=10` 稳定；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、`go test ./internal/api/... -count=1` 通过。
+  - 遗留风险：上限固定为常量，未做成配置；请求体读取仍没有时间限制（慢速发送请求体的 slowloris 不在本项范围）；未来若新增 multipart 上传，需要单独放宽或绕过该中间件。
 
 - [ ] **BE-I-03｜中｜可观测性** 入口不打印错误
   - 位置：`cmd/cmd.go:22-24`、`:27-34`、`:48-56`

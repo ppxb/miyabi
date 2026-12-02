@@ -61,6 +61,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 		recoveryMiddleware(deps.Logger),
 		errorMiddleware(deps.Logger),
 		securityHeadersMiddleware(),
+		requestBodyLimitMiddleware(maxRequestBodySize),
 	)
 
 	loginLimiter := newLoginRateLimiter(5, 5*time.Minute, 24*time.Hour)
@@ -265,6 +266,19 @@ func installFrontend(router *gin.Engine, frontend fs.FS) {
 
 		serveIndex(c)
 	})
+}
+
+// maxRequestBodySize bounds JSON request bodies. Media streams are GET/HEAD and
+// are unaffected; every other route binds small metadata payloads.
+const maxRequestBodySize = 1 << 20
+
+func requestBodyLimitMiddleware(max int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.Request.Body != nil {
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, max)
+		}
+		c.Next()
+	}
 }
 
 func securityHeadersMiddleware() gin.HandlerFunc {

@@ -29,6 +29,20 @@ func (dummyDataStub) ClearCache(context.Context) (maintenance.Info, error) {
 	return maintenance.Info{}, nil
 }
 
+func TestLoginRejectsOversizedRequestBody(t *testing.T) {
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", "")})
+
+	body := `{"password":"` + strings.Repeat("a", maxRequestBodySize) + `"}`
+	login := httptest.NewRequest(http.MethodPost, "/api/auth/login", strings.NewReader(body))
+	login.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, login)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", response.Code)
+	}
+}
+
 func TestAuth_DisabledGateAllowsAll(t *testing.T) {
 	gate := NewAccessGateService("", "")
 	router := NewRouter(Dependencies{
