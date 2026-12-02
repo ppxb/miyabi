@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/ppxb/miyabi/internal/domain"
 )
 
 const (
@@ -117,11 +118,22 @@ func authMiddleware(gate AccessGate) gin.HandlerFunc {
 	}
 }
 
+// unauthorizedError carries the UNAUTHORIZED code the frontend uses to
+// distinguish session expiry from pan login failures.
+type unauthorizedError struct {
+	message string
+}
+
+func (err *unauthorizedError) Error() string           { return err.message }
+func (err *unauthorizedError) PublicMessage() string   { return err.message }
+func (err *unauthorizedError) DomainKind() domain.Kind { return domain.KindUnauthorized }
+func (err *unauthorizedError) Code() string            { return "UNAUTHORIZED" }
+
+// abortAccessUnauthorized relies on errorMiddleware (installed by NewRouter) to
+// write the 401 response from the attached error.
 func abortAccessUnauthorized(c *gin.Context, message string) {
-	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
-		"error": message,
-		"code":  "UNAUTHORIZED",
-	})
+	c.Error(&unauthorizedError{message: message})
+	c.Abort()
 }
 
 func extractToken(c *gin.Context) string {

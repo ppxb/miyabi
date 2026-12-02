@@ -202,7 +202,7 @@ export function useClearPanAccountDirectory(accountID: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () =>
-      apiDelete<null>(`/api/pan/accounts/${encodeURIComponent(accountID)}/directory`),
+      apiDelete<void>(`/api/pan/accounts/${encodeURIComponent(accountID)}/directory`),
     onSuccess: () => {
       invalidatePanSource(queryClient)
       void queryClient.invalidateQueries({ queryKey: panKeys.accounts })
@@ -214,7 +214,7 @@ export function useClearPanAccountDirectory(accountID: string) {
 export function useDisconnectPanAccount(accountID: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: () => apiDelete<null>(`/api/pan/accounts/${encodeURIComponent(accountID)}`),
+    mutationFn: () => apiDelete<void>(`/api/pan/accounts/${encodeURIComponent(accountID)}`),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: panKeys.accounts })
       void queryClient.removeQueries({ queryKey: panKeys.accountStatus(accountID) })

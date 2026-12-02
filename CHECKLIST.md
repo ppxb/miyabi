@@ -930,13 +930,20 @@
   - 测试：新增 `TestLibraryBrowseBindsFilters`（全部查询参数与数组绑定）、`TestLibraryBrowseAppliesDefaults`、`TestDataLogsHandlerBoundsLimit`（默认/2000/2001/0/非数字），`-count=10` 稳定；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：`sort`/`status` 仍是无校验的自由字符串（与旧行为一致）；`high` 从"仅 true/1 为真"收紧为 `strconv.ParseBool` 语义（同时接受 `t`/`TRUE` 等），若外部脚本依赖旧的宽松行为需注意。
 
-- [ ] **BE-I-13｜低｜响应一致性** 错误和空响应的格式不统一
+- [x] **BE-I-13｜低｜响应一致性** 错误和空响应的格式不统一
   - 位置：`internal/api/auth.go:89-94`、`:104-108`、`internal/api/error.go:140`、`internal/api/helpers.go:62-68`
   - 问题：
     - 只有鉴权中间件返回 `code: "UNAUTHORIZED"`；
     - recovery 返回英文的 "internal server error"；
     - `respond(c, nil, err)` 成功时返回 200 和 `null`，而删除字幕返回 `{"deleted":true}`。
   - 建议：统一走 `c.Error` 加 errorMiddleware；无内容的成功响应统一为 `204`。
+  - 已处理（2026-12-02）：
+    - 鉴权错误统一走 `c.Error` + `c.Abort`，新增 `unauthorizedError`（`DomainKind=KindUnauthorized`、`Code()="UNAUTHORIZED"`），`errorMiddleware` 支持 `codedError` 接口写入 `code`；前端 401 + `UNAUTHORIZED` 的登录跳转行为不变。
+    - recovery panic 响应改为 `{"error":"内部服务错误"}`，与 errorMiddleware 的 KindUnexpected 文案一致。
+    - `respondWithStatus` 在成功且 value 为 nil 时返回 204（显式 `WriteHeaderNow`）；字幕删除、播放会话释放由 `{"deleted":true}` / `{"released":true}` 改为 204。历史清空返回 `{"removed":n}`、缓存清理返回 `DataInfo`，属有内容响应，保持 200。
+    - 前端 `request<T>` 对 204 返回 `undefined`，相关 `apiDelete`/`apiPost` 类型改为 `void`。
+  - 测试：新增 `TestContentlessMutationsReturnNoContent`（播放释放/字幕删除 204）、`TestRecoveryUsesStandardErrorBody`、helpers 的 nil→204 用例；`discover_viewed` 成功改为断言 204；前端新增 204 分支测试、viewed mock 改为真实 204；`npm run typecheck`、`npm run lint`、`npm test`（195 个测试）与全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：204 无 body 改变了几处 API 契约，外部调用方若读取 `{"deleted":true}` / `{"released":true}` 需适配；`abortAccessUnauthorized` 依赖 errorMiddleware（NewRouter 固定安装）；`respond(c, nil, nil)` 统一 204 后无法再显式返回 200 `null`；`respondWithStatus` 的 nil 分支忽略传入的 2xx 状态。
 
 - [ ] **BE-I-14｜低｜过度防御** 三处判空永远为真
   - 位置：`internal/api/movie.go:213`、`internal/api/router.go:48-50`、`:109`

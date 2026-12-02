@@ -102,7 +102,7 @@ func subtitleDeleteHandler(subtitles SubtitleManager) gin.HandlerFunc {
 			return
 		}
 		err := subtitles.Delete(c.Request.Context(), uri.ID, uri.SubtitleID)
-		respond(c, gin.H{"deleted": true}, err)
+		respond(c, nil, err)
 	}
 }
 

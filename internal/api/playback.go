@@ -124,7 +124,7 @@ func playReleaseHandler(play PlayManager) gin.HandlerFunc {
 			return
 		}
 		play.Release(uri.ID)
-		respond(c, gin.H{"released": true}, nil)
+		respond(c, nil, nil)
 	}
 }
 

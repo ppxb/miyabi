@@ -19,6 +19,12 @@ import (
 // 499 distinguishes requests abandoned by the caller from server failures.
 const statusClientClosedRequest = 499
 
+// codedError adds a machine-readable code to the standard error response.
+type codedError interface {
+	Error() string
+	Code() string
+}
+
 type requestError struct {
 	err error
 }
@@ -116,6 +122,7 @@ func errorMiddleware(logger *slog.Logger) gin.HandlerFunc {
 		}
 
 		body := gin.H{"error": message}
+		var coded codedError
 		switch {
 		case errors.Is(err, pan.ErrUnauthorized):
 			body["code"] = "PAN_UNAUTHORIZED"
@@ -123,6 +130,8 @@ func errorMiddleware(logger *slog.Logger) gin.HandlerFunc {
 			body["code"] = "PAN_DIRECTORY_REQUIRED"
 		case errors.Is(err, drive.ErrSourceChanged):
 			body["code"] = "PAN_SOURCE_CHANGED"
+		case errors.As(err, &coded):
+			body["code"] = coded.Code()
 		}
 		c.AbortWithStatusJSON(status, body)
 	}
@@ -138,6 +147,6 @@ func recoveryMiddleware(logger *slog.Logger) gin.HandlerFunc {
 			"error", redactLogURLs(fmt.Sprint(recovered)),
 			"stack", string(debug.Stack()),
 		)
-		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "internal server error"})
+		c.AbortWithStatusJSON(http.StatusInternalServerError, gin.H{"error": "内部服务错误"})
 	})
 }

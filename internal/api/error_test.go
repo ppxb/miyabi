@@ -174,6 +174,23 @@ func TestRequestLoggingKeepsErrorChainAndPublicResponse(t *testing.T) {
 	}
 }
 
+func TestRecoveryUsesStandardErrorBody(t *testing.T) {
+	router := NewRouter(Dependencies{
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Access: NewAccessGateService("", ""),
+	})
+	router.GET("/panic-test", func(*gin.Context) { panic("boom") })
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/panic-test", nil))
+	var body struct {
+		Error string `json:"error"`
+	}
+	if response.Code != http.StatusInternalServerError || json.Unmarshal(response.Body.Bytes(), &body) != nil || body.Error != "内部服务错误" {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body)
+	}
+}
+
 func TestErrorMiddlewareSkipsWrittenResponsesAndCanceledRequests(t *testing.T) {
 	t.Run("written response is kept", func(t *testing.T) {
 		router := errorRouter(func(c *gin.Context) {

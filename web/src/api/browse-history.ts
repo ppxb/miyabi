@@ -42,7 +42,7 @@ export const viewedMoviesOptions = queryOptions({
 export function recordMovieViewOptions(client: QueryClient, id: string) {
   return mutationOptions({
     mutationKey: browseHistoryKeys.record(id),
-    mutationFn: () => apiPost<null>(viewedPath, { ids: [id] }),
+    mutationFn: () => apiPost<void>(viewedPath, { ids: [id] }),
     retry: retryHistory,
     onSuccess: () => {
       const updatedAt = client.getQueryState(browseHistoryKeys.viewed)?.dataUpdatedAt ?? 0

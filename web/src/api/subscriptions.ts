@@ -149,7 +149,7 @@ export function useUpdateSubscription() {
 export function useRemoveSubscription() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (item: { id: number }) => apiDelete<null>(`/api/subscriptions/${item.id}`),
+    mutationFn: (item: { id: number }) => apiDelete<void>(`/api/subscriptions/${item.id}`),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
       void queryClient.invalidateQueries({ queryKey: actorKeys.all })

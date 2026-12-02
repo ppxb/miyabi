@@ -160,6 +160,15 @@ test('401 without code UNAUTHORIZED does not dispatch miyabi:unauthorized', asyn
   assert.deepEqual(events, [])
 })
 
+test('204 responses resolve without parsing a body', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(
+    async () => new Response(null, { status: 204 })
+  )
+
+  const value = await apiPost('/api/test')
+  assert.equal(value, undefined)
+})
+
 test('notifyUnauthorized dispatches miyabi:unauthorized', () => {
   const events: string[] = []
   const originalWindow = globalThis.window

@@ -65,8 +65,8 @@ func TestDiscoverViewedHandlers(t *testing.T) {
 
 		discoverAddViewedHandler(stub)(c)
 
-		if response.Code != http.StatusOK {
-			t.Fatalf("status = %d, want 200", response.Code)
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, want 204", response.Code)
 		}
 		if !slices.Equal(stub.ids, payload.IDs) {
 			t.Fatalf("stub IDs = %v, want %v", stub.ids, payload.IDs)

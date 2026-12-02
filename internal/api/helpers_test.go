@@ -103,6 +103,17 @@ func TestHelpersBindingAndResponses(t *testing.T) {
 		}
 	})
 
+	t.Run("nil success responds 204", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		r := gin.New()
+		r.DELETE("/test", func(c *gin.Context) { respond(c, nil, nil) })
+
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/test", nil))
+		if w.Code != http.StatusNoContent || w.Body.Len() != 0 {
+			t.Fatalf("status = %d body = %q", w.Code, w.Body)
+		}
+	})
+
 	t.Run("respond with error attaches error", func(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := gin.New()

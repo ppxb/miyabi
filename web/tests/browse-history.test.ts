@@ -61,7 +61,7 @@ test('a view posts immediately and is pending until the server confirms it', asy
   assert.equal(url, '/api/discover/viewed')
   assert.equal(options.method, 'POST')
   assert.deepEqual(JSON.parse(options.body as string), { ids: ['new'] })
-  response.resolve(Response.json(null))
+  response.resolve(new Response(null, { status: 204 }))
   await finished
   assert.equal(mutation.state.status, 'success')
   assert.deepEqual(client.getQueryData(browseHistoryKeys.viewed), ['new', 'old'])
@@ -75,7 +75,7 @@ test('a failed optimistic view does not remove a concurrent successful view', as
     'fetch',
     vi.fn((_url: string, options: RequestInit) => {
       const { ids } = JSON.parse(options.body as string)
-      return ids[0] === 'first' ? firstResponse.promise : Promise.resolve(Response.json(null))
+      return ids[0] === 'first' ? firstResponse.promise : Promise.resolve(new Response(null, { status: 204 }))
     })
   )
   const first = record(client, 'first')
@@ -96,7 +96,7 @@ test('a first GET preserves existing server history and concurrent confirmed wri
   vi.stubGlobal(
     'fetch',
     vi.fn((_url: string, options: RequestInit) => {
-      if (options.method === 'POST') return Promise.resolve(Response.json(null))
+      if (options.method === 'POST') return Promise.resolve(new Response(null, { status: 204 }))
       signal = options.signal
       return stale.promise
     })
@@ -139,7 +139,7 @@ test('transient writes retry but rejected requests do not', async () => {
     .fn()
     .mockRejectedValueOnce(new TypeError('offline'))
     .mockResolvedValueOnce(Response.json({ error: 'busy' }, { status: 503 }))
-    .mockResolvedValueOnce(Response.json(null))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
   vi.stubGlobal('fetch', fetch)
   await record(client, 'retried').finished
   assert.equal(fetch.mock.calls.length, 3)
@@ -167,7 +167,7 @@ test('local confirmed views stay bounded and deduplicated without refreshing', a
     browseHistoryKeys.viewed,
     Array.from({ length: 5000 }, (_, i) => String(i))
   )
-  const fetch = vi.fn(() => Promise.resolve(Response.json(null)))
+  const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })))
   vi.stubGlobal('fetch', fetch)
   await record(client, 'new').finished
   await record(client, 'new').finished

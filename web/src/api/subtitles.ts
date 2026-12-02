@@ -121,7 +121,7 @@ export function useSaveSubtitle(movieID: number) {
 export function useDeleteSubtitle(movieID: number) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (trackID: number) => apiDelete<{ deleted: boolean }>(`${base(movieID)}/${trackID}`),
+    mutationFn: (trackID: number) => apiDelete<void>(`${base(movieID)}/${trackID}`),
     onSuccess: () =>
       refreshQueries(
         queryClient,
