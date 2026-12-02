@@ -605,10 +605,15 @@
   - 测试：现有 `TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending`（同一 115 账号的两个失败影片共享 mount 与批量工作流）及全部 rescrape 测试通过；`go test ./internal/library/ -count=1`、`go test ./internal/... -count=1` 全量通过；`gofmt` 无差异。
   - 遗留风险：DISTINCT 作用于过滤后的账号列，与原 Go 去重语义一致；若未来为该查询加入 `Order`，所选列受 DISTINCT 约束（当前不需要排序）。
 
-- [ ] **BE-L-23｜低｜重复计算** 历史记录读取整列 metadata 来计算评分
-  - 位置：`internal/playback/history.go:156-201`
-  - 问题：`movie.rating10` 列已经由 schema hook 派生（`internal/ent/schema/movie.go:142-181`）。
+- [x] **BE-L-23｜低｜重复计算** 历史记录读取整列 metadata 来计算评分
+  - 位置：`internal/playback/history.go:157`、`:200`
+  - 问题：`movie.rating10` 列已经由 schema hook 派生（`internal/ent/schema/movie.go:109-133`）。
   - 建议：直接 Select `rating10`。
+  - 已处理（2026-12-02）：
+    - `History` 的 movie 查询改为 `Select(... movie.FieldRating10)`，不再读取 `rating` 与整列 `metadata`；列表项直接使用 `item.Rating10`，删除 `NormalizeRating10(ValueOrZero(item.Rating), doc.RatingMax)` 的重复计算。
+    - 评分来源与影片库列表 `movieItem`（`internal/library/library.go:613`）一致，避免同一影片在两个页面显示不同评分。
+  - 测试：`TestWatchHistorySaveResumeAndClear` 增加评分断言（影片 `SetRating(4.5)`，hook 派生 `rating10=9`，History 返回 9，锁定查询确实读取派生列而不是遗漏 Select 后取零值）；`go test ./internal/playback/ -count=1`、`go test ./internal/... -count=1` 全量通过；`gofmt` 无差异。
+  - 遗留风险：`rating10` 是 2026-11-20（45eca33）引入的派生列，没有历史数据回填；升级前已存在且此后未再写入 rating/metadata 的影片，rating10 保持默认 0。影片库列表自该提交起已使用 rating10，历史页现在与其一致（均可能显示 0），重新刮削/更新后恢复。hook 在仅更新 rating 而不带 metadata 时按 5 分制归一化，可能与旧历史页用 `metadata.rating_max` 重算的结果不同，现在统一为列表所用的规范值。
 
 - [ ] **BE-L-24｜低｜全量加载** 每次预览图请求都加载完整的 movie 行
   - 位置：`internal/library/detail.go:343-353`

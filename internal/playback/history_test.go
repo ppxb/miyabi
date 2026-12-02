@@ -47,7 +47,7 @@ func TestWatchHistorySaveResumeAndClear(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	film := store.Client.Movie.Create().SetCode("ABP-001").SetTitle("Title").SaveX(ctx)
+	film := store.Client.Movie.Create().SetCode("ABP-001").SetTitle("Title").SetRating(4.5).SaveX(ctx)
 	store.Client.File.Create().SetFileID("f1").SetName("ABP-001.mp4").SetSize(1024).
 		SetAccountID("100").SetRootID("10").SetMovieID(film.ID).ExecX(ctx)
 
@@ -88,7 +88,7 @@ func TestWatchHistorySaveResumeAndClear(t *testing.T) {
 	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].MovieID != film.ID {
 		t.Fatalf("history = %+v, %v", page, err)
 	}
-	if page.Items[0].Title != "Title" || page.Items[0].Code != "ABP-001" {
+	if page.Items[0].Title != "Title" || page.Items[0].Code != "ABP-001" || page.Items[0].Rating != 9 {
 		t.Fatalf("history item = %+v", page.Items[0])
 	}
 

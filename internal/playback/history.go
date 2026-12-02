@@ -154,7 +154,7 @@ func (service *Service) History(ctx context.Context, page int) (domain.WatchHist
 		ids = append(ids, record.MovieID)
 	}
 	movies, err := service.database.Movie.Query().Where(movie.IDIn(ids...)).
-		Select(movie.FieldID, movie.FieldCode, movie.FieldTitle, movie.FieldCover, movie.FieldPoster, movie.FieldRating, movie.FieldMetadata).
+		Select(movie.FieldID, movie.FieldCode, movie.FieldTitle, movie.FieldCover, movie.FieldPoster, movie.FieldRating10).
 		WithActors(func(query *ent.ActorQuery) {
 			query.Select(actor.FieldProvider, actor.FieldSourceID, actor.FieldName)
 		}).All(ctx)
@@ -195,10 +195,9 @@ func (service *Service) History(ctx context.Context, page int) (domain.WatchHist
 		for _, person := range item.Edges.Actors {
 			actors = append(actors, domain.Actor{Provider: person.Provider, ID: person.SourceID, Name: person.Name})
 		}
-		doc := domain.ValueOrZero(item.Metadata)
 		result.Items = append(result.Items, domain.WatchHistoryItem{
 			MovieID: item.ID, Code: item.Code, Title: item.Title, Cover: item.Cover, Poster: item.Poster,
-			Rating: domain.NormalizeRating10(domain.ValueOrZero(item.Rating), doc.RatingMax),
+			Rating: item.Rating10,
 			Actors: actors, Source: flags.Source[record.MovieID], HasSubtitle: flags.HasSubtitle[record.MovieID],
 			WatchedAt: record.WatchedAt, Position: record.Position, Duration: record.Duration,
 		})
