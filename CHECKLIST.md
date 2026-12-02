@@ -850,15 +850,23 @@
   - 测试：新增 `TestMainPrintsRunError`（重新执行测试二进制触发 `main`，传入不支持的测试参数，断言退出码 1 且 stderr 含 usage 提示），`-count=5` 稳定；`gofmt -l` 无输出、`go vet ./cmd/` 通过、`go test ./cmd/... -count=1` 通过。
   - 遗留风险：早期错误只写 stderr、不进日志文件（此时日志文件尚未打开，符合预期）；若数据目录不可写导致 `logging.Open` 失败，该错误同样只在 stderr 可见。
 
-- [ ] **BE-I-04｜低｜安全** SSRF 校验与代理判断不在同一次读取
+- [x] **BE-I-04｜低｜安全** SSRF 校验与代理判断不在同一次读取
   - 位置：`internal/netx/ssrf.go:153-155`
   - 问题：Dial 阶段用 `proxyManager.Resolve() != nil` 判断，与 `transport.Proxy` 不是同一次读取；代理恰好在两者之间切换时，直连请求会绕过校验。只有管理员能改代理，窗口很小。
   - 建议：在 Proxy 回调中通过 ctx 标记"本请求走代理"，Dial 读这个标记。
+  - 已处理（2026-12-02）：新增 `netx.SafeTransport`（内嵌 `*http.Transport`），`RoundTrip` 每请求只 `Resolve()` 一次，把结果作为 `proxyDecision` 写入请求 ctx；Proxy 回调与 `DialContext` 都只读这一份快照。代理回调仍对目标做 `ValidateSafeURL`；`DialContext` 仅在快照为"代理"时跳过代理地址校验。
+  - 说明：没有照建议直接在 `transport.Proxy` 里写 ctx——Go 的 `transportRequest.ctx` 在调用 Proxy 之前就已派生，Proxy 内修改请求 ctx 传不到 Dial，因此快照放在外层 `RoundTrip`。`NewSafeTransport` 返回 `*SafeTransport`；无快照（直接使用内嵌 transport）一律按直连校验，两个回调结论一致；`NewSafeTransport(nil)` 仍保持 `Proxy == nil`。
+  - 测试：新增 `TestSafeTransportValidatesDirectDialWithoutProxySnapshot`（manager 启用代理但 ctx 无快照时，直连回环地址仍被拒）、`TestSafeTransportDialsProxyWhenSnapshotIsProxied`（快照为代理时允许拨代理地址）、`TestSafeTransportProxyUsesRequestSnapshot`（Proxy 回调优先取快照，无快照视为直连），`-count=10` 稳定；`gofmt -l` 无输出、`go vet ./internal/netx/ ./internal/actors/` 通过、`go test ./internal/netx/... ./internal/actors/... -count=1` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`SafeTransport` 是自定义 `RoundTripper`，`http.Client` 不会走 `knownRoundTripperImpl` 的 Timeout 快路径，带超时请求会多用 legacy 计时 goroutine（功能无影响）；`resp.Request` 指向 `WithContext` 副本；零值 `SafeTransport{}` 不可用。直接使用内嵌 `*http.Transport` 会忽略代理并按直连校验，代理场景必须经 `SafeTransport` / `NewSafeDownloadClient`。
 
-- [ ] **BE-I-05｜低｜安全** 手写的私网段表有遗漏
+- [x] **BE-I-05｜低｜安全** 手写的私网段表有遗漏
   - 位置：`internal/netx/ssrf.go:24-58`
   - 问题：没有覆盖组播 224.0.0.0/4 和 NAT64 64:ff9b::/96。
   - 建议：改用 `netip.Addr` 加 `IsMulticast()`，再配一个 `[]netip.Prefix` 表。
+  - 已处理（2026-12-02）：`IsPrivateOrLoopbackIP` 增加 `ip.IsMulticast()`（覆盖 IPv4 224.0.0.0/4 与 IPv6 ff00::/8）；用 `netip.AddrFromSlice().Unmap()` 检查 NAT64 前缀表 `64:ff9b::/96` 与 RFC 8215 本地前缀 `64:ff9b:1::/48`。
+  - 说明：未按建议把整个函数重写为 `[]netip.Prefix` 表——现有 `net.IP` 分类（IsPrivate/IsLinkLocal/IsUnspecified）与 v4 特判已覆盖其余范围，整体重写会扩大行为变化面（A7/D4）；只补缺失的两类。
+  - 测试：`TestIsPrivateOrLoopbackIP` 增加 224.0.0.1、239.255.255.250、ff05::1:3、64:ff9b::10.0.0.1、64:ff9b::808:808、64:ff9b:1::1 与公共 IPv6 2606:4700:4700::1111 用例；`go test ./internal/netx/ -run TestIsPrivateOrLoopbackIP -count=10` 稳定。
+  - 遗留风险：NAT64 前缀整体阻断（包括嵌入公网 IPv4 的地址），DNS64/NAT64 纯 IPv6 网络下公网下载会被拒，属安全取舍；网络自定义 NAT64 前缀无法穷举；`ff02::1` 原本已被 `IsLinkLocalMulticast` 覆盖。
 
 - [ ] **BE-I-06｜低｜安全** 无条件信任 `X-Forwarded-Proto`
   - 位置：`internal/api/auth.go:229`、`internal/api/mpv_link.go:91`

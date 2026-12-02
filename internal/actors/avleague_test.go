@@ -350,12 +350,12 @@ func TestNewAVLeagueWiresDirectClientAndInterval(t *testing.T) {
 	if got := a.limiter.Burst(); got != 1 {
 		t.Fatalf("limiter burst = %d, want 1", got)
 	}
-	direct, ok := a.direct.Transport.(*http.Transport)
-	if !ok || direct.Proxy != nil {
-		t.Fatalf("direct transport = %T proxy=%v, want a proxy-free *http.Transport", a.direct.Transport, direct)
+	direct, ok := a.direct.Transport.(*netx.SafeTransport)
+	if !ok || direct.Transport.Proxy != nil {
+		t.Fatalf("direct transport = %T proxy=%v, want a proxy-free transport", a.direct.Transport, direct)
 	}
-	routed, ok := a.http.Transport.(*http.Transport)
-	if !ok || routed.Proxy == nil {
+	routed, ok := a.http.Transport.(*netx.SafeTransport)
+	if !ok || routed.Transport.Proxy == nil {
 		t.Fatalf("proxied transport = %T, want a proxy resolver", a.http.Transport)
 	}
 }

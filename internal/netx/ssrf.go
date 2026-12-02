@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -19,16 +20,36 @@ const (
 	MaxRedirects = 5
 )
 
+// nat64Prefixes are the NAT64 well-known and local-use prefixes. Their
+// IPv4-embedded targets can be private, so the whole ranges are non-public.
+// Network-specific NAT64 prefixes cannot be enumerated.
+var nat64Prefixes = []netip.Prefix{
+	netip.MustParsePrefix("64:ff9b::/96"),
+	netip.MustParsePrefix("64:ff9b:1::/48"),
+}
+
 // IsPrivateOrLoopbackIP checks if an IP belongs to private, loopback, link-local,
-// carrier-grade NAT, or unspecified networks.
+// multicast, carrier-grade NAT, NAT64, or unspecified networks.
 func IsPrivateOrLoopbackIP(ip net.IP) bool {
 	if ip == nil {
 		return true
 	}
 
 	// Standard checks
-	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsMulticast() || ip.IsUnspecified() {
 		return true
+	}
+
+	if addr, ok := netip.AddrFromSlice(ip); ok {
+		addr = addr.Unmap()
+		if addr.Is6() {
+			for _, prefix := range nat64Prefixes {
+				if prefix.Contains(addr) {
+					return true
+				}
+			}
+		}
 	}
 
 	// Check IPv4 specific ranges that might not be covered
@@ -119,19 +140,55 @@ func ValidateSafeURL(ctx context.Context, rawURL string) (*url.URL, error) {
 	return parsed, nil
 }
 
-// NewSafeTransport creates an http.Transport with SSRF protection. Direct
-// connections are checked and pinned at dial time; proxied requests have their
-// target validated before being handed to the proxy.
-func NewSafeTransport(proxyManager *ProxyManager) *http.Transport {
+// proxyDecision pins the proxy selected for one request.
+type proxyDecision struct {
+	url *url.URL
+}
+
+type proxyDecisionKey struct{}
+
+// SafeTransport resolves the active proxy once per request. The proxy callback
+// and the dial-time SSRF check read that same decision, so a concurrent proxy
+// configuration change cannot make them disagree.
+type SafeTransport struct {
+	*http.Transport
+	proxyManager *ProxyManager
+}
+
+// RoundTrip pins the proxy decision before delegating to the underlying
+// transport, then both the proxy callback and DialContext read that snapshot.
+func (transport *SafeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	var proxyURL *url.URL
+	if transport.proxyManager != nil {
+		proxyURL = transport.proxyManager.Resolve()
+	}
+	ctx := context.WithValue(req.Context(), proxyDecisionKey{}, proxyDecision{url: proxyURL})
+	return transport.Transport.RoundTrip(req.WithContext(ctx))
+}
+
+// proxyDecisionFor returns the snapshot taken by SafeTransport.RoundTrip. A
+// request without a snapshot is treated as direct, matching DialContext, so
+// using the embedded transport directly can never bypass the dial-time check.
+func proxyDecisionFor(req *http.Request) *url.URL {
+	if decision, ok := req.Context().Value(proxyDecisionKey{}).(proxyDecision); ok {
+		return decision.url
+	}
+	return nil
+}
+
+// NewSafeTransport creates an SSRF-protected transport. Direct connections are
+// checked and pinned at dial time; proxied requests have their target validated
+// before being handed to the proxy.
+func NewSafeTransport(proxyManager *ProxyManager) *SafeTransport {
 	transport := NewTransport(proxyManager)
-	if proxy := transport.Proxy; proxy != nil {
+	if proxyManager != nil {
 		// The transport calls Proxy for every request, including each redirect
 		// hop. A proxied request dials the proxy itself, so the dial-time check
 		// below cannot see the target: resolve and validate it here instead.
 		transport.Proxy = func(req *http.Request) (*url.URL, error) {
-			proxyURL, err := proxy(req)
-			if err != nil || proxyURL == nil {
-				return proxyURL, err
+			proxyURL := proxyDecisionFor(req)
+			if proxyURL == nil {
+				return nil, nil
 			}
 			if _, err := ValidateSafeURL(req.Context(), req.URL.String()); err != nil {
 				return nil, err
@@ -147,10 +204,11 @@ func NewSafeTransport(proxyManager *ProxyManager) *http.Transport {
 
 	// Enforce SSRF protection at TCP dial time to prevent DNS rebinding attacks
 	transport.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		// When traffic is routed through a proxy, addr is the proxy server itself
-		// (e.g. 127.0.0.1:7890 or a LAN proxy); the target was already validated
-		// in transport.Proxy, so only direct connections are checked here.
-		if proxyManager != nil && proxyManager.Resolve() != nil {
+		// A proxied decision means addr is the proxy server itself (e.g.
+		// 127.0.0.1:7890 or a LAN proxy); the target was already validated in
+		// transport.Proxy. Without a decision the transport was used directly,
+		// so the address is treated as a target and validated.
+		if decision, ok := ctx.Value(proxyDecisionKey{}).(proxyDecision); ok && decision.url != nil {
 			return dialer.DialContext(ctx, network, addr)
 		}
 
@@ -198,7 +256,7 @@ func NewSafeTransport(proxyManager *ProxyManager) *http.Transport {
 		return nil, firstErr
 	}
 
-	return transport
+	return &SafeTransport{Transport: transport, proxyManager: proxyManager}
 }
 
 // NewSafeDownloadClient applies SSRF protection, redirect checks and a timeout.

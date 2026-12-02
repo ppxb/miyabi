@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,14 @@ func TestIsPrivateOrLoopbackIP(t *testing.T) {
 		{"240.0.0.0", true},
 		{"250.1.2.3", true},
 		{"::ffff:255.255.255.255", true},
+		{"224.0.0.1", true},
+		{"239.255.255.250", true},
+		{"ff02::1", true},
+		{"ff05::1:3", true},
+		{"64:ff9b::10.0.0.1", true},
+		{"64:ff9b::808:808", true},
+		{"64:ff9b:1::1", true},
+		{"2606:4700:4700::1111", false},
 		{"8.8.8.8", false},
 		{"1.1.1.1", false},
 		{"104.21.23.45", false},
@@ -132,6 +141,86 @@ func TestSafeTransportBlocksPrivateAddressesAtDialTime(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSafeTransportValidatesDirectDialWithoutProxySnapshot(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	manager, err := NewProxyManager(ProxyConfig{Enabled: true, URL: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := NewSafeTransport(manager)
+	defer transport.CloseIdleConnections()
+
+	conn, err := transport.DialContext(t.Context(), "tcp", listener.Addr().String())
+	if conn != nil {
+		conn.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "prohibited") {
+		t.Fatalf("dial without a proxy snapshot must be validated, got %v", err)
+	}
+}
+
+func TestSafeTransportProxyUsesRequestSnapshot(t *testing.T) {
+	manager, err := NewProxyManager(ProxyConfig{Enabled: true, URL: "http://127.0.0.1:1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := NewSafeTransport(manager)
+
+	snapshot, err := url.Parse("http://127.0.0.1:2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), proxyDecisionKey{}, proxyDecision{url: snapshot})
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://93.184.216.34/x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyURL, err := transport.Transport.Proxy(req)
+	if err != nil || proxyURL == nil || proxyURL.String() != snapshot.String() {
+		t.Fatalf("proxy = %v, err = %v, want snapshot %s", proxyURL, err, snapshot)
+	}
+
+	bare, err := http.NewRequest(http.MethodGet, "https://93.184.216.34/x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxyURL, err = transport.Transport.Proxy(bare)
+	if err != nil || proxyURL != nil {
+		t.Fatalf("request without a snapshot must be direct, got %v, err = %v", proxyURL, err)
+	}
+}
+
+func TestSafeTransportDialsProxyWhenSnapshotIsProxied(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	manager, err := NewProxyManager(ProxyConfig{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	transport := NewSafeTransport(manager)
+	defer transport.CloseIdleConnections()
+
+	proxyURL, err := url.Parse("http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.WithValue(t.Context(), proxyDecisionKey{}, proxyDecision{url: proxyURL})
+	conn, err := transport.DialContext(ctx, "tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatalf("proxied dial should reach the proxy address: %v", err)
+	}
+	conn.Close()
 }
 
 func TestSafeDownload_PermitsLocalProxy(t *testing.T) {
