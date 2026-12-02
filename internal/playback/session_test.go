@@ -6,12 +6,13 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/drive"
 )
 
 func TestCreateSessionRegistersSourcesAndRelease(t *testing.T) {
 	service := &Service{sessions: make(map[string]*playSession), sessionTTL: time.Minute}
 	source := domain.LibrarySource{AccountID: "100", Directory: domain.LibraryDirectory{ID: "10"}}
-	result, err := service.createSession(source, []mediaSpec{
+	result, err := service.createSession(source, 0, []mediaSpec{
 		{address: "https://cdn.example/a.mp4", mediaType: "video/mp4", label: "原画"},
 		{address: "https://cdn.example/master.m3u8", mediaType: "application/x-mpegurl", label: "1080p", playlist: true},
 	})
@@ -38,7 +39,47 @@ func TestCreateSessionRegistersSourcesAndRelease(t *testing.T) {
 
 func TestResourceReportsEndedSession(t *testing.T) {
 	service := &Service{sessions: make(map[string]*playSession)}
-	if _, _, err := service.resource(context.Background(), "missing", 0); !domain.IsKind(err, domain.KindNotFound) {
+	if _, _, err := service.resource("missing", 0); !domain.IsKind(err, domain.KindNotFound) {
 		t.Fatalf("error = %v, want not-found", err)
+	}
+}
+
+func TestResourceUsesSessionAuthorizationVersion(t *testing.T) {
+	d, err := drive.NewWithClient(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{sessions: make(map[string]*playSession), sessionTTL: time.Minute, drive: d}
+	source := domain.LibrarySource{AccountID: "100", Directory: domain.LibraryDirectory{ID: "10"}}
+	result, err := service.createSession(source, d.AuthorizationVersion(source.AccountID), []mediaSpec{
+		{address: "https://cdn.example/a.mp4", mediaType: "video/mp4", label: "原画"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.resource(result.ID, 0); err != nil {
+		t.Fatalf("resource with current authorization version = %v", err)
+	}
+	service.Release(result.ID)
+}
+
+func TestResourceRejectsChangedAuthorizationVersion(t *testing.T) {
+	d, err := drive.NewWithClient(context.Background(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{sessions: make(map[string]*playSession), sessionTTL: time.Minute, drive: d}
+	source := domain.LibrarySource{AccountID: "100", Directory: domain.LibraryDirectory{ID: "10"}}
+	result, err := service.createSession(source, d.AuthorizationVersion(source.AccountID)+1, []mediaSpec{
+		{address: "https://cdn.example/a.mp4", mediaType: "video/mp4", label: "原画"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := service.resource(result.ID, 0); !domain.IsKind(err, domain.KindNotFound) {
+		t.Fatalf("resource with stale authorization version = %v, want not-found", err)
+	}
+	if _, exists := service.sessions[result.ID]; exists {
+		t.Fatal("stale session was not released")
 	}
 }

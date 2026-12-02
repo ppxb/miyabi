@@ -192,7 +192,13 @@ func (d *Drive) OpenMediaFor(ctx context.Context, accountID, method, address str
 	if err != nil {
 		return nil, err
 	}
-	client, ok := d.providerClient(record.Provider)
+	return d.OpenMediaByProvider(ctx, record.Provider, method, address, headers)
+}
+
+// OpenMediaByProvider streams media through a provider resolved by the caller.
+// Playback sessions use it after caching the provider from their source.
+func (d *Drive) OpenMediaByProvider(ctx context.Context, provider, method, address string, headers http.Header) (*http.Response, error) {
+	client, ok := d.providerClient(provider)
 	if !ok {
 		return nil, domain.E(domain.KindInvalid, "存储账号的来源不受支持", nil)
 	}

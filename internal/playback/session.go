@@ -25,20 +25,26 @@ type mediaSpec struct {
 }
 
 type playSession struct {
-	id        string
-	source    domain.LibrarySource
-	ctx       context.Context
-	cancel    context.CancelFunc
-	timer     *time.Timer
-	resources []playResource
-	byURL     map[string]int
+	id          string
+	source      domain.LibrarySource
+	authVersion uint64
+	ctx         context.Context
+	cancel      context.CancelFunc
+	timer       *time.Timer
+	resources   []playResource
+	byURL       map[string]int
 	// proxySegments relays HLS segment bytes through this server (same-origin) so
 	// browser MSE isn't blocked by the 115 CDN's fixed CORS origin.
 	proxySegments bool
 }
 
-func (service *Service) createSession(source domain.LibrarySource, specs []mediaSpec) (Playback, error) {
-	session := &playSession{id: uuid.NewString(), source: source, byURL: make(map[string]int)}
+func (service *Service) createSession(source domain.LibrarySource, authVersion uint64, specs []mediaSpec) (Playback, error) {
+	session := &playSession{
+		id:          uuid.NewString(),
+		source:      source,
+		authVersion: authVersion,
+		byURL:       make(map[string]int),
+	}
 	for _, spec := range specs {
 		if spec.playlist {
 			session.proxySegments = true
@@ -93,7 +99,7 @@ func (service *Service) Release(id string) {
 	}
 }
 
-func (service *Service) resource(ctx context.Context, id string, index int) (*playSession, playResource, error) {
+func (service *Service) resource(id string, index int) (*playSession, playResource, error) {
 	service.mu.Lock()
 	session, exists := service.sessions[id]
 	if !exists || index < 0 || index >= len(session.resources) {
@@ -103,7 +109,7 @@ func (service *Service) resource(ctx context.Context, id string, index int) (*pl
 	resource := session.resources[index]
 	service.mu.Unlock()
 
-	if _, err := service.drive.OpenSource(ctx, session.source); err != nil {
+	if service.drive.AuthorizationVersion(session.source.AccountID) != session.authVersion {
 		service.Release(id)
 		return nil, playResource{}, domain.E(domain.KindNotFound, "登录账号或媒体目录已变更，请重新播放", fs.ErrNotExist)
 	}

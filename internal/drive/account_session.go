@@ -31,7 +31,7 @@ func (s *accountSession) AuthorizationVersion() uint64 { return s.authVersion }
 // the in-memory authorization version after the row is written, so a matching
 // version keeps the session's source snapshot current without a second read.
 func (s *accountSession) checkSource() error {
-	if s.drive.accountAuthVersion(s.accountID) != s.authVersion {
+	if s.drive.AuthorizationVersion(s.accountID) != s.authVersion {
 		return ErrSourceChanged
 	}
 	return nil
@@ -132,7 +132,7 @@ func (d *Drive) refreshAccountTokens(ctx context.Context, accountID string) erro
 // the in-memory authorization version, so no second row is read.
 func readAccount[T any](ctx context.Context, s *accountSession, request func(string) (T, error)) (T, error) {
 	var zero T
-	if s.drive.accountAuthVersion(s.accountID) != s.authVersion {
+	if s.drive.AuthorizationVersion(s.accountID) != s.authVersion {
 		return zero, ErrSourceChanged
 	}
 	record, err := s.drive.accountRecord(ctx, s.accountID)

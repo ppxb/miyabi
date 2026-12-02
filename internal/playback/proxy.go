@@ -25,7 +25,7 @@ func (body *playBody) Close() error {
 }
 
 func (service *Service) Stream(ctx context.Context, id string, index int, method string, headers http.Header) (*http.Response, error) {
-	session, resource, err := service.resource(ctx, id, index)
+	session, resource, err := service.resource(id, index)
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (service *Service) Stream(ctx context.Context, id string, index int, method
 		// A rewritten playlist is a new representation and cannot reuse upstream byte ranges.
 		headers = nil
 	}
-	response, err := service.drive.OpenMediaFor(ctx, session.source.AccountID, method, resource.url.String(), headers)
+	response, err := service.drive.OpenMediaByProvider(ctx, session.source.Provider, method, resource.url.String(), headers)
 	if err != nil {
 		release()
 		return nil, err

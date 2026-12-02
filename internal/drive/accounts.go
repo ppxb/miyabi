@@ -114,7 +114,10 @@ func (d *Drive) accountCredVersion(accountID string) uint64 {
 	return d.accountCredVersions[accountID]
 }
 
-func (d *Drive) accountAuthVersion(accountID string) uint64 {
+// AuthorizationVersion reports the in-memory login/mount revision of an account.
+// Playback sessions compare it to detect a replaced mount without reading the
+// account row on every request.
+func (d *Drive) AuthorizationVersion(accountID string) uint64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.accountAuthVersions[accountID]

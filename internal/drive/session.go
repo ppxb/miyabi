@@ -40,7 +40,7 @@ func (d *Drive) OpenSource(ctx context.Context, expected domain.LibrarySource) (
 	// Read the authorization version before the snapshot: a mount change after
 	// this point bumps the version and invalidates the session, while one before
 	// it is already visible in the record.
-	authVersion := d.accountAuthVersion(expected.AccountID)
+	authVersion := d.AuthorizationVersion(expected.AccountID)
 	record, err := d.accountRecord(ctx, expected.AccountID)
 	if err != nil {
 		return nil, err

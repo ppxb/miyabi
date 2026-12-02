@@ -568,9 +568,15 @@
   - 测试：新增 `TestReadUsesSingleAccountQuery`（用 ent 拦截器断言 `sess.Info` 只触发 1 次 PanAccount 查询）、`TestCommitRejectsChangedMount`（清空挂载后 `WithSource` 返回 `ErrSourceChanged`，锁定 commit 校验不依赖 DB 查询）；现有 `TestReadRejectsMountChangedDuringRequest`（请求过程中清空挂载）、`TestOpenSourceRejectsChangedMount`（打开后清空挂载）继续通过。`go test ./internal/drive/ ./internal/offline/ ./internal/library/ ./internal/library/scan/ ./internal/playback/ ./internal/strm/ ./internal/api/ ./internal/app/ -count=1`、`go build ./internal/...`、`go vet ./internal/drive/`、`gofmt` 全部通过；子代理只读 review 确认读取路径无漏检。
   - 遗留风险：授权版本是进程内状态，默认单实例直连 SQLite；若其他进程绕过 Drive 直接修改 `pan_accounts.directory_id`，读取不会察觉，直到该账号下一次经本进程变更挂载或账号。DB 写入失败时不再 bump，旧会话继续有效（挂载实际未变，语义正确）。`saveAccountMount` 写完到 bump 之间、`removeAccount` 删除到 bump 之间各存在一个微秒级窗口，旧会话的 `AddOffline`/`Commit` 可能在此期间通过（读取路径会读账号行并拒绝）；彻底消除需要把写入与版本失效原子化，未在本轮引入额外锁。
 
-- [ ] **BE-L-19｜中｜重复往返** HLS 每个分片请求都要 `OpenSource` 查一次 DB
-  - 位置：`internal/playback/session.go:468-483`
+- [x] **BE-L-19｜中｜重复往返** HLS 每个分片请求都要 `OpenSource` 查一次 DB
+  - 位置：`internal/playback/session.go:27-48`、`:100-112`、`internal/playback/proxy.go:27-49`、`internal/drive/drive.go:189-213`
   - 建议：会话创建时解析 source 并缓存在 session 上（session 本身有 TTL）。
+  - 已处理（2026-12-02）：
+    - `playSession` 创建时缓存 `authVersion`（来自创建播放源时已打开的 drive.Session）；播放列表/分片请求的 `resource` 不再调用 `OpenSource`，只比较 `Drive.AuthorizationVersion` 的内存值。挂载或账号变更时仍释放会话并返回“登录账号或媒体目录已变更，请重新播放”，行为语义不变。
+    - 会话的 `source` 已含解析后的 provider；proxy 改用新增的 `Drive.OpenMediaByProvider` 直接选择客户端，不再经 `OpenMediaFor` 按 accountID 查账号行。HLS 分片路径上的 PanAccount 查询从每请求 2 次降为 0 次（会话创建时的一次 `OpenSource` 保留）。
+    - `OpenMediaFor` 保留（BE-L-36 建议使用）并复用 `OpenMediaByProvider`；`accountAuthVersion` 导出为 `AuthorizationVersion` 供 playback 比较。
+  - 测试：新增 `TestResourceUsesSessionAuthorizationVersion`（数据库/客户端为 nil 的 Drive + 版本一致的会话可通过，锁定 `resource` 不再访问 `OpenSource`）与 `TestResourceRejectsChangedAuthorizationVersion`（版本不一致返回 NotFound 并释放会话）；更新 `createSession`/`resource` 的调用与测试。`go test ./internal/drive/ ./internal/playback/ ./internal/strm/ ./internal/api/ ./internal/app/ -count=1`、`go build ./internal/...`、`go vet ./internal/drive/ ./internal/playback/`、`gofmt` 全部通过；子代理只读 review 未发现高/中风险。
+  - 遗留风险：播放会话在 TTL 内使用创建时的 provider 与授权版本快照。版本比较比旧的“目录 ID + token 是否为空”更严格：挂载/账号变更、重新登录（登录会 bump 授权版本）都会立即打断正在播放的会话并提示重新播放，即使目录实际未变（幂等重挂载/重新登录属误杀，重试即可恢复）；token 自动刷新不 bump，不影响播放。极窄的 Close 与分片并发窗口不再检查 `closedState`，最坏向已关闭的 client 发一次请求。授权版本是进程内状态，与 BE-L-18 相同的单实例假设。
 
 - [ ] **BE-L-20｜中｜重复查询** 同一个详情请求加载了两次挂载
   - 位置：`internal/library/library.go:531-532`、`:785-786`、`internal/library/detail.go:331`、`:356`

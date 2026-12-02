@@ -31,7 +31,7 @@ func (service *Service) StartHLS(ctx context.Context, fileID, userAgent string) 
 		}
 		return Playback{}, fmt.Errorf("get 115 playback URL: %w", err)
 	}
-	result, err := service.createSession(opened.source, hlsSpecs(sources))
+	result, err := service.createSession(opened.source, opened.sess.AuthorizationVersion(), hlsSpecs(sources))
 	if err != nil {
 		return Playback{}, err
 	}
@@ -129,7 +129,7 @@ func (service *Service) StartMovie(ctx context.Context, movieID int, userAgent s
 	if err != nil {
 		return Playback{}, err
 	}
-	result, err := service.createSession(opened.source, specs)
+	result, err := service.createSession(opened.source, opened.sess.AuthorizationVersion(), specs)
 	if err != nil {
 		return Playback{}, err
 	}
