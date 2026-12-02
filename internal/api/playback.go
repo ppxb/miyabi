@@ -4,10 +4,8 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -19,7 +17,7 @@ type PlayManager interface {
 	StartHLS(context.Context, string, string) (playback.Playback, error)
 	Stream(context.Context, string, int, string, http.Header) (*http.Response, error)
 	Release(string)
-	LocateLocalFile(context.Context, string) (string, error)
+	LocalStream(context.Context, string) (path, target string, err error)
 	PrimaryFile(context.Context, int) (playback.PrimaryFile, error)
 	SaveProgress(context.Context, int, string, float64, float64, *domain.PlaybackSettings) error
 	History(context.Context, int) (domain.WatchHistoryPage, error)
@@ -147,23 +145,12 @@ func localStreamHandler(play PlayManager, token string, gate AccessGate) gin.Han
 		if !ok {
 			return
 		}
-		path, err := play.LocateLocalFile(c.Request.Context(), uri.FileID)
+		path, target, err := play.LocalStream(c.Request.Context(), uri.FileID)
 		if err != nil {
 			c.Error(err)
 			return
 		}
-		if strings.EqualFold(filepath.Ext(path), ".strm") {
-			body, err := os.ReadFile(path)
-			if err != nil {
-				c.Error(err)
-				return
-			}
-			target := firstNonBlankLine(string(body))
-			parsed, parseErr := url.Parse(target)
-			if target == "" || parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
-				c.Error(domain.E(domain.KindInvalid, "本地 STRM 内容不是可播放的链接", nil))
-				return
-			}
+		if target != "" {
 			c.Redirect(http.StatusFound, target)
 			return
 		}
@@ -180,13 +167,4 @@ func localStreamHandler(play PlayManager, token string, gate AccessGate) gin.Han
 		}
 		http.ServeContent(c.Writer, c.Request, filepath.Base(path), info.ModTime(), file)
 	}
-}
-
-func firstNonBlankLine(s string) string {
-	for _, line := range strings.Split(s, "\n") {
-		if trimmed := strings.TrimSpace(line); trimmed != "" {
-			return trimmed
-		}
-	}
-	return ""
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
@@ -43,6 +44,30 @@ func (relay *Relay) StreamURL(ctx context.Context, fileID, userAgent string) (st
 		return media.DownloadURL, nil
 	}
 	return bestStream(media.Streams), nil
+}
+
+// MPVTargets returns the video URL and the stable relay URL for an external
+// player. Local files use the local endpoint; Guangya hands out its temporary
+// direct mp4 URL when available; other providers keep the relay so short-lived
+// signed URLs are resolved at playback time.
+func (relay *Relay) MPVTargets(ctx context.Context, fileID, provider string, local bool, base, token, userAgent string) (videoURL, relayURL string) {
+	if local {
+		return tokenURL(base+"/api/play-local/"+fileID, token), ""
+	}
+	relayURL = tokenURL(base+"/api/strm/play/"+fileID, token)
+	if provider == drive.ProviderGuangya {
+		if direct, err := relay.StreamURL(ctx, fileID, userAgent); err == nil && direct != "" {
+			return direct, relayURL
+		}
+	}
+	return relayURL, relayURL
+}
+
+func tokenURL(address, token string) string {
+	if token == "" {
+		return address
+	}
+	return address + "?token=" + url.QueryEscape(token)
 }
 
 // bestStream prefers the original stream, then the highest transcoded resolution.

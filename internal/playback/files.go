@@ -286,6 +286,29 @@ func (service *Service) LocateLocalFile(ctx context.Context, fileID string) (str
 	}
 }
 
+// LocalStream resolves an indexed local file for serving. A .strm file returns
+// its validated wrapper URL as target with an empty path; any other file
+// returns its absolute path with an empty target.
+func (service *Service) LocalStream(ctx context.Context, fileID string) (path, target string, err error) {
+	path, err = service.LocateLocalFile(ctx, fileID)
+	if err != nil {
+		return "", "", err
+	}
+	if !strings.EqualFold(filepath.Ext(path), ".strm") {
+		return path, "", nil
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+	target = firstNonBlankLine(string(body))
+	parsed, parseErr := url.Parse(target)
+	if target == "" || parseErr != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", "", domain.E(domain.KindInvalid, "本地 STRM 内容不是可播放的链接", nil)
+	}
+	return "", target, nil
+}
+
 // canonicalPath returns the absolute, symlink-resolved form of a path, or "" on
 // error (for example a path that does not exist yet).
 func canonicalPath(path string) string {

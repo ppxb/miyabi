@@ -903,9 +903,14 @@
   - 测试：`TestReplaceReportsAndQueuesScanTargetChanges` 覆盖首次保存、仅改名、禁用、修改路径、新增来源、纯重排（不同步）与校验失败（不同步）；`TestReplaceKeepsSavedSourcesWhenSyncEnqueueFails` 验证入队失败只记日志、保存与 changed 不受影响；API 冒烟测试断言响应来自 Replace 返回值且请求体已透传；`gofmt -l` 无输出、`go vet ./internal/source/ ./internal/api/ ./internal/app/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：`SetSyncScheduler` 无并发保护，未注入时会静默跳过同步（约定启动期注入，app 已注入）；before 读取失败即无法保存，历史上损坏的 config 行不能再靠整表覆盖修复；未单独模拟事务内写失败回滚。
 
-- [ ] **BE-I-10｜低｜分层** .strm 读取解析、光鸭特判、URL 拼接写在 handler 中
+- [x] **BE-I-10｜低｜分层** .strm 读取解析、光鸭特判、URL 拼接写在 handler 中
   - 位置：`internal/api/playback.go:635-649`、`internal/api/mpv_link.go:110-162`
   - 建议：下沉到 playback 或 strm 服务。
+  - 已处理（2026-12-02）：`.strm` 读取、首个非空行提取与 http/https 校验下沉为 `playback.Service.LocalStream(ctx, fileID) (path, target, err)`；handler 只负责 302 或打开 `path` 交给 `http.ServeContent`。
+  - mpv 链接：新增 `strm.Relay.MPVTargets(ctx, fileID, provider, local, base, token, userAgent)`，统一选择本地 `/api/play-local`、光鸭直链（失败或空值回退中继）与 115 中继 URL，并完成 token 拼接；handler 只拼 `miyabi-mpv://` 深链与字幕 URL。
+  - 说明：`requestBase` 仍留在 API（依赖请求头）；字幕 URL 继续使用 API 的 `withToken`；`PlayManager` 以 `LocalStream` 替换 `LocateLocalFile`，`STRMRelay` 增加 `MPVTargets`，测试桩同步；`firstNonBlankLine` 复用 playback 既有实现，未新增副本。
+  - 测试：新增 `TestLocalStreamResolvesSTRMWrapper`（有效、大写 `.STRM`、纯空白、非法 scheme 与普通文件透传）、`TestMPVTargets`（本地/115/光鸭直链/空直链回退/缺失文件回退/token 转义）、`TestPlayLocalRedirectsSTRMTarget`（302 分支），`-count=10` 稳定；`gofmt -l` 无输出、`go vet ./internal/playback/ ./internal/strm/ ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：strm 服务现在硬编码 `/api/play-local`、`/api/strm/play` 两个路由前缀，路由改名需跨包同步；`strm.tokenURL` 与 API 的 `withToken` 是同一实现的副本；光鸭直链仍是 `StreamURL` 解析出的临时 URL，过期后外部播放器需重新获取链接。
 
 - [ ] **BE-I-11｜低｜重复** `actors.ErrNotFound` 转 `KindNotFound` 的逻辑写了 3 处
   - 位置：`internal/api/actors.go:98-100`、`:146-152`、`internal/app/followed_actor.go:22-23`

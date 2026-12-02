@@ -4,12 +4,60 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 )
+
+func TestLocalStreamResolvesSTRMWrapper(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	root := t.TempDir()
+	files := map[string]string{
+		"wrapped.strm": "\n  https://cdn.example/video.mp4  \n",
+		"upper.STRM":   "https://cdn.example/upper.mp4",
+		"blank.strm":   "\n \t\n",
+		"invalid.strm": "file:///etc/passwd",
+		"video.mp4":    "video-bytes",
+	}
+	film := store.Client.Movie.Create().SetCode("ABP-002").SaveX(ctx)
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		store.Client.File.Create().SetFileID("local-" + name).SetName(name).SetSize(int64(len(body))).
+			SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).SetPath(name).SetMovieID(film.ID).ExecX(ctx)
+	}
+	service := New(store.Client, nil, time.Minute, func(context.Context) ([]string, error) {
+		return []string{root}, nil
+	})
+
+	path, target, err := service.LocalStream(ctx, "local-wrapped.strm")
+	if err != nil || path != "" || target != "https://cdn.example/video.mp4" {
+		t.Fatalf("strm = path %q target %q, error %v", path, target, err)
+	}
+	path, target, err = service.LocalStream(ctx, "local-upper.STRM")
+	if err != nil || path != "" || target != "https://cdn.example/upper.mp4" {
+		t.Fatalf("uppercase strm = path %q target %q, error %v", path, target, err)
+	}
+	path, target, err = service.LocalStream(ctx, "local-video.mp4")
+	if err != nil || target != "" || !strings.HasSuffix(path, "video.mp4") {
+		t.Fatalf("file = path %q target %q, error %v", path, target, err)
+	}
+	for _, fileID := range []string{"local-invalid.strm", "local-blank.strm"} {
+		if _, _, err := service.LocalStream(ctx, fileID); !domain.IsKind(err, domain.KindInvalid) {
+			t.Fatalf("%s error = %v, want invalid", fileID, err)
+		}
+	}
+}
 
 func TestStartMoviePlaysLocalFile(t *testing.T) {
 	ctx := t.Context()

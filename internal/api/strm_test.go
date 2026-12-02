@@ -30,6 +30,19 @@ func (s *strmRelayStub) StreamURL(ctx context.Context, fileID, userAgent string)
 	return s.streamURL, nil
 }
 
+func (s *strmRelayStub) MPVTargets(ctx context.Context, fileID, provider string, local bool, base, token, userAgent string) (string, string) {
+	if local {
+		return withToken(base+"/api/play-local/"+fileID, token), ""
+	}
+	relayURL := withToken(base+"/api/strm/play/"+fileID, token)
+	if provider == "guangya" {
+		if direct, err := s.StreamURL(ctx, fileID, userAgent); err == nil && direct != "" {
+			return direct, relayURL
+		}
+	}
+	return relayURL, relayURL
+}
+
 func (s *strmRelayStub) Probe(ctx context.Context, fileID, address string, headers http.Header) (*http.Response, error) {
 	s.probeCalls++
 	s.probeFileID = fileID
@@ -52,8 +65,31 @@ type localFilePlayStub struct {
 	path string
 }
 
-func (s localFilePlayStub) LocateLocalFile(context.Context, string) (string, error) {
-	return s.path, nil
+func (s localFilePlayStub) LocalStream(context.Context, string) (string, string, error) {
+	return s.path, "", nil
+}
+
+type localTargetPlayStub struct {
+	PlayManager
+	target string
+}
+
+func (s localTargetPlayStub) LocalStream(context.Context, string) (string, string, error) {
+	return "", s.target, nil
+}
+
+func TestPlayLocalRedirectsSTRMTarget(t *testing.T) {
+	const target = "https://cdn.example/wrapped.mp4"
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""),
+		Play:   localTargetPlayStub{target: target},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/play-local/local-abc", nil))
+	if response.Code != http.StatusFound || response.Header().Get("Location") != target {
+		t.Fatalf("status=%d location=%q", response.Code, response.Header().Get("Location"))
+	}
 }
 
 // Exported .strm files of local videos use the STRM route with a local file ID;

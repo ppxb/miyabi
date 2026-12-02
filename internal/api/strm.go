@@ -13,6 +13,7 @@ import (
 type STRMRelay interface {
 	StreamURL(ctx context.Context, fileID, userAgent string) (string, error)
 	Probe(ctx context.Context, fileID, address string, headers http.Header) (*http.Response, error)
+	MPVTargets(ctx context.Context, fileID, provider string, local bool, base, token, userAgent string) (videoURL, relayURL string)
 }
 
 // strmStreamHandler redirects media servers to a valid 115 stream URL.
