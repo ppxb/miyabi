@@ -662,9 +662,15 @@
   - 测试：新增 `TestMovieFilterIndexesSurviveReopen`：删除三个索引后重开数据库，断言增量迁移自动重建；插入 5 部影片后用 EXPLAIN 确认 `scrape_status=`、`maker_name IN`、`series_name IN` 分别命中三个索引。`go test ./internal/database/ -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/database/ ./internal/ent/...`、`gofmt` 通过。
   - 遗留风险：`scrape_status` 只有 3 个取值，单列索引选择性低；实际 BrowseMovies 查询含 `HasFilesWith` EXISTS 与排序，SQLite 可能选择排序索引或 files 表驱动，本次只保证筛选列有可用索引。三个索引会增加少量写入开销，大库升级后首次启动多一次 `CREATE INDEX` 耗时。
 
-- [ ] **BE-L-29｜低｜冗余索引** task 的 `(type,status)` 是 `(type,status,retry_at)` 的前缀
+- [x] **BE-L-29｜低｜冗余索引** task 的 `(type,status)` 是 `(type,status,retry_at)` 的前缀
   - 位置：`internal/ent/schema/task.go:43-47`
   - 建议：删除 `(type,status)` 之前，先用 `database/task_indexes_test.go` 的 EXPLAIN 测试确认执行计划不变。单列 `(type)` 有注释说明用途，保留。
+  - 已处理（2026-12-02）：按建议先验证后决策，结论为**保留**，schema 与生成代码最终无改动。
+    - 临时移除 `index.Fields("type", "status")` 并重新生成 ent 代码后实测：单类型 claim `WHERE type IN (?) AND status=? ORDER BY id LIMIT 1` 的计划由 `SEARCH tasks USING INDEX task_type_status (type=? AND status=?)` 退化为 `SEARCH tasks USING INDEX task_type (type=?)`。虽然仍无 TEMP B-TREE，但丢失 status 约束，需要沿 id 顺序扫描该类型的全部状态（含 done/failed 历史）才能找到 queued，领取热路径会随历史增长变慢。
+    - 根因：SQLite 复合索引尾部含隐式 rowid（即 id），`(type,status)` 在固定 type+status 内天然按 id 有序，可直接满足 claim 的 `ORDER BY id`；`(type,status,retry_at)` 先按 retry_at 排序，无法提供同样顺序，因此它不是可替代的前缀。
+    - 多类型 claim（`type IN (?,?)`）原本就需要 TEMP B-TREE；删除短索引后改走 `task_type_status_retry_at (type=? AND status=?)` 再排序，成本相当。Recover 与 active 查询原本就走长索引，不受影响。
+  - 测试：用临时 EXPLAIN 探针（已移出仓库）对删除前后做 7 类查询对照：单/多类型 claim、scan/batch history、NextRetry、Recover、active；仅单类型 claim 的执行计划退化。恢复原 schema 后 `go test ./internal/database/ -run 'TestTaskQueueIndexesAndRecordsSurviveReopen|TestTaskWorkflowIndexSurvivesReopen' -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/database/ ./internal/ent/...`、`gofmt` 通过。
+  - 遗留风险：`(type,status)` 与 `(type,status,retry_at)` 高度重叠，每次 task 写入需维护两个近似索引，存在一定写放大；若将来 claim 改为按 `(retry_at,id)` 排序并接受队列语义变化，可重新评估合并。当前以领取热路径的选择性优先。
 
 - [ ] **BE-L-30｜低｜轮询** Emby 通知每 3 秒轮询一次 DB
   - 位置：`internal/emby/notifications.go:75-92`
