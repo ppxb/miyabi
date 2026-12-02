@@ -33,7 +33,7 @@ func requestDiagnosticsMiddleware() gin.HandlerFunc {
 		if len(c.Errors) == 0 || c.Writer.Status() == statusClientClosedRequest {
 			return
 		}
-		_, kind := mapErrorStatus(c.Errors.Last().Err)
+		_, kind, _ := mapErrorStatus(c.Errors.Last().Err)
 		sloggin.AddCustomAttributes(c,
 			slog.String("kind", kind.String()),
 			slog.String("error", redactLogURLs(strings.Join(c.Errors.Errors(), "\n"))),

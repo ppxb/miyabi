@@ -954,9 +954,13 @@
   - 测试：`removed_routes_test` 增加 `GET /api/settings/logs` 必须注册的断言；既有 `emby_scan_retry_test` 覆盖手动扫描前重试 Emby；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：`Logger`/`Emby`/`Logs` 从"可降级"变为隐式必需，未来新增装配路径漏传会在运行时 panic（Logger/Emby）或调用 `/api/settings/logs` 时 panic（Logs），而不是静默降级。
 
-- [ ] **BE-I-15｜低｜冗余** `ent.IsNotFound` 特判写了两遍
+- [x] **BE-I-15｜低｜冗余** `ent.IsNotFound` 特判写了两遍
   - 位置：`internal/api/error.go:353-364`、`:386-393`
   - 建议：让 `mapErrorStatus` 同时返回消息。
+  - 已处理（2026-12-02）：`mapErrorStatus` 改为返回 `(status, kind, message)`；bare `ent.NotFound` 的 404 状态与"资源不存在"文案在同一处判定，errorMiddleware 直接使用返回值，删除重复的 `ent.IsNotFound` 特判。
+  - 说明：域内自带 NotFound 分类的错误仍保留自定义文案；`requestDiagnosticsMiddleware` 只取 kind。`ent` 依赖保留在 `mapErrorStatus` 一处。
+  - 测试：既有 errorMiddleware 用例通过（bare ent not found → 404「资源不存在」、自定义 NotFound 文案保留、其它 kind 映射不变）；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：无。
 
 - [ ] **BE-I-16｜低｜响应头** `Content-Disposition` 直接拼接文件名
   - 位置：`internal/api/mpv_link.go:112`

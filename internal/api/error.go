@@ -79,17 +79,19 @@ func httpStatusForKind(kind domain.Kind) int {
 	}
 }
 
-func mapErrorStatus(err error) (int, domain.Kind) {
+// mapErrorStatus maps an error to its HTTP status, domain kind and public
+// message. A bare ent.NotFound has no domain kind, so PublicMessage would
+// expose the generic internal text; it uses the canonical NotFound message
+// instead. Domain-classified NotFound errors keep their own custom message.
+func mapErrorStatus(err error) (int, domain.Kind, string) {
 	kind := domain.KindOf(err)
 	if kind != domain.KindUnexpected {
-		return httpStatusForKind(kind), kind
+		return httpStatusForKind(kind), kind, domain.PublicMessage(err)
 	}
-	switch {
-	case ent.IsNotFound(err):
-		return http.StatusNotFound, domain.KindNotFound
-	default:
-		return http.StatusInternalServerError, domain.KindUnexpected
+	if ent.IsNotFound(err) {
+		return http.StatusNotFound, domain.KindNotFound, "资源不存在"
 	}
+	return http.StatusInternalServerError, domain.KindUnexpected, domain.PublicMessage(err)
 }
 
 func errorMiddleware(logger *slog.Logger) gin.HandlerFunc {
@@ -112,14 +114,7 @@ func errorMiddleware(logger *slog.Logger) gin.HandlerFunc {
 			return
 		}
 
-		status, _ := mapErrorStatus(err)
-		message := domain.PublicMessage(err)
-		if domain.KindOf(err) == domain.KindUnexpected && ent.IsNotFound(err) {
-			// A bare ent.NotFound has no domain kind, so PublicMessage would expose
-			// the generic internal text; use the canonical NotFound message instead.
-			// Domain-classified NotFound errors keep their own custom message.
-			message = "资源不存在"
-		}
+		status, _, message := mapErrorStatus(err)
 
 		body := gin.H{"error": message}
 		var coded codedError
