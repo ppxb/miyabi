@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
@@ -551,55 +550,10 @@ func (s *Service) cachedListingCount(key string, count func() (int, error)) (int
 	return total, nil
 }
 
+// Movies lists library movies in the default browse order (newest addition
+// first), with the page clamped to the available range like BrowseMovies.
 func (s *Service) Movies(ctx context.Context, page, limit int) (Page, error) {
-	mounts, err := s.mountList(ctx)
-	if err != nil {
-		return Page{}, err
-	}
-	sources, err := s.mergeSources(ctx, mounts)
-	if err != nil {
-		return Page{}, err
-	}
-	result := Page{Movies: []Movie{}, Page: page, Source: firstSource(mounts)}
-	scope := fileScope(sources)
-	result.Total, err = s.cachedListingCount("movies\x1d"+listingScopeKey(sources), func() (int, error) {
-		return s.database.File.Query().Where(scope).Aggregate(func(selector *sql.Selector) string {
-			return sql.As("COUNT(DISTINCT "+selector.C(file.FieldMovieID)+")", "total")
-		}).Int(ctx)
-	})
-	if err != nil {
-		return result, fmt.Errorf("count library index: %w", err)
-	}
-	if result.Total == 0 {
-		return result, nil
-	}
-	order := []movie.OrderOption{ent.Desc(movie.FieldCreatedAt), ent.Desc(movie.FieldID)}
-	records, err := s.database.Movie.Query().Where(movie.HasFilesWith(scope)).
-		Select(movie.FieldID, movie.FieldCode, movie.FieldTitle, movie.FieldCover, movie.FieldPoster,
-			movie.FieldFanarts, movie.FieldReleaseDate, movie.FieldDuration, movie.FieldRating,
-			movie.FieldRating10,
-			movie.FieldDirectorID, movie.FieldDirectorName, movie.FieldMakerID, movie.FieldMakerName,
-			movie.FieldSeriesID, movie.FieldSeriesName,
-			movie.FieldScrapeStatus).
-		Order(order...).
-		Offset((page - 1) * limit).Limit(limit).
-		WithActors(func(query *ent.ActorQuery) {
-			query.Select(actor.FieldID, actor.FieldProvider, actor.FieldSourceID, actor.FieldName).Order(ent.Asc(actor.FieldName), ent.Asc(actor.FieldID))
-		}).All(ctx)
-	if err != nil {
-		return result, fmt.Errorf("list library movies: %w", err)
-	}
-	for _, record := range records {
-		result.Movies = append(result.Movies, movieItem(record))
-	}
-	if err := s.markFileFlags(ctx, result.Movies, sources); err != nil {
-		return result, err
-	}
-	if err := s.markWatchState(ctx, result.Movies); err != nil {
-		return result, err
-	}
-	result.HasMore = (page-1)*limit+len(result.Movies) < result.Total
-	return result, nil
+	return s.BrowseMovies(ctx, BrowseFilter{Page: page, Limit: limit})
 }
 
 func movieItem(record *ent.Movie) Movie {

@@ -112,12 +112,12 @@ func TestLibraryPageLoadsCardMetadataWithScopedCounts(t *testing.T) {
 	if page.Source == nil || *page.Source != payload.Source || page.Total != 2 || page.HasMore || len(page.Movies) != 2 {
 		t.Fatalf("library statistics escaped the mounted source: %#v", page)
 	}
-	// One file query counts the scoped movies and one derives the source,
-	// subtitle, uncensored and cracked badges; a single subtitle query covers
-	// sidecar subtitle names. All are batched per page, so the count is constant
-	// regardless of the number of cards. Mounts and scope come from one
-	// PanAccount query per page, never a per-card read.
-	wantQueries := map[string]int{"*ent.PanAccountQuery": 1, "*ent.FileQuery": 2, "*ent.SubtitleQuery": 1, "*ent.WatchHistoryQuery": 1, "*ent.MovieQuery": 1, "*ent.ActorQuery": 1}
+	// One movie query counts the scoped movies and one lists the page; one file
+	// query derives the source, subtitle, uncensored and cracked badges; a single
+	// subtitle query covers sidecar subtitle names. All are batched per page, so
+	// the count is constant regardless of the number of cards. Mounts and scope
+	// come from one PanAccount query per page, never a per-card read.
+	wantQueries := map[string]int{"*ent.PanAccountQuery": 1, "*ent.FileQuery": 1, "*ent.SubtitleQuery": 1, "*ent.WatchHistoryQuery": 1, "*ent.MovieQuery": 2, "*ent.ActorQuery": 1}
 	if !reflect.DeepEqual(queries, wantQueries) {
 		t.Fatalf("library cards made redundant queries: %#v", queries)
 	}
@@ -166,8 +166,8 @@ func TestLibraryPageLoadsCardMetadataWithScopedCounts(t *testing.T) {
 	if err != nil || len(second.Movies) != 1 || second.HasMore || first.Movies[0].ID == second.Movies[0].ID {
 		t.Fatalf("second page: %#v, %v", second, err)
 	}
-	if beyond, err := lib.Movies(ctx, 3, 1); err != nil || beyond.Movies == nil || len(beyond.Movies) != 0 || beyond.HasMore {
-		t.Fatalf("out-of-range page: %#v, %v", beyond, err)
+	if beyond, err := lib.Movies(ctx, 3, 1); err != nil || beyond.Page != 2 || len(beyond.Movies) != 1 || beyond.HasMore {
+		t.Fatalf("out-of-range page was not clamped: %#v, %v", beyond, err)
 	}
 }
 
@@ -195,10 +195,9 @@ func TestLibraryListingReusesTheRecentTotalCount(t *testing.T) {
 			t.Fatalf("attempt %d: %+v err=%v", attempt, page, err)
 		}
 	}
-	// The first page counts the scoped movies and derives the badges; the
-	// second reuses the cached total and only reads the card files.
-	if fileQueries != 3 {
-		t.Fatalf("expected 3 file queries across two pages, got %d", fileQueries)
+	// Both pages read the card files once; the second reuses the cached total.
+	if fileQueries != 2 {
+		t.Fatalf("expected 2 file queries across two pages, got %d", fileQueries)
 	}
 }
 
@@ -215,7 +214,7 @@ func TestLibraryPagesContainTwentyDistinctMoviesAndTheRemainder(t *testing.T) {
 	}
 	seen := make(map[int]bool)
 	previousID := 0
-	for pageNumber, count := range []int{20, 1, 0} {
+	for pageNumber, count := range []int{20, 1} {
 		page, err := lib.Movies(ctx, pageNumber+1, 20)
 		if err != nil {
 			t.Fatal(err)
@@ -229,6 +228,10 @@ func TestLibraryPagesContainTwentyDistinctMoviesAndTheRemainder(t *testing.T) {
 			}
 			seen[film.ID], previousID = true, film.ID
 		}
+	}
+	beyond, err := lib.Movies(ctx, 3, 20)
+	if err != nil || beyond.Page != 2 || len(beyond.Movies) != 1 || beyond.HasMore {
+		t.Fatalf("out-of-range page was not clamped: %#v, %v", beyond, err)
 	}
 	if len(seen) != 21 {
 		t.Fatalf("pagination omitted movies: %d", len(seen))

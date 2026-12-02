@@ -781,9 +781,15 @@
   - 测试：`go test ./internal/drive/... ./internal/library/... ./internal/offline/... -count=1` 与全量 `go test ./internal/... -count=1` 通过；`go vet`、`gofmt`、`git diff --check` 通过。
   - 遗留风险：`scan` 包仍有两个仅测试使用的导出阶段 helper；若未来要彻底移除，需要把 `internal/library`/`internal/offline` 的相关集成测试改为通过 `Scanner.Run` 驱动或引入专门的测试支撑包。`Drive.Source` 无生产调用，删除无行为影响。
 
-- [ ] **BE-L-39｜低｜重复实现** `Movies()` 与 `BrowseMovies` 大体重复
+- [x] **BE-L-39｜低｜重复实现** `Movies()` 与 `BrowseMovies` 大体重复
   - 位置：`internal/library/library.go:530-574`、`:785+`；调用方 `internal/api/movie.go:206`
   - 建议：让 `Movies` 以默认参数调用 `BrowseMovies`。
+  - 已处理（2026-12-02）：
+    - `Movies` 改为 `s.BrowseMovies(ctx, BrowseFilter{Page: page, Limit: limit})`，删除重复的挂载解析、计数、查询、标记与分页逻辑，同时移除不再使用的 `entgo.io/ent/dialect/sql` import。
+    - 行为对齐 `BrowseMovies`：页码 <1 归 1，超过末页夹到末页，`limit` 夹在 1-100。`/api/library/movies` 的请求绑定本来就限制 `page>=1`、`1<=limit<=100`，正常请求无变化；只有越界 `page` 从“返回空列表、Page 保持请求值”变为“返回末页、Page 为末页”。
+    - 总数从 `COUNT(DISTINCT file.movie_id)` 改为与 browse 相同的 `Movie.HasFilesWith(scope)` 计数；两种写法统计的都是“在挂载源内有文件的影片”，结果一致。
+  - 测试：更新 `TestLibraryPagesContainTwentyDistinctMoviesAndTheRemainder`（越界页改为断言夹到末页）、`TestLibraryListingReusesTheRecentTotalCount`（两次列表的 File 查询 3→2，计数改走 Movie 查询）与 `TestLibraryPageLoadsCardMetadataWithScopedCounts`（Movie 查询 1→2、File 查询 2→1）；`go test ./internal/library/... ./internal/api/... ./internal/app/... -count=1` 与全量 `go test ./internal/... -count=1` 通过；`go vet`、`gofmt`、`git diff --check` 通过。
+  - 遗留风险：`/api/library/movies?page=越界` 现在返回末页内容而非空列表；若有调用方依赖原“越界为空”语义需要适配。计数查询从 file 表改为 movie 表，执行计划不同，但 `/api/library/browse` 已在用同一查询。
 
 - [ ] **BE-L-40｜低｜手写实现** 分批时手写 min，同文件其他地方已经在用内置 `min`
   - 位置：`internal/library/scan/enqueue.go`（分批循环）
