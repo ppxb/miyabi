@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strconv"
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/maintenance"
@@ -28,12 +27,13 @@ func dataLogsHandler(logs LogReader) gin.HandlerFunc {
 			c.Error(err)
 			return
 		}
-		limit := 500
-		if value := c.Query("limit"); value != "" {
-			if parsed, err := strconv.Atoi(value); err == nil && parsed > 0 {
-				limit = parsed
-			}
+		query, ok := bindQuery[struct {
+			Limit int `form:"limit,default=500" binding:"min=1,max=2000"`
+		}](c)
+		if !ok {
+			return
 		}
+		limit := query.Limit
 		etag := fmt.Sprintf(`"%x-%x-%d"`, meta.SizeBytes, meta.ModTime.UnixNano(), limit)
 		// The settings group defaults to no-store; the log tail is safe to
 		// revalidate so unchanged files skip both the read and the payload.

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -123,6 +124,50 @@ func TestLibraryPreviewServesRequestedThumbnail(t *testing.T) {
 func (stub *libraryPageStub) Movies(_ context.Context, page, limit int) (library.Page, error) {
 	stub.page, stub.limit = page, limit
 	return library.Page{Page: page, Movies: []library.Movie{}}, nil
+}
+
+type browseFilterStub struct {
+	LibraryManager
+	filter library.BrowseFilter
+}
+
+func (stub *browseFilterStub) BrowseMovies(_ context.Context, filter library.BrowseFilter) (library.Page, error) {
+	stub.filter = filter
+	return library.Page{}, nil
+}
+
+func TestLibraryBrowseBindsFilters(t *testing.T) {
+	stub := &browseFilterStub{}
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Library: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet,
+		"/api/library/browse?q=abc&sort=rating&source=115&status=done&high=1&actor=A&actor=B&maker=M&series=S&page=2&limit=50", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body)
+	}
+	want := library.BrowseFilter{
+		Query: "abc", Sort: "rating", Source: "115", ScrapeStatus: "done", HighRated: true,
+		ActorNames: []string{"A", "B"}, MakerNames: []string{"M"}, SeriesNames: []string{"S"},
+		Page: 2, Limit: 50,
+	}
+	if !reflect.DeepEqual(stub.filter, want) {
+		t.Fatalf("filter = %+v, want %+v", stub.filter, want)
+	}
+}
+
+func TestLibraryBrowseAppliesDefaults(t *testing.T) {
+	stub := &browseFilterStub{}
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Library: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/library/browse", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d body = %s", response.Code, response.Body)
+	}
+	if stub.filter.Sort != "recent" || stub.filter.Page != 1 || stub.filter.Limit != 20 || stub.filter.HighRated {
+		t.Fatalf("filter = %+v", stub.filter)
+	}
 }
 
 func TestLibraryMoviesDefaultToTwentyPerPage(t *testing.T) {

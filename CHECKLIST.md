@@ -920,9 +920,15 @@
   - 测试：新增 `TestErrNotFoundIsDomainNotFound`（kind 与公开文案），既有 avatar 404 缓存头测试与 actors 集成测试通过；`gofmt -l` 无输出、`go vet ./internal/actors/ ./internal/api/ ./internal/app/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：`writeActorImage` 的判定从精确 sentinel 放宽到 kind 级，今后取图路径返回的其它 NotFound 也会得到 `private, max-age=300` 的空 404。
 
-- [ ] **BE-I-12｜低｜参数绑定** bindQuery 与手工解析混用
+- [x] **BE-I-12｜低｜参数绑定** bindQuery 与手工解析混用
   - 位置：`internal/api/movie.go:91-109`（`high` 手写 `"true"||"1"`）、`internal/api/actors.go:71`、`internal/api/data.go:31-36`（ETag 拼接的是未经限制的 limit）、`internal/api/offline.go:22`
   - 建议：统一放进 bindQuery 结构体，使用 `binding:"omitempty,min=1,max=2000"`。
+  - 已处理（2026-12-02）：四处手工解析统一进 `bindQuery` 结构体：
+    - `libraryBrowseHandler` 绑定 `q/sort/source/status/high/actor/maker/series`，默认 `sort=recent`、`page=1`、`limit=20`；`high` 用 bool 绑定（`true`/`1`），数组参数直接绑定 `[]string`。
+    - 演员列表绑定 `q`；日志 `limit` 绑定为 `default=500,min=1,max=2000`，ETag 改用受限后的值；离线活动绑定 `code/account_id`。
+  - 行为变化：日志 `limit` 非法、0 或超过 2000 现在返回 400（此前非法值回退 500、上限不受限）；`high` 传非法布尔值现在返回 400（此前静默为 false）。前端只发送合法值与重复数组参数，不受影响。
+  - 测试：新增 `TestLibraryBrowseBindsFilters`（全部查询参数与数组绑定）、`TestLibraryBrowseAppliesDefaults`、`TestDataLogsHandlerBoundsLimit`（默认/2000/2001/0/非数字），`-count=10` 稳定；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`sort`/`status` 仍是无校验的自由字符串（与旧行为一致）；`high` 从"仅 true/1 为真"收紧为 `strconv.ParseBool` 语义（同时接受 `t`/`TRUE` 等），若外部脚本依赖旧的宽松行为需注意。
 
 - [ ] **BE-I-13｜低｜响应一致性** 错误和空响应的格式不统一
   - 位置：`internal/api/auth.go:89-94`、`:104-108`、`internal/api/error.go:140`、`internal/api/helpers.go:62-68`

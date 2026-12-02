@@ -37,12 +37,19 @@ func offlineControlHandler(manager OfflineManager, next bool) gin.HandlerFunc {
 
 func offlineActivityHandler(manager OfflineManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		query, ok := bindQuery[struct {
+			Code      string `form:"code"`
+			AccountID string `form:"account_id"`
+		}](c)
+		if !ok {
+			return
+		}
 		var activity offline.Activity
 		var err error
-		if code := c.Query("code"); code != "" {
-			activity, err = manager.ActivityForCode(c.Request.Context(), code)
+		if query.Code != "" {
+			activity, err = manager.ActivityForCode(c.Request.Context(), query.Code)
 		} else {
-			activity, err = manager.ActivityForAccount(c.Request.Context(), c.Query("account_id"))
+			activity, err = manager.ActivityForAccount(c.Request.Context(), query.AccountID)
 		}
 		respond(c, activity, err)
 	}

@@ -54,6 +54,7 @@ func actorSourceUpdateHandler(manager ActorManager) gin.HandlerFunc {
 func actorListHandler(manager ActorManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query, ok := bindQuery[struct {
+			Query  string `form:"q"`
 			Page   int    `form:"page,default=1" binding:"min=1"`
 			Limit  int    `form:"limit,default=24" binding:"min=1,max=100"`
 			Follow string `form:"follow" binding:"omitempty,oneof=followed unfollowed"`
@@ -67,7 +68,7 @@ func actorListHandler(manager ActorManager) gin.HandlerFunc {
 			following = &value
 		}
 		result, err := manager.Catalog(c.Request.Context(), actors.CatalogFilter{
-			Query:     c.Query("q"),
+			Query:     query.Query,
 			Following: following,
 			Page:      query.Page,
 			Limit:     query.Limit,

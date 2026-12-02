@@ -92,6 +92,35 @@ func TestDataLogsHandlerSkipsUnchangedLog(t *testing.T) {
 	}
 }
 
+func TestDataLogsHandlerBoundsLimit(t *testing.T) {
+	stub := &logStub{
+		meta: maintenance.LogMeta{Path: "/app/data/miyabi.log", SizeBytes: 10, ModTime: time.Unix(1700000000, 0)},
+		info: maintenance.LogInfo{Path: "/app/data/miyabi.log", Lines: []string{"line"}, SizeBytes: 10},
+	}
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""),
+		Logs:   stub,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	for _, test := range []struct {
+		query  string
+		status int
+	}{
+		{"", http.StatusOK},
+		{"?limit=500", http.StatusOK},
+		{"?limit=2000", http.StatusOK},
+		{"?limit=2001", http.StatusBadRequest},
+		{"?limit=0", http.StatusBadRequest},
+		{"?limit=abc", http.StatusBadRequest},
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/settings/logs"+test.query, nil))
+		if response.Code != test.status {
+			t.Fatalf("%q: status = %d, want %d: %s", test.query, response.Code, test.status, response.Body)
+		}
+	}
+}
+
 func TestDataEndpointsReturnUncachedStatsAndCleanupErrors(t *testing.T) {
 	for _, scenario := range []struct {
 		name    string
