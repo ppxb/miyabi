@@ -147,7 +147,6 @@ func (d *Drive) saveAccountMount(ctx context.Context, accountID string, mount mo
 	if accountID == "" {
 		return nil
 	}
-	d.bumpAccountAuthorization(accountID)
 	updated, err := d.database.PanAccount.Update().
 		Where(panaccount.AccountID(accountID)).
 		SetDirectoryID(mount.ID).
@@ -158,7 +157,13 @@ func (d *Drive) saveAccountMount(ctx context.Context, accountID string, mount mo
 	if err == nil && updated == 0 {
 		return pan.ErrUnauthorized
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	// Bump after the write completes so a session created while the mount was
+	// changing cannot pair the new version with the old directory snapshot.
+	d.bumpAccountAuthorization(accountID)
+	return nil
 }
 
 func (d *Drive) removeAccount(ctx context.Context, accountID string) error {

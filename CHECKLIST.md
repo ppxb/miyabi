@@ -557,10 +557,16 @@
   - 测试：现有 `TestReusedTasksContributeProgressAndCanBeRetried`（复用任务进度与重试）、`TestLargeSharedWorkflowAvoidsSQLiteParameterLimit`（40,000 个重复引用，验证去重与参数上限）通过；`go test ./internal/library/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt` 全部通过。
   - 遗留风险：一次查询会把所有被引用子任务的轻量列加载到内存（不解码完整 payload），父任务/引用数极大时内存占用随引用总量增长；分组结果顺序不再由 SQL 决定，但调用方按 parent 桶累加，不受影响。
 
-- [ ] **BE-L-18｜中｜重复往返** 网盘的每次 List/Info 都至少查 2 次 DB
-  - 位置：`internal/drive/account_session.go:239-260`
+- [x] **BE-L-18｜中｜重复往返** 网盘的每次 List/Info 都至少查 2 次 DB
+  - 位置：`internal/drive/account_session.go:31-41`、`:129-151`、`internal/drive/accounts.go:146-167`、`internal/drive/session.go:40-70`
   - 问题：`accountRecord` → 请求 → `checkSource→Mount`，扫描大目录时开销会被放大。
   - 建议：在扫描会话内缓存账号和挂载快照，只在 commit 时校验一次版本。
+  - 已处理（2026-12-02）：
+    - `checkSource` 不再调用 `Mount`（即不再执行第二次 `accountRecord`），只比较内存中的授权版本；挂载变更的唯一写路径 `saveAccountMount` 与 `removeAccount` 都会 bump 该版本。`List`/`Info`/`Read`/`PlayURL`/`DownloadURL` 每次从 2 次 PanAccount 查询降为 1 次，`WithSource`（commit 前校验）从 1 次降为 0 次，`AddOffline`/`RemoveOffline` 同样少一次。
+    - 消除“版本与快照错配”窗口：`saveAccountMount` 改为 DB 写入成功后 bump（写入失败或账号不存在时不失效旧会话）；`OpenSource` 先读授权版本、再读账号行快照。若挂载正在变化，会话创建要么读到新目录被校验拒绝，要么随后被版本提升失效，不会把新版本和旧目录配在一起。
+    - 挂载快照仍由会话的 `s.source` 持有；请求开始时的 `accountRecord` 继续承担 token 读取与目录初检。未缓存 token：保留这次查询以避免会话缓存与后台刷新/重新授权产生陈旧 token、并发写和额外的 401 重试，同时它仍是挂载的 DB 兜底。
+  - 测试：新增 `TestReadUsesSingleAccountQuery`（用 ent 拦截器断言 `sess.Info` 只触发 1 次 PanAccount 查询）、`TestCommitRejectsChangedMount`（清空挂载后 `WithSource` 返回 `ErrSourceChanged`，锁定 commit 校验不依赖 DB 查询）；现有 `TestReadRejectsMountChangedDuringRequest`（请求过程中清空挂载）、`TestOpenSourceRejectsChangedMount`（打开后清空挂载）继续通过。`go test ./internal/drive/ ./internal/offline/ ./internal/library/ ./internal/library/scan/ ./internal/playback/ ./internal/strm/ ./internal/api/ ./internal/app/ -count=1`、`go build ./internal/...`、`go vet ./internal/drive/`、`gofmt` 全部通过；子代理只读 review 确认读取路径无漏检。
+  - 遗留风险：授权版本是进程内状态，默认单实例直连 SQLite；若其他进程绕过 Drive 直接修改 `pan_accounts.directory_id`，读取不会察觉，直到该账号下一次经本进程变更挂载或账号。DB 写入失败时不再 bump，旧会话继续有效（挂载实际未变，语义正确）。`saveAccountMount` 写完到 bump 之间、`removeAccount` 删除到 bump 之间各存在一个微秒级窗口，旧会话的 `AddOffline`/`Commit` 可能在此期间通过（读取路径会读账号行并拒绝）；彻底消除需要把写入与版本失效原子化，未在本轮引入额外锁。
 
 - [ ] **BE-L-19｜中｜重复往返** HLS 每个分片请求都要 `OpenSource` 查一次 DB
   - 位置：`internal/playback/session.go:468-483`
