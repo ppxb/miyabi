@@ -26,6 +26,10 @@ const (
 	actionSwitch   = "switch"
 	actionSubmit   = "submit"
 	observationGap = 90 * time.Second
+	// observationRefresh bounds how stale a persisted observation may be for
+	// recoverSource. It stays below observationGap so unchanged syncs can skip
+	// their writes without hiding a stalled task.
+	observationRefresh = observationGap / 2
 )
 
 // Recovery thresholds are internal policy, independent of user preferences.

@@ -526,10 +526,15 @@
   - 测试：新增 `TestLocalRescanSkipsUnchangedSidecars`（首次导入→未变重扫不覆盖后续 rescrape→NFO 变化重新应用）、`TestLocalRescanRestoresMissingCachedArtwork`（删除缓存项后强制恢复，恢复后再次跳过）、`TestLocalRescanRetriesBrokenNFO`（损坏 NFO 不写签名）、`TestLocalRescanRetriesFailedMetadataWrite`（非法 premiered 触发保存失败，两次扫描均重试且签名为空）、`TestLocalRescanReimportsChangedPoster`（poster 变化重新导入）、`TestLocalRescanReimportsWhenMediaFileChanges`（媒体文件 size 变化不命中跳过）、`TestLocalRescanSkipsSidecarlessVideos`（无 sidecar 视频重扫不重复通知）、`TestRestoreKeepsJPEGSourceBytes`（缓存键等于源字节 sha256）。`go test ./internal/tasks/ ./internal/library/ ./internal/library/scan/ ./internal/image/ ./internal/app/ -count=1`、`go vet`、`gofmt -l` 全部通过；两轮只读 review 通过。
   - 遗留风险：变更检测是 size+mtime 启发式——内容不变但 mtime 变化会多导一次（幂等）；内容变化但 size/mtime 被保留（如 `cp -p` / rsync `-t` 覆盖）则不会察觉，需等下次变化或缓存清理。`ScrapeStatusFailed` 的电影会记录签名但不应用 NFO，后续批量重刮成功后本地重扫也不会再用旧 NFO 覆盖，只有 sidecar 变化才重新触发。直拷保留源 JPEG 的 EXIF 方向/CMYK 等信息（刮削 poster 同样受影响），识别 EXIF 的客户端显示一致，缩略图仍按解码后的方向生成。
 
-- [ ] **BE-L-15｜中｜N+1 / 写放大** 离线任务同步时逐条查挂载，并无条件写 ObservedAt
-  - 位置：`internal/offline/sync.go:290-360`
+- [x] **BE-L-15｜中｜N+1 / 写放大** 离线任务同步时逐条查挂载，并无条件写 ObservedAt
+  - 位置：`internal/offline/sync.go:159-232`、`internal/offline/recovery.go:24-33`
   - 问题：每条记录调用一次 `currentMountFor`，而调用方已经持有 source；每个 30 秒周期，所有 running 任务都写一次 `ObservedAt=now`。
   - 建议：把 source 和 mount 作为参数传入；状态没变时不写库，或限频（例如超过 5 分钟才写一次）。
+  - 已处理（2026-12-02）：
+    - 挂载查询改为惰性：`updateTask` 只在远端任务完成、且确实需要排队 targeted scan 时才调用 `currentMountFor`，running/failed 记录的常规同步不再查询。未采用“轮询开始时把 mount 传参”的方案：`TestOfflineSyncRespectsSourceChangesDuringRemotePolling` 要求远程轮询中途切换/清空挂载后不得在旧挂载上排队扫描，完成时必须实时确认当前挂载。
+    - 写放大：状态与进度（status / progress / RemoteStatus / ProgressAt / Stalled / RetryAt / Failures / 错误文案）无变化，且持久化的 `ObservedAt` 距 now 小于新增的 `observationRefresh`（45s = `observationGap`/2）时跳过 UPDATE；达到刷新间隔只刷新观察时间。30 秒轮询下进度不变的任务最多每 60 秒写一次，状态变化仍立即落库。
+  - 测试：新增 `TestOfflineSyncThrottlesUnchangedObservationWrites`（窗口内未变化不重写 ObservedAt；到达 45 秒只刷新观察时间、`ProgressAt` 保持不变；进度变化与 Waiting→Running 状态变化均立即持久化）。`go test ./internal/offline/ -count=1`、`go build ./internal/...`、`go vet ./internal/offline/`、`gofmt -l internal/offline/` 全部通过；子代理只读 review 确认无漏写/漏通知、ObservedAt 陈旧上界小于 `observationGap`、惰性挂载保持换挂载语义，已按其建议补充测试断言与注释。
+  - 遗留风险：未按条目建议限频到 5 分钟——`recoverSource`/`markStalled` 依赖 `ObservedAt` 距 now ≤ `observationGap`（90s）判定观察新鲜，超过会阻断 stall 检测，因此刷新间隔取 45s；进度不变的任务仍至少每 45 秒写一次，无法完全零写；`ProgressUnknown` 的任务仍每轮写（既有语义：每轮重置 ProgressAt）。完成路径仍会查询一次挂载（数量与完成事件同级，且是语义必需）；该查询现在位于写事务内，当前连接池未限流且为 WAL、无阻塞，若将来限制为单连接需移回事务外。
 
 - [ ] **BE-L-16｜中｜全量加载** 离线活动页没有 limit
   - 位置：`internal/offline/projection.go:184-231`、`:243-373`、`:375-381`

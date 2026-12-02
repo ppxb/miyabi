@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
@@ -262,6 +263,72 @@ func TestOfflineProgressPublishesChanges(t *testing.T) {
 	}
 	if after := service.tasks.Revisions(); after.Offline != before.Offline+1 {
 		t.Fatalf("unchanged progress published another revision: %+v", after)
+	}
+}
+
+func TestOfflineSyncThrottlesUnchangedObservationWrites(t *testing.T) {
+	service, record, _, source := offlineFixture(t)
+	ctx := t.Context()
+	sess, err := service.drive.OpenSource(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	service.now = func() time.Time { return now }
+
+	remote := pan.OfflineTask{Status: pan.OfflineStatusWaiting, Progress: 40}
+	if err := updateTestTask(service, ctx, sess, record, remote); err != nil {
+		t.Fatal(err)
+	}
+	saved := service.database.OfflineDownload.GetX(ctx, record.ID)
+	observedAt, progressAt := saved.Recovery.ObservedAt, saved.Recovery.ProgressAt
+	if !observedAt.Equal(now) || !progressAt.Equal(now) {
+		t.Fatalf("initial observation = %+v, want observed and progress at %v", saved.Recovery, now)
+	}
+
+	// The state is unchanged and the observation is fresh: no write.
+	now = now.Add(observationRefresh - 15*time.Second)
+	if err := updateTestTask(service, ctx, sess, record, remote); err != nil {
+		t.Fatal(err)
+	}
+	if current := service.database.OfflineDownload.GetX(ctx, record.ID); !current.Recovery.ObservedAt.Equal(observedAt) {
+		t.Fatalf("unchanged observation rewrote ObservedAt: %v -> %v", observedAt, current.Recovery.ObservedAt)
+	}
+
+	// The observation is refreshed once observationRefresh elapses, without
+	// resetting the stall clock.
+	now = now.Add(15 * time.Second)
+	if err := updateTestTask(service, ctx, sess, record, remote); err != nil {
+		t.Fatal(err)
+	}
+	current := service.database.OfflineDownload.GetX(ctx, record.ID)
+	if !current.Recovery.ObservedAt.Equal(now) {
+		t.Fatalf("stale observation was not refreshed: %v, want %v", current.Recovery.ObservedAt, now)
+	}
+	if !current.Recovery.ProgressAt.Equal(progressAt) {
+		t.Fatalf("refreshing the observation reset progress time: %v -> %v", progressAt, current.Recovery.ProgressAt)
+	}
+
+	// A progress change is written immediately.
+	now = now.Add(10 * time.Second)
+	remote.Progress = 55
+	if err := updateTestTask(service, ctx, sess, record, remote); err != nil {
+		t.Fatal(err)
+	}
+	current = service.database.OfflineDownload.GetX(ctx, record.ID)
+	if !current.Recovery.ObservedAt.Equal(now) || current.Progress != 55 {
+		t.Fatalf("progress change was not persisted: %+v", current)
+	}
+
+	// A remote status change with unchanged progress is written immediately.
+	now = now.Add(5 * time.Second)
+	remote.Status = pan.OfflineStatusRunning
+	if err := updateTestTask(service, ctx, sess, record, remote); err != nil {
+		t.Fatal(err)
+	}
+	current = service.database.OfflineDownload.GetX(ctx, record.ID)
+	if !current.Recovery.ObservedAt.Equal(now) || current.Recovery.RemoteStatus != pan.OfflineStatusRunning {
+		t.Fatalf("remote status change was throttled: %+v", current)
 	}
 }
 
