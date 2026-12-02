@@ -800,9 +800,15 @@
    - 测试：`gofmt -l` 无输出、`go vet ./internal/library/scan/...` 通过、`go test ./internal/library/scan/... -count=1` 通过。
    - 遗留风险：无。
 
-- [ ] **BE-L-41｜低｜锁粒度 / 增长** 改写 playlist 时持有服务级全局锁；session.resources 只增不减
+- [x] **BE-L-41｜低｜锁粒度 / 增长** 改写 playlist 时持有服务级全局锁；session.resources 只增不减
   - 位置：`internal/playback/proxy.go:165-172`、`internal/app/app.go:114`
   - 建议：锁改为 session 级；resources 按 URL 去重或替换。
+  - 已处理（2026-12-02）：
+    - `playSession` 新增 per-session `mu`，保护 `resources`/`byURL`；`register` 自身加锁。`Service.resource` 只在 `Service.mu` 下查会话 map，释放后再在 session 锁下按索引取资源，两把锁不嵌套。
+    - `Stream` 改写 playlist 时不再持有 `Service.mu`（`internal/playback/proxy.go`）：大 playlist 的解析与 URL 注册只阻塞同一会话的请求，其他会话的创建、查询、释放不受影响；保留 best-effort 的 `session.ctx.Err()` 检查。
+    - `resources` 按 URL 去重（`byURL`）在审计基线上已存在，本次未改；仍只增不减，但会话 8 小时 TTL 后整体释放，live HLS 滚动窗口内新增条目量级可控。替换/淘汰会让已签发的流链接失效，需要额外的失效语义，未做。
+  - 测试：新增 `TestRegisterDeduplicatesConcurrentPlaylistRewrites`（8 个 goroutine 并发改写同一 playlist，断言 URL 去重后 `resources`/`byURL` 各 2 条；缺锁时会重复 append 或并发 map 写崩溃）；`gofmt -l` 无输出、`go vet ./internal/playback/` 通过、`go test ./internal/playback/... -count=1` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`-race` 因本机 CGO 关闭未执行；Release 与正在改写 playlist 的请求之间仍有 best-effort 窗口（返回的 playlist 链接可能随会话结束而 404，旧实现同样存在）；单个 8 小时会话内 `resources` 仍会随 live HLS 的新 segment URL 增长，未加淘汰。
 
 - [ ] **BE-L-42｜低｜无意义接口** 光鸭客户端的 `Close` 是空实现
   - 位置：`internal/guangya/client.go`（Close）

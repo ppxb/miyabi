@@ -101,14 +101,13 @@ func (service *Service) Stream(ctx context.Context, id string, index int, method
 	if len(body) > maxPlaylistSize {
 		return nil, fmt.Errorf("115 playlist exceeds %d bytes", maxPlaylistSize)
 	}
-	service.mu.Lock()
 	if session.ctx.Err() != nil {
-		service.mu.Unlock()
 		return nil, session.ctx.Err()
 	}
 	// Relative URIs are resolved against the final URL after CDN redirects.
+	// register only takes the session's own lock, so a large playlist rewrite
+	// does not stall other playback sessions.
 	rewritten, err := rewritePlaylist(body, response.Request.URL, session.register)
-	service.mu.Unlock()
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,8 @@ package playback
 
 import (
 	"context"
+	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -34,6 +36,27 @@ func TestCreateSessionRegistersSourcesAndRelease(t *testing.T) {
 	service.Release(result.ID)
 	if _, exists := service.sessions[result.ID]; exists {
 		t.Fatal("session not released")
+	}
+}
+
+func TestRegisterDeduplicatesConcurrentPlaylistRewrites(t *testing.T) {
+	session := &playSession{id: "session", byURL: make(map[string]int)}
+	base, err := url.Parse("https://cdn.example/live/index.m3u8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	playlist := []byte("#EXTM3U\n#EXTINF:6,\nsegment-1.ts\n#EXTINF:6,\nsegment-2.ts\n")
+	var workers sync.WaitGroup
+	for range 8 {
+		workers.Go(func() {
+			if _, err := rewritePlaylist(playlist, base, session.register); err != nil {
+				t.Errorf("rewrite playlist: %v", err)
+			}
+		})
+	}
+	workers.Wait()
+	if len(session.resources) != 2 || len(session.byURL) != 2 {
+		t.Fatalf("resources = %d, byURL = %d, want 2 each", len(session.resources), len(session.byURL))
 	}
 }
 
