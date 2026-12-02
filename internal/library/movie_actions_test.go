@@ -123,7 +123,7 @@ func TestMovieRescrapeDoesNotBlockMountEnqueue(t *testing.T) {
 		if err := <-rescraped; err == nil {
 			t.Fatalf("movie from the previous mount was not rejected")
 		}
-		if source := lib.drive.Source(); source == nil || source.Directory.ID != "20" {
+		if source := firstMountedSource(t, lib.drive); source.Directory.ID != "20" {
 			t.Fatalf("new mount was not retained: %+v", source)
 		}
 		queued := lib.database.Task.Query().Where(task.TypeEQ("scan"), task.StatusEQ(task.StatusQueued)).OnlyX(t.Context())

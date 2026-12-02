@@ -338,6 +338,18 @@ func loginAccount(t testing.TB, d *drive.Drive, client *panStub, accountID strin
 	}
 }
 
+func firstMountedSource(t testing.TB, d *drive.Drive) domain.LibrarySource {
+	t.Helper()
+	mounts, err := d.Mounts(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mounts) == 0 {
+		t.Fatal("no mounted library source")
+	}
+	return mounts[0]
+}
+
 func mountSource(t testing.TB, d *drive.Drive, client *panStub, source domain.LibrarySource) {
 	t.Helper()
 	accounts, err := d.Accounts(t.Context())

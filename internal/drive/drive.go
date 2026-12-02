@@ -206,13 +206,3 @@ func (d *Drive) OpenMediaByProvider(ctx context.Context, provider, method, addre
 	}
 	return client.OpenMedia(ctx, method, address, headers)
 }
-
-// Source returns one mounted account's library source (the first by account id).
-// It is a display/test convenience; no account is privileged.
-func (d *Drive) Source() *domain.LibrarySource {
-	mounts, err := d.Mounts(context.Background())
-	if err != nil || len(mounts) == 0 {
-		return nil
-	}
-	return &mounts[0]
-}

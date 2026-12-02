@@ -22,7 +22,7 @@ import (
 
 func TestScanRepairsReportedLetterPartsAndExportsInOrder(t *testing.T) {
 	lib, client := panConcurrencyFixture(t)
-	ctx, source := t.Context(), *lib.drive.Source()
+	ctx, source := t.Context(), firstMountedSource(t, lib.drive)
 	cfg := export.Config{EmbyDir: t.TempDir(), PublicURL: "http://localhost"}
 	lib.scanner = scan.New(lib.drive, lib.database, lib.images, lib.tasks, export.NewManager(cfg), func(context.Context) error { return nil })
 	// The real 115 sample lists B first; each part is also on a separate page.
@@ -101,7 +101,7 @@ func TestScanLetterPartsValidatesDirectoryNFO(t *testing.T) {
 	for _, code := range []string{"ONSD-340", "FJIN-106"} {
 		t.Run(code, func(t *testing.T) {
 			lib, client := panConcurrencyFixture(t)
-			ctx, source := t.Context(), *lib.drive.Source()
+			ctx, source := t.Context(), firstMountedSource(t, lib.drive)
 			client.list = func(_ context.Context, _, id string, _, _ int) (pan.FilePage, error) {
 				entries := []pan.File{{ID: "parts", Name: "ONSD-340", IsDirectory: true}}
 				if id == "parts" {
@@ -134,7 +134,7 @@ func TestScanLetterPartsValidatesDirectoryNFO(t *testing.T) {
 
 func TestScanRetriesWholePartGroupWhenAnIdentityIsConfirmedConcurrently(t *testing.T) {
 	lib, client := panConcurrencyFixture(t)
-	ctx, source := t.Context(), *lib.drive.Source()
+	ctx, source := t.Context(), firstMountedSource(t, lib.drive)
 	entries := []pan.File{{ID: "A", Name: "ONSD-340A.mp4", Size: domain.MinVideoSize}}
 	// Auxiliary files can otherwise push B into a different transaction.
 	for i := range 101 {

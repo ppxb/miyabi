@@ -16,7 +16,7 @@ import (
 func TestScanDiscardsLatePageAfterSourceChange(t *testing.T) {
 	lib, client := panConcurrencyFixture(t)
 	drive, ctx := lib.drive, t.Context()
-	source := *drive.Source()
+	source := firstMountedSource(t, drive)
 	queued := lib.database.Task.Query().Where(task.TypeEQ("scan")).OnlyX(ctx)
 	payload := domain.ScanPayload{Source: source, Scan: domain.ScanProgress{Stage: "scanning"}}
 	if err := indexScanPage(ctx, lib, queued.ID, "previous-scan", "/Movies", []scan.Video{fixtureVideo("101", "ABP-001.mp4")}, &payload); err != nil {
