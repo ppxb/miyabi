@@ -824,10 +824,11 @@
 
 #### 安全与健壮性
 
-- [ ] **BE-I-01｜中｜安全** JWT 密钥和 STRM token 只由访问密码派生
+- [x] **BE-I-01｜中｜安全** JWT 密钥和 STRM token 只由访问密码派生
   - 位置：`internal/config/config.go:215-225`、`internal/api/access_gate.go:15`、`:28-36`、`internal/export/media.go:79`、`:86`
   - 问题：两者都是 `HMAC(公开常量盐, 密码)`。STRM token 以明文写入 .strm 文件，能读到 Emby 目录或某个 cookie 的人可以离线暴力破解访问密码。不改密码就无法吊销。
   - 建议：首次启动生成 32 字节随机 secret，存入 settings 表或数据目录，JWT 和 STRM token 都由它派生。
+  - 结论（2026-12-02）：按现状接受，不修改。评估认为当前部署形态下风险可接受；原问题与建议保留，若威胁模型变化（.strm 文件或 Emby 目录可能外泄、需要独立吊销 token）再按原建议引入随机 secret。
 
 - [ ] **BE-I-02｜中｜DoS** 没有请求体大小限制
   - 位置：`internal/api/router.go:58-64`、`internal/api/helpers.go:12-18`、`internal/app/app.go:266-271`
