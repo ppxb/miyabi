@@ -14,32 +14,61 @@ import (
 )
 
 func (s *Service) NotifyUpdated(ctx context.Context, path string) error {
-	return s.enqueueNotification(ctx, s.db, path)
+	queued, err := s.enqueueNotification(ctx, s.db, path)
+	if err != nil || !queued {
+		return err
+	}
+	s.wake()
+	return nil
 }
 
 // NotifyUpdatedTx commits the notification with the caller's library changes.
 func (s *Service) NotifyUpdatedTx(ctx context.Context, tx *ent.Tx, path string) error {
-	return s.enqueueNotification(ctx, tx.Client(), path)
+	queued, err := s.enqueueNotification(ctx, tx.Client(), path)
+	if err != nil || !queued {
+		return err
+	}
+	// Other connections cannot see the row before the caller commits.
+	tx.OnCommit(func(next ent.Committer) ent.Committer {
+		return ent.CommitFunc(func(ctx context.Context, tx *ent.Tx) error {
+			if err := next.Commit(ctx, tx); err != nil {
+				return err
+			}
+			s.wake()
+			return nil
+		})
+	})
+	return nil
 }
 
-func (s *Service) enqueueNotification(ctx context.Context, db *ent.Client, path string) error {
+func (s *Service) enqueueNotification(ctx context.Context, db *ent.Client, path string) (bool, error) {
 	cfg := s.currentConfig()
 	if !cfg.ready() || strings.TrimSpace(path) == "" {
-		return nil
+		return false, nil
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return fmt.Errorf("resolve Emby notification path: %w", err)
+		return false, fmt.Errorf("resolve Emby notification path: %w", err)
 	}
 	if !inLocalDir(path, cfg.LocalDir) {
-		return nil
+		return false, nil
 	}
 	now := time.Now()
-	return db.EmbyNotification.Create().SetPath(path).SetNextAttemptAt(now).
+	if err := db.EmbyNotification.Create().SetPath(path).SetNextAttemptAt(now).
 		OnConflictColumns(embynotification.FieldPath).
 		Update(func(update *ent.EmbyNotificationUpsert) {
 			update.AddRevision(1).SetAttempts(0).SetLastError("").SetNextAttemptAt(now).SetUpdatedAt(now)
-		}).Exec(ctx)
+		}).Exec(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (s *Service) wake() {
+	select {
+	case s.wakeNotifications <- struct{}{}:
+	default:
+	}
 }
 
 // RetryPending bypasses backoff once, including when a manual library scan starts.
@@ -47,10 +76,7 @@ func (s *Service) RetryPending(ctx context.Context) error {
 	if err := s.db.EmbyNotification.Update().AddRevision(1).SetNextAttemptAt(time.Now()).Exec(ctx); err != nil {
 		return err
 	}
-	select {
-	case s.wakeNotifications <- struct{}{}:
-	default:
-	}
+	s.wake()
 	return nil
 }
 
@@ -72,20 +98,43 @@ func notificationBackoff(attempts int) time.Duration {
 	return min(15*time.Second*time.Duration(1<<min(attempts, 5)), 5*time.Minute)
 }
 
+// notificationFallbackInterval bounds how long scheduled retries and rows
+// queued by another process wait; local enqueues wake the worker directly.
+const notificationFallbackInterval = 30 * time.Second
+
+// notificationBatchDelay coalesces a scan's burst of updated paths into one
+// Emby request.
+const notificationBatchDelay = 200 * time.Millisecond
+
+// notificationPageSize bounds one Emby request; a full page wakes the worker
+// again so a large backlog does not wait for the fallback ticker.
+const notificationPageSize = 50
+
 func (s *Service) worker(ctx context.Context) {
 	defer s.wg.Done()
-	ticker := time.NewTicker(3 * time.Second)
+	ticker := time.NewTicker(notificationFallbackInterval)
 	defer ticker.Stop()
+	shutdown := func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		s.flushNotifications(flushCtx)
+		cancel()
+	}
 	for {
 		select {
 		case <-ctx.Done():
-			flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			s.flushNotifications(flushCtx)
-			cancel()
+			shutdown()
 			return
 		case <-ticker.C:
 			s.flushNotifications(ctx)
 		case <-s.wakeNotifications:
+			timer := time.NewTimer(notificationBatchDelay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				shutdown()
+				return
+			case <-timer.C:
+			}
 			s.flushNotifications(ctx)
 		}
 	}
@@ -97,13 +146,17 @@ func (s *Service) flushNotifications(ctx context.Context) {
 		return
 	}
 	rows, err := s.db.EmbyNotification.Query().Where(embynotification.NextAttemptAtLTE(time.Now())).
-		Order(ent.Asc(embynotification.FieldNextAttemptAt), ent.Asc(embynotification.FieldID)).Limit(50).All(ctx)
+		Order(ent.Asc(embynotification.FieldNextAttemptAt), ent.Asc(embynotification.FieldID)).
+		Limit(notificationPageSize).All(ctx)
 	if err != nil {
 		slog.ErrorContext(ctx, "load Emby notifications", "error", err)
 		return
 	}
 	if len(rows) == 0 {
 		return
+	}
+	if len(rows) == notificationPageSize {
+		defer s.wake()
 	}
 	var valid, stale []*ent.EmbyNotification
 	var paths []string

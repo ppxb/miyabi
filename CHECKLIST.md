@@ -672,10 +672,16 @@
   - 测试：用临时 EXPLAIN 探针（已移出仓库）对删除前后做 7 类查询对照：单/多类型 claim、scan/batch history、NextRetry、Recover、active；仅单类型 claim 的执行计划退化。恢复原 schema 后 `go test ./internal/database/ -run 'TestTaskQueueIndexesAndRecordsSurviveReopen|TestTaskWorkflowIndexSurvivesReopen' -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/database/ ./internal/ent/...`、`gofmt` 通过。
   - 遗留风险：`(type,status)` 与 `(type,status,retry_at)` 高度重叠，每次 task 写入需维护两个近似索引，存在一定写放大；若将来 claim 改为按 `(retry_at,id)` 排序并接受队列语义变化，可重新评估合并。当前以领取热路径的选择性优先。
 
-- [ ] **BE-L-30｜低｜轮询** Emby 通知每 3 秒轮询一次 DB
-  - 位置：`internal/emby/notifications.go:75-92`
+- [x] **BE-L-30｜低｜轮询** Emby 通知每 3 秒轮询一次 DB
+  - 位置：`internal/emby/notifications.go:16-72`、`:103-186`、`internal/emby/notifications_test.go:153-283`
   - 问题：next_attempt_at 有索引，实际影响很小。
   - 建议：改为由 Bus 唤醒，并保留一个较长的兜底间隔。
+  - 已处理（2026-12-02）：
+    - `NotifyUpdated` 入队成功后非阻塞唤醒 worker；`enqueueNotification` 改为返回是否实际入队（配置未就绪、空路径、目录外不唤醒）。`NotifyUpdatedTx` 用 `tx.OnCommit` 把唤醒推迟到事务真正提交之后——WAL 下其他连接看不到未提交行，提交前唤醒会空转并错过本次投递；回滚不会触发唤醒。`RetryPending` 复用同一 `wake()`。
+    - worker 收到唤醒后等待 200ms 合并窗口再 flush，保留“一次扫描的多个目录合并为一个 Emby 请求”的批量语义；兜底 ticker 由 3s 放宽到 30s，仅用于计划中的重试（15s 起退避）和其他进程写入的行。
+    - 只读 review 发现单事务通知超过 50 条时，容量 1 的唤醒通道会把同批唤醒合并，完整页之后剩余行只能按 50 条/30s 排空（大库重导可能延迟数分钟）。已修复：`flushNotifications` 取到满页（`notificationPageSize=50`）时在结束处再次 `wake()`，连续排空积压，不必等待兜底 ticker。
+  - 测试：新增 `TestNotifyUpdatedTxWakesAfterCommitOnly`（不用 worker，直接断言入队/回滚后无唤醒 token、提交后有 token）、`TestNotificationTransactionDeliversAfterCommit`（提交后 2s 内送达且队列清空）、`TestNotificationBacklogDrainsWithoutWaitingForFallback`（60 条积压 3s 内排空；若去掉满页自唤醒，剩余 10 条需等 30s ticker，测试确定性失败）。既有 `TestEmbyService_NotifyUpdatedBatch`（3 条去重为 2 个目录并合并为一次请求）与 `TestNotificationsPersistFailureBackoffAndRecoverAfterRestart`（`RetryPending` 后 3s 内重投）通过；新用例 `-count=10` 稳定。`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/emby/`、`gofmt` 通过。
+  - 遗留风险：进程重启时上次未投递的行最坏等待 30s 兜底（保存配置/手动重试会立即唤醒）；首次失败重试按 30s ticker 粒度执行，实际在失败后 15-30s；200ms 合并窗口短于原 3s，跨窗口的离散更新会拆成多次 Emby 请求；满页且恰好无剩余时会多一次 200ms 后的空查询。
 
 #### 网盘客户端与重试限流
 

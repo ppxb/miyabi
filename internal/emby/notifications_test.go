@@ -3,6 +3,7 @@ package emby
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -145,6 +146,151 @@ func TestNotificationsOutsideLocalDirAreDropped(t *testing.T) {
 				t.Fatalf("sent to Emby = %v", sent)
 			}
 		})
+	}
+}
+
+// A row written inside a transaction is invisible to the worker until commit,
+// so the wake must be deferred to OnCommit instead of firing at enqueue time.
+func TestNotifyUpdatedTxWakesAfterCommitOnly(t *testing.T) {
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	localDir := t.TempDir()
+	svc := &Service{
+		db:                store.Client,
+		cfg:               Config{Enabled: true, ServerURL: "http://127.0.0.1:1", APIKey: "key", LocalDir: localDir},
+		wakeNotifications: make(chan struct{}, 1),
+	}
+	path := filepath.Join(localDir, "ABC-123")
+	woke := func() bool {
+		select {
+		case <-svc.wakeNotifications:
+			return true
+		default:
+			return false
+		}
+	}
+
+	rolledBack, err := store.Client.Tx(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.NotifyUpdatedTx(t.Context(), rolledBack, path); err != nil {
+		t.Fatal(err)
+	}
+	if woke() {
+		t.Fatal("woke before commit")
+	}
+	if err := rolledBack.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if woke() {
+		t.Fatal("woke after rollback")
+	}
+
+	committed, err := store.Client.Tx(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.NotifyUpdatedTx(t.Context(), committed, path); err != nil {
+		t.Fatal(err)
+	}
+	if woke() {
+		t.Fatal("woke before commit")
+	}
+	if err := committed.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if !woke() {
+		t.Fatal("did not wake after commit")
+	}
+}
+
+func TestNotificationTransactionDeliversAfterCommit(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Library/Media/Updated" {
+			calls.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	localDir := t.TempDir()
+	svc, err := NewService(t.Context(), store.Client, Config{Enabled: true, ServerURL: server.URL, APIKey: "key", LocalDir: localDir}, Dependencies{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+
+	tx, err := store.Client.Tx(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.NotifyUpdatedTx(t.Context(), tx, filepath.Join(localDir, "ABC-123")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for calls.Load() == 0 || store.Client.EmbyNotification.Query().CountX(t.Context()) != 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("committed notification not delivered and removed: calls=%d", calls.Load())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A full batch page must wake the worker again so a large backlog drains
+// without waiting for the fallback ticker.
+func TestNotificationBacklogDrainsWithoutWaitingForFallback(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Library/Media/Updated" {
+			calls.Add(1)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	localDir := t.TempDir()
+	svc, err := NewService(t.Context(), store.Client, Config{Enabled: true, ServerURL: server.URL, APIKey: "key", LocalDir: localDir}, Dependencies{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(svc.Close)
+
+	for i := 0; i < notificationPageSize+10; i++ {
+		store.Client.EmbyNotification.Create().SetPath(filepath.Join(localDir, fmt.Sprintf("ABC-%03d", i))).
+			SetNextAttemptAt(time.Now()).ExecX(t.Context())
+	}
+	if err := svc.RetryPending(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		remaining := store.Client.EmbyNotification.Query().CountX(t.Context())
+		if remaining == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("backlog not drained: %d left", remaining)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if calls.Load() == 0 {
+		t.Fatal("no notification sent")
 	}
 }
 
