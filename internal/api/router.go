@@ -118,7 +118,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.GET("/subscription", subscriptionSettingsGetHandler(deps.Monitor))
 	settingsAPI.PUT("/subscription", subscriptionSettingsUpdateHandler(deps.Monitor))
 	settingsAPI.GET("/sources", sourceListHandler(deps.Sources))
-	settingsAPI.PUT("/sources", sourceUpdateHandler(deps.Sources, deps.Library))
+	settingsAPI.PUT("/sources", sourceUpdateHandler(deps.Sources))
 
 	// MPV bridge installer scripts, downloaded from the Outputs settings page.
 	protected.GET("/mpv-bridge/install.ps1", noStore(), mpvBridgeScriptHandler(mpvBridgeInstall, "install-mpv-bridge.ps1"))

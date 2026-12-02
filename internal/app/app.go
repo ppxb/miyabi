@@ -105,7 +105,7 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 		return nil, fmt.Errorf("initialize drive service: %w", err)
 	}
 	cleanup = append(cleanup, driveSvc.Close)
-	sourceSvc := source.New(store.Client, driveSvc)
+	sourceSvc := source.New(store.Client, driveSvc, logger)
 
 	images, err := mediaimage.NewCache(cfg.DataDir)
 	if err != nil {
@@ -121,6 +121,9 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 		Sources:       sourceSvc.LibrarySources,
 		LocalSources:  sourceSvc.LocalTargets,
 	})
+	// Saving sources queues an incremental scan from the source service, which
+	// is constructed first because the library reads its source list.
+	sourceSvc.SetSyncScheduler(libSvc)
 	javbusClient, err := javbus.New(javbus.Options{Proxy: networkSvc.ProxyManager()})
 	if err != nil {
 		return nil, err

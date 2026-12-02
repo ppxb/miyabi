@@ -2,6 +2,7 @@ package source
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,7 +18,7 @@ func newTestService(t *testing.T, mounts MountProvider) *Service {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	return New(store.Client, mounts)
+	return New(store.Client, mounts, nil)
 }
 
 func TestReplaceValidates(t *testing.T) {
@@ -42,7 +43,7 @@ func TestReplaceValidates(t *testing.T) {
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
-			if _, err := service.Replace(ctx, []Source{testCase.source}); err == nil {
+			if _, _, err := service.Replace(ctx, []Source{testCase.source}); err == nil {
 				t.Fatal("expected validation error")
 			}
 		})
@@ -54,11 +55,14 @@ func TestReplaceAssignsIDAndPersists(t *testing.T) {
 	service := newTestService(t, nil)
 	dir := t.TempDir()
 
-	saved, err := service.Replace(ctx, []Source{
+	saved, changed, err := service.Replace(ctx, []Source{
 		{Kind: KindLocal, Name: "Local", Enabled: true, Config: map[string]string{"path": dir}},
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !changed {
+		t.Fatal("expected the first save to change scan targets")
 	}
 	if saved[0].ID == "" {
 		t.Fatal("expected an assigned id")
@@ -72,13 +76,82 @@ func TestReplaceAssignsIDAndPersists(t *testing.T) {
 	}
 }
 
+type syncStub struct {
+	calls int
+	err   error
+}
+
+func (stub *syncStub) StartIncrementalSync(context.Context) (int, error) {
+	stub.calls++
+	return 1, stub.err
+}
+
+func TestReplaceReportsAndQueuesScanTargetChanges(t *testing.T) {
+	ctx := t.Context()
+	service := newTestService(t, nil)
+	sync := &syncStub{}
+	service.SetSyncScheduler(sync)
+	dir := t.TempDir()
+	other := t.TempDir()
+	local := func(name string, enabled bool, path string) Source {
+		return Source{ID: "a", Kind: KindLocal, Name: name, Enabled: enabled, Config: map[string]string{"path": path}}
+	}
+	replace := func(sources []Source, wantChanged bool, wantSyncs int) []Source {
+		t.Helper()
+		saved, changed, err := service.Replace(ctx, sources)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if changed != wantChanged || sync.calls != wantSyncs {
+			t.Fatalf("changed = %v syncs = %d, want %v/%d", changed, sync.calls, wantChanged, wantSyncs)
+		}
+		return saved
+	}
+
+	replace([]Source{local("Original", true, dir)}, true, 1)
+	replace([]Source{local("Renamed", true, dir)}, false, 1)
+	replace([]Source{local("Renamed", false, dir)}, true, 2)
+	replace([]Source{local("Renamed", false, other)}, true, 3)
+	withCloud := replace([]Source{
+		local("Renamed", false, other),
+		{Kind: Kind115, Name: "cloud", Enabled: true, Config: map[string]string{"account_id": "A"}},
+	}, true, 4)
+	replace([]Source{withCloud[1], withCloud[0]}, false, 4)
+
+	if _, _, err := service.Replace(ctx, []Source{{ID: "a", Kind: "ftp", Name: "x"}}); err == nil || sync.calls != 4 {
+		t.Fatalf("invalid save: err = %v syncs = %d", err, sync.calls)
+	}
+}
+
+func TestReplaceKeepsSavedSourcesWhenSyncEnqueueFails(t *testing.T) {
+	ctx := t.Context()
+	service := newTestService(t, nil)
+	sync := &syncStub{err: errors.New("queue failed")}
+	service.SetSyncScheduler(sync)
+	dir := t.TempDir()
+
+	saved, changed, err := service.Replace(ctx, []Source{
+		{Kind: KindLocal, Name: "Local", Enabled: true, Config: map[string]string{"path": dir}},
+	})
+	if err != nil || !changed || len(saved) != 1 {
+		t.Fatalf("saved = %+v, changed = %v, err = %v", saved, changed, err)
+	}
+	if sync.calls != 1 {
+		t.Fatalf("syncs = %d, want 1", sync.calls)
+	}
+	list, err := service.List(ctx)
+	if err != nil || len(list) != 1 {
+		t.Fatalf("list = %+v, err = %v", list, err)
+	}
+}
+
 func TestLocalRoots(t *testing.T) {
 	ctx := t.Context()
 	service := newTestService(t, nil)
 	first := t.TempDir()
 	second := t.TempDir()
 
-	if _, err := service.Replace(ctx, []Source{
+	if _, _, err := service.Replace(ctx, []Source{
 		{Kind: KindLocal, Name: "first", Enabled: true, Config: map[string]string{"path": first}},
 		{Kind: KindLocal, Name: "second", Enabled: false, Config: map[string]string{"path": second}},
 		{Kind: Kind115, Name: "cloud", Enabled: true, Config: map[string]string{"account_id": "A"}},
@@ -115,7 +188,7 @@ func TestLibrarySources(t *testing.T) {
 	}
 	service := newTestService(t, fakeMounts{mounts: map[string]domain.LibrarySource{"A": mounted}})
 
-	if _, err := service.Replace(ctx, []Source{
+	if _, _, err := service.Replace(ctx, []Source{
 		{Kind: Kind115, Name: "broken", Enabled: true, Config: map[string]string{"account_id": "ERR"}},
 		{Kind: Kind115, Name: "bound", Enabled: true, Config: map[string]string{"account_id": "A"}},
 		{Kind: Kind115, Name: "disabled", Enabled: false, Config: map[string]string{"account_id": "A"}},
@@ -152,7 +225,7 @@ func TestLibrarySourcesSeparatesProviders(t *testing.T) {
 		},
 	}
 	service := newTestService(t, fakeMounts{mounts: mounts})
-	if _, err := service.Replace(ctx, []Source{
+	if _, _, err := service.Replace(ctx, []Source{
 		{Kind: Kind115, Name: "115", Enabled: true, Config: map[string]string{"account_id": "A"}},
 		{Kind: KindGuangya, Name: "guangya", Enabled: true, Config: map[string]string{"account_id": "A"}},
 		{Kind: KindGuangya, Name: "other", Enabled: true, Config: map[string]string{"account_id": "B"}},
@@ -193,7 +266,7 @@ func TestReplaceKeepsOrderAndClears(t *testing.T) {
 		{ID: "b", Kind: KindLocal, Name: "second", Enabled: true, Config: map[string]string{"path": dir}},
 		{ID: "a", Kind: KindLocal, Name: "first", Enabled: false, Config: map[string]string{"path": dir}},
 	}
-	if _, err := service.Replace(ctx, list); err != nil {
+	if _, _, err := service.Replace(ctx, list); err != nil {
 		t.Fatal(err)
 	}
 	got, err := service.List(ctx)
@@ -203,11 +276,11 @@ func TestReplaceKeepsOrderAndClears(t *testing.T) {
 	if len(got) != 2 || got[0].ID != "b" || got[1].ID != "a" || got[1].Enabled || got[0].Config["path"] != dir {
 		t.Fatalf("sources = %+v", got)
 	}
-	if _, err := service.Replace(ctx, []Source{list[0], list[0]}); !domain.IsKind(err, domain.KindInvalid) {
+	if _, _, err := service.Replace(ctx, []Source{list[0], list[0]}); !domain.IsKind(err, domain.KindInvalid) {
 		t.Fatalf("duplicate ids: err = %v", err)
 	}
-	if _, err := service.Replace(ctx, nil); err != nil {
-		t.Fatal(err)
+	if _, changed, err := service.Replace(ctx, nil); err != nil || !changed {
+		t.Fatalf("clear: changed = %v, err = %v", changed, err)
 	}
 	if got, err := service.List(ctx); err != nil || len(got) != 0 {
 		t.Fatalf("after clear: %+v, %v", got, err)

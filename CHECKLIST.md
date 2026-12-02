@@ -893,10 +893,15 @@
   - 测试：新增 `TestCacheThumbnailCachesResizedImages`（首次抓取并写缓存、二次命中不再抓取）、`TestCacheThumbnailKeepsNarrowImagesUncached`（窄图保留原图且不写缓存）、`TestCacheThumbnailWithoutWidthFetchesOriginal`（width=0 不缓存、抓取错误透传）、`TestCacheThumbnailServesResizedImageWhenCacheWriteFails`（写缓存失败仍返回缩放结果），`-count=10` 稳定；既有 `TestImageHandlerCachesThumbnails` 继续覆盖 handler 端到端；`gofmt -l` 无输出、`go vet ./internal/image/ ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：同一 URL 的并发未命中仍各自抓取与缩放（`Cache.Write` 只按目标文件合并写，旧实现同样如此）；持续写失败时每次未命中都会告警一次；缓存键版本仍为 `thumbnail:v1`。
 
-- [ ] **BE-I-09｜中｜分层** 来源设置 handler 自己做 List、Replace、diff 和触发同步
+- [x] **BE-I-09｜中｜分层** 来源设置 handler 自己做 List、Replace、diff 和触发同步
   - 位置：`internal/api/source.go:522-557`
   - 问题：List 和 Replace 不在同一事务；日志用全局 slog，没用注入的 logger。
   - 建议：让 `source.Service.Replace` 返回 changed 标志，由服务层触发同步。
+  - 已处理（2026-12-02）：`source.Service.Replace` 改为返回 `([]Source, changed bool, error)`；before 列表读取、`scanTargetsChanged` 比较与整表 delete/create 在同一 `ent.WithTx` 事务内完成（SQLite `_txlock=immediate` 下 BEGIN 即持写锁，消除旧 List/Replace 之间的竞态）；commit 后 changed 时由服务层触发 `StartIncrementalSync`。
+  - 说明：`source.New` 注入 `*slog.Logger`（nil 回退 `slog.Default`），同步入队失败的 warn 从 handler 移入服务层；`SyncScheduler` 通过 `SetSyncScheduler` 在 app 启动期注入（source 先于 library 构造）。`sourceUpdateHandler` 现在只绑定 JSON 并响应，router 不再传入 Library，`internal/api/source.go` 不再使用 `slog`/`maps`。
+  - 行为变化：before 列表读取失败现在会中止保存并返回错误，而不是继续覆盖保存并强制同步；这是"同一事务内计算 diff"的必然结果（SQLite 单写锁下读失败通常意味着库不可用）。
+  - 测试：`TestReplaceReportsAndQueuesScanTargetChanges` 覆盖首次保存、仅改名、禁用、修改路径、新增来源、纯重排（不同步）与校验失败（不同步）；`TestReplaceKeepsSavedSourcesWhenSyncEnqueueFails` 验证入队失败只记日志、保存与 changed 不受影响；API 冒烟测试断言响应来自 Replace 返回值且请求体已透传；`gofmt -l` 无输出、`go vet ./internal/source/ ./internal/api/ ./internal/app/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`SetSyncScheduler` 无并发保护，未注入时会静默跳过同步（约定启动期注入，app 已注入）；before 读取失败即无法保存，历史上损坏的 config 行不能再靠整表覆盖修复；未单独模拟事务内写失败回滚。
 
 - [ ] **BE-I-10｜低｜分层** .strm 读取解析、光鸭特判、URL 拼接写在 handler 中
   - 位置：`internal/api/playback.go:635-649`、`internal/api/mpv_link.go:110-162`

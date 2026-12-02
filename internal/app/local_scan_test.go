@@ -147,7 +147,7 @@ func TestStartupQueuesIncrementalSyncPerSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = a.Close() }()
-	if _, err := source.New(a.store.Client, nil).Replace(ctx, []source.Source{
+	if _, _, err := source.New(a.store.Client, nil, nil).Replace(ctx, []source.Source{
 		{Kind: source.KindLocal, Name: "gone", Enabled: true, Config: map[string]string{"path": missing}},
 		{Kind: source.KindLocal, Name: "ok", Enabled: true, Config: map[string]string{"path": root}},
 	}); err != nil {

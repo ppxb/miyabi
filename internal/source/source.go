@@ -3,6 +3,8 @@ package source
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"maps"
 	"os"
 	"strings"
 
@@ -35,6 +37,8 @@ type Source struct {
 type Service struct {
 	client *ent.Client
 	mounts MountProvider
+	logger *slog.Logger
+	sync   SyncScheduler
 }
 
 // MountProvider lists every mounted 115 account directory.
@@ -42,13 +46,31 @@ type MountProvider interface {
 	Mounts(context.Context) ([]domain.LibrarySource, error)
 }
 
+// SyncScheduler queues an incremental library scan after source changes.
+type SyncScheduler interface {
+	StartIncrementalSync(context.Context) (int, error)
+}
+
 // New creates the source service; mounts resolves 115 account mount directories.
-func New(client *ent.Client, mounts MountProvider) *Service {
-	return &Service{client: client, mounts: mounts}
+func New(client *ent.Client, mounts MountProvider, logger *slog.Logger) *Service {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Service{client: client, mounts: mounts, logger: logger}
+}
+
+// SetSyncScheduler wires the library scan triggered when a save changes scan
+// targets. It must be called during startup, before requests are served.
+func (s *Service) SetSyncScheduler(sync SyncScheduler) {
+	s.sync = sync
 }
 
 func (s *Service) List(ctx context.Context) ([]Source, error) {
-	rows, err := s.client.StorageSource.Query().Order(ent.Asc(storagesource.FieldPosition)).All(ctx)
+	return sourceList(ctx, s.client.StorageSource.Query())
+}
+
+func sourceList(ctx context.Context, query *ent.StorageSourceQuery) ([]Source, error) {
+	rows, err := query.Order(ent.Asc(storagesource.FieldPosition)).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -59,7 +81,10 @@ func (s *Service) List(ctx context.Context) ([]Source, error) {
 	return sources, nil
 }
 
-func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, error) {
+// Replace rewrites the whole ordered source list in one transaction. changed
+// reports whether scan targets were added, removed or edited; when they were,
+// an incremental library scan is queued after the commit.
+func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, bool, error) {
 	if sources == nil {
 		sources = []Source{}
 	}
@@ -69,15 +94,21 @@ func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, erro
 			sources[i].ID = uuid.NewString()
 		}
 		if seen[sources[i].ID] {
-			return nil, domain.E(domain.KindInvalid, "存储源 ID 重复", nil)
+			return nil, false, domain.E(domain.KindInvalid, "存储源 ID 重复", nil)
 		}
 		seen[sources[i].ID] = true
 		if err := validate(sources[i]); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
+	var changed bool
 	// The settings page submits the whole ordered list, so replace every row.
 	err := ent.WithTx(ctx, s.client, func(tx *ent.Tx) error {
+		before, err := sourceList(ctx, tx.StorageSource.Query())
+		if err != nil {
+			return err
+		}
+		changed = scanTargetsChanged(before, sources)
 		if _, err := tx.StorageSource.Delete().Exec(ctx); err != nil {
 			return err
 		}
@@ -90,9 +121,33 @@ func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, erro
 		return tx.StorageSource.CreateBulk(builders...).Exec(ctx)
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	return sources, nil
+	if changed && s.sync != nil {
+		if _, err := s.sync.StartIncrementalSync(ctx); err != nil {
+			s.logger.WarnContext(ctx, "queue scans after saving sources failed", "error", err)
+		}
+	}
+	return sources, changed, nil
+}
+
+// scanTargetsChanged reports whether a save adds or removes a source or edits
+// its kind, enabled flag or config. Renaming or reordering alone does not.
+func scanTargetsChanged(before, after []Source) bool {
+	if len(before) != len(after) {
+		return true
+	}
+	previous := make(map[string]Source, len(before))
+	for _, src := range before {
+		previous[src.ID] = src
+	}
+	for _, src := range after {
+		old, ok := previous[src.ID]
+		if !ok || old.Kind != src.Kind || old.Enabled != src.Enabled || !maps.Equal(old.Config, src.Config) {
+			return true
+		}
+	}
+	return false
 }
 
 // LibrarySources returns the enabled 115 sources that have a mounted directory.
