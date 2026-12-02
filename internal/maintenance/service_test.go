@@ -332,6 +332,47 @@ func TestDataCleanupRetainsArtworkWhenCoverFinishesBetweenReferenceQueries(t *te
 	}
 }
 
+func TestDataCleanupReadsArtworkReferencesInBatches(t *testing.T) {
+	service := dataFixture(t)
+	ctx := t.Context()
+	firstFilmPage := dataArtwork(t, service, 100)
+	service.db.Movie.Create().SetCode("BATCH-000").
+		SetCover(firstFilmPage.Thumbnail).SetPoster(firstFilmPage.Poster).
+		SetFanarts([]string{firstFilmPage.Fanart}).ExecX(ctx)
+	films := make([]*ent.MovieCreate, 0, artworkReferenceBatchSize-1)
+	for index := 0; index < artworkReferenceBatchSize-1; index++ {
+		films = append(films, service.db.Movie.Create().SetCode(fmt.Sprintf("BATCH-%03d", index+1)))
+	}
+	service.db.Movie.CreateBulk(films...).ExecX(ctx)
+	lastFilmPage := dataArtwork(t, service, 110)
+	service.db.Movie.Create().SetCode("BATCH-LAST").
+		SetCover(lastFilmPage.Thumbnail).SetPoster(lastFilmPage.Poster).
+		SetFanarts([]string{lastFilmPage.Fanart}).ExecX(ctx)
+
+	jobs := make([]*ent.TaskCreate, 0, artworkReferenceBatchSize)
+	for index := 0; index < artworkReferenceBatchSize; index++ {
+		jobs = append(jobs, service.db.Task.Create().SetType("scrape").SetStatus(task.StatusQueued))
+	}
+	service.db.Task.CreateBulk(jobs...).ExecX(ctx)
+	lastTaskPage := dataArtwork(t, service, 120)
+	payload, err := tasks.EncodePayload(scrape.Payload{Artwork: &lastTaskPage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.db.Task.Create().SetType("scrape").SetStatus(task.StatusQueued).SetPayload(payload).ExecX(ctx)
+
+	if _, err := service.ClearCache(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, artwork := range []mediaimage.Artwork{firstFilmPage, lastFilmPage, lastTaskPage} {
+		for _, url := range artworkURLs(artwork) {
+			if _, err := service.images.ReadURL(url); err != nil {
+				t.Fatalf("cleanup dropped artwork from a later reference page: %s %v", url, err)
+			}
+		}
+	}
+}
+
 func TestPruneTasksDeletesOnlyOldFinishedScrapes(t *testing.T) {
 	service := dataFixture(t)
 	ctx := t.Context()

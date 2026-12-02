@@ -624,10 +624,15 @@
   - 测试：现有 `TestSavedDetailNeedsNoJavDBAndKeepsSourceIdentities`（预览图候选、index 越界 404、移出 scope 后 404）与 `TestDetailSourceRequiresMountedAccount` 通过；`go test ./internal/library/ -count=1`、`go test ./internal/... -count=1` 全量通过；`gofmt` 无差异。
   - 遗留风险：预览图请求仍需先执行一次挂载/scope 计算（权限校验必需），本次只减少读取列、不减少 SQL 次数；`metadata` 是 JSON 列，仍是该请求的主要数据量。
 
-- [ ] **BE-L-25｜低｜全量加载** `retainedArtwork` 加载全部影片和所有未完成任务
-  - 位置：`internal/maintenance/service.go:287-326`
+- [x] **BE-L-25｜低｜全量加载** `retainedArtwork` 加载全部影片和所有未完成任务
+  - 位置：`internal/maintenance/service.go:341-406`
   - 问题：与 BE-L-04 叠加后会越来越慢。
   - 建议：只 Select 图片相关列，分批迭代。
+  - 已处理（2026-12-02）：
+    - 未完成 scrape 任务与影片两段查询都改为按主键 keyset 分页（`artworkReferenceBatchSize = 500`，`id > lastID ORDER BY id LIMIT 500`），逐批并入同一个 retained 集合；峰值内存从“全部行 + 集合”降为“单批行 + 集合”。列投影保持原样：任务只取 payload 中 poster/fanart/thumbnail 三个 JSON 字段，影片只取 ID 与封面三列。
+    - 任务分页仍全部先于影片分页执行，保持原有“先读任务、后读影片”的交接顺序；任务完成先写影片引用再置 done，因此分页不改变原有防漏检语义。
+  - 测试：新增 `TestDataCleanupReadsArtworkReferencesInBatches`（填充 500 条影片/任务，让带图片引用的最后一条落在第 501 行，断言两段查询的后续分页引用在 `ClearCache` 后都保留）；现有 `TestDataCleanupPreservesAllLibraryAndUnfinishedTaskReferences`、`TestDataCleanupRetainsArtworkWhenCoverFinishesBetweenReferenceQueries` 等通过。`go test ./internal/maintenance/ -count=1`、`go test ./internal/... -count=1` 全量通过，`go build ./internal/...`、`go vet ./internal/maintenance/`、`gofmt` 通过。
+  - 遗留风险：retained 集合本身仍随影片总数线性增长（`Prune`/`Stats` 需要完整集合判断缓存文件是否仍被引用），分页只降低峰值行切片与单次结果集大小；两段查询之间没有事务级快照，仍依赖 artwork 锁与“先任务后影片”的读取顺序保证不误删。
 
 - [ ] **BE-L-26｜低｜N+1** 两处在循环中执行 `.Exist`
   - 位置：`internal/library/scan/reconcile.go:325-353`、`internal/library/scan/local.go:278`

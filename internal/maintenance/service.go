@@ -35,6 +35,11 @@ const statsTTL = 30 * time.Second
 // single SQLite writer for long.
 const taskPruneBatchSize = 500
 
+// artworkReferenceBatchSize caps each artwork reference query. References are
+// accumulated into one retained set, so paging bounds the peak row slice, not
+// the set itself.
+const artworkReferenceBatchSize = 500
+
 type Info struct {
 	DataDirectory     string                `json:"data_directory"`
 	DatabaseSizeBytes int64                 `json:"database_size_bytes"`
@@ -337,39 +342,65 @@ func (service *Service) retainedArtwork(ctx context.Context) (map[string]bool, e
 	// Read unfinished tasks before movies: cover completion publishes movie
 	// references before marking its task done. This order cannot miss both sides
 	// of that handoff, even when completion happens between the two queries.
-	var pending []mediaimage.Artwork
-	err := service.db.Task.Query().Where(
-		task.TypeEQ(tasks.KindScrape.String()), task.StatusNEQ(task.StatusDone),
-		func(selector *sql.Selector) {
-			selector.Select(
-				"coalesce("+tasks.JSONExtract(task.FieldPayload, "artwork", "poster")+", '') AS poster",
-				"coalesce("+tasks.JSONExtract(task.FieldPayload, "artwork", "fanart")+", '') AS fanart",
-				"coalesce("+tasks.JSONExtract(task.FieldPayload, "artwork", "thumbnail")+", '') AS thumbnail",
-			)
-		},
-	).Select(task.FieldID).Scan(ctx, &pending)
-	if err != nil {
-		return nil, fmt.Errorf("read pending artwork references: %w", err)
+	// Every task page is read before the first movie page for the same reason.
+	type pendingArtwork struct {
+		ID        int
+		Poster    string
+		Fanart    string
+		Thumbnail string
 	}
 	retained := make(map[string]bool)
-	for _, artwork := range pending {
-		retained[artwork.Poster] = true
-		retained[artwork.Fanart] = true
-		retained[artwork.Thumbnail] = true
+	for lastID := 0; ; {
+		var pending []pendingArtwork
+		err := service.db.Task.Query().Where(
+			task.TypeEQ(tasks.KindScrape.String()), task.StatusNEQ(task.StatusDone),
+			task.IDGT(lastID),
+			func(selector *sql.Selector) {
+				selector.Select(
+					task.FieldID,
+					"coalesce("+tasks.JSONExtract(task.FieldPayload, "artwork", "poster")+", '') AS poster",
+					"coalesce("+tasks.JSONExtract(task.FieldPayload, "artwork", "fanart")+", '') AS fanart",
+					"coalesce("+tasks.JSONExtract(task.FieldPayload, "artwork", "thumbnail")+", '') AS thumbnail",
+				)
+			},
+		).Order(ent.Asc(task.FieldID)).Limit(artworkReferenceBatchSize).
+			Select(task.FieldID).Scan(ctx, &pending)
+		if err != nil {
+			return nil, fmt.Errorf("read pending artwork references: %w", err)
+		}
+		for _, artwork := range pending {
+			retained[artwork.Poster] = true
+			retained[artwork.Fanart] = true
+			retained[artwork.Thumbnail] = true
+		}
+		if len(pending) < artworkReferenceBatchSize {
+			break
+		}
+		lastID = pending[len(pending)-1].ID
 	}
 	// Include every account and directory, including films temporarily without
 	// indexed files. Switching the active library must not make their covers disposable.
-	records, err := service.db.Movie.Query().
-		Select(movie.FieldID, movie.FieldCover, movie.FieldPoster, movie.FieldFanarts).All(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("read artwork references: %w", err)
-	}
-	for _, record := range records {
-		retained[domain.ValueOrZero(record.Cover)] = true
-		retained[domain.ValueOrZero(record.Poster)] = true
-		for _, fanart := range record.Fanarts {
-			retained[fanart] = true
+	for lastID := 0; ; {
+		records, err := service.db.Movie.Query().
+			Where(movie.IDGT(lastID)).
+			Order(ent.Asc(movie.FieldID)).
+			Limit(artworkReferenceBatchSize).
+			Select(movie.FieldID, movie.FieldCover, movie.FieldPoster, movie.FieldFanarts).
+			All(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("read artwork references: %w", err)
 		}
+		for _, record := range records {
+			retained[domain.ValueOrZero(record.Cover)] = true
+			retained[domain.ValueOrZero(record.Poster)] = true
+			for _, fanart := range record.Fanarts {
+				retained[fanart] = true
+			}
+		}
+		if len(records) < artworkReferenceBatchSize {
+			break
+		}
+		lastID = records[len(records)-1].ID
 	}
 	return retained, nil
 }
