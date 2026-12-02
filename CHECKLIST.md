@@ -874,10 +874,15 @@
 
 #### gin 用法与 handler
 
-- [ ] **BE-I-07｜中｜分层** 发现页和影片详情的业务逻辑写在 handler 里
+- [x] **BE-I-07｜中｜分层** 发现页和影片详情的业务逻辑写在 handler 里
   - 位置：`internal/api/discover.go:347-385`、`internal/api/movie.go:122-144`
   - 问题：番号规范化、metadata 与 catalogue 二选一、合并推荐都在 handler 中，推荐的获取方式写了两遍。
   - 建议：下沉到 catalogue 服务，例如 `DetailWithRecommendations(ctx, id, code)`。
+  - 已处理（2026-12-02）：新增 `catalogue.Service.DetailWithRecommendations(ctx, id, code)`，把番号规范化（显式 code 优先、回退路径 id）、有效番号走 `ResolveExcept(..., "javdb")`、无效番号回退 `MovieDetail`、`ProjectMetadataDetail` 投影与本地推荐合并全部下沉；发现详情 handler 只剩绑定与 `respond`。
+  - 说明：catalogue 在 app 装配中先于 metadata 构造（metadata 的 JavDB provider 依赖 catalogue），因此用 `SetMetadataResolver` 在 `app.New` 中一次性注入，约定仅启动期调用；catalogue 只新增 `MetadataResolver` 接口，不引入 import 环。
+  - 库详情路径：新增 `catalogue.AttachRecommendations(ctx, meta, *domain.MovieDetail)`，handler 只保留 `library.Movie` 调用与该附加调用；推荐查询失败由 catalogue 记 warn 并保持原列表，响应仍是 200，与旧 `c.Error` 行为等价。`api.MetadataManager` 删除不再使用的 `ResolveExcept`。
+  - 测试：新增 `TestDetailWithRecommendationsUsesMetadataAndLocalRecommendations`（resolver 入参、JavDB 排除、投影与推荐）、`TestDetailWithRecommendationsPropagatesResolverErrors`、`TestDetailWithRecommendationsKeepsDetailWhenRecommendationsFail`（推荐失败 best-effort）、`TestDetailWithRecommendationsFallsBackToCatalogueForInvalidCodes`，`-count=10` 稳定；新增 API 接线测试 `TestDiscoverMovieHandlerPassesPathAndQueryCode`（防 id/code 参数顺序写反）；golden `discover_movie` 通过；`gofmt -l` 无输出、`go vet ./internal/catalogue/ ./internal/api/ ./internal/app/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`SetMetadataResolver` 无并发保护，依赖启动期一次性调用；app 装配本身没有单独测试，误删该行会让有效番号详情返回 500；`AttachRecommendations` 的 meta 与 detail 由调用方保证来自同一影片；推荐失败不再进入请求日志的 error 标记，改为 `slog.WarnContext`。
 
 - [ ] **BE-I-08｜中｜分层** 图片缩略图缓存的读、缩放、写都在 handler 中同步执行
   - 位置：`internal/api/discover.go:428-458`

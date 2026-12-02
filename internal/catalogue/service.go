@@ -36,6 +36,9 @@ type Service struct {
 	sukebei      magnet.Source
 	extraMagnets []magnet.Source
 	aggregator   *magnet.Aggregator
+	// metadata resolves code-based discover details. It is set once during
+	// startup because metadata.Service is constructed after the catalogue.
+	metadata MetadataResolver
 
 	magnetMu       sync.RWMutex
 	magnetToggles  map[string]*magnet.Toggle

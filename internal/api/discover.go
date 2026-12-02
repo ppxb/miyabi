@@ -18,7 +18,8 @@ type CatalogueManager interface {
 	MagnetsByCode(ctx context.Context, code, javdbID string) ([]catalogue.Magnet, error)
 	Tags(context.Context, domain.Zone) ([]domain.TagCategory, error)
 	Media(context.Context, string) (domain.Media, error)
-	LocalRecommendations(context.Context, domain.MovieMetadata) ([]domain.MovieReference, []domain.MovieReference, error)
+	DetailWithRecommendations(context.Context, string, string) (catalogue.MovieDetail, error)
+	AttachRecommendations(context.Context, domain.MovieMetadata, *domain.MovieDetail)
 	MagnetSourceSettings() []domain.SourceToggle
 	UpdateMagnetSourceSettings(context.Context, []domain.SourceToggle) error
 }
@@ -122,7 +123,7 @@ type discoverMovieQuery struct {
 	Code string `form:"code" binding:"omitempty,max=200"`
 }
 
-func discoverMovieHandler(discover CatalogueManager, metadata MetadataManager) gin.HandlerFunc {
+func discoverMovieHandler(discover CatalogueManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[movieURI](c)
 		if !ok {
@@ -132,33 +133,8 @@ func discoverMovieHandler(discover CatalogueManager, metadata MetadataManager) g
 		if !ok {
 			return
 		}
-		// The discover identity is the normalized code. Detail resolves from the
-		// multi-source metadata layer with JavDB excluded, using the explicit
-		// code when supplied and falling back to the path id otherwise.
-		code := codeid.Normalize(query.Code)
-		if code == "" {
-			code = codeid.Normalize(uri.ID)
-		}
-		if code != "" && codeid.Valid(code) {
-			meta, err := metadata.ResolveExcept(c.Request.Context(), domain.MovieRef{Code: code}, "javdb")
-			if err != nil {
-				respond(c, nil, err)
-				return
-			}
-			detail := catalogue.ProjectMetadataDetail(meta)
-			// Recommendations come solely from already-indexed data, matched by
-			// this movie's metadata; never from the source's suggestion lists.
-			if actors, related, recErr := discover.LocalRecommendations(c.Request.Context(), meta); recErr != nil {
-				c.Error(recErr)
-			} else {
-				detail.ActorMovies = actors
-				detail.RelatedMovies = related
-			}
-			respond(c, detail, nil)
-			return
-		}
-		movie, err := discover.MovieDetail(c.Request.Context(), uri.ID)
-		respond(c, movie, err)
+		detail, err := discover.DetailWithRecommendations(c.Request.Context(), uri.ID, query.Code)
+		respond(c, detail, err)
 	}
 }
 

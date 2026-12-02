@@ -10,7 +10,6 @@ import (
 type MetadataManager interface {
 	Settings() []domain.SourceToggle
 	UpdateSettings(context.Context, []domain.SourceToggle) error
-	ResolveExcept(context.Context, domain.MovieRef, ...string) (domain.MovieMetadata, error)
 	Image(context.Context, domain.ImageCandidate) (domain.Media, error)
 }
 

@@ -131,13 +131,7 @@ func libraryMovieHandler(library LibraryManager, discover CatalogueManager) gin.
 		if err == nil {
 			// Recommendations come from the saved metadata and the local library,
 			// matching the discover detail without a catalogue request.
-			actors, related, recErr := discover.LocalRecommendations(c.Request.Context(), domain.MovieMetadata{Detail: detail.MovieDetail})
-			if recErr != nil {
-				c.Error(recErr)
-			} else {
-				detail.ActorMovies = actors
-				detail.RelatedMovies = related
-			}
+			discover.AttachRecommendations(c.Request.Context(), domain.MovieMetadata{Detail: detail.MovieDetail}, &detail.MovieDetail)
 		}
 		respond(c, detail, err)
 	}

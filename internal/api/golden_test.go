@@ -79,6 +79,11 @@ func (goldenDiscover) MovieDetail(context.Context, string) (catalogue.MovieDetai
 	}, nil
 }
 
+// The golden path uses an invalid code, so the catalogue fallback applies.
+func (goldenDiscover) DetailWithRecommendations(ctx context.Context, id, _ string) (catalogue.MovieDetail, error) {
+	return goldenDiscover{}.MovieDetail(ctx, id)
+}
+
 func (goldenDiscover) MovieStates(context.Context, []catalogue.MovieIdentity) ([]catalogue.MovieStateItem, error) {
 	return []catalogue.MovieStateItem{
 		{ID: "movie-exact", LibraryID: 7, State: catalogue.MovieInLibrary},

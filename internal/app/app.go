@@ -180,6 +180,10 @@ func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 		return nil, err
 	}
 	cleanup = append(cleanup, metadataSvc.Close)
+	// Discover details compose multi-source metadata with catalogue data and
+	// local recommendations; metadata is built after the catalogue because its
+	// JavDB provider consumes catalogue magnets.
+	catalogueSvc.SetMetadataResolver(metadataSvc)
 
 	offlineSvc := offline.New(store.Client, catalogueSvc, driveSvc, taskSvc, libSvc, metadataSvc, offlineSubmitTimeout)
 	gfriendsClient := gfriends.New(cfg.DataDir, &http.Client{
