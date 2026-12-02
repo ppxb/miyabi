@@ -120,6 +120,11 @@ func ScanID(v string) predicate.File {
 	return predicate.File(sql.FieldEQ(FieldScanID, v))
 }
 
+// SidecarSignature applies equality check predicate on the "sidecar_signature" field. It's identical to SidecarSignatureEQ.
+func SidecarSignature(v string) predicate.File {
+	return predicate.File(sql.FieldEQ(FieldSidecarSignature, v))
+}
+
 // MovieID applies equality check predicate on the "movie_id" field. It's identical to MovieIDEQ.
 func MovieID(v int) predicate.File {
 	return predicate.File(sql.FieldEQ(FieldMovieID, v))
@@ -868,6 +873,71 @@ func ScanIDEqualFold(v string) predicate.File {
 // ScanIDContainsFold applies the ContainsFold predicate on the "scan_id" field.
 func ScanIDContainsFold(v string) predicate.File {
 	return predicate.File(sql.FieldContainsFold(FieldScanID, v))
+}
+
+// SidecarSignatureEQ applies the EQ predicate on the "sidecar_signature" field.
+func SidecarSignatureEQ(v string) predicate.File {
+	return predicate.File(sql.FieldEQ(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureNEQ applies the NEQ predicate on the "sidecar_signature" field.
+func SidecarSignatureNEQ(v string) predicate.File {
+	return predicate.File(sql.FieldNEQ(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureIn applies the In predicate on the "sidecar_signature" field.
+func SidecarSignatureIn(vs ...string) predicate.File {
+	return predicate.File(sql.FieldIn(FieldSidecarSignature, vs...))
+}
+
+// SidecarSignatureNotIn applies the NotIn predicate on the "sidecar_signature" field.
+func SidecarSignatureNotIn(vs ...string) predicate.File {
+	return predicate.File(sql.FieldNotIn(FieldSidecarSignature, vs...))
+}
+
+// SidecarSignatureGT applies the GT predicate on the "sidecar_signature" field.
+func SidecarSignatureGT(v string) predicate.File {
+	return predicate.File(sql.FieldGT(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureGTE applies the GTE predicate on the "sidecar_signature" field.
+func SidecarSignatureGTE(v string) predicate.File {
+	return predicate.File(sql.FieldGTE(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureLT applies the LT predicate on the "sidecar_signature" field.
+func SidecarSignatureLT(v string) predicate.File {
+	return predicate.File(sql.FieldLT(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureLTE applies the LTE predicate on the "sidecar_signature" field.
+func SidecarSignatureLTE(v string) predicate.File {
+	return predicate.File(sql.FieldLTE(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureContains applies the Contains predicate on the "sidecar_signature" field.
+func SidecarSignatureContains(v string) predicate.File {
+	return predicate.File(sql.FieldContains(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureHasPrefix applies the HasPrefix predicate on the "sidecar_signature" field.
+func SidecarSignatureHasPrefix(v string) predicate.File {
+	return predicate.File(sql.FieldHasPrefix(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureHasSuffix applies the HasSuffix predicate on the "sidecar_signature" field.
+func SidecarSignatureHasSuffix(v string) predicate.File {
+	return predicate.File(sql.FieldHasSuffix(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureEqualFold applies the EqualFold predicate on the "sidecar_signature" field.
+func SidecarSignatureEqualFold(v string) predicate.File {
+	return predicate.File(sql.FieldEqualFold(FieldSidecarSignature, v))
+}
+
+// SidecarSignatureContainsFold applies the ContainsFold predicate on the "sidecar_signature" field.
+func SidecarSignatureContainsFold(v string) predicate.File {
+	return predicate.File(sql.FieldContainsFold(FieldSidecarSignature, v))
 }
 
 // MovieIDEQ applies the EQ predicate on the "movie_id" field.

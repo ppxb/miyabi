@@ -41,6 +41,9 @@ func (File) Fields() []ent.Field {
 			Default(""),
 		field.String("scan_id").
 			Default(""),
+		field.String("sidecar_signature").
+			Default("").
+			Comment("Local import fingerprint of the NFO and artwork sidecars last applied; empty when unknown."),
 		field.Int("movie_id").
 			StorageKey("movie_files").
 			Optional().

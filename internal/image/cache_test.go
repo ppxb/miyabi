@@ -8,6 +8,7 @@ import (
 	"fmt"
 	stdimage "image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -94,6 +95,55 @@ func TestFromCoverConcurrentSavesAreIdempotent(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// BE-L-14: an already valid JPEG sidecar must reach the cache byte-for-byte so
+// repeated local imports are lossless and idempotent.
+func TestRestoreKeepsJPEGSourceBytes(t *testing.T) {
+	cache, err := NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	encode := func(width, height int) []byte {
+		img := stdimage.NewRGBA(stdimage.Rect(0, 0, width, height))
+		for y := range height {
+			for x := range width {
+				img.SetRGBA(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: 128, A: 255})
+			}
+		}
+		var body bytes.Buffer
+		if err := jpeg.Encode(&body, img, &jpeg.Options{Quality: 85}); err != nil {
+			t.Fatal(err)
+		}
+		return body.Bytes()
+	}
+	poster, fanart := encode(40, 60), encode(90, 50)
+	artwork, err := cache.Restore(poster, fanart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		name string
+		url  string
+		body []byte
+	}{{"poster", artwork.Poster, poster}, {"fanart", artwork.Fanart, fanart}} {
+		sum := sha256.Sum256(want.body)
+		if want.url != URLPrefix+hex.EncodeToString(sum[:]) {
+			t.Errorf("%s was re-encoded instead of copied: %s", want.name, want.url)
+			continue
+		}
+		saved, err := cache.ReadURL(want.url)
+		if err != nil || !bytes.Equal(saved, want.body) {
+			t.Errorf("%s bytes changed: %v", want.name, err)
+		}
+	}
+	thumbnail, err := cache.ReadURL(artwork.Thumbnail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, format, err := stdimage.Decode(bytes.NewReader(thumbnail)); err != nil || format != "jpeg" {
+		t.Fatalf("thumbnail is not a complete JPEG: format=%s error=%v", format, err)
 	}
 }
 

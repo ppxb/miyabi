@@ -237,6 +237,10 @@ func init() {
 	fileDescScanID := fileFields[10].Descriptor()
 	// file.DefaultScanID holds the default value on creation for the scan_id field.
 	file.DefaultScanID = fileDescScanID.Default.(string)
+	// fileDescSidecarSignature is the schema descriptor for sidecar_signature field.
+	fileDescSidecarSignature := fileFields[11].Descriptor()
+	// file.DefaultSidecarSignature holds the default value on creation for the sidecar_signature field.
+	file.DefaultSidecarSignature = fileDescSidecarSignature.Default.(string)
 	metadatacacheFields := schema.MetadataCache{}.Fields()
 	_ = metadatacacheFields
 	// metadatacacheDescProvider is the schema descriptor for provider field.

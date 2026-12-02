@@ -84,14 +84,45 @@ func (cache *Cache) Restore(poster, fanart []byte) (Artwork, error) {
 	if err != nil {
 		return Artwork{}, fmt.Errorf("decode NFO poster: %w", err)
 	}
-	fanartImage := posterImage
+	fanartImage, fanartBody := posterImage, poster
 	if !bytes.Equal(poster, fanart) {
 		fanartImage, err = imaging.Decode(bytes.NewReader(fanart), imaging.AutoOrientation(true))
 		if err != nil {
 			return Artwork{}, fmt.Errorf("decode NFO fanart: %w", err)
 		}
+		fanartBody = fanart
 	}
-	return cache.saveArtwork(posterImage, fanartImage)
+	return cache.saveRestored(posterImage, fanartImage, poster, fanartBody)
+}
+
+// saveRestored keeps an already valid JPEG byte-for-byte instead of re-encoding
+// it, so importing a Miyabi export stays lossless and idempotent. Other formats
+// are converted to JPEG from the decoded image.
+func (cache *Cache) saveRestored(poster, fanart stdimage.Image, posterBody, fanartBody []byte) (Artwork, error) {
+	var artwork Artwork
+	var err error
+	artwork.Poster, err = cache.saveSource(poster, posterBody)
+	if err != nil {
+		return Artwork{}, err
+	}
+	artwork.Fanart, err = cache.saveSource(fanart, fanartBody)
+	if err != nil {
+		return Artwork{}, err
+	}
+	artwork.Thumbnail, err = cache.save(imaging.Resize(fanart, 480, 0, imaging.Lanczos))
+	return artwork, err
+}
+
+func (cache *Cache) saveSource(source stdimage.Image, original []byte) (string, error) {
+	if isJPEG(original) {
+		return cache.saveBytes(original)
+	}
+	return cache.save(source)
+}
+
+func isJPEG(body []byte) bool {
+	_, format, err := stdimage.DecodeConfig(bytes.NewReader(body))
+	return err == nil && format == "jpeg"
 }
 
 func (cache *Cache) saveArtwork(poster, fanart stdimage.Image) (Artwork, error) {
@@ -114,14 +145,18 @@ func (cache *Cache) save(source stdimage.Image) (string, error) {
 	if err := imaging.Encode(&buffer, source, imaging.JPEG, imaging.JPEGQuality(90)); err != nil {
 		return "", fmt.Errorf("encode cached image: %w", err)
 	}
-	sum := sha256.Sum256(buffer.Bytes())
+	return cache.saveBytes(buffer.Bytes())
+}
+
+func (cache *Cache) saveBytes(body []byte) (string, error) {
+	sum := sha256.Sum256(body)
 	key := hex.EncodeToString(sum[:])
 	destination, err := filepath.Abs(filepath.Join(cache.directory, key+".jpg"))
 	if err != nil {
 		return "", err
 	}
 	_, err, _ = imageWrites.Do(destination, func() (any, error) {
-		return nil, cache.write(destination, buffer.Bytes())
+		return nil, cache.write(destination, body)
 	})
 	if err != nil {
 		return "", err

@@ -513,10 +513,18 @@
   - 测试：新增 `TestScanThrottlesCheckpointWrites`（30 个目录恰好写 2 次）、`TestScanCheckpointCountersMatchResumePoint`（第 3 个 chunk 提交后中断，断言落库计数属于 checkpoint 边界、恢复后 `DirectoriesScanned=30`/`FilesScanned=3` 无重复；已验证旧实现会失败）、`TestServiceCheckpointUsesCachedPauseState`（旁路写库不触发重读、`SetLibraryPaused` 后立即生效）。`go test ./internal/tasks/ ./internal/library/ ./internal/library/scan/ ./internal/app/ -count=1`、`go build ./internal/...`、`go vet`、`gofmt -l` 全部通过；子代理两轮只读 review，第一轮发现的计数问题已修复，第二轮确认无遗留问题。
   - 遗留风险：崩溃/取消最多重扫 25 个目录（幂等，但多耗网盘请求）；两次 checkpoint 之间 chunk 提交写的是 checkpoint 时刻的计数，扫描期间的 UI 进度会落后于实际，下一次 checkpoint 或结束时追平；暂停缓存为进程内状态，绕过 `SetLibraryPaused` 直接改库不会被运行中的扫描感知（与 queue 既有假设一致）。
 
-- [ ] **BE-L-14｜中｜CPU / 画质** 本地重扫没有变更检测，图片每次都重新编码
-  - 位置：`internal/library/scan/local_ingest.go:380-418`、`:519-538`、`:542-547`、`internal/image/cache.go:82-130`
+- [x] **BE-L-14｜中｜CPU / 画质** 本地重扫没有变更检测，图片每次都重新编码
+  - 位置：`internal/library/scan/local_ingest.go`（`sidecarSignature` / `importDecisions` / `ingestBatch`）、`internal/image/cache.go`（`Restore` / `saveSource` / `saveBytes`）、`internal/ent/schema/file.go`
   - 问题：每次重扫都会重新解析 NFO，图片以 JPEG q90 重新编码（有损），并重复写元数据、状态和 artwork。
   - 建议：在 file 行记录 NFO 和图片的 mtime/size，没变就跳过；源图已是合规的 JPEG 时直接复制字节。
+  - 已处理（2026-12-02）：
+    - `files` 新增 `sidecar_signature`，记录 NFO / poster / fanart 的绝对路径、size 与 mtime（UnixNano）。重扫时 `importDecisions` 每批只查一次 file 行（`WithMovie`），签名一致且电影缓存 artwork 完整（或无需导入 artwork）时跳过 `prepareMedia`，事务内跳过元数据、状态、artwork 写入与 Emby 通知，仅继续索引字幕。
+    - 手工修正的电影无条件跳过 sidecar 预处理（事务原本就会忽略其 sidecar）；Miyabi 导出仍走既有 `settled` 分支；缓存中的 artwork 被清理时会强制重新导入。
+    - 签名只在 sidecar 全部成功读取/处理后写入；NFO 解析失败、fanart 读取失败、图片恢复失败或 `SaveMovieMetadata` 失败都会保持空签名，下次扫描重试。文件事实（name/size/path）变化的本地行不会命中跳过。
+    - 无 sidecar 的普通本地视频也参与 unchanged 判定，重扫不再重复发送 Emby 通知。
+    - JPEG 直拷：`Restore` 对已是合法 JPEG 的 poster/fanart 直接按源字节 sha256 落缓存（`saveSource` → `saveBytes`），不再有损重编码；缩略图仍需解码缩放。
+  - 测试：新增 `TestLocalRescanSkipsUnchangedSidecars`（首次导入→未变重扫不覆盖后续 rescrape→NFO 变化重新应用）、`TestLocalRescanRestoresMissingCachedArtwork`（删除缓存项后强制恢复，恢复后再次跳过）、`TestLocalRescanRetriesBrokenNFO`（损坏 NFO 不写签名）、`TestLocalRescanRetriesFailedMetadataWrite`（非法 premiered 触发保存失败，两次扫描均重试且签名为空）、`TestLocalRescanReimportsChangedPoster`（poster 变化重新导入）、`TestLocalRescanReimportsWhenMediaFileChanges`（媒体文件 size 变化不命中跳过）、`TestLocalRescanSkipsSidecarlessVideos`（无 sidecar 视频重扫不重复通知）、`TestRestoreKeepsJPEGSourceBytes`（缓存键等于源字节 sha256）。`go test ./internal/tasks/ ./internal/library/ ./internal/library/scan/ ./internal/image/ ./internal/app/ -count=1`、`go vet`、`gofmt -l` 全部通过；两轮只读 review 通过。
+  - 遗留风险：变更检测是 size+mtime 启发式——内容不变但 mtime 变化会多导一次（幂等）；内容变化但 size/mtime 被保留（如 `cp -p` / rsync `-t` 覆盖）则不会察觉，需等下次变化或缓存清理。`ScrapeStatusFailed` 的电影会记录签名但不应用 NFO，后续批量重刮成功后本地重扫也不会再用旧 NFO 覆盖，只有 sidecar 变化才重新触发。直拷保留源 JPEG 的 EXIF 方向/CMYK 等信息（刮削 poster 同样受影响），识别 EXIF 的客户端显示一致，缩略图仍按解码后的方向生成。
 
 - [ ] **BE-L-15｜中｜N+1 / 写放大** 离线任务同步时逐条查挂载，并无条件写 ObservedAt
   - 位置：`internal/offline/sync.go:290-360`

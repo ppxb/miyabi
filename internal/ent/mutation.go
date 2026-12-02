@@ -4909,30 +4909,31 @@ func (m *EmbyNotificationMutation) ResetEdge(name string) error {
 // FileMutation represents an operation that mutates the File nodes in the graph.
 type FileMutation struct {
 	config
-	op             Op
-	typ            string
-	id             *int
-	created_at     *time.Time
-	updated_at     *time.Time
-	file_id        *string
-	pick_code      *string
-	sha1           *string
-	name           *string
-	size           *int64
-	addsize        *int64
-	parent_id      *string
-	account_id     *string
-	root_id        *string
-	upload_time    *int64
-	addupload_time *int64
-	_path          *string
-	scan_id        *string
-	clearedFields  map[string]struct{}
-	movie          *int
-	clearedmovie   bool
-	done           bool
-	oldValue       func(context.Context) (*File, error)
-	predicates     []predicate.File
+	op                Op
+	typ               string
+	id                *int
+	created_at        *time.Time
+	updated_at        *time.Time
+	file_id           *string
+	pick_code         *string
+	sha1              *string
+	name              *string
+	size              *int64
+	addsize           *int64
+	parent_id         *string
+	account_id        *string
+	root_id           *string
+	upload_time       *int64
+	addupload_time    *int64
+	_path             *string
+	scan_id           *string
+	sidecar_signature *string
+	clearedFields     map[string]struct{}
+	movie             *int
+	clearedmovie      bool
+	done              bool
+	oldValue          func(context.Context) (*File, error)
+	predicates        []predicate.File
 }
 
 var _ ent.Mutation = (*FileMutation)(nil)
@@ -5541,6 +5542,42 @@ func (m *FileMutation) ResetScanID() {
 	m.scan_id = nil
 }
 
+// SetSidecarSignature sets the "sidecar_signature" field.
+func (m *FileMutation) SetSidecarSignature(s string) {
+	m.sidecar_signature = &s
+}
+
+// SidecarSignature returns the value of the "sidecar_signature" field in the mutation.
+func (m *FileMutation) SidecarSignature() (r string, exists bool) {
+	v := m.sidecar_signature
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSidecarSignature returns the old "sidecar_signature" field's value of the File entity.
+// If the File object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FileMutation) OldSidecarSignature(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSidecarSignature is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSidecarSignature requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSidecarSignature: %w", err)
+	}
+	return oldValue.SidecarSignature, nil
+}
+
+// ResetSidecarSignature resets all changes to the "sidecar_signature" field.
+func (m *FileMutation) ResetSidecarSignature() {
+	m.sidecar_signature = nil
+}
+
 // SetMovieID sets the "movie_id" field.
 func (m *FileMutation) SetMovieID(i int) {
 	m.movie = &i
@@ -5651,7 +5688,7 @@ func (m *FileMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *FileMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.created_at != nil {
 		fields = append(fields, file.FieldCreatedAt)
 	}
@@ -5691,6 +5728,9 @@ func (m *FileMutation) Fields() []string {
 	if m.scan_id != nil {
 		fields = append(fields, file.FieldScanID)
 	}
+	if m.sidecar_signature != nil {
+		fields = append(fields, file.FieldSidecarSignature)
+	}
 	if m.movie != nil {
 		fields = append(fields, file.FieldMovieID)
 	}
@@ -5728,6 +5768,8 @@ func (m *FileMutation) Field(name string) (ent.Value, bool) {
 		return m.Path()
 	case file.FieldScanID:
 		return m.ScanID()
+	case file.FieldSidecarSignature:
+		return m.SidecarSignature()
 	case file.FieldMovieID:
 		return m.MovieID()
 	}
@@ -5765,6 +5807,8 @@ func (m *FileMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldPath(ctx)
 	case file.FieldScanID:
 		return m.OldScanID(ctx)
+	case file.FieldSidecarSignature:
+		return m.OldSidecarSignature(ctx)
 	case file.FieldMovieID:
 		return m.OldMovieID(ctx)
 	}
@@ -5866,6 +5910,13 @@ func (m *FileMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetScanID(v)
+		return nil
+	case file.FieldSidecarSignature:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSidecarSignature(v)
 		return nil
 	case file.FieldMovieID:
 		v, ok := value.(int)
@@ -5997,6 +6048,9 @@ func (m *FileMutation) ResetField(name string) error {
 		return nil
 	case file.FieldScanID:
 		m.ResetScanID()
+		return nil
+	case file.FieldSidecarSignature:
+		m.ResetSidecarSignature()
 		return nil
 	case file.FieldMovieID:
 		m.ResetMovieID()

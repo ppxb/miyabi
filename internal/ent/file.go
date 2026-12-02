@@ -44,6 +44,8 @@ type File struct {
 	Path string `json:"path,omitempty"`
 	// ScanID holds the value of the "scan_id" field.
 	ScanID string `json:"scan_id,omitempty"`
+	// Local import fingerprint of the NFO and artwork sidecars last applied; empty when unknown.
+	SidecarSignature string `json:"sidecar_signature,omitempty"`
 	// MovieID holds the value of the "movie_id" field.
 	MovieID *int `json:"movie_id,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
@@ -79,7 +81,7 @@ func (*File) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case file.FieldID, file.FieldSize, file.FieldUploadTime, file.FieldMovieID:
 			values[i] = new(sql.NullInt64)
-		case file.FieldFileID, file.FieldPickCode, file.FieldSha1, file.FieldName, file.FieldParentID, file.FieldAccountID, file.FieldRootID, file.FieldPath, file.FieldScanID:
+		case file.FieldFileID, file.FieldPickCode, file.FieldSha1, file.FieldName, file.FieldParentID, file.FieldAccountID, file.FieldRootID, file.FieldPath, file.FieldScanID, file.FieldSidecarSignature:
 			values[i] = new(sql.NullString)
 		case file.FieldCreatedAt, file.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -182,6 +184,12 @@ func (_m *File) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ScanID = value.String
 			}
+		case file.FieldSidecarSignature:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field sidecar_signature", values[i])
+			} else if value.Valid {
+				_m.SidecarSignature = value.String
+			}
 		case file.FieldMovieID:
 			if value, ok := values[i].(*sql.NullInt64); !ok {
 				return fmt.Errorf("unexpected type %T for field movie_id", values[i])
@@ -268,6 +276,9 @@ func (_m *File) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("scan_id=")
 	builder.WriteString(_m.ScanID)
+	builder.WriteString(", ")
+	builder.WriteString("sidecar_signature=")
+	builder.WriteString(_m.SidecarSignature)
 	builder.WriteString(", ")
 	if v := _m.MovieID; v != nil {
 		builder.WriteString("movie_id=")
