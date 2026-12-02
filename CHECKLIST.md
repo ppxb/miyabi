@@ -884,10 +884,14 @@
   - 测试：新增 `TestDetailWithRecommendationsUsesMetadataAndLocalRecommendations`（resolver 入参、JavDB 排除、投影与推荐）、`TestDetailWithRecommendationsPropagatesResolverErrors`、`TestDetailWithRecommendationsKeepsDetailWhenRecommendationsFail`（推荐失败 best-effort）、`TestDetailWithRecommendationsFallsBackToCatalogueForInvalidCodes`，`-count=10` 稳定；新增 API 接线测试 `TestDiscoverMovieHandlerPassesPathAndQueryCode`（防 id/code 参数顺序写反）；golden `discover_movie` 通过；`gofmt -l` 无输出、`go vet ./internal/catalogue/ ./internal/api/ ./internal/app/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：`SetMetadataResolver` 无并发保护，依赖启动期一次性调用；app 装配本身没有单独测试，误删该行会让有效番号详情返回 500；`AttachRecommendations` 的 meta 与 detail 由调用方保证来自同一影片；推荐失败不再进入请求日志的 error 标记，改为 `slog.WarnContext`。
 
-- [ ] **BE-I-08｜中｜分层** 图片缩略图缓存的读、缩放、写都在 handler 中同步执行
+- [x] **BE-I-08｜中｜分层** 图片缩略图缓存的读、缩放、写都在 handler 中同步执行
   - 位置：`internal/api/discover.go:428-458`
   - 问题：写入错误被 `_ =` 吞掉。
   - 建议：移到 `mediaimage.Cache.Thumbnail(ctx, url, w, fetch)`。
+  - 已处理（2026-12-02）：新增 `image.Cache.Thumbnail(ctx, source, width, fetch)` 与 `image.FetchMedia`，统一处理缓存读取、抓取、缩放与写入；`imageHandler` 只剩参数绑定与响应。
+  - 说明：缓存写入失败由静默吞错改为 `slog.WarnContext`，仍返回已缩放的字节（缓存是加速层，写入失败不应让图片请求失败）；width<=0 直接抓取原图、不写缓存；命中/未命中/窄图/无法解码的响应头与 Content-Type 与旧实现一致。
+  - 测试：新增 `TestCacheThumbnailCachesResizedImages`（首次抓取并写缓存、二次命中不再抓取）、`TestCacheThumbnailKeepsNarrowImagesUncached`（窄图保留原图且不写缓存）、`TestCacheThumbnailWithoutWidthFetchesOriginal`（width=0 不缓存、抓取错误透传）、`TestCacheThumbnailServesResizedImageWhenCacheWriteFails`（写缓存失败仍返回缩放结果），`-count=10` 稳定；既有 `TestImageHandlerCachesThumbnails` 继续覆盖 handler 端到端；`gofmt -l` 无输出、`go vet ./internal/image/ ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：同一 URL 的并发未命中仍各自抓取与缩放（`Cache.Write` 只按目标文件合并写，旧实现同样如此）；持续写失败时每次未命中都会告警一次；缓存键版本仍为 `thumbnail:v1`。
 
 - [ ] **BE-I-09｜中｜分层** 来源设置 handler 自己做 List、Replace、diff 和触发同步
   - 位置：`internal/api/source.go:522-557`

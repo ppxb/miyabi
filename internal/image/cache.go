@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	stdimage "image"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -213,6 +214,35 @@ func (cache *Cache) Read(key string) ([]byte, error) {
 		return nil, err
 	}
 	return os.ReadFile(name)
+}
+
+// FetchMedia loads the original bytes for a remote image URL.
+type FetchMedia func(context.Context, string) (domain.Media, error)
+
+// Thumbnail serves source resized to width, reading and writing the thumbnail
+// cache around the fetch. A cache write failure is logged and does not fail the
+// response. A non-positive width returns the fetched original unchanged.
+func (cache *Cache) Thumbnail(ctx context.Context, source string, width int, fetch FetchMedia) (domain.Media, error) {
+	if width <= 0 {
+		return fetch(ctx, source)
+	}
+	key := ThumbnailKey(source, width)
+	if body, err := cache.Read(key); err == nil {
+		return domain.Media{Body: body, ContentType: "image/jpeg"}, nil
+	}
+	media, err := fetch(ctx, source)
+	if err != nil {
+		return domain.Media{}, err
+	}
+	body, resized := Thumbnail(media.Body, width)
+	if !resized {
+		return media, nil
+	}
+	media.Body, media.ContentType = body, "image/jpeg"
+	if err := cache.Write(key, body); err != nil {
+		slog.WarnContext(ctx, "write thumbnail cache", "error", err)
+	}
+	return media, nil
 }
 
 // ThumbnailKey derives the cache key of a proxied image thumbnail. The version
