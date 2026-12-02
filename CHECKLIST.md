@@ -840,11 +840,15 @@
   - 测试：新增 `TestLoginRejectsOversizedRequestBody`（`/api/auth/login` 发送超过 1 MiB 的 JSON，断言返回 400），`-count=10` 稳定；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、`go test ./internal/api/... -count=1` 通过。
   - 遗留风险：上限固定为常量，未做成配置；请求体读取仍没有时间限制（慢速发送请求体的 slowloris 不在本项范围）；未来若新增 multipart 上传，需要单独放宽或绕过该中间件。
 
-- [ ] **BE-I-03｜中｜可观测性** 入口不打印错误
+- [x] **BE-I-03｜中｜可观测性** 入口不打印错误
   - 位置：`cmd/cmd.go:22-24`、`:27-34`、`:48-56`
   - 问题：usage 提示、`MIYABI_LOG_LEVEL` 或 `MIYABI_TRUSTED_PROXIES` 非法、单实例获取失败、日志打开失败等情况，都会静默 `exit 1`。
   - 依据：`if run(ctx, os.Args[1:]) != nil { os.Exit(1) }` ✔已复核
   - 建议：`if err := run(...); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }`
+  - 已处理（2026-12-02）：`main` 改为 `if err := run(...); err != nil { fmt.Fprintln(os.Stderr, err); os.Exit(1) }`；日志初始化前的 usage、配置校验、单实例获取、日志打开等失败都会输出到 stderr。
+  - 说明：日志初始化后的错误原本已由 `run` 的 defer 写入结构化日志（stdout + 文件），现在同时以纯文本打印到 stderr，两条输出流目的地不同。
+  - 测试：新增 `TestMainPrintsRunError`（重新执行测试二进制触发 `main`，传入不支持的测试参数，断言退出码 1 且 stderr 含 usage 提示），`-count=5` 稳定；`gofmt -l` 无输出、`go vet ./cmd/` 通过、`go test ./cmd/... -count=1` 通过。
+  - 遗留风险：早期错误只写 stderr、不进日志文件（此时日志文件尚未打开，符合预期）；若数据目录不可写导致 `logging.Open` 失败，该错误同样只在 stderr 可见。
 
 - [ ] **BE-I-04｜低｜安全** SSRF 校验与代理判断不在同一次读取
   - 位置：`internal/netx/ssrf.go:153-155`
