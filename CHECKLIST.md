@@ -912,9 +912,13 @@
   - 测试：新增 `TestLocalStreamResolvesSTRMWrapper`（有效、大写 `.STRM`、纯空白、非法 scheme 与普通文件透传）、`TestMPVTargets`（本地/115/光鸭直链/空直链回退/缺失文件回退/token 转义）、`TestPlayLocalRedirectsSTRMTarget`（302 分支），`-count=10` 稳定；`gofmt -l` 无输出、`go vet ./internal/playback/ ./internal/strm/ ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：strm 服务现在硬编码 `/api/play-local`、`/api/strm/play` 两个路由前缀，路由改名需跨包同步；`strm.tokenURL` 与 API 的 `withToken` 是同一实现的副本；光鸭直链仍是 `StreamURL` 解析出的临时 URL，过期后外部播放器需重新获取链接。
 
-- [ ] **BE-I-11｜低｜重复** `actors.ErrNotFound` 转 `KindNotFound` 的逻辑写了 3 处
+- [x] **BE-I-11｜低｜重复** `actors.ErrNotFound` 转 `KindNotFound` 的逻辑写了 3 处
   - 位置：`internal/api/actors.go:98-100`、`:146-152`、`internal/app/followed_actor.go:22-23`
   - 建议：在 actors 包中直接定义为 `domain.E(domain.KindNotFound, "演员不存在", nil)`。
+  - 已处理（2026-12-02）：`actors.ErrNotFound` 改为 `domain.E(domain.KindNotFound, "演员不存在", nil)`，直接携带 404 分类与用户文案；`actorDetailHandler` 删除转换分支、直接 `c.Error(err)`，`followedActor` 直接返回错误。
+  - 说明：`writeActorImage` 的缓存 404 特判改用 `domain.IsKind(err, domain.KindNotFound)`；`ErrNotFound.Error()` 从 `"actor not found"` 变为 `"演员不存在"`，内部仅用 `errors.Is` 匹配，不受影响。
+  - 测试：新增 `TestErrNotFoundIsDomainNotFound`（kind 与公开文案），既有 avatar 404 缓存头测试与 actors 集成测试通过；`gofmt -l` 无输出、`go vet ./internal/actors/ ./internal/api/ ./internal/app/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`writeActorImage` 的判定从精确 sentinel 放宽到 kind 级，今后取图路径返回的其它 NotFound 也会得到 `private, max-age=300` 的空 404。
 
 - [ ] **BE-I-12｜低｜参数绑定** bindQuery 与手工解析混用
   - 位置：`internal/api/movie.go:91-109`（`high` 手写 `"true"||"1"`）、`internal/api/actors.go:71`、`internal/api/data.go:31-36`（ETag 拼接的是未经限制的 limit）、`internal/api/offline.go:22`

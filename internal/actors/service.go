@@ -5,7 +5,6 @@ package actors
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"slices"
 	"sync"
@@ -17,7 +16,7 @@ import (
 )
 
 // ErrNotFound is returned when no actor matches the requested key.
-var ErrNotFound = errors.New("actor not found")
+var ErrNotFound = domain.E(domain.KindNotFound, "演员不存在", nil)
 
 // Source is one provider-scoped reference to the canonical actor.
 type Source struct {

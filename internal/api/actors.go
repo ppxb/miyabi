@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -95,10 +94,6 @@ func actorDetailHandler(manager ActorManager, library LibraryManager) gin.Handle
 		}
 		detail, err := manager.Detail(c.Request.Context(), uri.ID)
 		if err != nil {
-			if errors.Is(err, actors.ErrNotFound) {
-				c.Error(domain.E(domain.KindNotFound, "演员不存在", nil))
-				return
-			}
 			c.Error(err)
 			return
 		}
@@ -143,7 +138,7 @@ func actorAvatarHandler(manager ActorManager) gin.HandlerFunc {
 
 func writeActorImage(c *gin.Context, data []byte, err error) {
 	if err != nil {
-		if errors.Is(err, actors.ErrNotFound) {
+		if domain.IsKind(err, domain.KindNotFound) {
 			// Cache misses briefly: the avatar lookup itself is not cached, so a
 			// no-store 404 would make every pagination retry the upstream search.
 			c.Header("Cache-Control", "private, max-age=300")

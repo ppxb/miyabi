@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"strconv"
 
 	"github.com/ppxb/miyabi/internal/actors"
@@ -19,9 +18,6 @@ func followedActor(service *actors.Service) monitor.ActorLookup {
 			return monitor.ActorIdentity{}, domain.E(domain.KindInvalid, "演员编号无效", err)
 		}
 		identity, err := service.Identity(ctx, id)
-		if errors.Is(err, actors.ErrNotFound) {
-			return monitor.ActorIdentity{}, domain.E(domain.KindNotFound, "演员不存在", err)
-		}
 		if err != nil {
 			return monitor.ActorIdentity{}, err
 		}
