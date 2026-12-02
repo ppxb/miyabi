@@ -810,9 +810,13 @@
   - 测试：新增 `TestRegisterDeduplicatesConcurrentPlaylistRewrites`（8 个 goroutine 并发改写同一 playlist，断言 URL 去重后 `resources`/`byURL` 各 2 条；缺锁时会重复 append 或并发 map 写崩溃）；`gofmt -l` 无输出、`go vet ./internal/playback/` 通过、`go test ./internal/playback/... -count=1` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：`-race` 因本机 CGO 关闭未执行；Release 与正在改写 playlist 的请求之间仍有 best-effort 窗口（返回的 playlist 链接可能随会话结束而 404，旧实现同样存在）；单个 8 小时会话内 `resources` 仍会随 live HLS 的新 segment URL 增长，未加淘汰。
 
-- [ ] **BE-L-42｜低｜无意义接口** 光鸭客户端的 `Close` 是空实现
+- [x] **BE-L-42｜低｜无意义接口** 光鸭客户端的 `Close` 是空实现
   - 位置：`internal/guangya/client.go`（Close）
   - 建议：在其中调用 `CloseIdleConnections()`，或者不实现这个接口。
+  - 已处理（2026-12-02）：`Close` 改为对 API 与 media 两个 `http.Client` 调用 `CloseIdleConnections()`，与 `pan.Client.Close` 一致；保留 `drive.Client` 的接口方法，不做接口拆分。
+  - 说明：API 客户端使用 `netx.ThrottleTransport`，它没有实现 `CloseIdleConnections`，所以 `c.http.CloseIdleConnections()` 目前是 no-op；media 客户端持有独立的 `*http.Transport` 克隆，会真正关闭空闲连接。未给 `ThrottleTransport` 转发 `CloseIdleConnections`：其 Base 是共享的 `http.DefaultTransport`，关闭会影响进程内其他默认客户端。
+  - 测试：新增 `TestCloseClosesIdleMediaConnections`（httptest 服务端 `ConnState` 观察到 media 空闲连接被关闭；空实现时 2s 超时失败），`-count=10` 稳定；`gofmt -l` 无输出、`go vet ./internal/guangya/` 通过、`go test ./internal/guangya/... -count=1` 通过。
+  - 遗留风险：API 客户端的空闲连接仍由共享的 `http.DefaultTransport` 管理，`Close` 对其无效；若要真正释放，需要给每个光鸭客户端使用独立的 `http.DefaultTransport` 克隆，属于额外的行为变更，未做。
 
 ---
 

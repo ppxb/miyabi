@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -558,6 +559,40 @@ func TestMediaTransportBoundsResponseHeaders(t *testing.T) {
 	transport, ok := client.media.Transport.(*http.Transport)
 	if !ok || transport.ResponseHeaderTimeout != 35*time.Second {
 		t.Fatalf("media response header timeout = %v", transport.ResponseHeaderTimeout)
+	}
+}
+
+func TestCloseClosesIdleMediaConnections(t *testing.T) {
+	closed := make(chan struct{}, 1)
+	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "ok")
+	}))
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateClosed {
+			select {
+			case closed <- struct{}{}:
+			default:
+			}
+		}
+	}
+	server.Start()
+	defer server.Close()
+
+	client := NewWithBases(server.URL, server.URL)
+	response, err := client.OpenMedia(t.Context(), http.MethodGet, server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, response.Body); err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+
+	client.Close()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Close left the idle media connection open")
 	}
 }
 

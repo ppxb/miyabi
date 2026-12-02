@@ -82,7 +82,10 @@ func NewWithBases(accountURL, apiURL string) *Client {
 	}
 }
 
-func (c *Client) Close() {}
+func (c *Client) Close() {
+	c.http.CloseIdleConnections()
+	c.media.CloseIdleConnections()
+}
 
 type envelope struct {
 	Code int             `json:"code"`
