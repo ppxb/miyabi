@@ -596,9 +596,14 @@
   - 测试：回退后 `go test ./internal/library/scan/ ./internal/library/ -count=1`（含上述并发重试测试）与 `go test ./internal/... -count=1` 全量通过。
   - 遗留风险：存在 sidecar 的目录每页保留两次 file 读取（目录级一次 + 每页事务内一次）；这是当前并发安全语义的边界，查询按 `file_id` IN 索引，单页最多 100 行，开销可控。
 
-- [ ] **BE-L-22｜低｜全量加载** `rescrapeMounts` 取回全部 file 行后在 Go 里去重
-  - 位置：`internal/library/movie_actions.go:216-237`
+- [x] **BE-L-22｜低｜全量加载** `rescrapeMounts` 取回全部 file 行后在 Go 里去重
+  - 位置：`internal/library/movie_actions.go:233-257`
   - 建议：改用 `.Unique(true).Select(file.FieldAccountID).Strings(ctx)`（或 `GroupBy`）。
+  - 已处理（2026-12-02）：
+    - `rescrapeMounts` 改为 `Unique(true).Select(file.FieldAccountID).Strings(ctx)`，由 SQLite 的 `SELECT DISTINCT file.account_id` 直接返回去重后的账号列表，不再把所有失败影片的 file 行加载到内存；删除 Go 内的 `mounts[...]` 去重判断。
+    - 过滤条件不变（排除本地账号 + `HasMovieWith(Failed)` 的 EXISTS 子查询）；每个账号仍只调用一次 `Drive.Mount`，无挂载账号继续被跳过。
+  - 测试：现有 `TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending`（同一 115 账号的两个失败影片共享 mount 与批量工作流）及全部 rescrape 测试通过；`go test ./internal/library/ -count=1`、`go test ./internal/... -count=1` 全量通过；`gofmt` 无差异。
+  - 遗留风险：DISTINCT 作用于过滤后的账号列，与原 Go 去重语义一致；若未来为该查询加入 `Order`，所选列受 DISTINCT 约束（当前不需要排序）。
 
 - [ ] **BE-L-23｜低｜重复计算** 历史记录读取整列 metadata 来计算评分
   - 位置：`internal/playback/history.go:156-201`

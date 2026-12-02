@@ -236,22 +236,20 @@ func (s *Service) rescrapeMounts(ctx context.Context) (map[string]domain.Library
 	accounts, err := s.database.File.Query().
 		Where(file.AccountIDNEQ(domain.LocalAccountID),
 			file.HasMovieWith(movie.ScrapeStatusEQ(movie.ScrapeStatusFailed))).
+		Unique(true).
 		Select(file.FieldAccountID).
-		All(ctx)
+		Strings(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list failed movie accounts: %w", err)
 	}
 	mounts := make(map[string]domain.LibrarySource)
-	for _, entry := range accounts {
-		if _, ok := mounts[entry.AccountID]; ok {
-			continue
-		}
-		source, ok, err := s.drive.Mount(ctx, entry.AccountID)
+	for _, accountID := range accounts {
+		source, ok, err := s.drive.Mount(ctx, accountID)
 		if err != nil {
-			return nil, fmt.Errorf("resolve mount for account %s: %w", entry.AccountID, err)
+			return nil, fmt.Errorf("resolve mount for account %s: %w", accountID, err)
 		}
 		if ok {
-			mounts[entry.AccountID] = source
+			mounts[accountID] = source
 		}
 	}
 	return mounts, nil
