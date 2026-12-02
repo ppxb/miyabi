@@ -737,9 +737,15 @@
   - 测试：`TestScannerPacingIsOptIn` 断言默认 `pace == nil`、显式 opt-in 仍生效、`DefaultPacing` 的取消/超时语义不变；`go test ./internal/library/... ./internal/app/... ./internal/offline/... -count=1` 通过，`go vet`、`gofmt` 通过。
   - 遗留风险：scan 页间隔现在由 transport 决定（115 约 250ms/页，光鸭受 5/s 限制）；若上游风控要求更慢的冷启动节奏，需要显式传入 `scan.DefaultPacing`（当前生产未传）。
 
-- [ ] **BE-L-35｜低｜重复代码** "查 file 行 → Mount → 校验 root → OpenSource"的流程写了两遍
+- [x] **BE-L-35｜低｜重复代码** "查 file 行 → Mount → 校验 root → OpenSource"的流程写了两遍
   - 位置：`internal/strm/relay.go:72-93`、`internal/playback/files.go:58-87`、`:235-244`
   - 建议：在 drive 或 library 层提供 `OpenFile(ctx, fileID)`。
+  - 已处理（2026-12-02）：
+    - 在 `internal/drive/session.go` 新增 `(*Drive).OpenFileSource(ctx, accountID, rootID)`，统一执行 `Mount → 校验 rootID → OpenSource`；账户未挂载或根目录变化返回 `ErrSourceChanged`。
+    - `strm.relay.sessionForFile` 与 `playback.openFileRecord` 改用该 helper，删除 `playback.sourceFor`；playback 仍把 `ErrSourceChanged` 映射为原有的 `KindNotFound` 用户提示（“当前挂载目录中未找到该影片的媒体文件”），STRM 仍原样返回 `ErrSourceChanged`。
+    - 未合并“按 fileID 查行”：两处投影字段不同（STRM 只要 PickCode，播放需要 Name）且 NotFound 错误消息不同；强行共用会改变可见错误或读取无用字段。本次只收敛重复的会话打开流程，查询保留在各调用方。
+  - 测试：新增 `TestOpenFileSourceVerifiesMountedRoot`（成功返回 session/source；root 不匹配与账户缺失均返回 `ErrSourceChanged`）；`go test ./internal/drive/ ./internal/strm/ ./internal/playback/ -count=1` 通过，`go test ./internal/... -count=1` 全量通过，`go vet`、`gofmt`、`git diff --check` 通过。
+  - 遗留风险：`playback.openFileRecord` 现在把 `OpenSource` 返回的 `ErrSourceChanged` 也映射为 `KindNotFound`（旧实现只映射 Mount 后的 root 校验，OpenSource 内部的同类错误原样返回 `KindConflict`）；该差异仅在 Mount 与 OpenSource 之间发生挂载变更的竞态下出现，两者都要求重新扫描，影响可忽略。按 fileID 的查询仍存在两份。
 
 - [ ] **BE-L-36｜低｜多网盘正确性｜⚠待实测** STRM 的 HEAD 探测固定走 115 客户端
   - 位置：`internal/strm/relay.go:66-68`、`internal/drive/drive.go:181-187`、调用方 `internal/api/strm.go:38-39`

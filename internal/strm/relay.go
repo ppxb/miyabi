@@ -67,8 +67,8 @@ func (relay *Relay) Probe(ctx context.Context, address string, headers http.Head
 	return relay.drive.OpenMedia(ctx, http.MethodHead, address, headers)
 }
 
-// sessionForFile opens the session for the 115 account that owns the indexed
-// video, so STRM streams also work for files from any account.
+// sessionForFile opens the session for the storage account that owns the
+// indexed video, so STRM streams also work for files from any account.
 func (relay *Relay) sessionForFile(ctx context.Context, fileID string) (drive.Session, domain.LibrarySource, string, error) {
 	record, err := relay.database.File.Query().Where(file.FileIDEQ(fileID)).
 		Select(file.FieldAccountID, file.FieldRootID, file.FieldPickCode).First(ctx)
@@ -78,14 +78,7 @@ func (relay *Relay) sessionForFile(ctx context.Context, fileID string) (drive.Se
 		}
 		return nil, domain.LibrarySource{}, "", fmt.Errorf("read indexed video: %w", err)
 	}
-	source, ok, err := relay.drive.Mount(ctx, record.AccountID)
-	if err != nil {
-		return nil, domain.LibrarySource{}, "", err
-	}
-	if !ok || source.Directory.ID != record.RootID {
-		return nil, domain.LibrarySource{}, "", drive.ErrSourceChanged
-	}
-	sess, err := relay.drive.OpenSource(ctx, source)
+	sess, source, err := relay.drive.OpenFileSource(ctx, record.AccountID, record.RootID)
 	if err != nil {
 		return nil, domain.LibrarySource{}, "", err
 	}

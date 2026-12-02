@@ -69,6 +69,23 @@ func (d *Drive) OpenSource(ctx context.Context, expected domain.LibrarySource) (
 	}, nil
 }
 
+// OpenFileSource opens the session that owns an indexed file after verifying
+// its account is still mounted at the recorded root.
+func (d *Drive) OpenFileSource(ctx context.Context, accountID, rootID string) (Session, domain.LibrarySource, error) {
+	source, ok, err := d.Mount(ctx, accountID)
+	if err != nil {
+		return nil, domain.LibrarySource{}, err
+	}
+	if !ok || source.Directory.ID != rootID {
+		return nil, domain.LibrarySource{}, ErrSourceChanged
+	}
+	sess, err := d.OpenSource(ctx, source)
+	if err != nil {
+		return nil, domain.LibrarySource{}, err
+	}
+	return sess, source, nil
+}
+
 // SourceInfo fetches file info and validates that it resides within the session's library source.
 func SourceInfo(ctx context.Context, sess Session, id string) (pan.FileInfo, error) {
 	info, err := sess.Info(ctx, id)

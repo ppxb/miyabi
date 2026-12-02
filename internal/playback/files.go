@@ -57,12 +57,11 @@ func (service *Service) openFile(ctx context.Context, fileID string) (openedFile
 
 func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (openedFile, error) {
 	fileID := record.FileID
-	source, err := service.sourceFor(ctx, record.AccountID, record.RootID)
+	sess, source, err := service.drive.OpenFileSource(ctx, record.AccountID, record.RootID)
 	if err != nil {
-		return openedFile{}, err
-	}
-	sess, err := service.drive.OpenSource(ctx, source)
-	if err != nil {
+		if errors.Is(err, drive.ErrSourceChanged) {
+			return openedFile{}, domain.E(domain.KindNotFound, "当前挂载目录中未找到该影片的媒体文件", nil)
+		}
 		return openedFile{}, err
 	}
 	pickCode, name := record.PickCode, record.Name
@@ -230,17 +229,6 @@ func hlsSpecs(sources []pan.PlaySource) []mediaSpec {
 		specs = append(specs, mediaSpec{address: item.URL, mediaType: "application/x-mpegurl", label: label, playlist: true})
 	}
 	return specs
-}
-
-func (service *Service) sourceFor(ctx context.Context, accountID, rootID string) (domain.LibrarySource, error) {
-	source, ok, err := service.drive.Mount(ctx, accountID)
-	if err != nil {
-		return domain.LibrarySource{}, err
-	}
-	if !ok || source.Directory.ID != rootID {
-		return domain.LibrarySource{}, domain.E(domain.KindNotFound, "当前挂载目录中未找到该影片的媒体文件", nil)
-	}
-	return source, nil
 }
 
 // LocateLocalFile resolves an indexed local file to its absolute path on disk.
