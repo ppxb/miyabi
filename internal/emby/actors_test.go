@@ -147,9 +147,7 @@ func TestActorSync_FindAvatarMatchesRenamedProfile(t *testing.T) {
 	}
 	defer store.Close()
 	profile := store.Client.ActorProfile.Create().SetMatchKey("瀬戸環奈").SetName("瀬戸環奈").SaveX(ctx)
-	store.Client.ActorProfile.UpdateOneID(profile.ID).AddAliasIDs(
-		store.Client.ActorAlias.Create().SetAlias("Kanna Seto").SetNormalized("kannaseto").SaveX(ctx).ID,
-	).ExecX(ctx)
+	store.Client.ActorAlias.Create().SetActorID(profile.ID).SetAlias("Kanna Seto").SetNormalized("kannaseto").SaveX(ctx)
 	store.Client.Actor.Create().SetProvider("duga").SetSourceID("e1").SetName("Kanna Seto").
 		SetProfileID(profile.ID).ExecX(ctx)
 

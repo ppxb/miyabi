@@ -1094,10 +1094,14 @@
   - 测试：新增 `TestWatchHistoryCascadesWithMovieDeletion`（新库断言外键存在，删除影片后 `watch_histories` 为 0）；`go test ./internal/database/ ./internal/playback/ ./internal/library/ -count=1` 通过、`gofmt -l` 无输出、`go vet`（含 `./internal/ent/...`）通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：SQLite 添加外键需重建表，迁移过程中的异常中断（如断电）未覆盖；常规旧库升级已实测通过。
 
-- [ ] **BE-I-31｜低｜Schema** actoralias 缺少唯一约束和级联删除
+- [x] **BE-I-31｜低｜Schema** actoralias 缺少唯一约束和级联删除
   - 位置：`internal/ent/schema/actoralias.go`、`internal/actors/service.go:1492`、`:2102`
   - 问题：没有 (profile, normalized) 唯一约束，外键也没有 Required 和 Cascade，目前全靠代码去重。
   - 建议：`index.Fields("normalized").Edges("actor").Unique()`，并加级联删除。
+  - 已处理（2026-12-03）：`ActorAlias` 索引改为 `index.Fields("normalized").Edges("actor").Unique()`，`actor` 边加 `Required()`；`ActorProfile` 的 `aliases` 边加 `entsql.OnDelete(entsql.Cascade)`；`go generate ./internal/ent/` 重新生成 ent 代码。代码去重同步改为按 normalized：`identity_link.go` 预载已有别名与 `addAlias` 均以 normalized 为 key，`reconcile.go` 合并档案时按 normalized 判重（原行号已过时）。
+  - 说明：`database.Open` 在 `Schema.Create` 前新增 `dropConflictingActorAliases`，清理旧库中空外键与 (profile, normalized) 重复行（保留 min(id)），否则非空外键与唯一索引迁移会失败。唯一约束带来语义变化：同一 profile 下仅空格/大小写差异的别名不再重复存储，`TestLinkProfilesGroupsSpellingsIntoCatalog` 的别名数期望由 3 改为 2；`internal/emby/actors_test.go` 的别名创建改为 `SetActorID` 关联（Required 边不允许无 actor 创建）。
+  - 测试：新增 `TestActorAliasesEnforceUniqueAndCascade`（重复 (actor, normalized) 被拒、不同 actor 可共用相同 normalized、删除 profile 级联删除别名）；旧库 fixture（含重复 normalized 与空外键记录）实测迁移成功、去重后保留 1 条、唯一约束与级联生效。`go test ./internal/database/ ./internal/actors/ ./internal/emby/ -count=1` 通过、`gofmt -l` 无输出、`go vet ./internal/database/ ./internal/actors/ ./internal/ent/...` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：迁移会删除旧库中的重复别名（保留最早一条）与空外键别名；如需保留被删拼写，应在升级前人工导出。
 
 - [ ] **BE-I-32｜低｜Dockerfile** 运行镜像未做最小化
   - 位置：`Dockerfile:41-55`

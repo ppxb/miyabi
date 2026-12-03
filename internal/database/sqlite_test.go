@@ -133,6 +133,29 @@ func TestWatchHistoryCascadesWithMovieDeletion(t *testing.T) {
 	}
 }
 
+func TestActorAliasesEnforceUniqueAndCascade(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	profile := store.Client.ActorProfile.Create().SetMatchKey("be31").SetName("BE31 Actor").SaveX(t.Context())
+	normalized := domain.NormalizeActorName("Yua Mikami")
+	store.Client.ActorAlias.Create().SetActorID(profile.ID).SetAlias("Yua Mikami").SetNormalized(normalized).SaveX(t.Context())
+	if _, err := store.Client.ActorAlias.Create().
+		SetActorID(profile.ID).SetAlias("yua mikami").SetNormalized(normalized).Save(t.Context()); err == nil {
+		t.Fatal("duplicate (actor, normalized) alias was accepted")
+	}
+	other := store.Client.ActorProfile.Create().SetMatchKey("be31-2").SetName("Other Actor").SaveX(t.Context())
+	store.Client.ActorAlias.Create().SetActorID(other.ID).SetAlias("Yua Mikami").SetNormalized(normalized).SaveX(t.Context())
+	if err := store.Client.ActorProfile.DeleteOne(profile).Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if count := store.Client.ActorAlias.Query().CountX(t.Context()); count != 1 {
+		t.Fatalf("aliases after profile delete = %d, want 1 (other profile's)", count)
+	}
+}
+
 func TestLibraryIndexesAndRecordsSurviveReopen(t *testing.T) {
 	directory := t.TempDir()
 	store, err := Open(t.Context(), directory)

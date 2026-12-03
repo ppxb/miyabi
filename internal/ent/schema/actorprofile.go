@@ -2,6 +2,7 @@ package schema
 
 import (
 	"entgo.io/ent"
+	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 )
@@ -62,7 +63,7 @@ func (ActorProfile) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("sources", Actor.Type).
 			Ref("profile"),
-		edge.To("aliases", ActorAlias.Type),
+		edge.To("aliases", ActorAlias.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("images", ActorImage.Type),
 	}
 }

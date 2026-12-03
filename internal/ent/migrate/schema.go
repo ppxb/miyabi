@@ -53,7 +53,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "alias", Type: field.TypeString},
 		{Name: "normalized", Type: field.TypeString},
-		{Name: "actor_profile_aliases", Type: field.TypeInt, Nullable: true},
+		{Name: "actor_profile_aliases", Type: field.TypeInt},
 	}
 	// ActorAliasTable holds the schema information for the "actor_alias" table.
 	ActorAliasTable = &schema.Table{
@@ -65,14 +65,14 @@ var (
 				Symbol:     "actor_alias_actor_profiles_aliases",
 				Columns:    []*schema.Column{ActorAliasColumns[5]},
 				RefColumns: []*schema.Column{ActorProfilesColumns[0]},
-				OnDelete:   schema.SetNull,
+				OnDelete:   schema.Cascade,
 			},
 		},
 		Indexes: []*schema.Index{
 			{
-				Name:    "actoralias_normalized",
-				Unique:  false,
-				Columns: []*schema.Column{ActorAliasColumns[4]},
+				Name:    "actoralias_normalized_actor_profile_aliases",
+				Unique:  true,
+				Columns: []*schema.Column{ActorAliasColumns[4], ActorAliasColumns[5]},
 			},
 		},
 	}

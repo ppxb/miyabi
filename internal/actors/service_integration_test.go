@@ -95,8 +95,8 @@ func TestLinkProfilesGroupsSpellingsIntoCatalog(t *testing.T) {
 	if n := db.ActorProfile.Query().CountX(ctx); n != 2 {
 		t.Fatalf("profiles = %d, want 2", n)
 	}
-	if n := db.ActorAlias.Query().CountX(ctx); n != 3 {
-		t.Fatalf("aliases = %d, want 3", n)
+	if n := db.ActorAlias.Query().CountX(ctx); n != 2 {
+		t.Fatalf("aliases = %d, want 2", n)
 	}
 	if p1, p2 := pidOf(t, db, a1.ID), pidOf(t, db, a2.ID); p1 == 0 || p1 != p2 {
 		t.Fatalf("spellings not on one profile: %d, %d", p1, p2)

@@ -26,7 +26,7 @@ func (ActorAlias) Fields() []ent.Field {
 
 func (ActorAlias) Indexes() []ent.Index {
 	return []ent.Index{
-		index.Fields("normalized"),
+		index.Fields("normalized").Edges("actor").Unique(),
 	}
 }
 
@@ -34,6 +34,7 @@ func (ActorAlias) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("actor", ActorProfile.Type).
 			Ref("aliases").
-			Unique(),
+			Unique().
+			Required(),
 	}
 }

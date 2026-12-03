@@ -123,7 +123,7 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 	if err := s.copyProfileImages(ctx, tx, merged, canonical); err != nil {
 		return err
 	}
-	have, err := tx.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(canonical))).Select(actoralias.FieldAlias).Strings(ctx)
+	have, err := tx.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(canonical))).Select(actoralias.FieldNormalized).Strings(ctx)
 	if err != nil {
 		return err
 	}
@@ -133,7 +133,7 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 	}
 	var moved, duplicated []int
 	for _, alias := range aliases {
-		if slices.Contains(have, alias.Alias) {
+		if slices.Contains(have, alias.Normalized) {
 			duplicated = append(duplicated, alias.ID)
 		} else {
 			moved = append(moved, alias.ID)

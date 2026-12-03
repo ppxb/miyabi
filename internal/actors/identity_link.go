@@ -733,17 +733,17 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	}
 	for _, alias := range existing {
 		if alias.Edges.Actor != nil {
-			have[alias.Edges.Actor.ID][alias.Alias] = true
+			have[alias.Edges.Actor.ID][alias.Normalized] = true
 		}
 	}
 	var aliases []*ent.ActorAliasCreate
 	addAlias := func(pid int, spelling string) {
 		spelling = strings.TrimSpace(spelling)
 		norm := domain.NormalizeActorName(spelling)
-		if pid == 0 || norm == "" || have[pid][spelling] {
+		if pid == 0 || norm == "" || have[pid][norm] {
 			return
 		}
-		have[pid][spelling] = true
+		have[pid][norm] = true
 		aliases = append(aliases, tx.ActorAlias.Create().SetActorID(pid).SetAlias(spelling).SetNormalized(norm))
 	}
 	for _, row := range linked {

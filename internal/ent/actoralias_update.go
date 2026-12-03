@@ -69,14 +69,6 @@ func (_u *ActorAliasUpdate) SetActorID(id int) *ActorAliasUpdate {
 	return _u
 }
 
-// SetNillableActorID sets the "actor" edge to the ActorProfile entity by ID if the given value is not nil.
-func (_u *ActorAliasUpdate) SetNillableActorID(id *int) *ActorAliasUpdate {
-	if id != nil {
-		_u = _u.SetActorID(*id)
-	}
-	return _u
-}
-
 // SetActor sets the "actor" edge to the ActorProfile entity.
 func (_u *ActorAliasUpdate) SetActor(v *ActorProfile) *ActorAliasUpdate {
 	return _u.SetActorID(v.ID)
@@ -140,6 +132,9 @@ func (_u *ActorAliasUpdate) check() error {
 		if err := actoralias.NormalizedValidator(v); err != nil {
 			return &ValidationError{Name: "normalized", err: fmt.Errorf(`ent: validator failed for field "ActorAlias.normalized": %w`, err)}
 		}
+	}
+	if _u.mutation.ActorCleared() && len(_u.mutation.ActorIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "ActorAlias.actor"`)
 	}
 	return nil
 }
@@ -254,14 +249,6 @@ func (_u *ActorAliasUpdateOne) SetActorID(id int) *ActorAliasUpdateOne {
 	return _u
 }
 
-// SetNillableActorID sets the "actor" edge to the ActorProfile entity by ID if the given value is not nil.
-func (_u *ActorAliasUpdateOne) SetNillableActorID(id *int) *ActorAliasUpdateOne {
-	if id != nil {
-		_u = _u.SetActorID(*id)
-	}
-	return _u
-}
-
 // SetActor sets the "actor" edge to the ActorProfile entity.
 func (_u *ActorAliasUpdateOne) SetActor(v *ActorProfile) *ActorAliasUpdateOne {
 	return _u.SetActorID(v.ID)
@@ -338,6 +325,9 @@ func (_u *ActorAliasUpdateOne) check() error {
 		if err := actoralias.NormalizedValidator(v); err != nil {
 			return &ValidationError{Name: "normalized", err: fmt.Errorf(`ent: validator failed for field "ActorAlias.normalized": %w`, err)}
 		}
+	}
+	if _u.mutation.ActorCleared() && len(_u.mutation.ActorIDs()) > 0 {
+		return errors.New(`ent: clearing a required unique edge "ActorAlias.actor"`)
 	}
 	return nil
 }
