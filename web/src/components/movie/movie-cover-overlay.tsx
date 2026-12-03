@@ -5,8 +5,8 @@ import type { ReactNode } from 'react'
 export function MovieRatingPill({ rating }: { rating: number }) {
   if (!(rating > 0)) return null
   return (
-    <div className="pointer-events-none absolute top-2 right-2 flex items-center gap-1 rounded-full bg-black/60 px-2 py-0.5 text-xs font-semibold text-white">
-      <StarIcon className="size-3.5 fill-warning text-warning" />
+    <div className="pointer-events-none absolute top-2 right-2 flex items-center gap-1 rounded-full bg-background px-2 py-0.5 text-xs font-semibold">
+      <StarIcon className="size-3.5 fill-rating text-rating" />
       <span className="tabular-nums">{rating.toFixed(1)}</span>
     </div>
   )

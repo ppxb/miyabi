@@ -11,7 +11,7 @@
   --font-sans: 'Geist Variable', 'Noto Sans SC Variable', sans-serif;
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
-  --color-warning: var(--warning);
+  --color-rating: var(--rating);
   --color-info: var(--info);
   --color-library: var(--library);
   --color-library-foreground: var(--library-foreground);
@@ -168,7 +168,7 @@
   --library-foreground: var(--color-white);
   --downloading: var(--color-cyan-700);
   --downloading-foreground: var(--color-white);
-  --warning: var(--color-amber-600);
+  --rating: var(--color-yellow-400);
   --info: var(--color-sky-600);
   --radius: 0.625rem;
   --scrollbar-thumb: oklch(0.708 0 0 / 55%);
@@ -203,7 +203,7 @@
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
   --library: var(--color-violet-500);
-  --warning: var(--color-amber-400);
+  --rating: var(--color-yellow-400);
   --info: var(--color-sky-400);
   --scrollbar-thumb: oklch(0.556 0 0 / 62%);
   --scrollbar-thumb-hover: oklch(0.708 0 0 / 78%);

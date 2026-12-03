@@ -1586,15 +1586,16 @@ go mod tidy
   - 位置：`web/src/components/movie/movie-cover-overlay.tsx:8-9`、`:28`、`:31`
   - 问题：`fill-yellow-400 text-yellow-400`，而 globals 中的 `--warning` 一直没被使用。
   - 建议：改用 `text-warning`，或新增 `--rating` token。
-  - 已处理（2026-12-03）：`StarIcon` 改为 `fill-warning text-warning`，使用 `@theme inline` 中的 `--color-warning`（明暗主题分别为 `--color-amber-600`/`--color-amber-400`），同时让 `--warning` 有了实际使用（配合 FE-A-10）。
-  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
-  - 遗留风险：星标由纯黄（yellow-400）改为 amber 色系，浅色主题下（amber-600）比原色偏橙；如视觉上不接受，可在 globals 中新增专用 `--rating` token 恢复黄色。
+  - 已处理（2026-12-03）：`StarIcon` 改为 `fill-rating text-rating`；`globals.css` 的 `@theme inline` 增加 `--color-rating: var(--rating)`，`:root`/`.dark` 中设置 `--rating: var(--color-yellow-400)`，恢复原来的纯黄色。原 `--warning` 因不再使用已删除（含 `--color-warning` 映射与两套主题定义）。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；`npm run build` 通过（仅有既有的 chunk 体积警告），构建产物中已生成 `.fill-rating`/`.text-rating`；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`--rating` 固定为 `yellow-400`，当前只用于黑底评分胶囊，视觉与改动前一致；若以后用于浅色背景的评分图标，需重新评估对比度，必要时按主题分别取值。
 
 - [x] **FE-A-10｜低｜无效 token** CSS 变量定义了却没有使用
   - 位置：`web/src/styles/globals.css:12-16`、`:19`、`:170-173`、`:181`、`:215-221`
   - 问题：`--chart-1..5` 和 `--warning` 没有被使用（已 grep 确认）。
   - 建议：在 FE-A-09 中用上，或者删除。
   - 已处理（2026-12-03）：`--warning` 已由 FE-A-09 使用，保留；删除 `--chart-1..5`——包括 `@theme inline` 中的 `--color-chart-*` 映射与 `:root`、`.dark` 两套定义。删除前重新 grep：`src` 内与 `shadcn` 基础 CSS 均无引用。
+  - 后续（2026-12-03）：FE-A-09 改为使用专用 `--rating` token 后，`--warning` 不再有引用，已删除 `@theme inline` 的 `--color-warning` 映射及 `:root`、`.dark` 中的 `--warning` 定义。
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未跑 `npm run build`、未做浏览器手测。
   - 遗留风险：`--chart-*` 是 shadcn 默认主题的一部分，本次按「未使用即删除」处理；若将来引入图表组件，需要恢复这些 token 及映射。
 
