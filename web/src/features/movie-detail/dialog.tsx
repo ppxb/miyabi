@@ -1,14 +1,5 @@
-import { useScrollFade } from '@animate-ui/react/primitives/effects/scroll-fade'
 import { useRouter } from '@tanstack/react-router'
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type PropsWithChildren
-} from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type PropsWithChildren } from 'react'
 
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { MovieDetailDialogContext, movieDetailKey, type MovieDetailTarget } from './dialog-context'
@@ -18,15 +9,10 @@ const MovieDetailContent = lazy(() =>
   import('./content').then(module => ({ default: module.MovieDetailContent }))
 )
 
-/** Scrollable detail body with the shared animated scroll fade. */
+/** Scrollable detail body with a CSS scroll-driven fade at the clipped edges. */
 function DetailScrollBody({ children }: PropsWithChildren) {
-  const ref = useRef<HTMLDivElement>(null)
-  useScrollFade(ref, { shrink: 0, blur: 0 })
   return (
-    <div
-      ref={ref}
-      className="no-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6"
-    >
+    <div className="no-scrollbar min-h-0 flex-1 scroll-fade-y overflow-y-auto overscroll-contain p-4 sm:p-6">
       {children}
     </div>
   )

@@ -1144,11 +1144,14 @@ go mod tidy
 
 ### 2.1 性能与 UI 流畅度（FE-P）
 
-- [ ] **FE-P-01｜高｜大列表** 全局搜索把所有分页拉完并全量渲染
+- [x] **FE-P-01｜高｜大列表** 全局搜索把所有分页拉完并全量渲染
   - 位置：`web/src/components/app-search.tsx:81`、`:140-163`、`:225-245`
   - 问题：`fetchAllMovies` 和 `fetchAllActors` 循环取到 `has_more=false` 为止，没有上限，结果全部渲染为 CommandItem，每项带一张 MediaImage。列表还挂着 `useScrollFade(listRef, { blur: 4 })`，它对每个子项调用 `getBoundingClientRect` 和 `getComputedStyle`，并逐项写入 `filter: blur`，同时用 MutationObserver 监听整棵子树。
   - 依据：`for (let page = 1; ; page++) { ... if (!data.has_more) return movies }` ✔已复核
   - 建议：每类只取前 20 条，加一个"查看全部"跳转到列表页；去掉 blur 只保留 mask 渐隐。两个函数顺带合并。
+  - 已处理（2026-12-03）：每类只请求首页 `limit=10`（`/api/library/browse`、`/api/actors`），不再循环翻页；组尾在当前数据非占位且 `has_more` 时显示"查看全部影片/演员"，分别跳 `/movies?q=`、`/actors?q=`；空查询不渲染上一关键词的占位结果，列表中央显示"暂无搜索结果"。移除"最近加入"分组及其请求。删除逐项 blur/shrink 的 `useScrollFade` 与 `FadingCommandList` 包装，`CommandList` 改用 shadcn 的 `scroll-fade-y` 工具类（由 `web/src/styles/globals.css` 引入的 `shadcn/tailwind.css` 提供）；组间分隔线改用普通 `div`（cmdk 的 `CommandSeparator` 在搜索词非空时恒返回 `null`）。`web/src/features/movie-detail/dialog.tsx` 的纯遮罩用法（原 `{ shrink: 0, blur: 0 }`）一并改为 `scroll-fade-y`。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）。两个改动文件 `oxfmt --check` 通过；全仓 `fmt:check` 仍报 3 个未触碰的既有文件（`src/api/offline.ts`、`tests/browse-history.test.ts`、`tests/client.test.ts`）。未做浏览器手测。
+  - 遗留风险：不支持 `animation-timeline: scroll()` 的浏览器会按 shadcn 的 `@supports` 回退成两端常驻渐隐；未在真实数据量下做视觉核对。
 
 - [ ] **FE-P-02｜高｜懒加载失效** 封面模糊背景让 `loading="lazy"` 形同虚设
   - 位置：`web/src/components/media-image.tsx:59-66`、`web/src/components/movie/movie-cover.tsx:17`

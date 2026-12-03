@@ -1,8 +1,7 @@
-import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { SearchIcon, UserIcon } from 'lucide-react'
-import { useScrollFade } from '@animate-ui/react/primitives/effects/scroll-fade'
+import { ArrowRightIcon, SearchIcon, UserIcon } from 'lucide-react'
 
 import { apiGet, imageURL } from '@/api/client'
 import type { ActorPage } from '@/api/actors'
@@ -18,35 +17,23 @@ import {
   CommandGroup,
   CommandInput,
   CommandItem,
-  CommandList,
-  CommandSeparator
+  CommandList
 } from '@/components/ui/command'
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
 
 const MODIFIER_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
-const RECENT_LIMIT = 12
-// The server caps one page at 100; search walks every page instead of truncating results.
-const SEARCH_PAGE_SIZE = 100
+const SEARCH_LIMIT = 10
 
 type SearchItem = {
   id: string
-  group: string
   label: string
   badge?: string
   details?: string[]
   image?: string
   kind: 'movie' | 'actor'
   run: () => void
-}
-
-function groupBy(items: SearchItem[]) {
-  const groups = [...new Set(items.map(item => item.group))]
-  return groups.map(group => ({
-    group,
-    items: items.filter(item => item.group === group)
-  }))
 }
 
 function useDebounced(value: string, delay: number) {
@@ -70,26 +57,6 @@ function movieDetails(movie: LibraryPage['movies'][number]) {
   ].filter(Boolean)
 }
 
-/**
- * The result list is the scroll container, so the fade is attached to it. A component of its own
- * keeps the hook mounting together with the dialog: while the palette is closed the list is not in
- * the DOM and the fade would never attach.
- */
-function FadingCommandList({ children }: { children: ReactNode }) {
-  const listRef = useRef<HTMLDivElement>(null)
-
-  useScrollFade(listRef, { blur: 4 })
-
-  return (
-    <CommandList
-      ref={listRef}
-      className="h-[min(30rem,calc(88vh-3.5rem))] max-h-none [&_[cmdk-list-sizer]]:h-full"
-    >
-      {children}
-    </CommandList>
-  )
-}
-
 /** Header trigger; the palette itself is mounted once by the shell and opened through props. */
 export function SearchTrigger({ onOpen }: { onOpen: () => void }) {
   return (
@@ -109,7 +76,7 @@ function ResultRow({ item }: { item: SearchItem }) {
   return (
     <div className="flex w-full min-w-0 items-center gap-3">
       {isActor ? (
-        <Avatar className="size-10 shrink-0">
+        <Avatar size="lg">
           <AvatarImage src={item.image ? imageURL(item.image) : undefined} alt={item.label} />
           <AvatarFallback>
             <UserIcon className="size-4 text-muted-foreground" />
@@ -137,32 +104,6 @@ function ResultRow({ item }: { item: SearchItem }) {
   )
 }
 
-async function fetchAllMovies(q: string, signal: AbortSignal) {
-  const movies: LibraryPage['movies'] = []
-  for (let page = 1; ; page++) {
-    const data = await apiGet<LibraryPage>(
-      '/api/library/browse',
-      { q, page, limit: SEARCH_PAGE_SIZE },
-      signal
-    )
-    movies.push(...data.movies)
-    if (!data.has_more) return movies
-  }
-}
-
-async function fetchAllActors(q: string, signal: AbortSignal) {
-  const actors: ActorPage['actors'] = []
-  for (let page = 1; ; page++) {
-    const data = await apiGet<ActorPage>(
-      '/api/actors',
-      { q, page, limit: SEARCH_PAGE_SIZE },
-      signal
-    )
-    actors.push(...data.actors)
-    if (!data.has_more) return actors
-  }
-}
-
 export function SearchDialog({
   open,
   onOpenChange,
@@ -184,35 +125,32 @@ export function SearchDialog({
     if (!value) setQuery('')
   }
 
-  // Opening the palette shows recent additions; server queries only run while typing.
-  const recent = useQuery({
-    queryKey: ['header-search', 'recent'] as const,
-    queryFn: ({ signal }) =>
-      apiGet<LibraryPage>('/api/library/movies', { page: 1, limit: RECENT_LIMIT }, signal),
-    enabled: open && !searching,
-    staleTime: 30_000
-  })
-
+  // Each group only loads its first page; "view all" hands the rest to the list pages.
   const movies = useQuery({
     queryKey: ['header-search', 'movies', debounced] as const,
-    queryFn: ({ signal }) => fetchAllMovies(debounced, signal),
+    queryFn: ({ signal }) =>
+      apiGet<LibraryPage>(
+        '/api/library/browse',
+        { q: debounced, page: 1, limit: SEARCH_LIMIT },
+        signal
+      ),
     enabled: searching && debounced.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 30_000
   })
   const actors = useQuery({
     queryKey: ['header-search', 'actors', debounced] as const,
-    queryFn: ({ signal }) => fetchAllActors(debounced, signal),
+    queryFn: ({ signal }) =>
+      apiGet<ActorPage>('/api/actors', { q: debounced, page: 1, limit: SEARCH_LIMIT }, signal),
     enabled: searching && debounced.length > 0,
     placeholderData: keepPreviousData,
     staleTime: 30_000
   })
 
-  const movieItem = (movie: LibraryPage['movies'][number], group: string): SearchItem => {
+  const movieItem = (movie: LibraryPage['movies'][number]): SearchItem => {
     const hasTitle = Boolean(movie.title)
     return {
       id: `movie:${movie.id}`,
-      group,
       label: hasTitle ? movie.title : movie.code,
       badge: hasTitle ? movie.code : undefined,
       details: movieDetails(movie),
@@ -222,47 +160,47 @@ export function SearchDialog({
     }
   }
 
-  const items: SearchItem[] = []
-  if (!searching) {
-    for (const movie of recent.data?.movies ?? []) items.push(movieItem(movie, '最近加入'))
-  } else {
-    // Previous results stay on screen while the next keyword settles, so the list never flashes
-    // an empty "searching" state mid-typing.
-    for (const movie of movies.data ?? []) items.push(movieItem(movie, '影片'))
-    for (const actor of actors.data ?? []) {
-      items.push({
-        id: `actor:${actor.key}`,
-        group: '演员',
-        label: actor.name,
-        details: actor.movie_count > 0 ? [`${actor.movie_count} 部作品`] : undefined,
-        image: actor.avatar,
-        kind: 'actor',
-        run: () => {
-          void navigate({ to: '/actors/$key', params: { key: actor.key } })
-        }
-      })
+  const actorItem = (actor: ActorPage['actors'][number]): SearchItem => ({
+    id: `actor:${actor.key}`,
+    label: actor.name,
+    details: actor.movie_count > 0 ? [`${actor.movie_count} 部作品`] : undefined,
+    image: actor.avatar,
+    kind: 'actor',
+    run: () => {
+      void navigate({ to: '/actors/$key', params: { key: actor.key } })
     }
-  }
+  })
 
-  const loading = searching ? movies.isPending && actors.isPending : open && recent.isPending
+  // Queries keep the previous keyword's data as a placeholder; an empty query must not fall back
+  // to it, otherwise the initial "no results" state would show stale rows.
+  const movieItems = searching ? (movies.data?.movies ?? []).map(movieItem) : []
+  const actorItems = searching ? (actors.data?.actors ?? []).map(actorItem) : []
+  const items = [...movieItems, ...actorItems]
+
+  const loading =
+    searching && (movies.isPending || actors.isPending || movies.isFetching || actors.isFetching)
   const failed = searching && settled && (movies.isError || actors.isError)
-  const recentFailed = !searching && recent.isError
-  const groupedItems = groupBy(items)
   const emptyMessage = loading
-    ? searching
-      ? '搜索中'
-      : '加载中'
+    ? '搜索中'
     : searching
       ? failed
         ? '搜索失败，请检查后端服务'
         : '没有找到结果'
-      : recentFailed
-        ? '无法加载最近加入，请检查后端服务'
-        : '无影片'
+      : '暂无搜索结果'
 
   const handleSelect = (item: SearchItem) => {
     handleOpenChange(false)
     item.run()
+  }
+
+  const viewAllMovies = () => {
+    handleOpenChange(false)
+    void navigate({ to: '/movies', search: { q: debounced } })
+  }
+
+  const viewAllActors = () => {
+    handleOpenChange(false)
+    void navigate({ to: '/actors', search: { q: debounced } })
   }
 
   return (
@@ -279,28 +217,57 @@ export function SearchDialog({
           value={query}
           onValueChange={setQuery}
         />
-        <FadingCommandList>
+        <CommandList className="h-[min(30rem,calc(88vh-3.5rem))] max-h-none scroll-fade-y [&_[cmdk-list-sizer]]:h-full">
           {failed && items.length > 0 ? (
             <p className="px-2 py-1.5 text-xs text-destructive">部分结果加载失败，请检查后端服务</p>
           ) : null}
           {items.length === 0 ? (
-            <CommandEmpty className="flex h-full items-center justify-center">
+            <CommandEmpty className="flex h-full items-center justify-center text-muted-foreground">
               {emptyMessage}
             </CommandEmpty>
           ) : null}
-          {groupedItems.map(({ group, items: groupItems }, index) => (
-            <Fragment key={group}>
-              {index > 0 && <CommandSeparator />}
-              <CommandGroup heading={group}>
-                {groupItems.map(item => (
-                  <CommandItem key={item.id} value={item.id} onSelect={() => handleSelect(item)}>
-                    <ResultRow item={item} />
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </Fragment>
-          ))}
-        </FadingCommandList>
+          {movieItems.length > 0 ? (
+            <CommandGroup heading="影片">
+              {movieItems.map(item => (
+                <CommandItem key={item.id} value={item.id} onSelect={() => handleSelect(item)}>
+                  <ResultRow item={item} />
+                </CommandItem>
+              ))}
+              {!movies.isPlaceholderData && movies.data?.has_more ? (
+                <CommandItem
+                  value="view-all:movies"
+                  onSelect={viewAllMovies}
+                  className="text-muted-foreground"
+                >
+                  <ArrowRightIcon />
+                  查看全部影片
+                </CommandItem>
+              ) : null}
+            </CommandGroup>
+          ) : null}
+          {movieItems.length > 0 && actorItems.length > 0 ? (
+            <div className="-mx-1 h-px bg-border" />
+          ) : null}
+          {actorItems.length > 0 ? (
+            <CommandGroup heading="演员">
+              {actorItems.map(item => (
+                <CommandItem key={item.id} value={item.id} onSelect={() => handleSelect(item)}>
+                  <ResultRow item={item} />
+                </CommandItem>
+              ))}
+              {!actors.isPlaceholderData && actors.data?.has_more ? (
+                <CommandItem
+                  value="view-all:actors"
+                  onSelect={viewAllActors}
+                  className="text-muted-foreground"
+                >
+                  <ArrowRightIcon />
+                  查看全部演员
+                </CommandItem>
+              ) : null}
+            </CommandGroup>
+          ) : null}
+        </CommandList>
       </Command>
     </CommandDialog>
   )
