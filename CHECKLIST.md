@@ -1297,9 +1297,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt` 通过。未做浏览器手测（未实际访问非法 URL）。
   - 遗留风险：非法 URL 参数仍会进入全页错误（未采用“静默回退默认值”方案，与其它 `validateSearch` 的抛错行为保持一致）。`as` 断言的正确性依赖紧邻的 throw 条件：以后若给 `follow`/`sort`/`source`/`status` 增加合法值，必须同步修改 throw 判断，否则新值会被错误收窄为 `undefined`。
 
-- [ ] **FE-Q-11｜低｜一致性** 路由与页面的衔接方式有两种
+- [x] **FE-Q-11｜低｜一致性** 路由与页面的衔接方式有两种
   - 位置：`web/src/features/discover/page.tsx:10-14`（`getRouteApi`）对比 `web/src/routes/movies.tsx:11-21`（通过 props 传入）
   - 建议：统一为一种。
+  - 已处理（2026-12-03）：统一为 props 传参——项目中 movies、actors、history、subscriptions 等页面均由路由取 `search`/`navigate` 后以 props 传入，discover 是唯一的 `getRouteApi`。`features/discover/page.tsx` 删除 `getRouteApi('/discover')`，`DiscoverPage` 改为接收 `search: DiscoverSearch` 与 `onSearchChange(next, options?)`；`routes/discover.tsx` 新增 `DiscoverRoute`，用 `Route.useSearch()`/`Route.useNavigate()` 取路由状态并传入，`onSearchChange` 负责 `replace` 选项。view 切换、分页写入 `${view}Page`（page=1 时清除）、分类筛选经 `updateCategorySearch` 且 `replace: true` 的行为保持不变；`resetScroll` 与原先一致未设置。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：导航从路由的函数式 search 更新改为页面基于当前渲染的 `search` 对象 spread（与其它页面一致）；每次导航都会触发重新渲染，现有交互下未发现连续操作相互覆盖的风险，但未做手测验证快速切换 tab 后立即翻页的场景。
 
 - [ ] **FE-Q-12｜中｜类型冲突** `ActorSource` 在两个文件中导出，结构不同
   - 位置：`web/src/api/actors.ts:6-11` 对比 `web/src/api/metadata.ts:55`

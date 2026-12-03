@@ -1,27 +1,29 @@
 import { AppPage } from '@/components/app-page'
 import { PageHeader } from '@/components/page-header'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { getRouteApi } from '@tanstack/react-router'
-import { categoryFromSearch, updateCategorySearch, type DiscoverView } from './search'
+import {
+  categoryFromSearch,
+  updateCategorySearch,
+  type DiscoverSearch,
+  type DiscoverView
+} from './search'
 import { BrowseResults } from './browse-results'
 import { CategoryContent } from './category-content'
 import { viewBrowseParams } from './category-params'
 
-const route = getRouteApi('/discover')
-
-export function DiscoverPage() {
-  const search = route.useSearch()
-  const navigate = route.useNavigate()
+export function DiscoverPage({
+  search,
+  onSearchChange
+}: {
+  search: DiscoverSearch
+  onSearchChange: (next: DiscoverSearch, options?: { replace?: boolean }) => void
+}) {
   const view = search.view ?? 'released'
   const page = search[`${view}Page`] ?? 1
   const setPage = (view: DiscoverView, page: number) =>
-    void navigate({
-      search: previous => ({ ...previous, [`${view}Page`]: page > 1 ? page : undefined })
-    })
+    onSearchChange({ ...search, [`${view}Page`]: page > 1 ? page : undefined })
   const setView = (view: DiscoverView) =>
-    void navigate({
-      search: previous => ({ ...previous, view: view === 'released' ? undefined : view })
-    })
+    onSearchChange({ ...search, view: view === 'released' ? undefined : view })
 
   return (
     <AppPage>
@@ -39,10 +41,7 @@ export function DiscoverPage() {
           <CategoryContent
             category={categoryFromSearch(search)}
             onCategoryChange={filters =>
-              void navigate({
-                search: previous => updateCategorySearch(previous, filters),
-                replace: true
-              })
+              onSearchChange(updateCategorySearch(search, filters), { replace: true })
             }
             page={page}
             onPageChange={next => setPage('category', next)}

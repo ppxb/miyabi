@@ -39,5 +39,16 @@ export const Route = createFileRoute('/discover')({
       )
       .catch(() => undefined)
   },
-  component: DiscoverPage
+  component: DiscoverRoute
 })
+
+function DiscoverRoute() {
+  const search = Route.useSearch()
+  const navigate = Route.useNavigate()
+  return (
+    <DiscoverPage
+      search={search}
+      onSearchChange={(next, options) => void navigate({ search: next, replace: options?.replace })}
+    />
+  )
+}
