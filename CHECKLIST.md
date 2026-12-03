@@ -1218,11 +1218,14 @@ go mod tidy
 
 ### 2.2 数据层：TanStack Query / Router / API（FE-Q）
 
-- [ ] **FE-Q-01｜高｜竞态** 关闭播放器时，进度保存与刷新之间有竞态
-  - 位置：`web/src/features/library/player-dialog.tsx:328-344`、`:398-406`
+- [x] **FE-Q-01｜高｜竞态** 关闭播放器时，进度保存与刷新之间有竞态
+  - 位置：`web/src/features/library/player-dialog.tsx:328-344`、`:393-411`
   - 问题：`saveProgress()` 内的 POST 被 `void` 丢弃、没有返回值，cleanup 紧接着就 invalidate history 和 cards。媒体库页的 ContinueWatching 查询处于活跃状态，会立即重拉，GET 可能先于 POST 完成。
   - 依据：`void savePlaybackProgress(...).catch(() => {})`，随后 `saveProgress(); void queryClient.invalidateQueries(...)` ✔已复核
   - 建议：`saveProgress` 返回 Promise，在 cleanup 中 `.finally(refresh)`；或者改用 `useMutation` 的 `onSettled`。
+  - 已处理（2026-12-03）：`saveProgress` 改为 `async`，内部 `await savePlaybackProgress(...)` 并继续吞掉错误，因此总是 resolve；卸载 cleanup 改为 `void saveProgress().finally(() => { ...invalidate historyKeys.all / actorKeys.details / libraryKeys.cards })`，进度 POST 落库后才触发重拉。心跳、设置变更、暂停三处调用点补 `void`，行为不变。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：关闭对话框后的列表/角标刷新会延后到 POST 完成（正常网络下通常不足 100ms）；POST 失败也会刷新，此时展示服务器旧进度，与原来“写入失败静默”的策略一致。cleanup 在 `fileID`/`player` 变化时同样执行并串行刷新；若页面在 POST 完成前整体卸载，刷新可能随请求中断而不发生，原实现也无法保证。
 
 - [ ] **FE-Q-02｜中｜重复 / 遗漏** "卡片角标相关查询"的刷新逻辑手写了 4 处且不一致
   - 位置：`web/src/api/subtitles.ts:108-116`、`:125-133`、`web/src/features/library/player-dialog.tsx:401-406`、`web/src/api/history.ts:48-54`

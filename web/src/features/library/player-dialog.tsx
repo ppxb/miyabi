@@ -325,19 +325,19 @@ function PlaybackSync({
   // Single source of truth for persisting progress and settings; reads the
   // current player state and quality at call time. Stable identity so the
   // heartbeat is not rebuilt on every quality change.
-  const saveProgress = useCallback(() => {
+  const saveProgress = useCallback(async () => {
     if (!fileID) return
     try {
       const { currentTime, duration, playbackRate } = player.state
       if (!(currentTime > 0) || !(duration > 0)) return
       const q = qualityRef.current
       const { subtitle, subtitleOffset } = subtitleRef.current
-      void savePlaybackProgress(movieId, fileID, currentTime, duration, {
+      await savePlaybackProgress(movieId, fileID, currentTime, duration, {
         rate: playbackRate,
         ...(q ? { quality: q } : {}),
         ...(subtitle ? { subtitle } : {}),
         ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
-      }).catch(() => {})
+      })
     } catch {
       // The player can be torn down before this cleanup runs.
     }
@@ -387,29 +387,32 @@ function PlaybackSync({
 
   // Persist speed, quality and subtitle changes promptly; the heartbeat also carries them.
   useEffect(() => {
-    saveProgress()
+    void saveProgress()
   }, [playbackRate, quality, subtitle, subtitleOffset, saveProgress])
 
   useEffect(() => {
     if (!fileID) return
     const timer = setInterval(() => {
-      if (!player.state.paused) saveProgress()
+      if (!player.state.paused) void saveProgress()
     }, 5000)
     return () => {
       clearInterval(timer)
-      saveProgress()
-      void queryClient.invalidateQueries({ queryKey: historyKeys.all })
-      void queryClient.invalidateQueries({ queryKey: actorKeys.details })
-      // The finished badge on library cards is derived from saved progress.
-      for (const queryKey of libraryKeys.cards) {
-        void queryClient.invalidateQueries({ queryKey })
-      }
+      // Refresh only after the progress POST settles; otherwise an active
+      // ContinueWatching query can refetch before the server sees the write.
+      void saveProgress().finally(() => {
+        void queryClient.invalidateQueries({ queryKey: historyKeys.all })
+        void queryClient.invalidateQueries({ queryKey: actorKeys.details })
+        // The finished badge on library cards is derived from saved progress.
+        for (const queryKey of libraryKeys.cards) {
+          void queryClient.invalidateQueries({ queryKey })
+        }
+      })
     }
   }, [fileID, player, saveProgress, queryClient])
 
   useEffect(() => {
     if (!paused) return
-    saveProgress()
+    void saveProgress()
   }, [paused, saveProgress])
 
   return null
