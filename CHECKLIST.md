@@ -1490,10 +1490,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：若将来给 `MovieFilterBar`/`ListPagination` 加 `memo`，需要重新恢复稳定回调（届时再引入 `useCallback`）；当前删除不影响筛选与分页行为。
 
-- [ ] **FE-A-05｜低｜冗余逻辑** 导航激活状态判断了两套
+- [x] **FE-A-05｜低｜冗余逻辑** 导航激活状态判断了两套
   - 位置：`web/src/components/app-navigation.tsx:43-58`
   - 问题：手动计算了 `active`，同时又给 Link 传了 `activeOptions`。
   - 建议：保留其一。
+  - 已处理（2026-12-03）：保留 Link + `activeOptions` 为唯一激活来源，删除 `useLocation`、手动 `pathname` 判断与 `isActive`。Link 激活时通过 `activeProps={{ 'data-active': '' }}` 输出侧边栏样式钩子——Base UI 的 `getStateAttributesProps` 在 `state.active` 为 true 时输出 `data-active=""`、false 时省略，`sidebar.tsx` 的 cva 使用 `data-active:` 变体，两者属性值一致；同时保留 Link 自身的 `data-status="active"` 与 `aria-current="page"`。路径匹配语义不变：`resolveIsActive` 的非精确匹配已含段边界判断（`link.js:35`），`includeSearch: false` 与原先只比较 pathname 等价。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：激活样式依赖「Link 的 `activeProps` 输出 `data-active` + 侧边栏 cva 的 `data-active:` 变体」这一约定；若升级 TanStack Router 改变 activeProps 合并行为，或侧边栏改为按取值（如 `data-active="true"`）匹配，需要同步调整。切换路由时不再订阅 pathname 的 `useLocation`，改为每个 Link 内部订阅，行为等价。
 
 - [ ] **FE-A-06｜低｜写法** 回调 ref 等价于直接传 ref
   - 位置：`web/src/components/overflow-tooltip.tsx:28-30`

@@ -1,4 +1,4 @@
-import { Link, useLocation } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import {
   BookmarkIcon,
   ClapperboardIcon,
@@ -34,36 +34,30 @@ export const APP_NAV_ITEMS: readonly AppNavItem[] = [
 ]
 
 export function AppNavigation() {
-  const pathname = useLocation({ select: location => location.pathname })
   const { setOpenMobile } = useSidebar()
 
   return (
     <SidebarMenu className="gap-1">
-      {APP_NAV_ITEMS.map(item => {
-        const active =
-          item.to === '/'
-            ? pathname === '/'
-            : pathname === item.to || pathname.startsWith(`${item.to}/`)
-
-        return (
-          <SidebarMenuItem key={item.to}>
-            <SidebarMenuButton
-              render={
-                <Link
-                  to={item.to}
-                  activeOptions={{ exact: item.to === '/', includeSearch: false }}
-                  onClick={() => setOpenMobile(false)}
-                />
-              }
-              isActive={active}
-              tooltip={item.label}
-            >
-              <item.icon aria-hidden="true" />
-              <span>{item.label}</span>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        )
-      })}
+      {APP_NAV_ITEMS.map(item => (
+        <SidebarMenuItem key={item.to}>
+          <SidebarMenuButton
+            render={
+              <Link
+                to={item.to}
+                activeOptions={{ exact: item.to === '/', includeSearch: false }}
+                // The router's active state drives both aria-current and the
+                // sidebar's data-active styling, so it is the single source of truth.
+                activeProps={{ 'data-active': '' }}
+                onClick={() => setOpenMobile(false)}
+              />
+            }
+            tooltip={item.label}
+          >
+            <item.icon aria-hidden="true" />
+            <span>{item.label}</span>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+      ))}
     </SidebarMenu>
   )
 }
