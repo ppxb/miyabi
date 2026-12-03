@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { RefreshCwIcon, SaveIcon, TvMinimalIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingsActions, SettingsLoading, SettingsSection } from './shared'
+import { useSettingsForm } from './use-settings-form'
 
 interface EmbyFormData {
   enabled: boolean
@@ -57,22 +58,9 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
   const updateConfig = useUpdateEmbyConfig()
   const testConfig = useTestEmbyConfig()
 
-  const initial = useMemo(() => configToFormData(config), [config])
-  const [form, setForm] = useState<EmbyFormData>(initial)
-
-  const isDirty =
-    form.enabled !== initial.enabled ||
-    form.server_url !== initial.server_url ||
-    form.api_key !== initial.api_key ||
-    form.media_path !== initial.media_path ||
-    form.public_url !== initial.public_url ||
-    form.sync_actors !== initial.sync_actors
+  const { initial, form, setForm, isDirty, updateField } = useSettingsForm(config, configToFormData)
 
   const disabled = updateConfig.isPending
-
-  function updateField<K extends keyof EmbyFormData>(key: K, value: EmbyFormData[K]) {
-    setForm(prev => ({ ...prev, [key]: value }))
-  }
 
   function handleToggle(checked: boolean) {
     if (checked) {

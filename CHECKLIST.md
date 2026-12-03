@@ -1475,11 +1475,14 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：库卡片键盘激活现在也会忽略来自子元素的键盘事件并检查 `defaultPrevented`（此前没有这两个判断，但卡片内无可聚焦子控件，实际行为不变）；仅合并键盘处理，外框的 `role`/`tabIndex`/`onClick` 仍由各调用点自行书写。
 
-- [ ] **FE-R-11｜低｜重复 + 缺陷** Network 与 Emby 设置表单的骨架重复，Network 少了一个短路判断
+- [x] **FE-R-11｜低｜重复 + 缺陷** Network 与 Emby 设置表单的骨架重复，Network 少了一个短路判断
   - 位置：`web/src/features/settings/network-section.tsx:23-80`、`web/src/features/settings/emby-section.tsx:34-100`
   - 问题：代理原本是关闭的，用户先开再关，会多发一次关闭请求，并弹出"已关闭网络代理"提示。Emby 有 `if (!config.enabled) return` 这个短路，Network 没有。
   - 依据：network-section.tsx 的 `handleToggle` 在关闭分支中直接 `mutate` ✔已复核
   - 建议：Network 补上同样的判断；可以抽出 `useSettingsForm`。
+  - 已处理（2026-12-03）：`network-section.tsx` 的 `handleToggle` 在 `mutate` 前补上 `if (!config.enabled) return`，与 Emby 一致，代理未实际启用时不再发关闭请求或弹出提示；新增 `web/src/features/settings/use-settings-form.ts` 的 `useSettingsForm(config, configToFormData)`，统一 `initial`/`form`/`setForm`/`isDirty`（浅比较）/`updateField`，Network 与 Emby 两个表单改用它，删除各自的 `useMemo`/`useState`、`updateField` 与手写 `isDirty`。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`isDirty` 为字段浅比较，仅适用于原始值或整体替换的字段；短路判断仍以服务器 `config.enabled` 为准（与 Emby 相同），本地先开再关不会提示；外层 section 的加载/错误/keyed form 骨架仍重复，未纳入本次改动。
 
 - [ ] **FE-R-12｜低｜重复** `sameSource` 和 `sourceKey` 各写了一遍取目录 ID 的分支
   - 位置：`web/src/lib/source.ts:7-8`、`:14`

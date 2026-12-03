@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { GlobeIcon, SaveIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingsActions, SettingsLoading, SettingsSection } from './shared'
+import { useSettingsForm } from './use-settings-form'
 
 interface NetworkFormData {
   enabled: boolean
@@ -46,15 +47,9 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
   const updateConfig = useUpdateNetworkConfig()
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const initial = useMemo(() => configToFormData(config), [config])
-  const [form, setForm] = useState<NetworkFormData>(initial)
+  const { initial, form, setForm, isDirty, updateField } = useSettingsForm(config, configToFormData)
 
-  const isDirty = form.enabled !== initial.enabled || form.url !== initial.url
   const disabled = updateConfig.isPending
-
-  function updateField<K extends keyof NetworkFormData>(key: K, value: NetworkFormData[K]) {
-    setForm(prev => ({ ...prev, [key]: value }))
-  }
 
   function handleToggle(checked: boolean) {
     if (checked) {
@@ -63,6 +58,8 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
     }
 
     updateField('enabled', false)
+    if (!config.enabled) return
+
     updateConfig.mutate(
       { ...config, enabled: false },
       {
