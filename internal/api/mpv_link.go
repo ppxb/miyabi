@@ -1,6 +1,7 @@
 package api
 
 import (
+	"mime"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -89,7 +90,7 @@ func subtitleFileHandler(subtitles SubtitleManager, token string, gate AccessGat
 			return
 		}
 		c.Header("Content-Type", "text/plain; charset=utf-8")
-		c.Header("Content-Disposition", `inline; filename="`+text.Name+`"`)
+		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": text.Name}))
 		c.Header("Cache-Control", "no-store")
 		c.String(http.StatusOK, text.Text)
 	}

@@ -962,10 +962,14 @@
   - 测试：既有 errorMiddleware 用例通过（bare ent not found → 404「资源不存在」、自定义 NotFound 文案保留、其它 kind 映射不变）；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：无。
 
-- [ ] **BE-I-16｜低｜响应头** `Content-Disposition` 直接拼接文件名
-  - 位置：`internal/api/mpv_link.go:112`
+- [x] **BE-I-16｜低｜响应头** `Content-Disposition` 直接拼接文件名
+  - 位置：`internal/api/mpv_link.go:92`
   - 问题：中文或带引号的文件名会出错。
   - 建议：改用 `mime.FormatMediaType("inline", map[string]string{"filename": name})`。
+  - 已处理（2026-12-03）：`subtitleFileHandler` 改用 `mime.FormatMediaType("inline", map[string]string{"filename": text.Name})` 生成 `Content-Disposition`；中文等非 ASCII 文件名按 RFC 2231 编码为 `filename*=utf-8''…`，引号/反斜杠按 quoted-string 转义。
+  - 说明：`mpv_bridge.go:23` 的同类拼接使用常量文件名（`install-mpv-bridge.ps1` 等），无用户输入，未改动。
+  - 测试：新增 `TestSubtitleFileEncodesContentDispositionFilename`（中文+引号、纯 ASCII 含引号两种文件名，经 `mime.ParseMediaType` 解析后与原文一致）；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：极旧的播放器/浏览器可能不识别 RFC 2231 的 `filename*`，仅影响下载文件名的显示，不影响内容与播放。
 
 - [ ] **BE-I-17｜低｜自研轮子** 手写了完整的 HS256 JWT，限流器也偏复杂
   - 位置：`internal/api/jwt.go`（119 行）、`internal/api/rate_limiter.go`（149 行）
