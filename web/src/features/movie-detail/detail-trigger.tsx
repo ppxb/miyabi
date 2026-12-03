@@ -1,6 +1,7 @@
 import { cn } from 'cn'
 import { useContext, type ComponentProps } from 'react'
 
+import { activateOnKeyDown } from '@/lib/keyboard'
 import { MovieDetailDialogContext, type MovieDetailTarget } from './dialog-context'
 
 export function MovieDetailTrigger({
@@ -32,10 +33,8 @@ export function MovieDetailTrigger({
       }}
       onKeyDown={event => {
         onKeyDown?.(event)
-        if (disabled || event.defaultPrevented || event.target !== event.currentTarget) return
-        if (event.key !== 'Enter' && event.key !== ' ') return
-        event.preventDefault()
-        if (!event.repeat) event.currentTarget.click()
+        if (disabled) return
+        activateOnKeyDown(event)
       }}
     />
   )

@@ -4,6 +4,7 @@ import { MovieCard, MovieCoverCaption, MovieRatingPill } from '@/components/movi
 import { LibraryMovieBadges } from '@/components/movie/movie-badges'
 import { Badge } from '@/components/ui/badge'
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { activateOnKeyDown } from '@/lib/keyboard'
 import { LibraryMovieActions } from './movie-actions'
 import { preloadLibraryPlayer } from './player-dialog-lazy'
 
@@ -48,11 +49,7 @@ export function LibraryMovieCard({
           onMouseEnter={preloadLibraryPlayer}
           onFocus={preloadLibraryPlayer}
           onClick={() => onPlay?.()}
-          onKeyDown={event => {
-            if (event.key !== 'Enter' && event.key !== ' ') return
-            event.preventDefault()
-            if (!event.repeat) onPlay?.()
-          }}
+          onKeyDown={activateOnKeyDown}
         >
           <MovieCard
             movie={movie}

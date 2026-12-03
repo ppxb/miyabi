@@ -1468,9 +1468,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；4 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：订阅页头像现在经过后端图片代理，代理不可用时由 `UserRoundIcon` 兜底；`ActorAvatar` 只覆盖演员头像，演员图集仍使用 `MediaImage`，二者未合并。
 
-- [ ] **FE-R-10｜低｜重复** 可点击卡片的键盘处理写了两份
+- [x] **FE-R-10｜低｜重复** 可点击卡片的键盘处理写了两份
   - 位置：`library/movie-card.tsx:43-55`、`movie-detail/detail-trigger.tsx:21-39`
   - 建议：复用 detail-trigger 的实现。
+  - 已处理（2026-12-03）：新增 `web/src/lib/keyboard.ts` 的 `activateOnKeyDown`（仅处理 Enter/Space，忽略 `defaultPrevented`、子元素冒泡与 `repeat`，经 `currentTarget.click()` 复用点击逻辑）；`movie-detail/detail-trigger.tsx` 保留 `disabled` 判断与用户 `onKeyDown` 前置处理后调用它，`library/movie-card.tsx` 的键盘处理直接复用它，删除原有重复实现。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：库卡片键盘激活现在也会忽略来自子元素的键盘事件并检查 `defaultPrevented`（此前没有这两个判断，但卡片内无可聚焦子控件，实际行为不变）；仅合并键盘处理，外框的 `role`/`tabIndex`/`onClick` 仍由各调用点自行书写。
 
 - [ ] **FE-R-11｜低｜重复 + 缺陷** Network 与 Emby 设置表单的骨架重复，Network 少了一个短路判断
   - 位置：`web/src/features/settings/network-section.tsx:23-80`、`web/src/features/settings/emby-section.tsx:34-100`
