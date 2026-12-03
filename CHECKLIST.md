@@ -1474,10 +1474,13 @@ go mod tidy
   - 问题：Base UI 的 Dialog.Portal 默认在退出动画结束后才卸载。
   - 建议：直接渲染 `<SubtitleManager />`，然后在浏览器中确认关闭动画正常。
 
-- [ ] **FE-A-03｜低｜绕法可能多余｜⚠待实测** `cueSignature` 加 eslint-disable
+- [x] **FE-A-03｜低｜绕法可能多余** `cueSignature` 加 eslint-disable
   - 位置：`web/src/features/library/player-subtitles.tsx:51-67`、`:139-142`
   - 问题：`combineCues` 是模块级的稳定引用，TanStack v5 对 combine 有记忆化。
   - 建议：先在浏览器中确认引用确实稳定，再恢复为正常的依赖数组。
+  - 已处理（2026-12-03）：删除 `cueSignature` 函数及其 eslint-disable，`PlayerSubtitles` 的轨迹添加 effect 恢复为直接依赖 `[player, tracks, cues.data, offset, attached, cues.settled]`。依据：本地 `@tanstack/query-core@5.108.4` 的 `queriesObserver.js` 中 `#combineResult` 只在 per-query 结果数组引用变化、queryHash 变化或 combine 引用变化时重算，并用 `replaceEqualDeep` 做结构共享；`useQueries` JSDoc 亦承诺结果尽可能保持引用稳定。`combineCues` 是模块级稳定引用；`tracks` 来自 `useMovieSubtitles().data`（react-query 结构共享），且 `PlayerSubtitles` 只在 `data` 已定义时渲染。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。另用内联 Node 脚本对 5.108.4 的 `QueriesObserver.getOptimisticResult` 模拟连续两次渲染，combine 产物与 `data` 数组均返回同一引用（`sameCombined: true, sameData: true`）。未做浏览器手测。
+  - 遗留风险：稳定性依赖 TanStack Query 的结构共享保证——若升级后该行为改变，或父组件将来对 `tracks` 做内联 map/filter 产生新数组，effect 会在无关重渲染中重跑并重新添加字幕轨（可能丢失当前选择）。`cueSignature` 的旧写法对「首尾时间与条数不变、中间内容变化」不敏感；新写法按内容引用变化重加，行为更正确。
 
 - [ ] **FE-A-04｜低｜无效 memo** useCallback 没有效果
   - 位置：`web/src/features/movies/page.tsx:38-50`
