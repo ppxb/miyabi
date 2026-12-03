@@ -1,8 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { actorKeys } from '@/api/actors'
 import { apiDelete, apiGet, apiPost } from '@/api/client'
-import { historyKeys } from '@/api/history'
+import { refreshCardBadges } from '@/api/history'
 import { libraryKeys } from '@/api/library'
 import { refreshQueries } from '@/api/query-refresh'
 
@@ -106,14 +105,10 @@ export function useSaveSubtitle(movieID: number) {
     // The Chinese-subtitle badge is derived from the tracks on cards, the
     // movie detail, and history entries.
     onSuccess: () =>
-      refreshQueries(
-        queryClient,
-        subtitleKeys.tracks(movieID),
-        libraryKeys.detail(movieID),
-        actorKeys.details,
-        historyKeys.all,
-        ...libraryKeys.cards
-      ),
+      Promise.all([
+        refreshQueries(queryClient, subtitleKeys.tracks(movieID), libraryKeys.detail(movieID)),
+        refreshCardBadges(queryClient)
+      ]),
     meta: { errorTitle: '下载字幕失败' }
   })
 }
@@ -123,14 +118,10 @@ export function useDeleteSubtitle(movieID: number) {
   return useMutation({
     mutationFn: (trackID: number) => apiDelete<void>(`${base(movieID)}/${trackID}`),
     onSuccess: () =>
-      refreshQueries(
-        queryClient,
-        subtitleKeys.tracks(movieID),
-        libraryKeys.detail(movieID),
-        actorKeys.details,
-        historyKeys.all,
-        ...libraryKeys.cards
-      ),
+      Promise.all([
+        refreshQueries(queryClient, subtitleKeys.tracks(movieID), libraryKeys.detail(movieID)),
+        refreshCardBadges(queryClient)
+      ]),
     meta: { errorTitle: '删除字幕失败' }
   })
 }

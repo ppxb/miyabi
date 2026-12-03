@@ -1227,11 +1227,14 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：关闭对话框后的列表/角标刷新会延后到 POST 完成（正常网络下通常不足 100ms）；POST 失败也会刷新，此时展示服务器旧进度，与原来“写入失败静默”的策略一致。cleanup 在 `fileID`/`player` 变化时同样执行并串行刷新；若页面在 POST 完成前整体卸载，刷新可能随请求中断而不发生，原实现也无法保证。
 
-- [ ] **FE-Q-02｜中｜重复 / 遗漏** "卡片角标相关查询"的刷新逻辑手写了 4 处且不一致
-  - 位置：`web/src/api/subtitles.ts:108-116`、`:125-133`、`web/src/features/library/player-dialog.tsx:401-406`、`web/src/api/history.ts:48-54`
+- [x] **FE-Q-02｜中｜重复 / 遗漏** "卡片角标相关查询"的刷新逻辑手写了 4 处且不一致
+  - 位置：`web/src/api/history.ts:43-47`、`web/src/api/subtitles.ts:108-123`、`web/src/features/library/player-dialog.tsx:400-401`
   - 问题：两处用 `refreshQueries`，两处用 `invalidateQueries` 循环；`useClearHistory` 漏刷了 `actorKeys.details`（`actors.ts:57` 的注释说明演员页内嵌卡片也需要刷新）。
   - 依据：`useClearHistory` 的 onSuccess 只刷新 history 和 cards ✔已复核
   - 建议：在 api 层导出 `refreshCardBadges(client)`，4 处统一调用。
+  - 已处理（2026-12-03）：在 `api/history.ts` 导出 `refreshCardBadges(client)`，内部用 `refreshQueries` 统一刷新 `historyKeys.all`、`actorKeys.details` 与 `...libraryKeys.cards`；字幕保存、字幕删除、播放器关闭清理、清空历史四处均改为调用它。`useClearHistory` 由此补上遗漏的 `actorKeys.details`，并和其它三处一样先 cancel 在途读取再失效。helper 放在 `history.ts` 是为了保持依赖无环：它需要 `historyKeys`，若独立成 `card-badges.ts` 会与 `history.ts` 形成循环导入。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：`useClearHistory` 的 `onSuccess` 现在返回刷新 Promise，mutation 的 pending 状态可能延长到历史/卡片重拉结束（与两处字幕 mutation 的原行为一致）；播放器关闭清理仍由 FE-Q-01 保证在进度 POST 之后才调用该 helper。
 
 - [ ] **FE-Q-03｜中｜Query key** 多处使用字面量 key，没走工厂
   - 位置：`web/src/api/library.ts:203`、`:212`、`web/src/api/play.ts:64`、`:92`、`web/src/api/actors.ts:72`、`web/src/api/pan.ts:87-88`

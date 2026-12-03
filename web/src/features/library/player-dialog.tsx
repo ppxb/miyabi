@@ -14,10 +14,9 @@ import {
   type RefObject
 } from 'react'
 
-import { actorKeys } from '@/api/actors'
-import { libraryKeys, useLibraryMovie } from '@/api/library'
+import { useLibraryMovie } from '@/api/library'
 import type { LibraryMovieDetail } from '@/api/library'
-import { historyKeys } from '@/api/history'
+import { refreshCardBadges } from '@/api/history'
 import { savePlaybackProgress, usePlayQualities, useStartMoviePlayback } from '@/api/play'
 import type { PlaybackResume } from '@/api/play'
 import { useMovieSubtitles } from '@/api/subtitles'
@@ -399,14 +398,7 @@ function PlaybackSync({
       clearInterval(timer)
       // Refresh only after the progress POST settles; otherwise an active
       // ContinueWatching query can refetch before the server sees the write.
-      void saveProgress().finally(() => {
-        void queryClient.invalidateQueries({ queryKey: historyKeys.all })
-        void queryClient.invalidateQueries({ queryKey: actorKeys.details })
-        // The finished badge on library cards is derived from saved progress.
-        for (const queryKey of libraryKeys.cards) {
-          void queryClient.invalidateQueries({ queryKey })
-        }
-      })
+      void saveProgress().finally(() => void refreshCardBadges(queryClient))
     }
   }, [fileID, player, saveProgress, queryClient])
 
