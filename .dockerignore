@@ -9,6 +9,7 @@
 bin
 miyabi
 miyabi.exe
+backups
 data
 **/data
 **/node_modules

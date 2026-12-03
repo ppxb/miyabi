@@ -1066,11 +1066,15 @@
 
 #### SQLite / ent / 工程
 
-- [ ] **BE-I-28｜中｜工程** backups/ 被纳入主模块，Docker 构建上下文也会带上它
+- [x] **BE-I-28｜中｜工程** backups/ 被纳入主模块，Docker 构建上下文也会带上它
   - 位置：`backups/`（25 个 .go 文件）、`.dockerignore`
   - 问题：这些文件参与 `go build/vet/test ./...`，`go mod why` 中能看到 `.../backups/dead-code-play-.../internal/api`。`.dockerignore` 没有排除 backups。
   - 依据：`find backups -name '*.go' | wc -l` → 25；`.dockerignore` 中没有 backups ✔已复核
   - 建议：在 `backups/` 下放一个空的 `go.mod`（`module backups`），让 `./...` 排除它（目录位置按 AGENTS.md D1 保留）；`.dockerignore` 加入 `backups`。
+  - 已处理（2026-12-03）：新增 `backups/go.mod`（`module backups`、`go 1.27.0`），`./...` 不再扫描备份目录；`.dockerignore` 在 `miyabi.exe` 后新增 `backups`。
+  - 说明：`find backups -name '*.go' | wc -l` 现为 163（条目记的 25 已过时，随备份增长）；修复前 `go list ./...` 因备份目录内多包混杂直接报错（如 `found packages library (library.go) and api (movie.go)`），修复后成功列出 73 个包且无 backups 条目；备份目录本身按 D1 保留未删。
+  - 测试：`go list ./...` 成功且 `grep backups` 无结果；`go vet ./...` 通过；全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`.dockerignore` 排除未实际跑 `docker build` 验证；如需可本地构建确认构建上下文不再包含 backups。
 
 - [ ] **BE-I-29｜低｜性能** SQLite 没有设置连接池，WAL 下 synchronous 仍为 FULL
   - 位置：`internal/database/sqlite.go:34`、`:107-112`
