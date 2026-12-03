@@ -55,3 +55,7 @@ export function createAppQueryClient() {
   })
   return client
 }
+
+// One client for the app: route loaders prefetch through the same cache the
+// components read from.
+export const appQueryClient = createAppQueryClient()

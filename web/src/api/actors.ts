@@ -1,4 +1,10 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient
+} from '@tanstack/react-query'
 
 import { apiGet, apiPost } from '@/api/client'
 import { actorKeys, subscriptionKeys } from '@/api/keys'
@@ -69,8 +75,12 @@ export function useRebuildActorIdentities() {
   })
 }
 
-export function useActorCatalog(params: { q?: string; follow?: ActorFollowFilter; page: number }) {
-  return useQuery({
+export function actorCatalogOptions(params: {
+  q?: string
+  follow?: ActorFollowFilter
+  page: number
+}) {
+  return queryOptions({
     queryKey: actorKeys.catalog(params.q ?? '', params.follow ?? '', params.page),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
@@ -87,12 +97,20 @@ export function useActorCatalog(params: { q?: string; follow?: ActorFollowFilter
   })
 }
 
-export function useActorDetail(key: string) {
-  return useQuery({
+export function useActorCatalog(params: { q?: string; follow?: ActorFollowFilter; page: number }) {
+  return useQuery(actorCatalogOptions(params))
+}
+
+export function actorDetailOptions(key: string) {
+  return queryOptions({
     queryKey: actorKeys.detail(key),
     queryFn: ({ signal }) => apiGet<ActorDetail>(`/api/actors/${key}`, undefined, signal),
     // A background worker enriches the profile; poll until it finishes (the
     // backend then stops setting enriching).
     refetchInterval: query => (query.state.data?.enriching ? 10000 : false)
   })
+}
+
+export function useActorDetail(key: string) {
+  return useQuery(actorDetailOptions(key))
 }

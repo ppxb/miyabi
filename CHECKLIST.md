@@ -1273,10 +1273,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；11 个改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：全局 toast 没有稳定 id，同一 mutation 短时间连续失败仍可能堆叠（与原先手写 toast 一致）；错误提示现在带标题，且全局 handler 会跳过 `UNAUTHORIZED` 与 `AbortError`，这两类错误不再出现在 mutation toast 中（前者由鉴权门槛处理，后者是主动取消）；`notifyTaskError` 仍是独立机制。
 
-- [ ] **FE-Q-08｜中｜Router 最佳实践** 没有使用 loader，intent 预加载只预载了代码
+- [x] **FE-Q-08｜中｜Router 最佳实践** 没有使用 loader，intent 预加载只预载了代码
   - 位置：`web/src/router.tsx:7-16`、各 `web/src/routes/*.tsx`（如 `routes/movies.tsx:6-9`）
   - 问题：没有注入 `context: { queryClient }`，数据都在组件挂载后才请求，悬停预加载拿不到数据。
   - 建议：用 `createRootRouteWithContext<{queryClient}>()`，列表和详情路由写 `loader: ({context, deps}) => context.queryClient.ensureQueryData(xxxOptions(deps))`，配合 `loaderDeps`。前提是 api 层把 hook 拆成 `xxxOptions`。
+  - 已处理（2026-12-03）：API 层拆出可复用查询配置——`libraryMoviesOptions`/`browseLibraryMoviesOptions`、`actorCatalogOptions`/`actorDetailOptions`、`historyPageOptions`、`subscriptionListOptions`/`actorFeedOptions`、`discoverMoviesOptions`/`discoverTagsOptions`，原 hooks 全部改为 `useQuery(xxxOptions(...))`，缓存语义（staleTime、placeholderData、refetchInterval、refetchOnMount）原样保留。`api/query-client.ts` 新增单例 `appQueryClient`，`main.tsx` 与 `router.tsx` 共用。`routes/__root.tsx` 改用 `createRootRouteWithContext<RouterContext>()`，`router.tsx` 注入 `context: { queryClient: appQueryClient }`。为 `/`、`/movies`、`/actors/`、`/actors/$key`、`/history`、`/discover` 六条列表/详情路由加 `loader` + `loaderDeps` 预取；`/actors/$key` 直接读 `params`（当前版本 `loaderDeps` 的 opts 不含 params）。所有 loader 统一 `.catch(() => undefined)`，预取失败不阻塞导航，页面内联 ErrorState/重试保持不变。`/subscriptions` **不加 loader**：两个查询都带 `refetchOnMount: 'always'`，预取完成后组件挂载仍会无条件重发请求，冷缓存下必然双发（子代理 review 确认）。discover 抽出 `categorySelection`/`categoryMovieParams`/`viewBrowseParams` 纯函数，loader 与组件共用同一参数构造；taxonomy 预取失败时跳过电影预取。`features/movies/page.tsx` 的本地 `PAGE_SIZE` 改用 `LIBRARY_PAGE_SIZE`，避免 loader 与组件 limit 漂移。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；22 个改动文件 `oxfmt` 通过。子代理已对交付做只读 review，确认问题已修复；未做浏览器手测。
+  - 遗留风险：TanStack Router 在根组件（含 AccessGate）之前执行子路由 loader，硬加载时未登录会先发出受保护请求（401 由全局处理，不弹 toast）；项目未配置 `pendingComponent`，后端慢或挂起时首屏可能空白（旧行为是立即渲染页面骨架），review 建议后续用 `defaultPendingComponent` 或根路由 `beforeLoad` 先做鉴权来缓解。首页只预取 `libraryMoviesOptions(1)`（recent 复用同一缓存做 select 切片），`topRated` 仍由组件加载。stale 缓存（默认 30s）下 `ensureQueryData` 会重新请求，可能略微延长导航。discover 分类页需先取 taxonomy 再取电影，首屏比原先并行请求多一轮串行。历史页越界重定向仍留给 FE-Q-09。
 
 - [ ] **FE-Q-09｜中｜过度复杂** 历史页的越界回退逻辑过于复杂
   - 位置：`web/src/features/history/page.tsx:37-48`、`:69-70`、`web/src/routes/history.tsx:17`

@@ -1,10 +1,18 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { actorCatalogOptions } from '@/api/actors'
 import { ActorsCatalogPage } from '@/features/actors/catalog-page'
 import { validateActorsSearch } from '@/features/actors/search'
 
 export const Route = createFileRoute('/actors/')({
   validateSearch: validateActorsSearch,
+  loaderDeps: ({ search }) => ({
+    q: search.q,
+    follow: search.follow,
+    page: search.page ?? 1
+  }),
+  loader: ({ context, deps }) =>
+    context.queryClient.ensureQueryData(actorCatalogOptions(deps)).catch(() => undefined),
   component: ActorsRoute
 })
 

@@ -1,11 +1,14 @@
-import { createRootRoute, Outlet } from '@tanstack/react-router'
+import { createRootRouteWithContext, Outlet } from '@tanstack/react-router'
+import type { QueryClient } from '@tanstack/react-query'
 
 import { AppShell } from '@/components/app-shell'
 import { AccessGate } from '@/features/access-gate/access-gate'
 import { MovieDetailDialogProvider } from '@/features/movie-detail/dialog'
 import { ThemeSync } from '@/stores/theme'
 
-export const Route = createRootRoute({
+export type RouterContext = { queryClient: QueryClient }
+
+export const Route = createRootRouteWithContext<RouterContext>()({
   component: RootLayout
 })
 

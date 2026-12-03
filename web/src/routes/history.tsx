@@ -1,10 +1,14 @@
 import { createFileRoute } from '@tanstack/react-router'
 
+import { historyPageOptions } from '@/api/history'
 import { HistoryPage } from '@/features/history/page'
 import { validateHistorySearch } from '@/features/history/search'
 
 export const Route = createFileRoute('/history')({
   validateSearch: validateHistorySearch,
+  loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
+  loader: ({ context, deps }) =>
+    context.queryClient.ensureQueryData(historyPageOptions(deps.page)).catch(() => undefined),
   component: HistoryRoute
 })
 

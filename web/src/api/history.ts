@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -44,12 +45,16 @@ export function refreshCardBadges(client: QueryClient) {
   return refreshQueries(client, historyKeys.all, actorKeys.details, ...libraryKeys.cards)
 }
 
-export function useHistory(page: number) {
-  return useQuery({
+export function historyPageOptions(page: number) {
+  return queryOptions({
     queryKey: historyKeys.page(page),
     queryFn: ({ signal }) => apiGet<WatchHistoryPage>('/api/history', { page }, signal),
     placeholderData: keepPreviousData
   })
+}
+
+export function useHistory(page: number) {
+  return useQuery(historyPageOptions(page))
 }
 
 export function useClearHistory() {

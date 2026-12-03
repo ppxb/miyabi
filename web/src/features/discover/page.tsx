@@ -5,7 +5,7 @@ import { getRouteApi } from '@tanstack/react-router'
 import { categoryFromSearch, updateCategorySearch, type DiscoverView } from './search'
 import { BrowseResults } from './browse-results'
 import { CategoryContent } from './category-content'
-import { DISCOVER_PAGE_SIZE as PAGE_SIZE } from './constants'
+import { viewBrowseParams } from './category-params'
 
 const route = getRouteApi('/discover')
 
@@ -50,12 +50,7 @@ export function DiscoverPage() {
         ) : (
           <BrowseResults
             key={view}
-            params={{
-              page,
-              limit: PAGE_SIZE,
-              order: 'desc',
-              ...(view === 'released' ? { main: ['m'], sort: 'update' } : { sort: 'release' })
-            }}
+            params={viewBrowseParams(view, page)}
             onPageChange={next => setPage(view, next)}
           />
         )}

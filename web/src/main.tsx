@@ -4,11 +4,9 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 
 import { router } from '@/router'
-import { createAppQueryClient } from '@/api/query-client'
+import { appQueryClient } from '@/api/query-client'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import '@/styles/globals.css'
-
-const queryClient = createAppQueryClient()
 
 declare module '@tanstack/react-router' {
   interface Register {
@@ -18,7 +16,7 @@ declare module '@tanstack/react-router' {
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
+    <QueryClientProvider client={appQueryClient}>
       <TooltipProvider>
         <RouterProvider router={router} />
       </TooltipProvider>

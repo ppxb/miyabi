@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, queryOptions, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet } from './client'
 import { discoverKeys, findCachedJavdbID, findCachedMovieCard } from './movie-detail-cache'
@@ -113,8 +113,8 @@ export type BrowseMoviesParams = {
   limit?: number
 }
 
-export function useDiscoverMovies(params: BrowseMoviesParams) {
-  return useQuery({
+export function discoverMoviesOptions(params: BrowseMoviesParams) {
+  return queryOptions({
     queryKey: discoverKeys.movies(params),
     placeholderData: keepPreviousData,
     // Matches the server's one-minute list cache: revisiting a page or tab
@@ -139,6 +139,10 @@ export function useDiscoverMovies(params: BrowseMoviesParams) {
         signal
       )
   })
+}
+
+export function useDiscoverMovies(params: BrowseMoviesParams) {
+  return useQuery(discoverMoviesOptions(params))
 }
 
 export function useDiscoverMovie(id: string, code?: string) {
@@ -189,10 +193,14 @@ export function useDiscoverMagnets(id: string, code?: string, knownJavdbID?: str
   })
 }
 
-export function useDiscoverTags(zone: Zone) {
-  return useQuery({
+export function discoverTagsOptions(zone: Zone) {
+  return queryOptions({
     queryKey: discoverKeys.tags(zone),
     queryFn: ({ signal }) => apiGet<TagCategory[]>('/api/discover/tags', { zone }, signal),
     staleTime: 24 * 60 * 60_000
   })
+}
+
+export function useDiscoverTags(zone: Zone) {
+  return useQuery(discoverTagsOptions(zone))
 }

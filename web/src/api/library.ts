@@ -95,7 +95,7 @@ export function useLibraryMovie(id: number) {
   })
 }
 
-function libraryMoviesOptions(page: number) {
+export function libraryMoviesOptions(page: number) {
   return queryOptions({
     queryKey: libraryKeys.movies(page),
     queryFn: ({ signal }) =>
@@ -128,8 +128,8 @@ export function useRecentMovies() {
   return useQuery({ ...libraryMoviesOptions(1), select: selectRecentMovies })
 }
 
-export function useBrowseLibraryMovies(params: BrowseLibraryParams) {
-  return useQuery({
+export function browseLibraryMoviesOptions(params: BrowseLibraryParams) {
+  return queryOptions({
     queryKey: libraryKeys.browse(params),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
@@ -149,6 +149,10 @@ export function useBrowseLibraryMovies(params: BrowseLibraryParams) {
         signal
       )
   })
+}
+
+export function useBrowseLibraryMovies(params: BrowseLibraryParams) {
+  return useQuery(browseLibraryMoviesOptions(params))
 }
 
 export function useLibraryFilterOptions() {
