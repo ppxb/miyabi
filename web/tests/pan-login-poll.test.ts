@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, onTestFinished, test, vi } from 'vitest'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
-import { panLoginOptions } from '@/api/pan'
+import { loginStatusOptions } from '@/api/pan'
 
 // QueryObserver must detect a browser before the query module is evaluated.
 vi.hoisted(() => vi.stubGlobal('window', {}))
@@ -12,7 +12,7 @@ beforeEach(() => {
 
 function observeLogin(id = 'fixture') {
   const client = new QueryClient()
-  const observer = new QueryObserver(client, panLoginOptions(id))
+  const observer = new QueryObserver(client, loginStatusOptions('pan', id))
   const seen: ReturnType<typeof observer.getCurrentResult>[] = []
   const stop = observer.subscribe(result => seen.push(result))
   onTestFinished(() => {

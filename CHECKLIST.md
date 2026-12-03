@@ -1422,10 +1422,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；`git status` 显示 `D web/src/components/ui/checkbox.tsx`。未做浏览器手测。
   - 遗留风险：Git 仍跟踪该文件（工作区为删除状态），需要随本次改动提交删除；若之后需要复选框，执行 `shadcn add checkbox` 重新生成（不自动安装）。
 
-- [ ] **FE-R-04｜中｜重复** 115 与光鸭的扫码登录几乎完全复制
+- [x] **FE-R-04｜中｜重复** 115 与光鸭的扫码登录几乎完全复制
   - 位置：`web/src/features/settings/pan-login-dialog.tsx`、`web/src/features/settings/guangya-login-dialog.tsx`（全文约 90% 相同）、`web/src/api/pan.ts:101-149`
   - 问题：`completeLogin` 先在 `:48` 刷新一次 accounts，`changeOpen(false)` 又在 `:43` 刷新一次。
   - 建议：合并为 `<QrLoginDialog provider>`，二维码渲染方式和文案作为参数；api 层合并为 `loginStatusOptions(provider, id)`。
+  - 已处理（2026-12-03）：新建 `web/src/features/settings/qr-login-dialog.tsx`，以 `provider: 'pan' | 'guangya'` 驱动标题/描述/过期与取消文案、二维码渲染（115 用 `<img qr_code>`，光鸭用 `QRCodeSVG qr_code_url`）以及两条差异行为（115 过期自动刷新并 toast；光鸭在 `onOpenChangeComplete` 后再回调 `onAuthorized`）。`api/pan.ts` 合并为 `useBeginLogin(provider)`、`loginStatusOptions(provider, id)`、`useLoginStatus`，用 `LoginSession` 判别联合会话来源，轮询保持 115 1500ms、光鸭 2000ms 与 4 次重试预算；`sources-section.tsx` 改用 `<QrLoginDialog provider=…>`；删除重复的 `useBeginPanLogin`/`useBeginGuangyaLogin`/`panLoginOptions`/`guangyaLoginOptions`/`usePanLoginStatus`/`useGuangyaLoginStatus` 导出，`tests/pan-login-poll.test.ts` 改调 `loginStatusOptions('pan', id)`。`completeLogin` 里重复的 accounts 失效已删除，现在只由 `changeOpen(false)` 失效一次。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；4 个改动/新增文件 `oxfmt --check` 通过；只读子代理对照两个旧实现复核行为一致性，未发现问题。未做浏览器手测。
+  - 遗留风险：`pan-login-dialog.tsx`、`guangya-login-dialog.tsx` 已移入回收站，Git 中为删除状态，需随本次改动提交；FE-U-08 的「位置」仍指向这两个旧文件（`size-4` 图标问题现位于 `qr-login-dialog.tsx` 的「重新获取二维码」按钮），处理 FE-U-08 时需改指新文件；FE-A-01 的条目文本为历史记录，保留原文件名。
 
 - [ ] **FE-R-05｜中｜重复 / 行为不一致** 确认对话框手写了 4 遍
   - 位置：`web/src/features/history/page.tsx:98-122`、`features/settings/data-section.tsx:152-191`、`features/sources/sources-section.tsx:184-217`、`features/settings/media-sync-section.tsx:131-171`

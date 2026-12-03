@@ -49,6 +49,8 @@ type PanFilePage = {
   has_more: boolean
 }
 
+export type LoginProvider = 'pan' | 'guangya'
+
 export type PanLoginSession = {
   id: string
   qr_code: string
@@ -61,17 +63,19 @@ export type GuangyaLoginSession = {
   qr_code_url: string
 }
 
-export function useBeginGuangyaLogin() {
-  return useMutation({
-    mutationFn: () => apiPost<GuangyaLoginSession>('/api/pan/guangya/login'),
-    gcTime: 0
-  })
-}
+export type LoginSession =
+  | ({ provider: 'pan' } & PanLoginSession)
+  | ({ provider: 'guangya' } & GuangyaLoginSession)
 
 type PanLoginStatus = {
   state: PanLoginState
   account_id?: string
 }
+
+const loginProviderConfig = {
+  pan: { path: '/api/pan/login', queryKey: panKeys.login, pollInterval: 1500 },
+  guangya: { path: '/api/pan/guangya/login', queryKey: panKeys.guangyaLogin, pollInterval: 2000 }
+} as const
 
 export { panKeys }
 
@@ -81,63 +85,43 @@ export function invalidatePanSource(queryClient: QueryClient) {
   void resetMovieStates(queryClient)
 }
 
-export function useBeginPanLogin() {
+export function useBeginLogin(provider: LoginProvider) {
   return useMutation({
-    mutationFn: () => apiPost<PanLoginSession>('/api/pan/login'),
+    mutationFn: async (): Promise<LoginSession> => {
+      if (provider === 'pan') {
+        const session = await apiPost<PanLoginSession>(loginProviderConfig.pan.path)
+        return { provider: 'pan', ...session }
+      }
+      const session = await apiPost<GuangyaLoginSession>(loginProviderConfig.guangya.path)
+      return { provider: 'guangya', ...session }
+    },
     gcTime: 0
   })
 }
 
-const loginPollInterval = 1500
-
-export function panLoginOptions(id: string) {
+export function loginStatusOptions(provider: LoginProvider, id: string) {
+  const config = loginProviderConfig[provider]
   return queryOptions({
-    queryKey: panKeys.login(id),
+    queryKey: config.queryKey(id),
     queryFn: ({ signal }) =>
-      apiGet<PanLoginStatus>(`/api/pan/login/${encodeURIComponent(id)}`, undefined, signal),
+      apiGet<PanLoginStatus>(`${config.path}/${encodeURIComponent(id)}`, undefined, signal),
     enabled: id !== '',
     // Four retries plus the first attempt preserve the five-failure budget.
     retry: 4,
-    retryDelay: loginPollInterval,
+    retryDelay: config.pollInterval,
     staleTime: 0,
     gcTime: 0,
     refetchOnReconnect: false,
     refetchInterval: query => {
       if (query.state.status === 'error') return false
       const state = query.state.data?.state
-      return !state || state === 'waiting' || state === 'scanned' ? loginPollInterval : false
+      return !state || state === 'waiting' || state === 'scanned' ? config.pollInterval : false
     }
   })
 }
 
-export function usePanLoginStatus(id: string) {
-  return useQuery(panLoginOptions(id))
-}
-
-const guangyaLoginPollInterval = 2000
-
-export function guangyaLoginOptions(id: string) {
-  return queryOptions({
-    queryKey: panKeys.guangyaLogin(id),
-    queryFn: ({ signal }) =>
-      apiGet<PanLoginStatus>(`/api/pan/guangya/login/${encodeURIComponent(id)}`, undefined, signal),
-    enabled: id !== '',
-    // Four retries plus the first attempt preserve the five-failure budget.
-    retry: 4,
-    retryDelay: guangyaLoginPollInterval,
-    staleTime: 0,
-    gcTime: 0,
-    refetchOnReconnect: false,
-    refetchInterval: query => {
-      if (query.state.status === 'error') return false
-      const state = query.state.data?.state
-      return !state || state === 'waiting' || state === 'scanned' ? guangyaLoginPollInterval : false
-    }
-  })
-}
-
-export function useGuangyaLoginStatus(id: string) {
-  return useQuery(guangyaLoginOptions(id))
+export function useLoginStatus(provider: LoginProvider, id: string) {
+  return useQuery(loginStatusOptions(provider, id))
 }
 
 export function usePanAccounts() {

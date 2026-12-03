@@ -50,9 +50,8 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { GuangyaLoginDialog } from '@/features/settings/guangya-login-dialog'
 import { PanDirectoryDialog } from '@/features/settings/pan-directory-dialog'
-import { PanLoginDialog } from '@/features/settings/pan-login-dialog'
+import { QrLoginDialog } from '@/features/settings/qr-login-dialog'
 import { SettingsLoading, SettingsSection } from '@/features/settings/shared'
 
 const KIND_LABELS: Record<SourceKind, string> = {
@@ -274,12 +273,11 @@ function PanSourceCard({
   const disconnect = useDisconnectPanAccount(accountID)
   const profile = status.data?.account
   const providerLabel = KIND_LABELS[provider]
-  const login = (trigger: ReactElement) =>
-    provider === 'guangya' ? (
-      <GuangyaLoginDialog onAuthorized={onBind}>{trigger}</GuangyaLoginDialog>
-    ) : (
-      <PanLoginDialog onAuthorized={onBind}>{trigger}</PanLoginDialog>
-    )
+  const login = (trigger: ReactElement) => (
+    <QrLoginDialog provider={provider === 'guangya' ? 'guangya' : 'pan'} onAuthorized={onBind}>
+      {trigger}
+    </QrLoginDialog>
+  )
 
   return (
     <Card size="sm">
