@@ -87,6 +87,25 @@ func hasColumn(t *testing.T, store *Store, table, column string) bool {
 	return count > 0
 }
 
+func TestSQLiteUsesWALSynchronousNormal(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	var journalMode string
+	var synchronous int
+	if err := store.db.QueryRowContext(t.Context(), "PRAGMA journal_mode").Scan(&journalMode); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.db.QueryRowContext(t.Context(), "PRAGMA synchronous").Scan(&synchronous); err != nil {
+		t.Fatal(err)
+	}
+	if journalMode != "wal" || synchronous != 1 {
+		t.Fatalf("journal_mode = %s, synchronous = %d; want wal and 1 (NORMAL)", journalMode, synchronous)
+	}
+}
+
 func TestLibraryIndexesAndRecordsSurviveReopen(t *testing.T) {
 	directory := t.TempDir()
 	store, err := Open(t.Context(), directory)

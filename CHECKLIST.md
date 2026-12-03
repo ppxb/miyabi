@@ -1076,10 +1076,14 @@
   - 测试：`go list ./...` 成功且 `grep backups` 无结果；`go vet ./...` 通过；全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：`.dockerignore` 排除未实际跑 `docker build` 验证；如需可本地构建确认构建上下文不再包含 backups。
 
-- [ ] **BE-I-29｜低｜性能** SQLite 没有设置连接池，WAL 下 synchronous 仍为 FULL
+- [x] **BE-I-29｜低｜性能** SQLite 没有设置连接池，WAL 下 synchronous 仍为 FULL
   - 位置：`internal/database/sqlite.go:34`、`:107-112`
   - 问题：默认最多 2 个空闲连接，并发超过 2 时会反复建连，每次都要重跑 3 条 pragma。
   - 建议：`db.SetMaxIdleConns(8)`、`db.SetConnMaxIdleTime(0)`，并加 `_pragma=synchronous(NORMAL)`。
+  - 已处理（2026-12-03）：`Open` 在 `sql.Open` 后设置 `db.SetMaxIdleConns(8)`、`db.SetConnMaxIdleTime(0)`；`sqliteDSN` 新增第 4 条 pragma `synchronous(NORMAL)`，每条新连接都会生效。
+  - 说明：WAL + synchronous=NORMAL 在应用崩溃时仍保证已提交事务落盘，仅断电可能回退最近提交且不会损坏数据库；`SetConnMaxIdleTime(0)` 与零值默认一致，保留以显式声明空闲连接不过期；`SetMaxOpenConns` 未改动（保持不限）。
+  - 测试：新增 `TestSQLiteUsesWALSynchronousNormal`（打开库后断言 `PRAGMA journal_mode` = `wal`、`PRAGMA synchronous` = `1`）；`go test ./internal/database/ -count=1` 通过、`gofmt -l` 无输出、`go vet ./internal/database/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：连接池参数没有公开读取 API，测试只能覆盖 pragma；`SetMaxIdleConns(8)` 的实际收益取决于并发场景。
 
 - [ ] **BE-I-30｜低｜Schema** watch_history.movie_id 没有外键
   - 位置：`internal/ent/schema/watch_history.go`、`internal/library/scan/persist.go:240`

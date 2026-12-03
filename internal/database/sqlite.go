@@ -35,6 +35,10 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
 	}
+	// Every new connection replays the DSN pragmas, so keep a warm pool instead
+	// of reconnecting whenever more than two callers overlap.
+	db.SetMaxIdleConns(8)
+	db.SetConnMaxIdleTime(0)
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("ping sqlite database: %w", err)
@@ -107,6 +111,9 @@ func sqliteDSN(databasePath string) string {
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "foreign_keys(1)")
 	query.Add("_pragma", "journal_mode(WAL)")
+	// WAL with NORMAL stays durable across application crashes; only a power
+	// loss can roll back recent commits, without corrupting the database.
+	query.Add("_pragma", "synchronous(NORMAL)")
 	// Reserve the writer before a transaction reads. Scan transactions and
 	// offline task updates must not race while upgrading a WAL read snapshot.
 	query.Set("_txlock", "immediate")
