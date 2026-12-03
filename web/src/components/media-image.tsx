@@ -58,9 +58,10 @@ function MediaImageContent({
       <ImagePlaceholder />
       {showImage ? (
         <div className={cn('absolute inset-0', !ready && 'opacity-0')}>
-          {blurredBackground ? (
+          {/* CSS background images ignore loading="lazy"; render once the img has this URL cached. */}
+          {blurredBackground && ready ? (
             <div
-              className="pointer-events-none absolute inset-0 scale-125 bg-cover bg-center blur-xl brightness-75"
+              className="pointer-events-none absolute inset-0 scale-125 bg-cover bg-center blur-md brightness-75"
               style={{ backgroundImage: `url("${imageURL(source, width)}")` }}
             />
           ) : null}

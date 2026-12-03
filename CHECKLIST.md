@@ -1153,11 +1153,14 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）。两个改动文件 `oxfmt --check` 通过；全仓 `fmt:check` 仍报 3 个未触碰的既有文件（`src/api/offline.ts`、`tests/browse-history.test.ts`、`tests/client.test.ts`）。未做浏览器手测。
   - 遗留风险：不支持 `animation-timeline: scroll()` 的浏览器会按 shadcn 的 `@supports` 回退成两端常驻渐隐；未在真实数据量下做视觉核对；`ui/command.tsx` 已移除 shadcn 默认的 `top-1/3` 定位，后续同步上游组件时需确认弹窗仍居中。
 
-- [ ] **FE-P-02｜高｜懒加载失效** 封面模糊背景让 `loading="lazy"` 形同虚设
-  - 位置：`web/src/components/media-image.tsx:59-66`、`web/src/components/movie/movie-cover.tsx:17`
+- [x] **FE-P-02｜高｜懒加载失效** 封面模糊背景让 `loading="lazy"` 形同虚设
+  - 位置：`web/src/components/media-image.tsx:60-71`、`web/src/components/movie/movie-cover.tsx:17`
   - 问题：背景层用 CSS `background-image` 加载同一个 URL，一挂载就发出请求（父层只是 `opacity-0`）；MovieCover 默认开启该背景，所以网格中所有封面首屏就全部请求。每张卡还有一层 `scale-125 blur-xl` 滤镜。
   - 依据：`style={{ backgroundImage: \`url("${imageURL(source, width)}")\` }}`，外层为 `!ready && 'opacity-0'` ✔已复核
   - 建议：`status === 'ready'` 之后再渲染背景层（此时已命中缓存）；或改成第二个 `<img loading="lazy" aria-hidden>`；降为 `blur-md`，或只在 `object-contain` 出现留白时启用。
+  - 已处理（2026-12-03）：背景层渲染条件改为 `blurredBackground && ready`，图片就绪后才挂载；此前外层本就是 `opacity-0`，视觉无变化。MovieCover 不传 `original`，背景与 `<img>` 为同一 URL，就绪时已命中缓存，网格封面不再在挂载时抢先请求；未加载卡片也不再承担该滤镜层。同时把 `blur-xl` 降为 `blur-md`，只保留 `object-contain` 留白处的柔和填充。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：带 `original` 的 2x 屏场景 `srcSet` 可能选择 2x，背景层就绪后请求 1x 会产生一次延迟的额外请求（仅限已加载的可见卡片，不影响懒加载；MovieCover 网格不受影响）；`blur-md` 的视觉柔和度未经手测，若留白处显得过清晰可单类名回退为 `blur-xl`。
 
 - [x] **FE-P-03｜中｜合成层** 每张卡片叠了多层 filter / backdrop-filter
   - 位置：`web/src/components/movie/movie-card.tsx:35`、`web/src/components/ui/badge.tsx:22`、`web/src/components/movie/movie-cover-overlay.tsx:8`
