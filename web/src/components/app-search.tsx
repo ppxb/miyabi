@@ -88,12 +88,8 @@ function ResultRow({ item }: { item: SearchItem }) {
         </div>
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="truncate text-sm font-medium">{item.label}</span>
-        {item.badge ? (
-          <Badge variant="outline" className="tabular-nums">
-            {item.badge}
-          </Badge>
-        ) : null}
+        <span className="truncate font-medium">{item.label}</span>
+        {item.badge ? <Badge className="tabular-nums">{item.badge}</Badge> : null}
         {item.details?.map((line, index) => (
           <span key={index} className="truncate text-xs text-muted-foreground">
             {line}
@@ -178,7 +174,8 @@ export function SearchDialog({
   const items = [...movieItems, ...actorItems]
 
   const loading =
-    searching && (movies.isPending || actors.isPending || movies.isFetching || actors.isFetching)
+    searching &&
+    (!settled || movies.isPending || actors.isPending || movies.isFetching || actors.isFetching)
   const failed = searching && settled && (movies.isError || actors.isError)
   const emptyMessage = loading
     ? '搜索中'
