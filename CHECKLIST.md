@@ -1198,10 +1198,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：filter-options 不再随扫描刷新，新演员/片商/系列筛选最多延迟到自身 staleTime（5 分钟）或重新挂载/窗口聚焦时更新；打开中的影片详情也不再每 2 秒重拉，需重开或等待 staleTime。
 
-- [ ] **FE-P-08｜低｜渲染开销** `useIsMovieViewed` 每张卡都做 O(n) 查找，select 不稳定
-  - 位置：`web/src/api/browse-history.ts:15`、`:62`
+- [x] **FE-P-08｜低｜渲染开销** `useIsMovieViewed` 每张卡都做 O(n) 查找，select 不稳定
+  - 位置：`web/src/api/browse-history.ts:62-77`
   - 问题：`select: ids => ids.includes(cleanID)` 是内联函数，列表上限 5000 条。
   - 建议：共享一个模块级的 `new Set(ids)` select，然后用 `.has`。
+  - 已处理（2026-12-03）：新增模块级 `selectViewedIds`，按数组引用缓存同一份 `Set`（列表最多 5000 条），所有卡片 observer 共享；select 函数引用稳定，不再因内联函数每次渲染重算。`useIsMovieViewed` 改为 `viewed.data?.has(cleanID)`，返回类型不变；记录浏览的 mutation 乐观态逻辑未动。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：模块级缓存只保留最近一份数据引用的 Set，查询数据被回收时缓存数组会短暂多存活一份（同一引用，无额外拷贝）；`useRecordMovieView` 中的一次性 `includes` 未改，属详情页单次开销。
 
 - [ ] **FE-P-09｜低｜小开销** `use-mobile` 每次 getSnapshot 都新建一个 matchMedia
   - 位置：`web/src/hooks/use-mobile.ts:14`
