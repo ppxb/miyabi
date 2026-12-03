@@ -50,6 +50,8 @@ func TestRetryDelayClassifiesCauses(t *testing.T) {
 	}{
 		{"timeout", fmt.Errorf("query: %w", context.DeadlineExceeded), true, 0},
 		{"connection", &net.OpError{Op: "dial", Err: errors.New("refused")}, true, 0},
+		{"dns timeout", &net.DNSError{Err: "i/o timeout", IsTimeout: true}, true, 0},
+		{"dns temporary", &net.DNSError{Err: "server misbehaving", IsTemporary: true}, false, 0},
 		{"truncated", io.ErrUnexpectedEOF, true, 0},
 		{"rate limit", &HTTPError{StatusCode: 429, RetryAfter: time.Minute}, true, time.Minute},
 		{"unavailable", &HTTPError{StatusCode: 503}, true, 0},

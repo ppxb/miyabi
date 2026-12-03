@@ -96,7 +96,7 @@ func RetryDelay(err error) (time.Duration, bool) {
 			var dns *net.DNSError
 			return 0, !errors.As(err, &dns) || !dns.IsNotFound
 		}
-		if network.Timeout() || network.Temporary() {
+		if network.Timeout() {
 			return 0, true
 		}
 	}

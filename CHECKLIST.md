@@ -1047,9 +1047,13 @@
   - 测试：`go test ./internal/netx/ ./internal/pan/ -count=1` 通过；`gofmt -l` 无输出、`go vet ./internal/netx/ ./internal/pan/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：无。
 
-- [ ] **BE-I-26｜低｜废弃 API** 使用了已废弃的 `net.Error.Temporary()`
+- [x] **BE-I-26｜低｜废弃 API** 使用了已废弃的 `net.Error.Temporary()`
   - 位置：`internal/domain/retry.go:99`
   - 建议：只判断 `Timeout()`。
+  - 已处理（2026-12-03）：`RetryDelay` 的 `net.Error` 分支改为只判断 `network.Timeout()`，删除已废弃的 `network.Temporary()`。
+  - 说明：常见连接错误都是 `*net.OpError`，在上方分支已按可重试处理；行为变化仅限 `Temporary()` 为 true 但 `Timeout()` 为 false 的错误（主要是带 `IsTemporary` 的裸 `*net.DNSError`），这类错误不再重试。
+  - 测试：新增 `dns timeout`（`IsTimeout` 判定重试）与 `dns temporary`（`IsTemporary` 判定不重试）表驱动用例；`go test ./internal/domain/ -count=1` 通过、`gofmt -l` 无输出、`go vet ./internal/domain/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：裸 `*net.DNSError` 的 `IsTemporary`（如 SERVFAIL）不再触发重试；dial/连接类错误不受影响。
 
 - [ ] **BE-I-27｜低｜反爬** TLS 指纹固定为 `profiles.Chrome_120`
   - 位置：`internal/netx/client.go:59`
