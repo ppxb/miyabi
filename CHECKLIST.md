@@ -1182,10 +1182,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：目录切换期间旧目录内容会短暂保留，列表项仍可点击（当前仅 `select.isPending` 时禁用），面包屑路径也来自占位数据；如需严格禁止交互，可再按 `files.isPlaceholderData` 控制。
 
-- [ ] **FE-P-06｜中｜布局跳动** 媒体库首页的货架没有骨架屏，部分错误被吞
+- [x] **FE-P-06｜中｜布局跳动** 媒体库首页的货架没有骨架屏，部分错误被吞
   - 位置：`web/src/features/library/page.tsx:38-47`、`web/src/features/library/movie-shelf.tsx:18`
   - 问题：`itemCount === 0` 时直接 `return null`，首屏空白，之后各货架依次弹出。recent 和 topRated 的错误没有任何提示。
   - 建议：pending 时渲染横向的卡片骨架；处理这两个查询的错误。
+  - 已处理（2026-12-03）：`MovieShelfSection` 增加 `isPending`/`isError`/`onRetry`/`retrying`，pending 时用 `MovieCardSkeleton` 渲染 4 张横向骨架，标题与货架布局保持不变；error 时保留标题并显示带重试的 `InlineError`（`最近加入加载失败…` / `高分影片加载失败…`）。页面把 `useRecentMovies`、`useTopRatedMovies` 的状态传入；`MovieShelf` 的 `itemCount === 0` 早退保留，用于查询成功但结果确实为空的情况。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：骨架固定 4 张，窄屏加载时可能出现滚动箭头；查询成功但结果为空时货架仍隐藏，会有一次纵向收起；后台刷新失败且已有缓存时会用错误提示替换旧内容。
 
 - [ ] **FE-P-07｜低｜请求量** 扫描期间每 2 秒刷新整个 library 和 actors 命名空间
   - 位置：`web/src/features/tasks/task-events.tsx:46-58`
