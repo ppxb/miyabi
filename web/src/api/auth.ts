@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-query'
 
 import { apiGet, apiPost } from '@/api/client'
+import { authKeys } from '@/api/keys'
 
 export type AccessGateConfig = {
   enabled: boolean
@@ -17,9 +18,7 @@ export type LoginResponse = {
   success: boolean
 }
 
-export const authKeys = {
-  config: ['auth', 'config'] as const
-}
+export { authKeys }
 
 export function useAccessGateConfig() {
   return useQuery({

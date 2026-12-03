@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 
 import { apiDelete, apiGet, apiPost } from '@/api/client'
+import { playKeys } from '@/api/keys'
 
 export type PlaySource = { src: string; type: string; label: string }
 
@@ -61,7 +62,7 @@ export function usePlayQualities(fileID: string | undefined, enabled: boolean) {
   const query = useQuery({
     ...options,
     staleTime: 0,
-    queryKey: ['play', 'qualities', fileID],
+    queryKey: playKeys.qualities(fileID),
     queryFn: ({ signal }) =>
       apiGet<Playback>('/api/play/qualities', { file_id: fileID ?? undefined }, signal),
     enabled: enabled && !!fileID
@@ -89,7 +90,7 @@ export function useStartMoviePlayback(movieID: number | null) {
   const query = useQuery({
     ...options,
     staleTime: 0,
-    queryKey: ['play', 'start', movieID],
+    queryKey: playKeys.start(movieID),
     queryFn: ({ signal }) =>
       apiGet<Playback>('/api/play/start', { movie_id: movieID ?? undefined }, signal),
     enabled: movieID !== null

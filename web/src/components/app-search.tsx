@@ -5,6 +5,7 @@ import { ArrowRightIcon, SearchIcon, UserIcon } from 'lucide-react'
 
 import { apiGet, imageURL } from '@/api/client'
 import type { ActorPage } from '@/api/actors'
+import { headerSearchKeys } from '@/api/keys'
 import type { LibraryPage } from '@/api/library'
 import { MediaImage } from '@/components/media-image'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -123,7 +124,7 @@ export function SearchDialog({
 
   // Each group only loads its first page; "view all" hands the rest to the list pages.
   const movies = useQuery({
-    queryKey: ['header-search', 'movies', debounced] as const,
+    queryKey: headerSearchKeys.movies(debounced),
     queryFn: ({ signal }) =>
       apiGet<LibraryPage>(
         '/api/library/browse',
@@ -135,7 +136,7 @@ export function SearchDialog({
     staleTime: 30_000
   })
   const actors = useQuery({
-    queryKey: ['header-search', 'actors', debounced] as const,
+    queryKey: headerSearchKeys.actors(debounced),
     queryFn: ({ signal }) =>
       apiGet<ActorPage>('/api/actors', { q: debounced, page: 1, limit: SEARCH_LIMIT }, signal),
     enabled: searching && debounced.length > 0,

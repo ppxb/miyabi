@@ -9,6 +9,7 @@ import {
 
 import { apiGet, apiPost } from '@/api/client'
 import type { DiscoverMovieDetail } from '@/api/discover'
+import { libraryKeys } from '@/api/keys'
 import { movieStateKeys } from '@/api/movie-states'
 import { refreshQueries, updateIfCurrent } from '@/api/query-refresh'
 import { panKeys, type PanAccountStatus } from '@/api/pan'
@@ -76,23 +77,7 @@ export type BrowseLibraryParams = {
   limit?: number
 }
 
-export const libraryKeys = {
-  all: ['library'] as const,
-  detail: (id: number) => ['library', 'detail', id] as const,
-  movies: (page: number) => ['library', 'movies', page] as const,
-  browse: (params: BrowseLibraryParams) => ['library', 'browse', params] as const,
-  topRated: (limit: number) => ['library', 'top-rated', limit] as const,
-  filterOptions: ['library', 'filter-options'] as const,
-  scrapeFailed: ['library', 'scrape-failed'] as const,
-  pending: ['library', 'pending'] as const,
-  // Lists that render card badges (finished, has_subtitle). Progress and
-  // subtitle changes refresh these instead of every library query.
-  cards: [
-    ['library', 'movies'],
-    ['library', 'browse'],
-    ['library', 'top-rated']
-  ] as const
-}
+export { libraryKeys }
 
 export type LibraryMovieDetail = Omit<DiscoverMovieDetail, 'release_status'> & {
   library_id: number

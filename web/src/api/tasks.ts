@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPost, apiPut } from '@/api/client'
-import { offlineKeys } from '@/api/offline'
+import { offlineKeys, taskKeys } from '@/api/keys'
 import { refreshQueries } from '@/api/query-refresh'
 import type { PanDirectory } from '@/api/pan'
 import { useTaskStreamConnected } from '@/api/task-stream'
@@ -56,7 +56,7 @@ export type ScanTask = TaskBase & {
 
 export type Task = ScanTask
 
-export const taskKeys = { all: ['tasks'] as const }
+export { taskKeys }
 
 // The task SSE stream pushes authoritative snapshots, so refresh over HTTP
 // only while it is unavailable.

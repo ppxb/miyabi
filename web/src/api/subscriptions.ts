@@ -1,10 +1,10 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { actorKeys } from './actors'
+import { actorKeys, SUBSCRIPTION_PAGE_SIZE, subscriptionKeys, type SubscriptionKind } from './keys'
 import { apiDelete, apiGet, apiPatch, apiPost } from './client'
 
-export type SubscriptionKind = 'movie' | 'actor'
+export type { SubscriptionKind }
 
 export type SubscriptionStatus = 'waiting' | 'added' | 'stale' | 'active' | 'paused'
 
@@ -26,8 +26,6 @@ export type SubscriptionItem = {
   updated_at: string
 }
 
-export const SUBSCRIPTION_PAGE_SIZE = 20
-
 export type SubscriptionTarget = {
   id: number
   kind: SubscriptionKind
@@ -36,14 +34,7 @@ export type SubscriptionTarget = {
   status: SubscriptionStatus
 }
 
-export const subscriptionKeys = {
-  all: ['subscriptions'] as const,
-  targets: (kind?: SubscriptionKind) => ['subscriptions', 'targets', kind ?? 'all'] as const,
-  list: (kind: SubscriptionKind, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) =>
-    ['subscriptions', 'list', kind, { page, limit }] as const,
-  feed: (actorID: number | null, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) =>
-    ['subscriptions', 'feed', actorID ?? 'all', { page, limit }] as const
-}
+export { SUBSCRIPTION_PAGE_SIZE, subscriptionKeys }
 
 const listOptions = {
   staleTime: Infinity,

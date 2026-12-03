@@ -1,15 +1,9 @@
 import type { QueryClient } from '@tanstack/react-query'
 
 import type { DiscoverMovie, DiscoverMovieDetail } from './discover'
+import { discoverKeys } from './keys'
 
-export const discoverKeys = {
-  all: ['discover'] as const,
-  movies: (params?: unknown) => ['discover', 'movies', params] as const,
-  movie: (id: string) => ['discover', 'movie', id] as const,
-  magnets: (id: string, code?: string, javdbID?: string) =>
-    ['discover', 'movie', id, 'magnets', code ?? '', javdbID ?? ''] as const,
-  tags: (zone: string) => ['discover', 'tags', zone] as const
-}
+export { discoverKeys }
 
 const detailStaleTime = 5 * 60_000
 

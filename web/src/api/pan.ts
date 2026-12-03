@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query'
 
 import { apiDelete, apiGet, apiPost, apiPut } from '@/api/client'
+import { libraryKeys, offlineKeys, panKeys } from '@/api/keys'
 import { resetMovieStates } from '@/api/movie-states'
 
 export type PanDirectory = {
@@ -72,21 +73,11 @@ type PanLoginStatus = {
   account_id?: string
 }
 
-export const panKeys = {
-  account: ['pan', 'account'] as const,
-  accounts: ['pan', 'accounts'] as const,
-  accountStatus: (accountID: string) => ['pan', 'accounts', accountID] as const,
-  accountFiles: (accountID: string, directoryID: string, page: number) =>
-    ['pan', 'accounts', accountID, 'files', directoryID, page] as const,
-  login: (id: string) => ['pan', 'login', id] as const,
-  guangyaLogin: (id: string) => ['pan', 'guangya-login', id] as const,
-  files: (accountID: string, directoryID: string, page: number) =>
-    ['pan', 'files', accountID, directoryID, page] as const
-}
+export { panKeys }
 
 export function invalidatePanSource(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: ['library'] })
-  void queryClient.invalidateQueries({ queryKey: ['offline'] })
+  void queryClient.invalidateQueries({ queryKey: libraryKeys.all })
+  void queryClient.invalidateQueries({ queryKey: offlineKeys.all })
   void resetMovieStates(queryClient)
 }
 

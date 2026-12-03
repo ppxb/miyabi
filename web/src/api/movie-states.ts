@@ -1,6 +1,7 @@
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query'
 
 import { apiPost } from '@/api/client'
+import { movieStateKeys } from '@/api/keys'
 import { refreshQueries } from '@/api/query-refresh'
 
 import type { DiscoverMovie } from '@/api/discover'
@@ -17,10 +18,7 @@ type PendingState = {
   reject: (error: unknown) => void
 }
 
-export const movieStateKeys = {
-  all: ['movie-states'] as const,
-  movie: (id: string) => ['movie-states', id] as const
-}
+export { movieStateKeys }
 
 const emptyState: MovieLocalState = { state: 'not_in_library' }
 

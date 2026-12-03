@@ -1236,9 +1236,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：`useClearHistory` 的 `onSuccess` 现在返回刷新 Promise，mutation 的 pending 状态可能延长到历史/卡片重拉结束（与两处字幕 mutation 的原行为一致）；播放器关闭清理仍由 FE-Q-01 保证在进度 POST 之后才调用该 helper。
 
-- [ ] **FE-Q-03｜中｜Query key** 多处使用字面量 key，没走工厂
-  - 位置：`web/src/api/library.ts:203`、`:212`、`web/src/api/play.ts:64`、`:92`、`web/src/api/actors.ts:72`、`web/src/api/pan.ts:87-88`
+- [x] **FE-Q-03｜中｜Query key** 多处使用字面量 key，没走工厂
+  - 位置：`web/src/api/keys.ts:1-107`、`web/src/api/play.ts:65`、`:93`、`web/src/api/actors.ts:66`、`web/src/api/pan.ts:79-80`
   - 建议：补进 `libraryKeys`，新建 `playKeys`；所有 keys 收拢到一个无依赖的 `api/keys.ts`，避免循环导入。
+  - 已处理（2026-12-03）：新建无依赖的 `web/src/api/keys.ts`，集中 `actorKeys`、`authKeys`、`browseHistoryKeys`、`discoverKeys`、`headerSearchKeys`、`historyKeys`、`libraryKeys`、`movieStateKeys`、`offlineKeys`、`panKeys`、`playKeys`、`subscriptionKeys`、`subtitleKeys`、`taskKeys` 全部 key 工厂；原 API 模块改为 import + `export`，现有 `@/api/xxx` 导入路径不变。`play.ts` 两处字面量改用新增的 `playKeys.qualities/start`；`actors.ts` 的 `['subscriptions']` 改用 `subscriptionKeys.all`；`pan.ts` 的 `['library']`/`['offline']` 改用 `libraryKeys.all`/`offlineKeys.all`；`app-search.tsx` 的 header-search 字面量（FE-P-01 新增）收进 `headerSearchKeys`。`library.ts:203/:212` 的 scrape-failed/pending 字面量已在 FE-P-07 收进 `libraryKeys`，本次确认无残留。keys.ts 保持零依赖：`SUBSCRIPTION_PAGE_SIZE` 与 `SubscriptionKind` 移入并从 `subscriptions.ts` 重新导出；`libraryKeys.browse` 参数类型放宽为 `unknown`（仅 key 工厂）。settings 相关 key（data/emby/network/metadata/sources/subscription-settings/magnet-sources）保留原位，留给 FE-Q-04 统一。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；15 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：`libraryKeys.browse` 的参数失去静态约束（调用方 `useBrowseLibraryMovies` 仍有 `BrowseLibraryParams` 类型）；原模块的 re-export 兼容现有导入，但 keys.ts 要等 FE-Q-04 处理 settings key 后才算唯一 key 来源；未做 import-cycle 工具级检查，已人工确认新依赖均指向 keys.ts 且无回边。
 
 - [ ] **FE-Q-04｜低｜Query key** settings 相关 key 分散，`sourcesKey` 同名却指向不同的 key
   - 位置：`web/src/api/metadata.ts:6`（`['settings','scraping']`）对比 `web/src/api/sources.ts:15`（`['settings','sources']`）；另有 `data.ts:22`、`emby.ts:27`、`network.ts:10`、`subscription-settings.ts:21`

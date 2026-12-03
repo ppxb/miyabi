@@ -8,6 +8,7 @@ import {
 
 import { actorKeys } from '@/api/actors'
 import { apiDelete, apiGet } from '@/api/client'
+import { historyKeys } from '@/api/keys'
 import { libraryKeys } from '@/api/library'
 import { refreshQueries } from '@/api/query-refresh'
 
@@ -35,10 +36,7 @@ export type WatchHistoryPage = {
   has_more: boolean
 }
 
-export const historyKeys = {
-  all: ['history'] as const,
-  page: (page: number) => ['history', page] as const
-}
+export { historyKeys }
 
 // History and subtitle writes change badges on history entries, library cards,
 // and the library cards embedded in actor profiles.

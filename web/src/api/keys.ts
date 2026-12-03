@@ -1,0 +1,107 @@
+// Central query and mutation keys. Keep this module free of imports so any API
+// module can use the keys it needs without creating an import cycle.
+
+export const actorKeys = {
+  all: ['actors'] as const,
+  catalog: (q: string, follow: string, page: number) =>
+    ['actors', 'catalog', q, follow, page] as const,
+  detail: (key: string) => ['actors', 'detail', key] as const,
+  // Actor pages embed library cards, so playback and subtitle changes refresh them.
+  details: ['actors', 'detail'] as const
+}
+
+export const authKeys = {
+  config: ['auth', 'config'] as const
+}
+
+export const browseHistoryKeys = {
+  viewed: ['browse-history', 'viewed'] as const,
+  record: (id: string) => ['browse-history', 'record', id] as const
+}
+
+export const discoverKeys = {
+  all: ['discover'] as const,
+  movies: (params?: unknown) => ['discover', 'movies', params] as const,
+  movie: (id: string) => ['discover', 'movie', id] as const,
+  magnets: (id: string, code?: string, javdbID?: string) =>
+    ['discover', 'movie', id, 'magnets', code ?? '', javdbID ?? ''] as const,
+  tags: (zone: string) => ['discover', 'tags', zone] as const
+}
+
+export const headerSearchKeys = {
+  movies: (query: string) => ['header-search', 'movies', query] as const,
+  actors: (query: string) => ['header-search', 'actors', query] as const
+}
+
+export const historyKeys = {
+  all: ['history'] as const,
+  page: (page: number) => ['history', page] as const
+}
+
+export const libraryKeys = {
+  all: ['library'] as const,
+  detail: (id: number) => ['library', 'detail', id] as const,
+  movies: (page: number) => ['library', 'movies', page] as const,
+  browse: (params: unknown) => ['library', 'browse', params] as const,
+  topRated: (limit: number) => ['library', 'top-rated', limit] as const,
+  filterOptions: ['library', 'filter-options'] as const,
+  scrapeFailed: ['library', 'scrape-failed'] as const,
+  pending: ['library', 'pending'] as const,
+  // Lists that render card badges (finished, has_subtitle). Progress and
+  // subtitle changes refresh these instead of every library query.
+  cards: [
+    ['library', 'movies'],
+    ['library', 'browse'],
+    ['library', 'top-rated']
+  ] as const
+}
+
+export const movieStateKeys = {
+  all: ['movie-states'] as const,
+  movie: (id: string) => ['movie-states', id] as const
+}
+
+export const offlineKeys = {
+  all: ['offline'] as const,
+  activity: ['offline', 'activity'] as const,
+  code: (code: string) => ['offline', 'code', code] as const
+}
+
+export const panKeys = {
+  account: ['pan', 'account'] as const,
+  accounts: ['pan', 'accounts'] as const,
+  accountStatus: (accountID: string) => ['pan', 'accounts', accountID] as const,
+  accountFiles: (accountID: string, directoryID: string, page: number) =>
+    ['pan', 'accounts', accountID, 'files', directoryID, page] as const,
+  login: (id: string) => ['pan', 'login', id] as const,
+  guangyaLogin: (id: string) => ['pan', 'guangya-login', id] as const,
+  files: (accountID: string, directoryID: string, page: number) =>
+    ['pan', 'files', accountID, directoryID, page] as const
+}
+
+export const playKeys = {
+  qualities: (fileID: string | undefined) => ['play', 'qualities', fileID] as const,
+  start: (movieID: number | null) => ['play', 'start', movieID] as const
+}
+
+export const SUBSCRIPTION_PAGE_SIZE = 20
+
+export type SubscriptionKind = 'movie' | 'actor'
+
+export const subscriptionKeys = {
+  all: ['subscriptions'] as const,
+  targets: (kind?: SubscriptionKind) => ['subscriptions', 'targets', kind ?? 'all'] as const,
+  list: (kind: SubscriptionKind, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) =>
+    ['subscriptions', 'list', kind, { page, limit }] as const,
+  feed: (actorID: number | null, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) =>
+    ['subscriptions', 'feed', actorID ?? 'all', { page, limit }] as const
+}
+
+export const subtitleKeys = {
+  all: ['subtitles'] as const,
+  tracks: (movieID: number) => ['subtitles', movieID, 'tracks'] as const,
+  search: (movieID: number) => ['subtitles', movieID, 'search'] as const,
+  cues: (movieID: number, trackID: number) => ['subtitles', movieID, 'cues', trackID] as const
+}
+
+export const taskKeys = { all: ['tasks'] as const }

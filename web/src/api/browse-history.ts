@@ -10,13 +10,11 @@ import {
 import { useEffect } from 'react'
 
 import { ApiError, apiGet, apiPost } from '@/api/client'
+import { browseHistoryKeys } from '@/api/keys'
 
 const viewedPath = '/api/discover/viewed'
 const maxViewedMovies = 5000
-export const browseHistoryKeys = {
-  viewed: ['browse-history', 'viewed'] as const,
-  record: (id: string) => ['browse-history', 'record', id] as const
-}
+export { browseHistoryKeys }
 
 function retryHistory(failures: number, error: Error) {
   return failures < 2 && !(error instanceof ApiError && error.status < 500)

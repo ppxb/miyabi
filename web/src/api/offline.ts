@@ -1,6 +1,7 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPost } from '@/api/client'
+import { offlineKeys } from '@/api/keys'
 import { movieStateKeys } from '@/api/movie-states'
 import { refreshQueries, updateIfCurrent } from '@/api/query-refresh'
 import type { LibrarySource } from '@/api/tasks'
@@ -40,11 +41,7 @@ export type OfflineSubmission = {
 
 export type OfflineActivity = { source?: LibrarySource; tasks: OfflineSubmission[] }
 
-export const offlineKeys = {
-  all: ['offline'] as const,
-  activity: ['offline', 'activity'] as const,
-  code: (code: string) => ['offline', 'code', code] as const
-}
+export { offlineKeys }
 
 const activityOptions = queryOptions({
   queryKey: offlineKeys.activity,
@@ -71,7 +68,8 @@ export function useMovieOfflineTasks(movieID: string, poll = true) {
   return useQuery(
     queryOptions({
       queryKey: offlineKeys.code(movieID),
-      queryFn: ({ signal }) => apiGet<OfflineActivity>('/api/offline/tasks', { code: movieID }, signal),
+      queryFn: ({ signal }) =>
+        apiGet<OfflineActivity>('/api/offline/tasks', { code: movieID }, signal),
       staleTime: Infinity,
       refetchOnMount: 'always',
       refetchInterval: query =>

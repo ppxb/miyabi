@@ -1,6 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPost } from '@/api/client'
+import { actorKeys, subscriptionKeys } from '@/api/keys'
 import type { LibraryPage } from '@/api/library'
 
 export type ActorSource = {
@@ -49,14 +50,7 @@ export type ActorDetail = ActorSummary & {
   source_links?: { provider: string; url: string }[]
 }
 
-export const actorKeys = {
-  all: ['actors'] as const,
-  catalog: (q: string, follow: string, page: number) =>
-    ['actors', 'catalog', q, follow, page] as const,
-  detail: (key: string) => ['actors', 'detail', key] as const,
-  // Actor pages embed library cards, so playback and subtitle changes refresh them.
-  details: ['actors', 'detail'] as const
-}
+export { actorKeys }
 
 // Rebuilds canonical profiles from the stored actor rows; it never re-scrapes
 // movies. The returned count is the number of profiles after the rebuild.
@@ -69,7 +63,7 @@ export function useRebuildActorIdentities() {
     onSettled: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: actorKeys.all }),
-        queryClient.invalidateQueries({ queryKey: ['subscriptions'] })
+        queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
       ])
   })
 }
