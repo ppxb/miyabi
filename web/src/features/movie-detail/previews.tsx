@@ -9,7 +9,6 @@ export function MoviePreviews({ images }: { images: PreviewImage[] }) {
   // The viewer stays mounted so its closing animation can play; the index outlives `open`.
   const [viewerOpen, setViewerOpen] = useState(false)
   const [viewerIndex, setViewerIndex] = useState(0)
-  const items = images ?? []
 
   const openViewer = (index: number) => {
     setViewerIndex(index)
@@ -21,11 +20,11 @@ export function MoviePreviews({ images }: { images: PreviewImage[] }) {
       <h2 id="movie-previews-title" className="text-xl font-semibold">
         预览图
       </h2>
-      {items.length === 0 ? (
+      {images.length === 0 ? (
         <p className="text-sm text-muted-foreground">暂无预览图</p>
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-          {items.map((preview, index) => (
+          {images.map((preview, index) => (
             <button
               key={`${preview.original}:${index}`}
               type="button"
@@ -41,7 +40,7 @@ export function MoviePreviews({ images }: { images: PreviewImage[] }) {
         </div>
       )}
       <MoviePreviewViewer
-        images={items}
+        images={images}
         index={viewerIndex}
         open={viewerOpen}
         onIndexChange={setViewerIndex}

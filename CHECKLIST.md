@@ -1325,9 +1325,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：`metadata.tsx` 现在依赖 `api/library` 的 `LibraryEntity`，该类型名偏“媒体库”但结构是通用实体；若将来 discover 元数据与媒体库实体结构分化，需要拆成独立类型。`Playback.source` 与任务系统共享 `LibrarySource`，后端任一侧字段变化会同时影响播放与任务类型。
 
-- [ ] **FE-Q-15｜低｜过度防御** 对类型上必填的字段使用 `?? []` 和 `?.`
+- [x] **FE-Q-15｜低｜过度防御** 对类型上必填的字段使用 `?? []` 和 `?.`
   - 位置：`movie-detail/metadata.tsx:18-19`、`recommendations.tsx:13`、`previews.tsx:12`、`actors/detail-page.tsx:96`、`:135`
   - 建议：类型是必填就直接使用；后端确实可能缺省时再改类型。
+  - 已处理（2026-12-03）：按类型定义的必填字段直接读取。`movie-detail/metadata.tsx` 删除 `actors`/`tags` 的 `?? []` 局部变量，改为直接使用 `movie.actors`/`movie.tags`；`recommendations.tsx` 改为 `movies.slice(0, 4)`；`previews.tsx` 删除 `const items = images ?? []`，直接使用 `images`；`actors/detail-page.tsx` 的 `actor.films?.movies ?? []` 改为 `actor.films.movies`，`actor.aliases?.length` 改为 `actor.aliases.length`（`ActorDetail.films`、`aliases` 在 `api/actors.ts` 中均为必填）。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；4 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：本次以 TS 类型为唯一事实来源，未逐一核对后端响应。若旧版后端确实会省略 `films`/`aliases`/`preview_images`/`actor_movies` 等字段，详情页会从“降级为空”变为运行时报错；届时应把这些字段改为可选类型并恢复对应兜底，而不是重新加防御代码。
 
 ### 2.3 shadcn 组件偏离上游与调用处覆盖（FE-U）
 

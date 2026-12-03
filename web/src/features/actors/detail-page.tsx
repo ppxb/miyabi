@@ -93,7 +93,7 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
   }
 
   const actor = detail.data
-  const films = actor.films?.movies ?? []
+  const films = actor.films.movies
   const sourceLinks = actor.source_links?.length
     ? actor.source_links
     : actor.source_url
@@ -132,7 +132,7 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
             {actor.enriching ? <Badge variant="secondary">后台补全中</Badge> : null}
             <FollowButton actorKey={actor.key} />
           </div>
-          {actor.aliases?.length ? (
+          {actor.aliases.length ? (
             <p className="text-sm text-muted-foreground">{actor.aliases.join(' / ')}</p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
