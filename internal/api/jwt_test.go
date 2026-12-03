@@ -1,6 +1,10 @@
 package api
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -142,5 +146,35 @@ func TestJWT_MalformedToken(t *testing.T) {
 		if !errors.Is(err, ErrInvalidToken) {
 			t.Errorf("for input %q: expected ErrInvalidToken, got %v", malformed, err)
 		}
+	}
+}
+
+func TestJWT_LegacyTokenRemainsValid(t *testing.T) {
+	secret := []byte("secret")
+	now := time.Now().Unix()
+
+	// Reproduce the signing input of the previous implementation so tokens
+	// issued before the switch to golang-jwt keep working.
+	payload, err := json.Marshal(jwtClaims{
+		Subject:   "admin",
+		Issuer:    "miyabi",
+		IssuedAt:  now,
+		ExpiresAt: now + 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signingInput := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`)) +
+		"." + base64.RawURLEncoding.EncodeToString(payload)
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(signingInput))
+	legacy := signingInput + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+
+	verified, err := verifyToken(secret, legacy)
+	if err != nil {
+		t.Fatalf("legacy token rejected: %v", err)
+	}
+	if verified.Subject != "admin" || verified.Issuer != "miyabi" || verified.ExpiresAt != now+3600 {
+		t.Fatalf("unexpected legacy claims: %+v", verified)
 	}
 }

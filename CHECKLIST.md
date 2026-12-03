@@ -971,10 +971,14 @@
   - 测试：新增 `TestSubtitleFileEncodesContentDispositionFilename`（中文+引号、纯 ASCII 含引号两种文件名，经 `mime.ParseMediaType` 解析后与原文一致）；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：极旧的播放器/浏览器可能不识别 RFC 2231 的 `filename*`，仅影响下载文件名的显示，不影响内容与播放。
 
-- [ ] **BE-I-17｜低｜自研轮子** 手写了完整的 HS256 JWT，限流器也偏复杂
+- [x] **BE-I-17｜低｜自研轮子** 手写了完整的 HS256 JWT，限流器也偏复杂
   - 位置：`internal/api/jwt.go`（119 行）、`internal/api/rate_limiter.go`（149 行）
   - 问题：单管理员场景下 iss/sub 从不校验。
   - 建议：可简化为 `HMAC(secret, exp)` 的签名 cookie。限流的"失败锁定"语义 x/time/rate 无法直接替代，可以保留但精简。
+  - 已处理（2026-12-03）：`jwt.go` 改用 `github.com/golang-jwt/jwt/v5` 的 HS256 签名/校验（`WithValidMethods(HS256)`、`WithExpirationRequired()`、60s `WithLeeway`），保留 `signToken`/`verifyToken` 接口与 `ErrInvalidToken`/`ErrTokenExpired` 映射；旧 cookie 兼容（签名输入不变），升级无需重新登录。
+  - 接受现状：限流器保持原样——失败锁定语义没有合适替代轮子：`x/time/rate` 是令牌桶，不支持失败次数累计、24h 封禁与成功清零；`internal/ttlcache` 是单值固定 TTL，不支持按记录过期、pending 防并发放行与"最早过期优先"淘汰。149 行中四块行为各有测试钉住，改动即行为变化，精简收益为负。
+  - 测试：新增 `TestJWT_LegacyTokenRemainsValid`（按旧实现逐字节复刻签名输入，迁移后旧 token 仍通过）；既有 jwt/access_gate/auth/cookie_auth/rate_limiter 用例通过；`gofmt -l` 无输出、`go vet ./internal/api/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：新增 `github.com/golang-jwt/jwt/v5 v5.4.0` 依赖；缺失 `exp` 的 token（需持有 secret 才能构造）错误类型由 `ErrTokenExpired` 变为 `ErrInvalidToken`，对外 401 文案不变；header 的 `typ` 不再强制校验（无实际影响）。
 
 #### 启动装配与生命周期
 

@@ -14,6 +14,7 @@ require (
 	github.com/esimov/pigo v1.4.7-0.20240801095032-7465ed14de47
 	github.com/gin-gonic/gin v1.12.0
 	github.com/go-resty/resty/v2 v2.17.2
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
 	github.com/samber/slog-gin v1.21.1
 	golang.org/x/image v0.48.0
