@@ -1250,10 +1250,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；9 个改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：本次只统一 key 本身，未新增跨 settings 的整体失效逻辑；后续若需要“保存任一设置后刷新全部设置页”，可在 `settingsKeys` 之外用 `['settings']` 前缀失效，因为所有 settings key 已共享同一前缀。
 
-- [ ] **FE-Q-05｜低｜死配置 / 重复** play.ts 的公共 staleTime 被覆盖，卸载释放的 effect 写了两遍
-  - 位置：`web/src/api/play.ts:54-58`、`:63`、`:71-76`、`:91`、`:99-104`
+- [x] **FE-Q-05｜低｜死配置 / 重复** play.ts 的公共 staleTime 被覆盖，卸载释放的 effect 写了两遍
+  - 位置：`web/src/api/play.ts:55-77`、`:89-97`
   - 问题：公共配置是 `staleTime: Infinity`，两处使用方都改成了 `0`；卸载时 DELETE 的 effect 两处一字不差；`fileID ?? undefined` 多余。
   - 建议：删掉公共 staleTime，抽出 `useReleasePlayback(id)`。
+  - 已处理（2026-12-03）：公共 `options` 中删除被覆盖的 `staleTime`（默认即 0，与两处原覆盖值一致），两个 hook 的局部覆盖值一并删除；抽出 `useReleasePlayback(query.data?.id)` 复用卸载时删除 `/api/play/{id}` 的 effect；`file_id: fileID ?? undefined` 改为 `file_id: fileID`。`movie_id: movieID ?? undefined` 保留：`movieID` 是 `number | null`，而 `apiGet` 只跳过 `undefined`/空串，`null` 必须转换。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：`options` 仍保留 `gcTime: 0` 与 `refetchOnReconnect: false`；本次只改配置归属与 effect 复用，播放会话的创建/释放时序未变。
 
 - [ ] **FE-Q-06｜低｜死代码** 未使用的 key、函数和参数（已 grep 确认）
   - 位置：`web/src/api/pan.ts:82-83`（`panKeys.files`）、`web/src/api/movie-states.ts:83-85`（`invalidateMovieStates`）、`web/src/api/movie-detail-cache.ts:46`、`:56-60`（`freshOnly` 及 `detailStaleTime`）、`web/src/api/subscriptions.ts:77-81`、`:100-105`（`enabled`、`limit` 参数）

@@ -54,27 +54,27 @@ export function savePlaybackProgress(
 
 const options = {
   gcTime: 0,
-  staleTime: Infinity,
   refetchOnReconnect: false
 } as const
 
-export function usePlayQualities(fileID: string | undefined, enabled: boolean) {
-  const query = useQuery({
-    ...options,
-    staleTime: 0,
-    queryKey: playKeys.qualities(fileID),
-    queryFn: ({ signal }) =>
-      apiGet<Playback>('/api/play/qualities', { file_id: fileID ?? undefined }, signal),
-    enabled: enabled && !!fileID
-  })
-  const id = query.data?.id
-
+// A playback session is released on the server when its query unmounts.
+function useReleasePlayback(id: string | undefined) {
   useEffect(() => {
     if (!id) return
     return () => {
       void apiDelete(`/api/play/${id}`).catch(() => {})
     }
   }, [id])
+}
+
+export function usePlayQualities(fileID: string | undefined, enabled: boolean) {
+  const query = useQuery({
+    ...options,
+    queryKey: playKeys.qualities(fileID),
+    queryFn: ({ signal }) => apiGet<Playback>('/api/play/qualities', { file_id: fileID }, signal),
+    enabled: enabled && !!fileID
+  })
+  useReleasePlayback(query.data?.id)
 
   return query
 }
@@ -89,20 +89,12 @@ export function fetchMpvLink(movieID: number) {
 export function useStartMoviePlayback(movieID: number | null) {
   const query = useQuery({
     ...options,
-    staleTime: 0,
     queryKey: playKeys.start(movieID),
     queryFn: ({ signal }) =>
       apiGet<Playback>('/api/play/start', { movie_id: movieID ?? undefined }, signal),
     enabled: movieID !== null
   })
-  const id = query.data?.id
-
-  useEffect(() => {
-    if (!id) return
-    return () => {
-      void apiDelete(`/api/play/${id}`).catch(() => {})
-    }
-  }, [id])
+  useReleasePlayback(query.data?.id)
 
   return query
 }
