@@ -1206,9 +1206,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：模块级缓存只保留最近一份数据引用的 Set，查询数据被回收时缓存数组会短暂多存活一份（同一引用，无额外拷贝）；`useRecordMovieView` 中的一次性 `includes` 未改，属详情页单次开销。
 
-- [ ] **FE-P-09｜低｜小开销** `use-mobile` 每次 getSnapshot 都新建一个 matchMedia
-  - 位置：`web/src/hooks/use-mobile.ts:14`
+- [x] **FE-P-09｜低｜小开销** `use-mobile` 每次 getSnapshot 都新建一个 matchMedia
+  - 位置：`web/src/hooks/use-mobile.ts:6-26`
   - 建议：在模块级缓存 MediaQueryList。
+  - 已处理（2026-12-03）：`MOBILE_QUERY` 与 `mobileQuery` 提升到模块级，`getMobileQuery()` 惰性创建并复用同一个 `MediaQueryList`（不在模块导入时触碰 `window`）；`subscribe`/`getSnapshot`/`getServerSnapshot` 同时改为模块级函数，引用稳定，顺带消除每次渲染重订阅。`useIsMobile` 对外行为不变。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：缓存后的 MediaQueryList 会跨测试用例存活，若未来测试在 import 之后再替换 `window.matchMedia` 桩，需要先重置缓存（当前无此类测试）；外部尺寸变化仍由原生 `change` 事件驱动，无其他影响。
 
 ### 2.2 数据层：TanStack Query / Router / API（FE-Q）
 
