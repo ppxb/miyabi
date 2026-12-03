@@ -13,15 +13,15 @@ export function PageBackButton({ fallback }: { fallback: FileRouteTypes['to'] })
     <Button
       type="button"
       variant="ghost"
-      // Larger than the Button scale on purpose: the page-level back affordance.
-      className="h-11 gap-2 self-start px-3 text-base"
+      size="lg"
+      className="self-start"
       onClick={() => {
         // Going back through history preserves the previous page's search and state.
         if (canGoBack) router.history.back()
         else void router.navigate({ to: fallback, replace: true })
       }}
     >
-      <ArrowLeftIcon className="size-5" />
+      <ArrowLeftIcon />
       返回
     </Button>
   )

@@ -1382,10 +1382,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：`size="sm"` 的重试图标由 16px 变为 14px；带 `data-icon="inline-start"` 的按钮左内边距变紧（sm 10px→6px、default 10px→8px，与其它内联图标按钮一致）；图标尺寸现依赖 Button 的基础规则，脱离 Button 使用时仍需自行指定。
 
-- [ ] **FE-U-09｜低｜调用处覆盖** 返回按钮硬造了一个尺寸，并且写了两遍
-  - 位置：`web/src/components/page-back-button.tsx:15`、`web/src/features/actors/detail-page.tsx:105-117`
+- [x] **FE-U-09｜低｜调用处覆盖** 返回按钮硬造了一个尺寸，并且写了两遍
+  - 位置：`web/src/components/page-back-button.tsx:17`、`web/src/features/actors/detail-page.tsx:101`
   - 问题：`className="h-11 gap-2 self-start px-3 text-base"`。
   - 建议：与 FE-R-01 一起处理；确实需要的话，在 buttonVariants 中加一个 `xl` 档。
+  - 已处理（2026-12-03）：`PageBackButton` 改用 `<Button size="lg" className="self-start">`，删除 `h-11 gap-2 px-3 text-base` 与图标上的 `size-5`，尺寸完全由 Button 的 `lg` 变体提供；`self-start` 保留用于 `AppPage` 的纵向 flex 布局。核对 `PageBackButton` 仅被 `features/actors/detail-page.tsx:101` 一处引用，原先复制到详情页的第二份实现已由 FE-R-01 消除。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；1 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：返回按钮高度由 44px 降为 `lg` 的 36px，字号由 `text-base` 变为 `text-sm`，图标由 20px 变为 16px，页面顶部视觉会变小；这是按“直接使用 lg”预期产生的变化。
 
 - [x] **FE-U-10｜低｜调用处覆盖** 全屏预览把 DialogContent 的默认样式全部推翻
   - 位置：`web/src/features/movie-detail/preview-viewer.tsx:90`
