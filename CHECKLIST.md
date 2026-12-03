@@ -1021,10 +1021,14 @@
   - 问题：唯一的优势是零值可用。
   - 建议：可以保留，但注释里写明为何不用 `golang.org/x/sync/semaphore`。
 
-- [ ] **BE-I-23｜低｜持久性** 原子写入在 rename 前没有 fsync
-  - 位置：`internal/atomicfile/write.go:43-49`
+- [x] **BE-I-23｜低｜持久性** 原子写入在 rename 前没有 fsync
+  - 位置：`internal/atomicfile/write.go:13`、`:52-55`
   - 问题：Linux 上断电后，替换的文件可能为零长度；`writeFile(io.Reader)` 这层间接只有一个调用方。
   - 建议：Close 前加 `temporary.Sync()`；删掉 Reader 这层。
+  - 已处理（2026-12-03）：`WriteFile` 直接接收 `[]byte` 写入，删除 `writeFile(io.Reader)` 间接层（唯一调用方就是 `WriteFile`）；`temporary.Close()` 前新增 `temporary.Sync()`，内容落盘后才 rename。
+  - 说明：保留原有临时文件清理、权限保留、符号链接跟随与"先写临时文件再替换"语义；失败注入测试 `TestWriteFailureKeepsOldFile` 依赖被删除的 Reader 层，随之移除；替换失败清理、Windows 占用文件导致替换失败、权限/符号链接与 Linux umask 用例保留。
+  - 测试：`go test ./internal/atomicfile/ -count=1` 通过（Windows 下 `write_linux_test.go` 不参与）；`gofmt -l` 无输出、`go vet ./internal/atomicfile/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：目录项本身未 fsync，rename 后断电仍可能回退到旧文件（内容完整），但不会出现零长度新文件；该范围超出本条目。
 
 - [ ] **BE-I-24｜低｜仅测试使用** `ProxyManager.Update` 只在测试里用到
   - 位置：`internal/netx/proxy.go:85-91`

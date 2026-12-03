@@ -2,21 +2,15 @@
 package atomicfile
 
 import (
-	"bytes"
 	"crypto/rand"
-	"io"
 	"os"
 	"path/filepath"
 )
 
-// WriteFile writes to a temporary file and closes it before replacing name.
-// A failed write or replacement leaves the existing file intact. Existing
-// symlinks are followed and file permissions are preserved.
-func WriteFile(name string, data []byte, perm os.FileMode) error {
-	return writeFile(name, bytes.NewReader(data), perm)
-}
-
-func writeFile(name string, data io.Reader, perm os.FileMode) (err error) {
+// WriteFile writes to a temporary file, syncs it to disk and closes it before
+// replacing name. A failed write or replacement leaves the existing file
+// intact. Existing symlinks are followed and file permissions are preserved.
+func WriteFile(name string, data []byte, perm os.FileMode) (err error) {
 	info, err := os.Lstat(name)
 	if err == nil && info.Mode()&os.ModeSymlink != 0 {
 		name, err = filepath.EvalSymlinks(name)
@@ -44,7 +38,7 @@ func writeFile(name string, data io.Reader, perm os.FileMode) (err error) {
 			_ = os.Remove(temporary.Name())
 		}
 	}()
-	if _, err = io.Copy(temporary, data); err != nil {
+	if _, err = temporary.Write(data); err != nil {
 		return err
 	}
 	if existing {
@@ -52,6 +46,11 @@ func writeFile(name string, data io.Reader, perm os.FileMode) (err error) {
 		if err = temporary.Chmod(perm); err != nil {
 			return err
 		}
+	}
+	// Flush the contents before the rename publishes the file: without it a
+	// crash can leave the replacement empty while the old file is gone.
+	if err = temporary.Sync(); err != nil {
+		return err
 	}
 	if err = temporary.Close(); err != nil {
 		return err

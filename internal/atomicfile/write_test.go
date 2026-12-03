@@ -24,42 +24,6 @@ func TestWriteFileCreatesAndReplacesCompleteFile(t *testing.T) {
 	}
 }
 
-func TestWriteFailureKeepsOldFile(t *testing.T) {
-	for _, existing := range []bool{false, true} {
-		t.Run(map[bool]string{false: "new file", true: "existing file"}[existing], func(t *testing.T) {
-			dir := t.TempDir()
-			path := filepath.Join(dir, "movie.nfo")
-			const original = "complete original metadata"
-			if existing {
-				if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
-			checkDestination := func() {
-				t.Helper()
-				got, err := os.ReadFile(path)
-				if existing {
-					if err != nil || string(got) != original {
-						t.Fatalf("old file changed during failed write: %q, %v", got, err)
-					}
-				} else if !os.IsNotExist(err) {
-					t.Fatalf("incomplete new file was published: %q, %v", got, err)
-				}
-			}
-			failure := errors.New("interrupted write")
-			data := io.MultiReader(strings.NewReader("partial new metadata"), readerFunc(func([]byte) (int, error) {
-				checkDestination()
-				return 0, failure
-			}))
-			if err := writeFile(path, data, 0o644); !errors.Is(err, failure) {
-				t.Fatalf("write error = %v; want %v", err, failure)
-			}
-			checkDestination()
-			assertNoTemporaryFiles(t, dir)
-		})
-	}
-}
-
 func TestReplacementFailureCleansTemporaryFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "movie.nfo")
@@ -155,10 +119,6 @@ func TestWriteFilePreservesPermissionsAndSymlink(t *testing.T) {
 	}
 	assertNoTemporaryFiles(t, dir)
 }
-
-type readerFunc func([]byte) (int, error)
-
-func (read readerFunc) Read(p []byte) (int, error) { return read(p) }
 
 func assertNoTemporaryFiles(t *testing.T, dir string) {
 	t.Helper()
