@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, SearchIcon, UserIcon } from 'lucide-react'
@@ -21,6 +21,7 @@ import {
   CommandList
 } from '@/components/ui/command'
 import { Kbd, KbdGroup } from '@/components/ui/kbd'
+import { useDebounced } from '@/hooks/use-debounced'
 
 const MODIFIER_KEY =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform) ? '⌘' : 'Ctrl'
@@ -35,15 +36,6 @@ type SearchItem = {
   image?: string
   kind: 'movie' | 'actor'
   run: () => void
-}
-
-function useDebounced(value: string, delay: number) {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay)
-    return () => clearTimeout(timer)
-  }, [value, delay])
-  return debounced
 }
 
 function movieDetails(movie: LibraryPage['movies'][number]) {

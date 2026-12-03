@@ -1491,9 +1491,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；1 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：`dirOf` 保持模块私有（调用点都在本文件），如后续其他模块需要取目录 ID 再导出；`sameSource`/`sourceKey` 的入参类型与空值语义保持不变。
 
-- [ ] **FE-R-13｜低｜重复** app-search 自写了 `useDebounced`，与 hooks 目录中的防抖重叠
+- [x] **FE-R-13｜低｜重复** app-search 自写了 `useDebounced`，与 hooks 目录中的防抖重叠
   - 位置：`web/src/components/app-search.tsx:52-59`
   - 建议：移入 `hooks/` 复用。
+  - 已处理（2026-12-03）：新增 `web/src/hooks/use-debounced.ts` 的通用 `useDebounced(value, delay)`（行为与原实现一致），`app-search.tsx` 删除本地定义并改为导入，同时移除不再使用的 `useEffect` 导入。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`hooks/use-debounced-search.ts` 是「URL 同步 + 提交回调」的专用防抖，与本通用值防抖语义不同，未合并；`useDebounced` 目前仍只有 app-search 一个使用点。
 
 ### 2.5 React 写法、UI 一致性与可访问性（FE-A）
 
