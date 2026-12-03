@@ -1392,10 +1392,13 @@ go mod tidy
   - 问题：`inset-0 max-w-none translate-x-0 translate-y-0 rounded-none ring-0 sm:max-w-none`。
   - 建议：给 Dialog 加一个 `fullscreen` 变体。
 
-- [ ] **FE-U-11｜低｜调用处覆盖** Badge 上覆盖了尺寸
-  - 位置：`web/src/features/movie-detail/magnets.tsx:293`
+- [x] **FE-U-11｜低｜调用处覆盖** Badge 上覆盖了尺寸
+  - 位置：`web/src/features/movie-detail/magnets.tsx:286`（条目原记 293 行，因近期重构行号漂移）
   - 问题：`px-1.5 py-0 text-[10px]`。
   - 建议：用现有的变体，或者新增一个 `xs` 尺寸。
+  - 已处理（2026-12-03）：按用户决定直接采用默认尺寸，`magnets.tsx` 的 provider 标签改为 `<Badge variant="secondary">`，删除 `shrink-0 px-1.5 py-0 text-[10px]` 覆盖（`shrink-0` 与 `px-2 py-0.5 text-xs` 均为 Badge 基础样式自带），未新增 `xs` 尺寸。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过（仓库中 `tests/browse-history.test.ts`、`tests/client.test.ts` 存在既有格式问题，与本次无关，未处理）。未做浏览器手测。
+  - 遗留风险：该标签从 `text-[10px]`、`py-0` 变为 Badge 默认的 `text-xs`、`py-0.5`（高度 20px），下拉菜单项内的视觉略变大，需要浏览器确认观感。
 
 - [ ] **FE-U-12｜低｜冗余 / 无效 class** app-shell 中的冗余 class
   - 位置：`web/src/components/app-shell.tsx:35`、`:36`、`:62`、`:67`
