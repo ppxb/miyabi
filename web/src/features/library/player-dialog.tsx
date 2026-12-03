@@ -304,6 +304,15 @@ function PlaybackSync({
   // fresh load. A carry-over seek waits for this so it never runs against the
   // previous source's still-valid duration.
   const resetForSource = useRef<string | null>(null)
+  // The media element is detached before this component's cleanup runs, which
+  // resets the player store to its initial zero state. Keep the last valid
+  // snapshot in a ref, without subscribing React to currentTime, so the final
+  // save still has a position.
+  const lastProgress = useRef<{
+    currentTime: number
+    duration: number
+    playbackRate: number
+  } | null>(null)
 
   // Expose the live player so the parent can snapshot the playhead before it
   // swaps rendition (the media element remounts and would otherwise reset to 0).
@@ -314,20 +323,45 @@ function PlaybackSync({
     }
   }, [player, playerRef])
 
+  useEffect(() => {
+    if (fileID) lastProgress.current = null
+    const sync = () => {
+      const { currentTime, duration, playbackRate } = player.state
+      if (!(currentTime > 0) || !(duration > 0)) return
+      lastProgress.current = { currentTime, duration, playbackRate }
+    }
+    sync()
+    return player.subscribe(sync)
+  }, [fileID, player])
+
   // Single source of truth for persisting progress and settings. As an effect
   // event it reads the current player state, quality and subtitle at call time
   // while keeping a stable identity for the heartbeat.
-  const saveProgress = useEffectEvent(async () => {
-    if (!fileID) return
+  const saveProgress = useEffectEvent(async (targetFileID = fileID, targetMovieID = movieId) => {
+    if (!targetFileID) return
     try {
-      const { currentTime, duration, playbackRate } = player.state
-      if (!(currentTime > 0) || !(duration > 0)) return
-      await savePlaybackProgress(movieId, fileID, currentTime, duration, {
-        rate: playbackRate,
-        ...(quality ? { quality } : {}),
-        ...(subtitle ? { subtitle } : {}),
-        ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
-      })
+      const live = player.state
+      const snapshot =
+        live.duration > 0
+          ? {
+              currentTime: live.currentTime,
+              duration: live.duration,
+              playbackRate: live.playbackRate
+            }
+          : lastProgress.current
+      if (!snapshot || !(snapshot.currentTime > 0) || !(snapshot.duration > 0)) return
+      await savePlaybackProgress(
+        targetMovieID,
+        targetFileID,
+        snapshot.currentTime,
+        snapshot.duration,
+        {
+          rate: snapshot.playbackRate,
+          ...(quality ? { quality } : {}),
+          ...(subtitle ? { subtitle } : {}),
+          ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
+        }
+      )
     } catch {
       // The player can be torn down before this cleanup runs.
     }
@@ -383,15 +417,15 @@ function PlaybackSync({
   useEffect(() => {
     if (!fileID) return
     const timer = setInterval(() => {
-      if (!player.state.paused) void saveProgress()
+      if (!player.state.paused) void saveProgress(fileID, movieId)
     }, 5000)
     return () => {
       clearInterval(timer)
       // Refresh only after the progress POST settles; otherwise an active
       // ContinueWatching query can refetch before the server sees the write.
-      void saveProgress().finally(() => void refreshCardBadges(queryClient))
+      void saveProgress(fileID, movieId).finally(() => void refreshCardBadges(queryClient))
     }
-  }, [fileID, player, queryClient])
+  }, [fileID, movieId, player, queryClient])
 
   useEffect(() => {
     if (!paused) return

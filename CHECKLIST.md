@@ -1226,6 +1226,8 @@ go mod tidy
   - 已处理（2026-12-03）：`saveProgress` 改为 `async`，内部 `await savePlaybackProgress(...)` 并继续吞掉错误，因此总是 resolve；卸载 cleanup 改为 `void saveProgress().finally(() => { ...invalidate historyKeys.all / actorKeys.details / libraryKeys.cards })`，进度 POST 落库后才触发重拉。心跳、设置变更、暂停三处调用点补 `void`，行为不变。
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：关闭对话框后的列表/角标刷新会延后到 POST 完成（正常网络下通常不足 100ms）；POST 失败也会刷新，此时展示服务器旧进度，与原来“写入失败静默”的策略一致。cleanup 在 `fileID`/`player` 变化时同样执行并串行刷新；若页面在 POST 完成前整体卸载，刷新可能随请求中断而不发生，原实现也无法保证。
+  - 后续（2026-12-03）：修复关闭时最后一次进度未保存的回归。`PlaybackSync` 新增 `lastProgress` ref，通过 `player.subscribe` 记录最后一个 `currentTime > 0 && duration > 0` 的播放快照（只写 ref，不触发渲染）；`saveProgress` 在 live `duration` 已归零时回退到该快照，并在心跳/cleanup 中显式传入当时的 `fileID`/`movieId`，避免 `useEffectEvent` 读到切换后的新值。
+  - 后续验证（2026-12-03）：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；`oxfmt --check` 通过。未做浏览器手测。
 
 - [x] **FE-Q-02｜中｜重复 / 遗漏** "卡片角标相关查询"的刷新逻辑手写了 4 处且不一致
   - 位置：`web/src/api/history.ts:43-47`、`web/src/api/subtitles.ts:108-123`、`web/src/features/library/player-dialog.tsx:400-401`
