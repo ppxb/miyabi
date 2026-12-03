@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/app"
 	"github.com/ppxb/miyabi/internal/config"
 	"github.com/ppxb/miyabi/internal/logging"
@@ -63,6 +64,8 @@ func run(ctx context.Context, args []string) (err error) {
 		}
 	}()
 
+	// gin's mode is process-global; pick it before the router is constructed.
+	gin.SetMode(gin.ReleaseMode)
 	application, err := app.New(ctx, &cfg, logger)
 	if err != nil {
 		return err

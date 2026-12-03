@@ -18,8 +18,6 @@ var icon []byte
 
 const mutexName = `Local\miyabi-tray`
 
-var instanceMutex windows.Handle
-
 // AcquireInstance claims the single-instance slot for this user. owner is false
 // when another instance already holds it; the caller should then open the
 // existing UI and exit. Call it before any database or log work so a second
@@ -37,11 +35,10 @@ func AcquireInstance() (owner bool, release func(), err error) {
 	if err != nil {
 		return false, nil, err
 	}
-	instanceMutex = handle
 	return true, func() {
-		if instanceMutex != 0 {
-			_ = windows.CloseHandle(instanceMutex)
-			instanceMutex = 0
+		if handle != 0 {
+			_ = windows.CloseHandle(handle)
+			handle = 0
 		}
 	}, nil
 }

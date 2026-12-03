@@ -1000,10 +1000,14 @@
   - 测试：新增 `TestNewAbortsOnCancelledContext`（已取消 ctx 下 `New` 立即返回错误，不再完成启动）；`app_test`/`local_scan_test` 共 5 处调用点适配新签名；`TestAppLifecycle` 等既有用例通过；`gofmt -l` 无输出、`go vet ./internal/app/ ./cmd/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：`New` 现在会因 ctx 取消而中途失败（错误形如 `open database: ... context canceled`，退出码 1），此前 Ctrl+C 需等全量回填跑完；启动路径的其他行为不变。
 
-- [ ] **BE-I-20｜低｜全局状态** 构造函数里修改进程级状态，互斥量用了包级变量
-  - 位置：`internal/api/router.go:46`、`internal/tray/tray_windows.go:21`
+- [x] **BE-I-20｜低｜全局状态** 构造函数里修改进程级状态，互斥量用了包级变量
+  - 位置：`internal/api/router.go:45`、`internal/tray/tray_windows.go:25`、`cmd/cmd.go:68`
   - 问题：构造函数内调用 `gin.SetMode`；`instanceMutex` 是包级变量。
   - 建议：`SetMode` 移到 cmd；互斥量改为闭包内的局部变量。
+  - 已处理（2026-12-03）：`NewRouter` 删除 `gin.SetMode(gin.ReleaseMode)`；`cmd.run` 在构造 App 前显式设置 ReleaseMode。`tray_windows.go` 删除包级 `instanceMutex`，互斥量句柄由 `AcquireInstance` 的局部变量经 release 闭包捕获，释放后置零保持幂等。
+  - 说明：api 包测试新增 `TestMain` 统一 `gin.TestMode`——构造函数不再强制 Release 后，避免未自设模式的用例如默认 Debug 模式产生日志噪音；`TestNewRouterKeepsCallerGinMode` 钉住"构造函数不修改全局模式"。
+  - 测试：`TestNewRouterKeepsCallerGinMode` 通过；`gofmt -l` 无输出、`go vet ./internal/api/ ./internal/tray/ ./cmd/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：gin 模式现在由入口负责，未来若有其它入口直接调用 `api.NewRouter`（测试除外），需自行设置模式，否则运行于 Debug 模式。
 
 - [ ] **BE-I-21｜低｜配置** 没有 `MIYABI_PUBLIC_URL`
   - 位置：`internal/config/config.go:182`

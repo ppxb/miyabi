@@ -43,7 +43,6 @@ type Dependencies struct {
 
 // NewRouter requires an Access gate, including when password protection is disabled.
 func NewRouter(deps Dependencies) *gin.Engine {
-	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 
 	if err := router.SetTrustedProxies(deps.TrustedProxies); err != nil {
