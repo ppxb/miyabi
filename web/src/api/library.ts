@@ -83,6 +83,8 @@ export const libraryKeys = {
   browse: (params: BrowseLibraryParams) => ['library', 'browse', params] as const,
   topRated: (limit: number) => ['library', 'top-rated', limit] as const,
   filterOptions: ['library', 'filter-options'] as const,
+  scrapeFailed: ['library', 'scrape-failed'] as const,
+  pending: ['library', 'pending'] as const,
   // Lists that render card badges (finished, has_subtitle). Progress and
   // subtitle changes refresh these instead of every library query.
   cards: [
@@ -200,7 +202,7 @@ export function useRescrapeFailedMovies() {
 
 export function useFailedRescrapeCount() {
   return useQuery({
-    queryKey: ['library', 'scrape-failed'] as const,
+    queryKey: libraryKeys.scrapeFailed,
     queryFn: ({ signal }) =>
       apiGet<{ count: number }>('/api/library/scrape-failed', undefined, signal),
     staleTime: 15_000
@@ -209,7 +211,7 @@ export function useFailedRescrapeCount() {
 
 export function useLibraryPending() {
   return useQuery({
-    queryKey: ['library', 'pending'] as const,
+    queryKey: libraryKeys.pending,
     queryFn: ({ signal }) => apiGet<{ count: number }>('/api/library/pending', undefined, signal),
     staleTime: 15_000
   })

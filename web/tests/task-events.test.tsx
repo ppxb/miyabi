@@ -220,7 +220,15 @@ test('an older HTTP fallback cannot overwrite a reconnected SSE snapshot', async
 
 test('initial revisions reconcile once, same-instance reconnects stay quiet, and a restart reconciles again', async () => {
   const f = fixture()
-  const keys = [movieStateKeys.all, offlineKeys.all, libraryKeys.all, subscriptionKeys.all]
+  const keys = [
+    movieStateKeys.all,
+    offlineKeys.all,
+    ...libraryKeys.cards,
+    libraryKeys.pending,
+    libraryKeys.scrapeFailed,
+    actorKeys.all,
+    subscriptionKeys.all
+  ]
   for (const key of keys) f.client.setQueryData(key, [])
   const revisions = { library: 0, offline: 0, monitor: 0, instance: 'server-a' }
   await f.events.send('changes', revisions)
@@ -246,15 +254,23 @@ test('initial revisions reconcile once, same-instance reconnects stay quiet, and
 
 test('library bursts refresh at once, then once per interval, without delaying offline views', async () => {
   const f = fixture()
-  const library = [libraryKeys.all, actorKeys.all]
+  const library = [
+    ...libraryKeys.cards,
+    libraryKeys.pending,
+    libraryKeys.scrapeFailed,
+    actorKeys.all
+  ]
+  const untouched = [libraryKeys.filterOptions, libraryKeys.detail(1)]
   const reset = () => {
     for (const key of [...library, offlineKeys.all]) f.client.setQueryData(key, [])
   }
   const invalidated = (key: readonly unknown[]) => f.client.getQueryState(key)?.isInvalidated
+  for (const key of untouched) f.client.setQueryData(key, {})
   reset()
   await f.events.send('changes', { library: 0, offline: 0, monitor: 0, instance: 'a' })
   await vi.advanceTimersByTimeAsync(0)
   for (const key of library) expect(invalidated(key)).toBe(true)
+  for (const key of untouched) expect(invalidated(key)).toBe(false)
   reset()
   // A scrape burst inside the interval waits for one trailing refresh.
   await f.events.send('changes', { library: 1, offline: 0, monitor: 0, instance: 'a' })
@@ -266,6 +282,7 @@ test('library bursts refresh at once, then once per interval, without delaying o
   for (const key of library) expect(invalidated(key)).toBe(false)
   await vi.advanceTimersByTimeAsync(1)
   for (const key of library) expect(invalidated(key)).toBe(true)
+  for (const key of untouched) expect(invalidated(key)).toBe(false)
   reset()
   // A reconnect must not drop the pending refresh: revisions are already recorded.
   await f.events.send('changes', { library: 3, offline: 1, monitor: 0, instance: 'a' })

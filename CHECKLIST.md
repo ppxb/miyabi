@@ -1190,10 +1190,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：骨架固定 4 张，窄屏加载时可能出现滚动箭头；查询成功但结果为空时货架仍隐藏，会有一次纵向收起；后台刷新失败且已有缓存时会用错误提示替换旧内容。
 
-- [ ] **FE-P-07｜低｜请求量** 扫描期间每 2 秒刷新整个 library 和 actors 命名空间
+- [x] **FE-P-07｜低｜请求量** 扫描期间每 2 秒刷新整个 library 和 actors 命名空间
   - 位置：`web/src/features/tasks/task-events.tsx:46-58`
   - 问题：filter-options、scrape-failed、pending 和打开中的影片详情都会被一并重拉。
   - 建议：只刷新 `libraryKeys.cards`、`actorKeys.all` 和计数类 key。
+  - 已处理（2026-12-03）：library 刷新集合改为 `libraryKeys.cards`（movies/browse/top-rated 前缀）、`libraryKeys.pending`、`libraryKeys.scrapeFailed` 与 `actorKeys.all`；`filter-options` 和 `libraryKeys.detail` 不再随每次扫描 revision 失效。`pending`/`scrape-failed` 的查询 key 收进 `libraryKeys`，定时刷新与卸载收尾两条路径共用同一集合。同步更新 `tests/task-events.test.tsx` 的 key 期望，并补充 filter-options 与影片详情不被失效的断言。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：filter-options 不再随扫描刷新，新演员/片商/系列筛选最多延迟到自身 staleTime（5 分钟）或重新挂载/窗口聚焦时更新；打开中的影片详情也不再每 2 秒重拉，需重开或等待 staleTime。
 
 - [ ] **FE-P-08｜低｜渲染开销** `useIsMovieViewed` 每张卡都做 O(n) 查找，select 不稳定
   - 位置：`web/src/api/browse-history.ts:15`、`:62`
