@@ -30,7 +30,7 @@ export function MediaImage(props: MediaImageProps) {
 
 function MediaImageContent({
   source,
-  alt,
+  alt = '',
   original,
   loading = 'lazy',
   blurredBackground = false,

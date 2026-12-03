@@ -1517,24 +1517,36 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；6 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：演员详情页仍未使用 `PageHeader`，与其他页面的标题区结构不一致；`EmptyState` 的 `fill` 变体依赖 `cn`（tailwind-merge）把 `min-h-80` 合并为 `min-h-0`，与原 `className` 覆盖方式一致。`Spinner` 自带 `role="status"`/`aria-label="Loading"`，嵌入按钮时与既有用法（登录、扫描、设置等按钮）一致。
 
-- [ ] **FE-A-08｜低｜一致性 / 可访问性** 封面提示方式混用，图片缺少 alt
+- [x] **FE-A-08｜低｜一致性 / 可访问性** 封面提示方式混用，图片缺少 alt
   - 位置：`web/src/components/movie/movie-cover-overlay.tsx:28`、`web/src/components/movie/movie-cover.tsx:13-19`、`web/src/components/media-image.tsx:69-70`
   - 问题：遮罩用原生 `title=`，卡片用 OverflowTooltip；MovieCover 没有传 alt，渲染出的 `<img>` 没有 alt 属性。
   - 建议：装饰性图片显式写 `alt=""`；提示方式统一为一种。
+  - 已处理（2026-12-03）：`MediaImage` 的 `alt` 参数默认 `''`，所有未显式传 alt 的调用（含 `MovieCover`）现在都渲染出 `alt=""`；`MovieCoverCaption` 删除原生 `title` 属性——caption 容器是 `pointer-events-none`（让点击穿透到卡片），原生 title tooltip 实际不会触发，删除后提示机制统一为 `OverflowTooltip`。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：discover/library 的封面卡片都传了 `hideContent`，正文标题（OverflowTooltip 所在处）不渲染，因此封面标题截断后没有 tooltip；若要补上，需要一个可交互的触发器（caption 当前是 pointer-events-none），本次未做。
 
-- [ ] **FE-A-09｜低｜硬编码颜色** 评分星标的黄色是写死的
+- [x] **FE-A-09｜低｜硬编码颜色** 评分星标的黄色是写死的
   - 位置：`web/src/components/movie/movie-cover-overlay.tsx:8-9`、`:28`、`:31`
   - 问题：`fill-yellow-400 text-yellow-400`，而 globals 中的 `--warning` 一直没被使用。
   - 建议：改用 `text-warning`，或新增 `--rating` token。
+  - 已处理（2026-12-03）：`StarIcon` 改为 `fill-warning text-warning`，使用 `@theme inline` 中的 `--color-warning`（明暗主题分别为 `--color-amber-600`/`--color-amber-400`），同时让 `--warning` 有了实际使用（配合 FE-A-10）。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：星标由纯黄（yellow-400）改为 amber 色系，浅色主题下（amber-600）比原色偏橙；如视觉上不接受，可在 globals 中新增专用 `--rating` token 恢复黄色。
 
-- [ ] **FE-A-10｜低｜无效 token** CSS 变量定义了却没有使用
+- [x] **FE-A-10｜低｜无效 token** CSS 变量定义了却没有使用
   - 位置：`web/src/styles/globals.css:12-16`、`:19`、`:170-173`、`:181`、`:215-221`
   - 问题：`--chart-1..5` 和 `--warning` 没有被使用（已 grep 确认）。
   - 建议：在 FE-A-09 中用上，或者删除。
+  - 已处理（2026-12-03）：`--warning` 已由 FE-A-09 使用，保留；删除 `--chart-1..5`——包括 `@theme inline` 中的 `--color-chart-*` 映射与 `:root`、`.dark` 两套定义。删除前重新 grep：`src` 内与 `shadcn` 基础 CSS 均无引用。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未跑 `npm run build`、未做浏览器手测。
+  - 遗留风险：`--chart-*` 是 shadcn 默认主题的一部分，本次按「未使用即删除」处理；若将来引入图表组件，需要恢复这些 token 及映射。
 
-- [ ] **FE-A-11｜低｜可访问性** 图标按钮缺少 aria-label
+- [x] **FE-A-11｜低｜可访问性** 图标按钮缺少 aria-label
   - 位置：`movie-detail/preview-viewer.tsx:93`、`settings/pan-directory-dialog.tsx:87-106`、`tasks/task-toast-actions.tsx:28-34`、`:56-62`
   - 建议：补上 aria-label。
+  - 已处理（2026-12-03）：`preview-viewer.tsx` 关闭按钮补 `aria-label="关闭预览"`；`pan-directory-dialog.tsx` 翻页按钮补 `aria-label="上一页"`/`"下一页"`（与 `ListPagination` 的按钮文案一致）；`task-toast-actions.tsx` 取消、关闭按钮分别补 `aria-label="取消任务"`/`"关闭通知"`（与 Tooltip 文案一致）。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`task-toast-actions.tsx` 的 Tooltip 文案与 `aria-label` 现在是两处独立字符串，未来改文案需同步。
 
 ### 2.6 videojs 目录（FE-V）
 

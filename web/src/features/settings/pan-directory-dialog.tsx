@@ -88,6 +88,7 @@ function DirectoryPicker({
             type="button"
             variant="ghost"
             size="icon"
+            aria-label="上一页"
             disabled={location.page === 1 || files.isFetching || select.isPending}
             onClick={() => navigate(location.id, location.page - 1)}
           >
@@ -97,6 +98,7 @@ function DirectoryPicker({
             type="button"
             variant="ghost"
             size="icon"
+            aria-label="下一页"
             disabled={
               !files.data?.has_more || files.isError || files.isFetching || select.isPending
             }

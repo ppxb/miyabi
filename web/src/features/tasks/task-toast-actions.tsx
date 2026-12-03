@@ -29,6 +29,7 @@ export function TaskToastActions({
                 type="button"
                 variant="ghost"
                 size="icon-sm"
+                aria-label="取消任务"
                 disabled={cancel.isPending}
                 onClick={() => cancel.mutate(cancelTaskID)}
               />
@@ -57,6 +58,7 @@ export function TaskToastActions({
               type="button"
               variant="ghost"
               size="icon-sm"
+              aria-label="关闭通知"
               onClick={() => toast.dismiss(id)}
             />
           }
