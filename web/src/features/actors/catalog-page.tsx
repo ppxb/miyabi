@@ -3,14 +3,13 @@ import { BookmarkCheckIcon } from 'lucide-react'
 
 import { ACTOR_PAGE_SIZE, useActorCatalog, type ActorFollowFilter } from '@/api/actors'
 import { useSubscriptionTargets } from '@/api/subscriptions'
-import { imageURL } from '@/api/client'
+import { ActorAvatar } from '@/components/actor-avatar'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { ListPagination } from '@/components/list-pagination'
 import { OptionSelect } from '@/components/option-select'
 import { PageHeader } from '@/components/page-header'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
@@ -96,15 +95,7 @@ export function ActorsCatalogPage({
                 params={{ key: actor.key }}
                 className="group relative flex items-center gap-3 rounded-2xl border p-3 transition-colors hover:bg-muted"
               >
-                <Avatar className="size-16 shrink-0">
-                  <AvatarFallback>{actor.name.slice(0, 1)}</AvatarFallback>
-                  <AvatarImage
-                    keepMounted
-                    src={actor.avatar ? imageURL(actor.avatar) : undefined}
-                    alt={actor.name}
-                    className="absolute inset-0 data-error:invisible data-loading:invisible"
-                  />
-                </Avatar>
+                <ActorAvatar className="size-16 shrink-0" name={actor.name} avatar={actor.avatar} />
                 <div className="flex min-w-0 flex-col pr-4">
                   <span className="truncate text-sm font-medium">{actor.name}</span>
                   <span className="text-xs text-muted-foreground">{actor.movie_count} 部作品</span>

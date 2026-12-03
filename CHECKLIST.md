@@ -1460,10 +1460,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；6 个改动/新增文件 `oxfmt --check` 通过；只读子代理复核宽度、对齐、占位符、选项顺序与 `all` 映射，未发现问题。未做浏览器手测。
   - 遗留风险：`OptionSelect` 统一用 `SelectGroup` 包裹选项，设置页下拉的内边距与其他页面一致（轻微视觉归一）；宽度仍由各调用点的 `className` 决定（业务上确实不同），如要完全统一仍需逐个调整；`null` 值现在被忽略（原 `PreferenceSelect` 亦如此，filter-bar 的 `next ?? 'recent'` 属不可达兜底）。
 
-- [ ] **FE-R-09｜低｜重复 / 不一致** 演员头像渲染重复，订阅页没走图片代理
+- [x] **FE-R-09｜低｜重复 / 不一致** 演员头像渲染重复，订阅页没走图片代理
   - 位置：`actors/catalog-page.tsx:117-124`、`actors/detail-page.tsx:120-127`、`subscriptions/actor-strip.tsx:57-64`
   - 问题：订阅页直接用 `src={actor.cover}`，还用 `key={actor.cover}` 强制重新挂载。
   - 建议：抽出 `ActorAvatar`。
+  - 已处理（2026-12-03）：新增 `web/src/components/actor-avatar.tsx`（`name`/`avatar`/`className`/`fallback`），统一走 `imageURL` 图片代理、`keepMounted` 与 loading/error 隐藏；`actors/catalog-page.tsx`、`actors/detail-page.tsx`、`subscriptions/actor-strip.tsx` 均改用它。订阅页头像不再直接使用 `actor.cover`，并移除 `key={actor.cover}` 的强制重挂载；fallback 仍为 `UserRoundIcon`。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；4 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：订阅页头像现在经过后端图片代理，代理不可用时由 `UserRoundIcon` 兜底；`ActorAvatar` 只覆盖演员头像，演员图集仍使用 `MediaImage`，二者未合并。
 
 - [ ] **FE-R-10｜低｜重复** 可点击卡片的键盘处理写了两份
   - 位置：`library/movie-card.tsx:43-55`、`movie-detail/detail-trigger.tsx:21-39`

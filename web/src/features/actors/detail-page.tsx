@@ -12,7 +12,7 @@ import {
 } from 'lucide-react'
 
 import { useActorDetail } from '@/api/actors'
-import { imageURL } from '@/api/client'
+import { ActorAvatar } from '@/components/actor-avatar'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
@@ -21,7 +21,6 @@ import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageBackButton } from '@/components/page-back-button'
 import { StatList } from '@/components/stat-list'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -102,15 +101,7 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
       <PageBackButton fallback="/actors" />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-        <Avatar className="size-32">
-          <AvatarFallback>{actor.name.slice(0, 1)}</AvatarFallback>
-          <AvatarImage
-            keepMounted
-            src={actor.avatar ? imageURL(actor.avatar) : undefined}
-            alt={actor.name}
-            className="absolute inset-0 data-error:invisible data-loading:invisible"
-          />
-        </Avatar>
+        <ActorAvatar className="size-32" name={actor.name} avatar={actor.avatar} />
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-4xl font-bold">{actor.name}</h1>

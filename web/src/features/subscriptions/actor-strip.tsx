@@ -3,7 +3,7 @@ import { UserRoundIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
 import type { SubscriptionItem } from '@/api/subscriptions'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { ActorAvatar } from '@/components/actor-avatar'
 import { cn } from 'cn'
 
 // One row of followed actors. A vertical wheel scrolls it sideways until an
@@ -54,18 +54,15 @@ export function ActorStrip({
             className="flex w-20 shrink-0 flex-col items-center gap-2 rounded-xl p-1 outline-ring"
             onClick={() => onSelect(selected ? null : actor.id)}
           >
-            <Avatar
-              key={actor.cover}
+            <ActorAvatar
+              name={actor.title}
+              avatar={actor.cover}
               className={cn(
                 'size-16 ring-2 ring-offset-2 ring-offset-background transition',
                 selected ? 'ring-primary' : 'ring-transparent'
               )}
-            >
-              {actor.cover ? <AvatarImage src={actor.cover} alt={actor.title} /> : null}
-              <AvatarFallback>
-                <UserRoundIcon className="size-6" />
-              </AvatarFallback>
-            </Avatar>
+              fallback={<UserRoundIcon className="size-6" />}
+            />
             <span
               className={cn(
                 'w-full truncate text-center text-xs',
