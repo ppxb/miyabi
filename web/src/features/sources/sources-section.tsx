@@ -51,14 +51,15 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { providerName } from '@/lib/source'
 import { PanDirectoryDialog } from '@/features/settings/pan-directory-dialog'
 import { QrLoginDialog } from '@/features/settings/qr-login-dialog'
 import { SettingsLoading, SettingsSection } from '@/features/settings/shared'
 
 const KIND_LABELS: Record<SourceKind, string> = {
   local: '本地目录',
-  '115': '115 网盘',
-  guangya: '光鸭云盘',
+  '115': providerName('115'),
+  guangya: providerName('guangya'),
   pikpak: 'PikPak'
 }
 

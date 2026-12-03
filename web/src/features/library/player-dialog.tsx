@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { VideoSkin } from '@/components/videojs/video/skin'
+import { providerLabel } from '@/lib/source'
 import { PlayerSubtitles, subtitleOffsetOptions } from '@/features/library/player-subtitles'
 
 // The subset of the player store the parent needs to snapshot before a quality
@@ -428,7 +429,7 @@ function MovieInfo({ movieId }: { movieId: number }) {
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="frosted">{movie.code}</Badge>
           {movie.source === '115' || movie.source === 'guangya' ? (
-            <Badge variant="frosted">{movie.source === 'guangya' ? '光鸭' : '115'}</Badge>
+            <Badge variant="frosted">{providerLabel(movie.source)}</Badge>
           ) : null}
           {movie.has_subtitle ? <Badge variant="frosted">中文</Badge> : null}
           {movie.has_uncensored || movie.has_cracked ? <Badge variant="frosted">无码</Badge> : null}

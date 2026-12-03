@@ -12,6 +12,7 @@ import {
   SelectValue
 } from '@/components/ui/select'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
+import { providerLabel } from '@/lib/source'
 import { FilterMultiSelect } from './filter-multi-select'
 import type { MoviesFilter } from './types'
 
@@ -23,8 +24,8 @@ const SORT_OPTIONS = [
 
 const SOURCE_OPTIONS = [
   { value: 'all', label: '全部来源' },
-  { value: '115', label: '115' },
-  { value: 'guangya', label: '光鸭' },
+  { value: '115', label: providerLabel('115') },
+  { value: 'guangya', label: providerLabel('guangya') },
   { value: 'local', label: '本地' }
 ] as const
 

@@ -1438,9 +1438,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；6 个改动/新增文件 `oxfmt --check` 通过；`tests/media-sync-section.test.tsx` 因直接调用组件而补了 `react.useState` 的 no-op mock，并把重建用例改为触发 `ConfirmDialog.onConfirm`；只读子代理复核关闭/待处理/错误路径，未发现问题。未做浏览器手测。
   - 遗留风险：行为有意统一为「pending 期间不可关闭」——history 之前允许清空进行中关闭、media-sync 之前点确认立即关闭，现在都会保持打开直到成功；data-section 确认按钮不再显示 Trash2 图标（pending 时统一 Spinner）；sources 的确认框仍是条件渲染，关闭时没有退出动画（与旧实现一致）。
 
-- [ ] **FE-R-06｜中｜重复** 来源标签"115 / 光鸭"的映射散落在 6 处
+- [x] **FE-R-06｜中｜重复** 来源标签"115 / 光鸭"的映射散落在 6 处
   - 位置：`library/movie-card.tsx:61-62`、`library/player-dialog.tsx:443-444`、`movie-detail/magnets.tsx:101`、`:192-196`、`:294`、`movies/filter-bar.tsx:24-29`、`sources/sources-section.tsx:60-65`
   - 建议：在 `lib` 中放一个 `providerLabel(kind)`。
+  - 已处理（2026-12-03）：`web/src/lib/source.ts` 新增 `PanProvider` 类型与 `panProvider(provider?)`（后端 provider 归一化）、`providerLabel`（短标签 115/光鸭）、`providerName`（长名称 115 网盘/光鸭云盘）。替换 `library/movie-card.tsx` 与 `library/player-dialog.tsx` 的徽标、`movie-detail/magnets.tsx` 的 provider 归一化 + 「加入 …」按钮 + 账号徽标、`movies/filter-bar.tsx` 的来源选项、`sources/sources-section.tsx` 的 `KIND_LABELS`。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；6 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`qr-login-dialog.tsx` 的登录标题仍写死「登录 115 网盘」「登录光鸭云盘」（属于登录文案而非来源标签，未改）；`providerLabel`/`providerName` 只覆盖 115/光鸭，本地与 PikPak 仍使用各自标签。
 
 - [ ] **FE-R-07｜中｜重复** 影片角标和 MovieStats 各重复了一份
   - 位置：`library/movie-card.tsx:61-68` 对比 `library/player-dialog.tsx:443-447`；`movie-detail/hero.tsx:55-79` 对比 `library/player-dialog.tsx:529-549`
