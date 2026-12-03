@@ -24,7 +24,6 @@ export function DiscoverMovieCard({
     >
       <MovieCard
         movie={movie}
-        hideContent
         state={hideState ? undefined : <MovieStateBadge movie={movie} />}
         coverOverlay={
           <>

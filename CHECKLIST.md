@@ -1406,10 +1406,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：`FileRouteTypes['to']` 依赖 `routeTree.gen.ts` 的生成类型，增删路由后自动更新。按钮的自定义尺寸类 `h-11 gap-2 self-start px-3 text-base` 现在只存在于 `PageBackButton` 一处，FE-U-09 的「写了两遍」已消除；是否进一步在 `buttonVariants` 中抽 `xl` 档仍按 FE-U-09 单独决定。
 
-- [ ] **FE-R-02｜中｜死分支** MovieCard 的内容区分支从未被用到
+- [x] **FE-R-02｜中｜死分支** MovieCard 的内容区分支从未被用到
   - 位置：`web/src/components/movie/movie-card.tsx:10-23`、`:42-50`、`web/src/components/movie/movie-grid-skeleton.tsx:9`、`:27-32`
   - 问题：仅有的两个调用方（`features/discover/movie-card.tsx:27`、`features/library/movie-card.tsx:58`）都传了 `hideContent`；`description`、`titleTooltip`、`children`、CardContent 分支以及 `withContent` 都是死代码。
   - 建议：删掉这些参数和分支，只保留封面形态。
+  - 已处理（2026-12-03）：`MovieCard` 只保留 `movie`/`coverOverlay`/`state` 三个参数，删除 `description`、`titleTooltip`、`children`、`hideContent` 及整个 `CardContent` 内容分支（`title`/`heading` 与 `OverflowTooltip` 引用随之移除）；`movie-grid-skeleton.tsx` 删除 `withContent` 参数、内容骨架分支和 `CardContent` 导入；两个调用方（discover、library 的 movie-card）同步去掉 `hideContent`。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；4 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`MovieCard` 的 `movie` 入参类型仍带 `title` 字段（调用方数据结构本身就有），未进一步收窄；`OverflowTooltip` 仍被 `features/tasks/scan-progress.tsx` 使用，未变成死代码。`components/movie/index.ts` 的导出保持不变，骨架组件签名变化无其他调用方受影响。
 
 - [ ] **FE-R-03｜低｜未使用** `components/ui/checkbox.tsx` 没有任何引用
   - 位置：`web/src/components/ui/checkbox.tsx`

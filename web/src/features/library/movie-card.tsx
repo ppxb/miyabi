@@ -55,7 +55,6 @@ export function LibraryMovieCard({
         >
           <MovieCard
             movie={movie}
-            hideContent
             state={
               <>
                 {movie.source === '115' || movie.source === 'guangya' ? (
