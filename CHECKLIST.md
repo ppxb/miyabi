@@ -1362,10 +1362,13 @@ go mod tidy
   - 位置：`web/src/components/ui/button.tsx:6`（追加 `cursor-pointer`）、`:14`（secondary hover 改为 color-mix）、`web/src/components/ui/pagination.tsx:9-13`（删掉了 `aria-label`）
   - 建议：在 `globals.css` 的 base 层统一给 button 设置 `cursor: pointer`；分页补回 aria-label。
 
-- [ ] **FE-U-06｜低｜调用处覆盖** Avatar 用 className 设置尺寸
+- [x] **FE-U-06｜低｜调用处覆盖** Avatar 用 className 设置尺寸
   - 位置：`web/src/components/app-search.tsx:112`
   - 问题：写的是 `className="size-10"`，组件已有 `size="lg"`，效果相同。
   - 建议：改为 `size="lg"`。
+  - 已处理（2026-12-03）：核对当前代码，`app-search.tsx` 的演员头像已是 `<Avatar size="lg">`；该问题已在提交 `f2e88c72` 中顺带修复（原为 `className="size-10 shrink-0"`，其中 `shrink-0` 也已包含在 Avatar 基础样式中），本次无需再改代码。全库搜索 `size-10` 仅剩 `components/ui/avatar.tsx` 内部的 `data-[size=lg]:size-10` 定义。
+  - 测试：本次无代码改动，未重新运行测试。未做浏览器手测。
+  - 遗留风险：无；条目中的行号仍为历史值。
 
 - [ ] **FE-U-07｜低｜调用处覆盖** CommandDialog 和 CommandList 的位置、高度被反向覆盖
   - 位置：`web/src/components/app-search.tsx:86`、`:274`
