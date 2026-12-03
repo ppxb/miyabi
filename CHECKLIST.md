@@ -1484,9 +1484,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：`isDirty` 为字段浅比较，仅适用于原始值或整体替换的字段；短路判断仍以服务器 `config.enabled` 为准（与 Emby 相同），本地先开再关不会提示；外层 section 的加载/错误/keyed form 骨架仍重复，未纳入本次改动。
 
-- [ ] **FE-R-12｜低｜重复** `sameSource` 和 `sourceKey` 各写了一遍取目录 ID 的分支
+- [x] **FE-R-12｜低｜重复** `sameSource` 和 `sourceKey` 各写了一遍取目录 ID 的分支
   - 位置：`web/src/lib/source.ts:7-8`、`:14`
   - 建议：抽出 `dirOf(source)`。
+  - 已处理（2026-12-03）：`web/src/lib/source.ts` 新增模块内 `dirOf(source)`，统一从 `directory_id` / `directory.id` 两种形态取目录 ID；`sameSource` 与 `sourceKey` 改用它，删除各自的条件分支。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；1 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`dirOf` 保持模块私有（调用点都在本文件），如后续其他模块需要取目录 ID 再导出；`sameSource`/`sourceKey` 的入参类型与空值语义保持不变。
 
 - [ ] **FE-R-13｜低｜重复** app-search 自写了 `useDebounced`，与 hooks 目录中的防抖重叠
   - 位置：`web/src/components/app-search.tsx:52-59`
