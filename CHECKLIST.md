@@ -1461,10 +1461,13 @@ go mod tidy
 
 ### 2.5 React 写法、UI 一致性与可访问性（FE-A）
 
-- [ ] **FE-A-01｜低｜React 19** 用 ref 加 effect 同步"最新值"
+- [x] **FE-A-01｜低｜React 19** 用 ref 加 effect 同步"最新值"
   - 位置：`library/player-dialog.tsx:305-323`、`settings/pan-login-dialog.tsx:103-112`、`guangya-login-dialog.tsx:112-121`
   - 问题：项目中已经在用 `useEffectEvent`（`hooks/use-debounced-search.ts:27`）。
   - 建议：改用 `useEffectEvent`，删掉这些 ref。
+  - 已处理（2026-12-03）：`player-dialog.tsx` 的 `saveProgress` 改为 `useEffectEvent`，直接读取最新的 `quality`/`subtitle`/`subtitleOffset`，删除 `qualityRef`/`subtitleRef` 及两个同步 effect，三个调用它的 effect 依赖中移除 `saveProgress`；`pan-login-dialog.tsx`、`guangya-login-dialog.tsx` 改用 `useEffectEvent(onAuthorized)`，删除 `authorizedSessionId` 守卫 ref——登录状态查询在 `authorized/expired/canceled` 后停止轮询（`api/pan.ts:105-109`、`:131-135`），`state`、`account_id`、`session.id` 三个原始值依赖足以保证每个会话只回调一次；pan 的 `refreshedSessionId` 属于另一条过期刷新 effect，未动。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`saveProgress` 作为 effect event 只能在 effect 及其派生的定时器/清理中调用（现有调用点均满足），若将来需要在事件处理或渲染期直接调用，需改回普通函数方案。登录对话框的「只回调一次」依赖状态查询授权后停止轮询这一行为，若该行为改变（授权后继续轮询且 `account_id` 变化），可能重复调用 `onAuthorized`。
 
 - [ ] **FE-A-02｜低｜冗余状态｜⚠待实测** 字幕对话框的 `closing` 和 `showBody` 状态可能多余
   - 位置：`web/src/features/library/subtitle-dialog.tsx:74-94`

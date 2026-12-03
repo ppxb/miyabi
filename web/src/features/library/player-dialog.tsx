@@ -5,8 +5,8 @@ import { I18nProvider } from '@videojs/react/i18n'
 import { usePlayer, Video, VideoPlayer } from '@videojs/react/video'
 import { CalendarIcon, ClockIcon, StarIcon, type LucideIcon } from 'lucide-react'
 import {
-  useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -301,8 +301,6 @@ function PlaybackSync({
   // fresh load. A carry-over seek waits for this so it never runs against the
   // previous source's still-valid duration.
   const resetForSource = useRef<string | null>(null)
-  const qualityRef = useRef(quality)
-  const subtitleRef = useRef({ subtitle, subtitleOffset })
 
   // Expose the live player so the parent can snapshot the playhead before it
   // swaps rendition (the media element remounts and would otherwise reset to 0).
@@ -313,34 +311,24 @@ function PlaybackSync({
     }
   }, [player, playerRef])
 
-  useEffect(() => {
-    qualityRef.current = quality
-  }, [quality])
-
-  useEffect(() => {
-    subtitleRef.current = { subtitle, subtitleOffset }
-  }, [subtitle, subtitleOffset])
-
-  // Single source of truth for persisting progress and settings; reads the
-  // current player state and quality at call time. Stable identity so the
-  // heartbeat is not rebuilt on every quality change.
-  const saveProgress = useCallback(async () => {
+  // Single source of truth for persisting progress and settings. As an effect
+  // event it reads the current player state, quality and subtitle at call time
+  // while keeping a stable identity for the heartbeat.
+  const saveProgress = useEffectEvent(async () => {
     if (!fileID) return
     try {
       const { currentTime, duration, playbackRate } = player.state
       if (!(currentTime > 0) || !(duration > 0)) return
-      const q = qualityRef.current
-      const { subtitle, subtitleOffset } = subtitleRef.current
       await savePlaybackProgress(movieId, fileID, currentTime, duration, {
         rate: playbackRate,
-        ...(q ? { quality: q } : {}),
+        ...(quality ? { quality } : {}),
         ...(subtitle ? { subtitle } : {}),
         ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
       })
     } catch {
       // The player can be torn down before this cleanup runs.
     }
-  }, [player, movieId, fileID])
+  })
 
   // Restore the saved position and speed once the media is ready.
   useEffect(() => {
@@ -387,7 +375,7 @@ function PlaybackSync({
   // Persist speed, quality and subtitle changes promptly; the heartbeat also carries them.
   useEffect(() => {
     void saveProgress()
-  }, [playbackRate, quality, subtitle, subtitleOffset, saveProgress])
+  }, [playbackRate, quality, subtitle, subtitleOffset])
 
   useEffect(() => {
     if (!fileID) return
@@ -400,12 +388,12 @@ function PlaybackSync({
       // ContinueWatching query can refetch before the server sees the write.
       void saveProgress().finally(() => void refreshCardBadges(queryClient))
     }
-  }, [fileID, player, saveProgress, queryClient])
+  }, [fileID, player, queryClient])
 
   useEffect(() => {
     if (!paused) return
     void saveProgress()
-  }, [paused, saveProgress])
+  }, [paused])
 
   return null
 }

@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2Icon, QrCodeIcon, RefreshCwIcon } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
-import { useEffect, useRef, useState, type ReactElement } from 'react'
+import { useEffect, useEffectEvent, useRef, useState, type ReactElement } from 'react'
 
 import {
   invalidatePanSource,
@@ -109,16 +109,15 @@ function LoginContent({
   // at, and it may still be live once the connection recovers.
   const showQR = session !== undefined && !deadCode
   const needsRetry = exhausted || deadCode
-  // onAuthorized changes identity on every parent render; calling it again on
-  // each render would re-enter the close/bind flow endlessly. Handle one
-  // successful authorization per login session.
-  const authorizedSessionId = useRef<string | null>(null)
+  // onAuthorized changes identity on every parent render; an effect event reads
+  // the latest one without re-running the effect. The status query stops polling
+  // once authorized, so this runs once per login session.
+  const onAuthorizedEvent = useEffectEvent(onAuthorized)
 
   useEffect(() => {
-    if (state !== 'authorized' || !session?.id || authorizedSessionId.current === session.id) return
-    authorizedSessionId.current = session.id
-    onAuthorized(status.data?.account_id ?? '')
-  }, [state, status.data?.account_id, session?.id, onAuthorized])
+    if (state !== 'authorized' || !session?.id) return
+    onAuthorizedEvent(status.data?.account_id ?? '')
+  }, [state, status.data?.account_id, session?.id])
 
   let message = '等待扫码'
   if (pending) {
