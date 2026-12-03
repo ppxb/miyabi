@@ -92,17 +92,6 @@ func (m *ProxyManager) Apply(normalized ProxyConfig, parsed *url.URL) {
 	}
 }
 
-// Update validates the new configuration and broadcasts to all subscribers
-// if the effective proxy address or enabled state changed.
-func (m *ProxyManager) Update(config ProxyConfig) error {
-	normalized, parsed, err := Normalize(config)
-	if err != nil {
-		return err
-	}
-	m.Apply(normalized, parsed)
-	return nil
-}
-
 // Subscribe returns coalesced notifications and an idempotent unsubscribe function.
 // Unsubscribing closes the channel after removing it from future broadcasts.
 func (m *ProxyManager) Subscribe() (<-chan struct{}, func()) {

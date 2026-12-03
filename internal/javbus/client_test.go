@@ -475,10 +475,14 @@ func TestClient_ProxyManagerIntegration(t *testing.T) {
 	defer client.Close()
 
 	// Updating proxy should notify watchProxy without panic or hang.
-	manager.Update(netx.ProxyConfig{
+	normalized, proxyURL, err := netx.Normalize(netx.ProxyConfig{
 		Enabled: true,
 		URL:     "http://127.0.0.1:18888",
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.Apply(normalized, proxyURL)
 
 	time.Sleep(50 * time.Millisecond)
 

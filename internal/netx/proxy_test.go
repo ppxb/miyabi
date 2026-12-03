@@ -8,6 +8,15 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
+func applyProxy(t *testing.T, manager *ProxyManager, config ProxyConfig) {
+	t.Helper()
+	normalized, parsed, err := Normalize(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager.Apply(normalized, parsed)
+}
+
 func TestNewProxyManagerDefaultsToDirect(t *testing.T) {
 	manager, err := NewProxyManager(ProxyConfig{})
 	if err != nil {
@@ -43,9 +52,7 @@ func TestProxyManagerAllowsDisabledURL(t *testing.T) {
 	if got := manager.Resolve(); got != nil {
 		t.Fatalf("Resolve() = %v, want nil while disabled", got)
 	}
-	if err := manager.Update(ProxyConfig{Enabled: true, URL: "socks5://127.0.0.1:1080"}); err != nil {
-		t.Fatal(err)
-	}
+	applyProxy(t, manager, ProxyConfig{Enabled: true, URL: "socks5://127.0.0.1:1080"})
 	if got := manager.Resolve(); got == nil || got.Scheme != "socks5" {
 		t.Fatalf("Resolve() after enabling = %v", got)
 	}
@@ -86,9 +93,7 @@ func TestProxyManagerUpdateNotifiesSubscribers(t *testing.T) {
 	}
 	subscriber, unsubscribe := manager.Subscribe()
 	defer unsubscribe()
-	if err := manager.Update(ProxyConfig{Enabled: true, URL: "https://127.0.0.1:7890"}); err != nil {
-		t.Fatal(err)
-	}
+	applyProxy(t, manager, ProxyConfig{Enabled: true, URL: "https://127.0.0.1:7890"})
 	select {
 	case <-subscriber:
 	case <-time.After(time.Second):
@@ -102,9 +107,7 @@ func TestProxyManagerUpdateNotifiesSubscribers(t *testing.T) {
 		t.Fatal("notification was not coalesced")
 	default:
 	}
-	if err := manager.Update(ProxyConfig{Enabled: false, URL: "https://127.0.0.1:7890"}); err != nil {
-		t.Fatal(err)
-	}
+	applyProxy(t, manager, ProxyConfig{Enabled: false, URL: "https://127.0.0.1:7890"})
 	select {
 	case <-subscriber:
 	case <-time.After(time.Second):
@@ -122,9 +125,7 @@ func TestProxySubscriptionUnsubscribePreservesOtherListeners(t *testing.T) {
 	second, unsubscribeSecond := manager.Subscribe()
 	defer unsubscribeSecond()
 	for _, enabled := range []bool{true, false} {
-		if err := manager.Update(ProxyConfig{Enabled: enabled, URL: "http://127.0.0.1:7890"}); err != nil {
-			t.Fatal(err)
-		}
+		applyProxy(t, manager, ProxyConfig{Enabled: enabled, URL: "http://127.0.0.1:7890"})
 	}
 	unsubscribeFirst()
 	unsubscribeFirst()
@@ -153,9 +154,7 @@ func TestProxySubscriptionUnsubscribePreservesOtherListeners(t *testing.T) {
 	default:
 		t.Fatal("other listener lost its notification")
 	}
-	if err := manager.Update(ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7890"}); err != nil {
-		t.Fatal(err)
-	}
+	applyProxy(t, manager, ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7890"})
 	select {
 	case _, ok := <-second:
 		if !ok {
@@ -192,10 +191,12 @@ func TestProxySubscriptionConcurrentUnsubscribeAndUpdate(t *testing.T) {
 	group.Go(func() {
 		<-start
 		for i := range 64 {
-			if err := manager.Update(ProxyConfig{Enabled: i%2 == 0, URL: "http://127.0.0.1:7890"}); err != nil {
+			normalized, parsed, err := Normalize(ProxyConfig{Enabled: i%2 == 0, URL: "http://127.0.0.1:7890"})
+			if err != nil {
 				t.Error(err)
 				return
 			}
+			manager.Apply(normalized, parsed)
 		}
 	})
 	close(start)
@@ -255,9 +256,7 @@ func TestProxyManagerNotifiesOnlyForEffectiveChanges(t *testing.T) {
 		{"clear disabled URL", ProxyConfig{}, "", false},
 	} {
 		t.Run(step.name, func(t *testing.T) {
-			if err := manager.Update(step.config); err != nil {
-				t.Fatal(err)
-			}
+			applyProxy(t, manager, step.config)
 			if got := manager.Config(); got != step.config {
 				t.Fatalf("saved config = %+v, want %+v", got, step.config)
 			}

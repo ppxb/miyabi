@@ -49,9 +49,7 @@ func TestProxiedFingerprintClientSwitchesProxyAndCloses(t *testing.T) {
 	}
 	read("direct")
 	for _, step := range []struct{ url, label string }{{first.URL, "first"}, {second.URL, "second"}, {"", "direct"}} {
-		if err := manager.Update(ProxyConfig{Enabled: step.url != "", URL: step.url}); err != nil {
-			t.Fatal(err)
-		}
+		applyProxy(t, manager, ProxyConfig{Enabled: step.url != "", URL: step.url})
 		select {
 		case <-client.Changes():
 		case <-time.After(time.Second):

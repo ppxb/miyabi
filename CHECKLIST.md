@@ -1030,10 +1030,14 @@
   - 测试：`go test ./internal/atomicfile/ -count=1` 通过（Windows 下 `write_linux_test.go` 不参与）；`gofmt -l` 无输出、`go vet ./internal/atomicfile/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：目录项本身未 fsync，rename 后断电仍可能回退到旧文件（内容完整），但不会出现零长度新文件；该范围超出本条目。
 
-- [ ] **BE-I-24｜低｜仅测试使用** `ProxyManager.Update` 只在测试里用到
-  - 位置：`internal/netx/proxy.go:85-91`
+- [x] **BE-I-24｜低｜仅测试使用** `ProxyManager.Update` 只在测试里用到
+  - 位置：`internal/netx/proxy.go:83-93`（`Apply`；`Update` 已删除）
   - 问题：生产代码走的是 `Normalize` 加 `Apply`（`network/service.go:45`、`:54`）。
   - 建议：删除 `Update`，测试改用 Normalize 加 Apply。
+  - 已处理（2026-12-03）：删除 `ProxyManager.Update`；13 处测试调用改为 `Normalize` + `Apply`：netx 包内新增 `applyProxy(t, manager, config)` 测试辅助并替换 11 处（`proxy_test.go`、`client_test.go`、`fingerprint_test.go`），并发用例内联改写并保留 `t.Error`；`javbus`、`javdb` 各 1 处内联改写。
+  - 说明：`Apply` 仍要求调用方先 Normalize，与生产代码 `network/service.go` 的用法一致；非法配置的校验覆盖仍由 `NewProxyManager`/`Normalize` 用例承担。
+  - 测试：`go test ./internal/netx/ -count=1`、`TestClient_ProxyManagerIntegration`、`TestClientRebuildsAndReselectsWhenProxyChanges` 通过；`gofmt -l` 无输出、`go vet ./internal/netx/ ./internal/javbus/ ./internal/javdb/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：无（测试与生产均先经 `Normalize`，`Apply` 本身不校验）。
 
 - [ ] **BE-I-25｜低｜薄包装** `NewDirectRestyClient` 只有一个调用方，且调用方又设了一遍默认超时
   - 位置：`internal/netx/client.go:31-33`、`internal/pan/client.go:138`

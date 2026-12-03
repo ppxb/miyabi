@@ -425,9 +425,11 @@ func TestClientRebuildsAndReselectsWhenProxyChanges(t *testing.T) {
 		return &next, nil
 	}
 
-	if err := proxy.Update(netx.ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7890"}); err != nil {
+	normalized, parsed, err := netx.Normalize(netx.ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7890"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	proxy.Apply(normalized, parsed)
 	select {
 	case selection := <-selections:
 		if !selection.full || !slices.Contains(selection.hosts, before.host) || client.current.Load().host != "https://selected.example" {
