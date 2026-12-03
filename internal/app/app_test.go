@@ -22,7 +22,7 @@ func TestAppLifecycle(t *testing.T) {
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
-	application, err := app.New(cfg, logger)
+	application, err := app.New(context.Background(), cfg, logger)
 	if err != nil {
 		t.Fatalf("failed to create app: %v", err)
 	}
@@ -47,5 +47,25 @@ func TestAppLifecycle(t *testing.T) {
 
 	if err := application.Close(); err != nil {
 		t.Fatalf("failed to close app: %v", err)
+	}
+}
+
+// New must pass ctx into startup work: an already-cancelled context aborts
+// initialization (database migrations run with ctx) instead of completing a
+// startup the user already asked to stop.
+func TestNewAbortsOnCancelledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	cfg := &config.Config{
+		DataDir:  t.TempDir(),
+		EmbyDir:  filepath.Join(t.TempDir(), "emby"),
+		Listen:   "127.0.0.1:0",
+		LogLevel: slog.LevelInfo,
+	}
+	application, err := app.New(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err == nil {
+		_ = application.Close()
+		t.Fatal("expected New to abort on a cancelled context")
 	}
 }

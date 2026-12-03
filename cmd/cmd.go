@@ -63,7 +63,7 @@ func run(ctx context.Context, args []string) (err error) {
 		}
 	}()
 
-	application, err := app.New(&cfg, logger)
+	application, err := app.New(ctx, &cfg, logger)
 	if err != nil {
 		return err
 	}

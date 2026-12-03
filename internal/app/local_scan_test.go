@@ -32,7 +32,7 @@ func TestEmbyDirectoryAutomaticallyQueuesLocalScan(t *testing.T) {
 	}
 	cfg := &config.Config{DataDir: t.TempDir(), EmbyDir: root, PublicURL: "http://localhost:8080", Listen: "127.0.0.1:0"}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	a, err := New(cfg, logger)
+	a, err := New(ctx, cfg, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestEmbyDirectoryAutomaticallyQueuesLocalScan(t *testing.T) {
 	if err := a.Close(); err != nil {
 		t.Fatal(err)
 	}
-	a, err = New(cfg, logger)
+	a, err = New(ctx, cfg, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +102,7 @@ func TestSavingSourcesQueuesScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{DataDir: t.TempDir(), Listen: "127.0.0.1:0"}
-	a, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a, err := New(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestStartupQueuesIncrementalSyncPerSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{DataDir: t.TempDir(), Listen: "127.0.0.1:0"}
-	a, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a, err := New(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

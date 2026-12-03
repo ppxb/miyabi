@@ -76,8 +76,9 @@ type App struct {
 
 // New initializes all services, database connections, and registers task handlers.
 // cfg must be initialized by config.Load or supplied with explicit configuration.
-func New(cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
-	ctx := context.Background()
+// ctx covers startup work such as migrations and the actor backfills, so
+// cancelling it aborts a slow startup instead of blocking process exit.
+func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 	var cleanup []func()
 	defer func() {
 		if err != nil {

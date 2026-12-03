@@ -991,10 +991,14 @@
   - 测试：新增 `TestRunFailsBeforeStartingSideEffectsWhenPortIsBusy`（先占用端口，Run 必须立即返回 listen 错误；测试的 App 依赖全为 nil，旧启动顺序会先触发 `start` 而 panic）；`TestAppLifecycle`（`127.0.0.1:0` 启动与取消退出）通过；`gofmt -l` 无输出、`go vet ./internal/app/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：端口冲突现在在任何启动副作用（含 token 刷新循环、扫描、STRM 重写）之前报错；对原有成功启动路径无行为变化。
 
-- [ ] **BE-I-19｜中｜ctx 传递** `New` 用 `context.Background()` 同步跑全量回填
-  - 位置：`internal/app/app.go:75-76`、`:196-207`、`cmd/cmd.go:64`
+- [x] **BE-I-19｜中｜ctx 传递** `New` 用 `context.Background()` 同步跑全量回填
+  - 位置：`internal/app/app.go:81`、`:208`、`:215`、`cmd/cmd.go:66`
   - 问题：`BackfillActorAliases` 和 `ReconcileIdentities` 期间无法用 Ctrl+C 或托盘退出，也拖慢启动。
   - 建议：改为 `New(ctx, cfg, logger)`，由 cmd 传入 signal ctx。
+  - 已处理（2026-12-03）：`New(ctx, cfg, logger)` 改为接收调用方 ctx，删除内部 `context.Background()`；`cmd.run` 传入 `signal.NotifyContext` 的 signal ctx，Ctrl+C/SIGTERM 现在会取消数据库迁移、设置加载、两个演员回填（`BackfillActorAliases`/`ReconcileIdentities`）及后续服务初始化。
+  - 说明：回填仍同步执行（本条目只解决可取消性，未改为异步）；回填失败时仍只记录 warning，保持既有启动容错；`New` 期间托盘尚未启动（`tray.Run` 在其后），故用 signal ctx 覆盖退出场景。
+  - 测试：新增 `TestNewAbortsOnCancelledContext`（已取消 ctx 下 `New` 立即返回错误，不再完成启动）；`app_test`/`local_scan_test` 共 5 处调用点适配新签名；`TestAppLifecycle` 等既有用例通过；`gofmt -l` 无输出、`go vet ./internal/app/ ./cmd/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：`New` 现在会因 ctx 取消而中途失败（错误形如 `open database: ... context canceled`，退出码 1），此前 Ctrl+C 需等全量回填跑完；启动路径的其他行为不变。
 
 - [ ] **BE-I-20｜低｜全局状态** 构造函数里修改进程级状态，互斥量用了包级变量
   - 位置：`internal/api/router.go:46`、`internal/tray/tray_windows.go:21`
