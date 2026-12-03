@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 
 import { apiDelete, apiGet, apiPost } from '@/api/client'
 import { playKeys } from '@/api/keys'
+import type { LibrarySource } from '@/api/tasks'
 
 export type PlaySource = { src: string; type: string; label: string }
 
@@ -28,11 +29,7 @@ export type Playback = {
   id: string
   file_id: string
   sources: PlaySource[]
-  source: {
-    provider?: string
-    account_id: string
-    directory: { id: string; name: string; path: string }
-  }
+  source: LibrarySource
   resume?: PlaybackResume
 }
 

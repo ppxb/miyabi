@@ -1318,9 +1318,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；5 个改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：工厂生成 hooks 后以 `export const useXxx = api.useList` 的别名方式导出，调用方名称仍符合 hooks 约定，当前 lint/类型检查通过；若以后要接入更严格的静态 hooks 分析，可能需要改成显式包装函数。工厂 options 目前只覆盖 `meta` 与 `invalidateOnError`，新增其它 mutation 行为时需同步扩展工厂。设置页的开关交互未做手测。
 
-- [ ] **FE-Q-14｜低｜类型重复** 同一结构定义了多个类型
+- [x] **FE-Q-14｜低｜类型重复** 同一结构定义了多个类型
   - 位置：`api/library.ts:26` 的 `LibraryEntity`、`features/movie-detail/metadata.tsx:6` 的 `MetadataEntity`、`api/history.ts:15` 的内联类型；`api/play.ts:30-34` 与 `api/tasks.ts:9-13` 的 `LibrarySource`
   - 建议：复用已有类型。
+  - 已处理（2026-12-03）：`features/movie-detail/metadata.tsx` 删除 `MetadataEntity`，`MovieMetadataValues` 与 `EntityLink` 改用 `api/library.ts` 的 `LibraryEntity`；`api/history.ts` 的 `actors` 内联类型改为 `LibraryEntity[]`；`api/play.ts` 的 `Playback.source` 内联类型改用 `api/tasks.ts` 的 `LibrarySource`（`directory` 为 `PanDirectory = { id; name; path }`，与原内联结构一致）。`LibrarySource` 的唯一定义保留在 `tasks.ts`，`offline.ts`、`library.ts` 等既有引用不变。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：`metadata.tsx` 现在依赖 `api/library` 的 `LibraryEntity`，该类型名偏“媒体库”但结构是通用实体；若将来 discover 元数据与媒体库实体结构分化，需要拆成独立类型。`Playback.source` 与任务系统共享 `LibrarySource`，后端任一侧字段变化会同时影响播放与任务类型。
 
 - [ ] **FE-Q-15｜低｜过度防御** 对类型上必填的字段使用 `?? []` 和 `?.`
   - 位置：`movie-detail/metadata.tsx:18-19`、`recommendations.tsx:13`、`previews.tsx:12`、`actors/detail-page.tsx:96`、`:135`

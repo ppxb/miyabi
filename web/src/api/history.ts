@@ -10,7 +10,7 @@ import {
 import { actorKeys } from '@/api/actors'
 import { apiDelete, apiGet } from '@/api/client'
 import { historyKeys } from '@/api/keys'
-import { libraryKeys } from '@/api/library'
+import { libraryKeys, type LibraryEntity } from '@/api/library'
 import { refreshQueries } from '@/api/query-refresh'
 
 export const HISTORY_PAGE_SIZE = 20
@@ -22,7 +22,7 @@ export type WatchHistoryItem = {
   cover?: string
   poster?: string
   rating?: number
-  actors?: Array<{ provider?: string; id?: string; name: string }>
+  actors?: LibraryEntity[]
   source?: string
   has_subtitle?: boolean
   watched_at: string

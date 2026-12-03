@@ -1,16 +1,15 @@
 import type { ReactNode } from 'react'
 
 import type { Zone } from '@/api/discover'
+import type { LibraryEntity } from '@/api/library'
 import { Badge } from '@/components/ui/badge'
 
-type MetadataEntity = { provider?: string; id?: string; name: string }
-
 export type MovieMetadataValues = {
-  maker?: MetadataEntity
-  series?: MetadataEntity
-  director?: MetadataEntity
-  actors: MetadataEntity[]
-  tags: MetadataEntity[]
+  maker?: LibraryEntity
+  series?: LibraryEntity
+  director?: LibraryEntity
+  actors: LibraryEntity[]
+  tags: LibraryEntity[]
   zone?: Zone | 'unknown'
 }
 
@@ -73,7 +72,7 @@ export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {
   )
 }
 
-function EntityLink({ entity }: { entity: MetadataEntity }) {
+function EntityLink({ entity }: { entity: LibraryEntity }) {
   return <span className="max-w-full break-words">{entity.name}</span>
 }
 
