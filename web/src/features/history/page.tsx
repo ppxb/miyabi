@@ -55,7 +55,7 @@ export function HistoryPage({
           retrying={history.isFetching}
         />
       ) : history.data.items.length === 0 ? (
-        <EmptyState className="min-h-0 flex-1 py-12" title="还没有观看记录" />
+        <EmptyState fill title="还没有观看记录" />
       ) : (
         <>
           <MovieGridLayout>

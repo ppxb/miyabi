@@ -1505,7 +1505,7 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：`OverflowTooltip` 的 children 可以是非 button 元素（现有调用处为 `<p>` 与卡片标题元素），而 ref 类型按 Base UI 包装声明为 `HTMLButtonElement`；当前只读通用布局属性，若将来读取 button 专有属性会在非 button 元素上失效。
 
-- [ ] **FE-A-07｜低｜一致性** 加载、空、错误状态的表现不统一
+- [x] **FE-A-07｜低｜一致性** 加载、空、错误状态的表现不统一
   - 位置：
     - `movie-detail/magnets.tsx:51`、`:258` 用 `LoaderCircleIcon animate-spin`，其他地方用 `Spinner`；
     - EmptyState 只有 `history/page.tsx:70`、`:72` 和 `library/page.tsx:73` 传了自定义尺寸；
@@ -1513,6 +1513,9 @@ go mod tidy
     - `subtitle-dialog.tsx:139` 是一个裸 Spinner；
     - 演员详情页没有 PageHeader。
   - 建议：统一使用 Spinner，EmptyState 统一尺寸或做成变体。
+  - 已处理（2026-12-03）：`movie-detail/magnets.tsx` 两处 `LoaderCircleIcon animate-spin` 改为 `Spinner` 并删除该图标导入；`components/empty-state.tsx` 新增 `fill` 变体（`min-h-0 flex-1 py-12`），`history/page.tsx`、`library/page.tsx` 改用 `fill` 并删除重复的自定义 className；`player-dialog.tsx` 的「正在加载播放地址」改为 `Spinner` + 文案横排；`subtitle-dialog.tsx` 的裸 `Spinner` 改为与搜索状态一致的「Spinner + 正在加载字幕…」。演员详情页未改：页面已有完整 hero 头部（`h1` + 头像 + 关注按钮），强行套 `PageHeader` 会重复标题并改变布局，留待产品层面确认是否需要标准页头。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；6 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：演员详情页仍未使用 `PageHeader`，与其他页面的标题区结构不一致；`EmptyState` 的 `fill` 变体依赖 `cn`（tailwind-merge）把 `min-h-80` 合并为 `min-h-0`，与原 `className` 覆盖方式一致。`Spinner` 自带 `role="status"`/`aria-label="Loading"`，嵌入按钮时与既有用法（登录、扫描、设置等按钮）一致。
 
 - [ ] **FE-A-08｜低｜一致性 / 可访问性** 封面提示方式混用，图片缺少 alt
   - 位置：`web/src/components/movie/movie-cover-overlay.tsx:28`、`web/src/components/movie/movie-cover.tsx:13-19`、`web/src/components/media-image.tsx:69-70`

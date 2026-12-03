@@ -82,7 +82,7 @@ function LibraryEmptyState({ source }: { source?: LibrarySource }) {
 
   return (
     <EmptyState
-      className="min-h-0 flex-1 py-12"
+      fill
       title={
         !source
           ? '在设置 → 源管理中添加并登录存储源后，扫描入库'

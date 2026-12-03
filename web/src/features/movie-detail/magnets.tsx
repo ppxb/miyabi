@@ -4,7 +4,6 @@ import {
   ChevronDownIcon,
   CloudDownloadIcon,
   CopyIcon,
-  LoaderCircleIcon,
   SkipForwardIcon
 } from 'lucide-react'
 import { useState } from 'react'
@@ -33,6 +32,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
+import { Spinner } from '@/components/ui/spinner'
 import { formatSize } from '@/lib/format'
 import { notifyOfflineTask, notifyTaskError } from '@/features/tasks/task-toast'
 import { MovieMagnetsSkeleton } from './skeleton'
@@ -48,13 +48,7 @@ function SubmitLabel({
 }) {
   return (
     <>
-      {pending ? (
-        <LoaderCircleIcon className="animate-spin" />
-      ) : submitted ? (
-        <CheckIcon />
-      ) : (
-        <CloudDownloadIcon />
-      )}
+      {pending ? <Spinner /> : submitted ? <CheckIcon /> : <CloudDownloadIcon />}
       {label}
     </>
   )
@@ -256,11 +250,7 @@ function MagnetCard({
                 disabled={next.isPending || statusError}
                 onClick={() => next.mutate(task.task_id)}
               >
-                {next.isPending ? (
-                  <LoaderCircleIcon className="animate-spin" />
-                ) : (
-                  <SkipForwardIcon />
-                )}
+                {next.isPending ? <Spinner /> : <SkipForwardIcon />}
               </Button>
             ) : null}
             <Button type="button" variant="outline" size="sm" onClick={onCopy}>

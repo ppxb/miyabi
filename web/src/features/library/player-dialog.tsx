@@ -25,6 +25,7 @@ import { StatList } from '@/components/stat-list'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import { VideoSkin } from '@/components/videojs/video/skin'
 import { PlayerSubtitles, subtitleOffsetOptions } from '@/features/library/player-subtitles'
 
@@ -251,7 +252,10 @@ function LibraryPlayer({
             播放地址加载失败
           </InlineError>
         ) : (
-          <div className="text-sm text-white/70">正在加载播放地址</div>
+          <div className="flex items-center gap-2 text-sm text-white/70">
+            <Spinner />
+            正在加载播放地址
+          </div>
         )}
       </div>
       <aside

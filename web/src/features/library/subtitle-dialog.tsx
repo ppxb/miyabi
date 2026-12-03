@@ -136,7 +136,9 @@ function SubtitleManager({ movieID }: { movieID: number }) {
       <section className="space-y-2">
         <h3 className="font-medium">已有字幕</h3>
         {tracks.isPending ? (
-          <Spinner />
+          <p className="flex items-center gap-2 text-muted-foreground">
+            <Spinner /> 正在加载字幕…
+          </p>
         ) : tracks.isError ? (
           <InlineError onRetry={() => void tracks.refetch()} retrying={tracks.isFetching}>
             {describeApiError(tracks.error)}

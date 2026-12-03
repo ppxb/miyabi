@@ -6,14 +6,17 @@ type EmptyStateProps = {
   emoji?: string
   title: string
   actions?: ReactNode
+  /** Stretch to fill the remaining flex space instead of keeping the fixed minimum height. */
+  fill?: boolean
   className?: string
 }
 
-export function EmptyState({ emoji = '(˙ᯅ˙)', title, actions, className }: EmptyStateProps) {
+export function EmptyState({ emoji = '(˙ᯅ˙)', title, actions, fill, className }: EmptyStateProps) {
   return (
     <div
       className={cn(
         'flex min-h-80 w-full flex-col items-center justify-center gap-3 text-center',
+        fill && 'min-h-0 flex-1 py-12',
         className
       )}
     >
