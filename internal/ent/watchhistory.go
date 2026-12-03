@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/watchhistory"
 )
 
@@ -30,8 +31,31 @@ type WatchHistory struct {
 	// Settings holds the value of the "settings" field.
 	Settings *domain.PlaybackSettings `json:"settings,omitempty"`
 	// WatchedAt holds the value of the "watched_at" field.
-	WatchedAt    time.Time `json:"watched_at,omitempty"`
+	WatchedAt time.Time `json:"watched_at,omitempty"`
+	// Edges holds the relations/edges for other nodes in the graph.
+	// The values are being populated by the WatchHistoryQuery when eager-loading is set.
+	Edges        WatchHistoryEdges `json:"edges"`
 	selectValues sql.SelectValues
+}
+
+// WatchHistoryEdges holds the relations/edges for other nodes in the graph.
+type WatchHistoryEdges struct {
+	// Movie holds the value of the movie edge.
+	Movie *Movie `json:"movie,omitempty"`
+	// loadedTypes holds the information for reporting if a
+	// type was loaded (or requested) in eager-loading or not.
+	loadedTypes [1]bool
+}
+
+// MovieOrErr returns the Movie value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e WatchHistoryEdges) MovieOrErr() (*Movie, error) {
+	if e.Movie != nil {
+		return e.Movie, nil
+	} else if e.loadedTypes[0] {
+		return nil, &NotFoundError{label: movie.Label}
+	}
+	return nil, &NotLoadedError{edge: "movie"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -119,6 +143,11 @@ func (_m *WatchHistory) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *WatchHistory) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryMovie queries the "movie" edge of the WatchHistory entity.
+func (_m *WatchHistory) QueryMovie() *MovieQuery {
+	return NewWatchHistoryClient(_m.config).QueryMovie(_m)
 }
 
 // Update returns a builder for updating this WatchHistory.

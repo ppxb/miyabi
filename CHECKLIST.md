@@ -1085,10 +1085,14 @@
   - 测试：新增 `TestSQLiteUsesWALSynchronousNormal`（打开库后断言 `PRAGMA journal_mode` = `wal`、`PRAGMA synchronous` = `1`）；`go test ./internal/database/ -count=1` 通过、`gofmt -l` 无输出、`go vet ./internal/database/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：连接池参数没有公开读取 API，测试只能覆盖 pragma；`SetMaxIdleConns(8)` 的实际收益取决于并发场景。
 
-- [ ] **BE-I-30｜低｜Schema** watch_history.movie_id 没有外键
+- [x] **BE-I-30｜低｜Schema** watch_history.movie_id 没有外键
   - 位置：`internal/ent/schema/watch_history.go`、`internal/library/scan/persist.go:240`
   - 问题：删除影片时，观看记录成为孤儿行。
   - 建议：加 edge 和 `OnDelete(Cascade)`。
+  - 已处理（2026-12-03）：`WatchHistory` 新增 `edge.From("movie", Movie.Type).Ref("watch_history").Field("movie_id").Unique().Required()`；`Movie` 新增 `edge.To("watch_history", WatchHistory.Type).Unique().Annotations(entsql.OnDelete(entsql.Cascade))`；`go generate ./internal/ent/` 重新生成代码（17 个文件），生成迁移中 `watch_histories.movie_id` 已带 `ON DELETE CASCADE`。
+  - 说明：删除影片（`internal/library/scan/persist.go:240`）现在由 SQLite 外键级联清理观看记录；`playback.SaveProgress` 的 `SetMovieID` upsert 用法不变。旧库升级已实测：用改动前代码生成 fixture（`backups/BE-I-30-20261203-115604/old-db/`），新代码 `Open` 迁移成功加上外键、1 条观看记录保留、删除影片后级联清零。
+  - 测试：新增 `TestWatchHistoryCascadesWithMovieDeletion`（新库断言外键存在，删除影片后 `watch_histories` 为 0）；`go test ./internal/database/ ./internal/playback/ ./internal/library/ -count=1` 通过、`gofmt -l` 无输出、`go vet`（含 `./internal/ent/...`）通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：SQLite 添加外键需重建表，迁移过程中的异常中断（如断电）未覆盖；常规旧库升级已实测通过。
 
 - [ ] **BE-I-31｜低｜Schema** actoralias 缺少唯一约束和级联删除
   - 位置：`internal/ent/schema/actoralias.go`、`internal/actors/service.go:1492`、`:2102`

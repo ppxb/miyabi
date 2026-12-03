@@ -106,6 +106,33 @@ func TestSQLiteUsesWALSynchronousNormal(t *testing.T) {
 	}
 }
 
+func TestWatchHistoryCascadesWithMovieDeletion(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	var foreignKeys int
+	if err := store.db.QueryRowContext(t.Context(),
+		`SELECT count(*) FROM pragma_foreign_key_list('watch_histories') WHERE "table" = 'movies'`).
+		Scan(&foreignKeys); err != nil {
+		t.Fatal(err)
+	}
+	if foreignKeys == 0 {
+		t.Fatal("watch_histories.movie_id foreign key is missing")
+	}
+	movie := store.Client.Movie.Create().SetCode("BE30-001").SaveX(t.Context())
+	store.Client.WatchHistory.Create().
+		SetMovieID(movie.ID).SetFileID("video").SetPosition(12.5).SetDuration(100).
+		SaveX(t.Context())
+	if err := store.Client.Movie.DeleteOne(movie).Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if count := store.Client.WatchHistory.Query().CountX(t.Context()); count != 0 {
+		t.Fatalf("watch history rows survived the movie delete: %d", count)
+	}
+}
+
 func TestLibraryIndexesAndRecordsSurviveReopen(t *testing.T) {
 	directory := t.TempDir()
 	store, err := Open(t.Context(), directory)

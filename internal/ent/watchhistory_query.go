@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/watchhistory"
 )
@@ -22,6 +23,7 @@ type WatchHistoryQuery struct {
 	order      []watchhistory.OrderOption
 	inters     []Interceptor
 	predicates []predicate.WatchHistory
+	withMovie  *MovieQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -56,6 +58,28 @@ func (_q *WatchHistoryQuery) Unique(unique bool) *WatchHistoryQuery {
 func (_q *WatchHistoryQuery) Order(o ...watchhistory.OrderOption) *WatchHistoryQuery {
 	_q.order = append(_q.order, o...)
 	return _q
+}
+
+// QueryMovie chains the current query on the "movie" edge.
+func (_q *WatchHistoryQuery) QueryMovie() *MovieQuery {
+	query := (&MovieClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(watchhistory.Table, watchhistory.FieldID, selector),
+			sqlgraph.To(movie.Table, movie.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, watchhistory.MovieTable, watchhistory.MovieColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
 }
 
 // First returns the first WatchHistory entity from the query.
@@ -250,10 +274,22 @@ func (_q *WatchHistoryQuery) Clone() *WatchHistoryQuery {
 		order:      append([]watchhistory.OrderOption{}, _q.order...),
 		inters:     append([]Interceptor{}, _q.inters...),
 		predicates: append([]predicate.WatchHistory{}, _q.predicates...),
+		withMovie:  _q.withMovie.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
 	}
+}
+
+// WithMovie tells the query-builder to eager-load the nodes that are connected to
+// the "movie" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *WatchHistoryQuery) WithMovie(opts ...func(*MovieQuery)) *WatchHistoryQuery {
+	query := (&MovieClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withMovie = query
+	return _q
 }
 
 // GroupBy is used to group vertices by one or more fields/columns.
@@ -332,8 +368,11 @@ func (_q *WatchHistoryQuery) prepareQuery(ctx context.Context) error {
 
 func (_q *WatchHistoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]*WatchHistory, error) {
 	var (
-		nodes = []*WatchHistory{}
-		_spec = _q.querySpec()
+		nodes       = []*WatchHistory{}
+		_spec       = _q.querySpec()
+		loadedTypes = [1]bool{
+			_q.withMovie != nil,
+		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
 		return (*WatchHistory).scanValues(nil, columns)
@@ -341,6 +380,7 @@ func (_q *WatchHistoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	_spec.Assign = func(columns []string, values []any) error {
 		node := &WatchHistory{config: _q.config}
 		nodes = append(nodes, node)
+		node.Edges.loadedTypes = loadedTypes
 		return node.assignValues(columns, values)
 	}
 	for i := range hooks {
@@ -352,7 +392,43 @@ func (_q *WatchHistoryQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	if len(nodes) == 0 {
 		return nodes, nil
 	}
+	if query := _q.withMovie; query != nil {
+		if err := _q.loadMovie(ctx, query, nodes, nil,
+			func(n *WatchHistory, e *Movie) { n.Edges.Movie = e }); err != nil {
+			return nil, err
+		}
+	}
 	return nodes, nil
+}
+
+func (_q *WatchHistoryQuery) loadMovie(ctx context.Context, query *MovieQuery, nodes []*WatchHistory, init func(*WatchHistory), assign func(*WatchHistory, *Movie)) error {
+	ids := make([]int, 0, len(nodes))
+	nodeids := make(map[int][]*WatchHistory)
+	for i := range nodes {
+		fk := nodes[i].MovieID
+		if _, ok := nodeids[fk]; !ok {
+			ids = append(ids, fk)
+		}
+		nodeids[fk] = append(nodeids[fk], nodes[i])
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	query.Where(movie.IDIn(ids...))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		nodes, ok := nodeids[n.ID]
+		if !ok {
+			return fmt.Errorf(`unexpected foreign-key "movie_id" returned %v`, n.ID)
+		}
+		for i := range nodes {
+			assign(nodes[i], n)
+		}
+	}
+	return nil
 }
 
 func (_q *WatchHistoryQuery) sqlCount(ctx context.Context) (int, error) {
@@ -379,6 +455,9 @@ func (_q *WatchHistoryQuery) querySpec() *sqlgraph.QuerySpec {
 			if fields[i] != watchhistory.FieldID {
 				_spec.Node.Columns = append(_spec.Node.Columns, fields[i])
 			}
+		}
+		if _q.withMovie != nil {
+			_spec.Node.AddColumnOnce(watchhistory.FieldMovieID)
 		}
 	}
 	if ps := _q.predicates; len(ps) > 0 {

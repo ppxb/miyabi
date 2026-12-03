@@ -1580,6 +1580,22 @@ func (c *MovieClient) QuerySubtitles(_m *Movie) *SubtitleQuery {
 	return query
 }
 
+// QueryWatchHistory queries the watch_history edge of a Movie.
+func (c *MovieClient) QueryWatchHistory(_m *Movie) *WatchHistoryQuery {
+	query := (&WatchHistoryClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(movie.Table, movie.FieldID, id),
+			sqlgraph.To(watchhistory.Table, watchhistory.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, movie.WatchHistoryTable, movie.WatchHistoryColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *MovieClient) Hooks() []Hook {
 	hooks := c.hooks.Movie
@@ -2941,6 +2957,22 @@ func (c *WatchHistoryClient) GetX(ctx context.Context, id int) *WatchHistory {
 		panic(err)
 	}
 	return obj
+}
+
+// QueryMovie queries the movie edge of a WatchHistory.
+func (c *WatchHistoryClient) QueryMovie(_m *WatchHistory) *MovieQuery {
+	query := (&MovieClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(watchhistory.Table, watchhistory.FieldID, id),
+			sqlgraph.To(movie.Table, movie.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, watchhistory.MovieTable, watchhistory.MovieColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
 }
 
 // Hooks returns the client hooks.

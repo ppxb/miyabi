@@ -546,23 +546,31 @@ var (
 	// WatchHistoriesColumns holds the columns for the "watch_histories" table.
 	WatchHistoriesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
-		{Name: "movie_id", Type: field.TypeInt, Unique: true},
 		{Name: "file_id", Type: field.TypeString, Default: ""},
 		{Name: "position", Type: field.TypeFloat64, Default: 0},
 		{Name: "duration", Type: field.TypeFloat64, Default: 0},
 		{Name: "settings", Type: field.TypeJSON, Nullable: true},
 		{Name: "watched_at", Type: field.TypeTime},
+		{Name: "movie_id", Type: field.TypeInt, Unique: true},
 	}
 	// WatchHistoriesTable holds the schema information for the "watch_histories" table.
 	WatchHistoriesTable = &schema.Table{
 		Name:       "watch_histories",
 		Columns:    WatchHistoriesColumns,
 		PrimaryKey: []*schema.Column{WatchHistoriesColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "watch_histories_movies_watch_history",
+				Columns:    []*schema.Column{WatchHistoriesColumns[6]},
+				RefColumns: []*schema.Column{MoviesColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
 		Indexes: []*schema.Index{
 			{
 				Name:    "watchhistory_watched_at_id",
 				Unique:  false,
-				Columns: []*schema.Column{WatchHistoriesColumns[6], WatchHistoriesColumns[0]},
+				Columns: []*schema.Column{WatchHistoriesColumns[5], WatchHistoriesColumns[0]},
 			},
 		},
 	}
@@ -647,6 +655,7 @@ func init() {
 	ActorImagesTable.ForeignKeys[0].RefTable = ActorProfilesTable
 	FilesTable.ForeignKeys[0].RefTable = MoviesTable
 	SubtitlesTable.ForeignKeys[0].RefTable = MoviesTable
+	WatchHistoriesTable.ForeignKeys[0].RefTable = MoviesTable
 	MovieActorsTable.ForeignKeys[0].RefTable = MoviesTable
 	MovieActorsTable.ForeignKeys[1].RefTable = ActorsTable
 	MovieTagsTable.ForeignKeys[0].RefTable = MoviesTable

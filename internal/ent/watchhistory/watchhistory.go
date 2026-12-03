@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
 )
 
 const (
@@ -25,8 +26,17 @@ const (
 	FieldSettings = "settings"
 	// FieldWatchedAt holds the string denoting the watched_at field in the database.
 	FieldWatchedAt = "watched_at"
+	// EdgeMovie holds the string denoting the movie edge name in mutations.
+	EdgeMovie = "movie"
 	// Table holds the table name of the watchhistory in the database.
 	Table = "watch_histories"
+	// MovieTable is the table that holds the movie relation/edge.
+	MovieTable = "watch_histories"
+	// MovieInverseTable is the table name for the Movie entity.
+	// It exists in this package in order to avoid circular dependency with the "movie" package.
+	MovieInverseTable = "movies"
+	// MovieColumn is the table column denoting the movie relation/edge.
+	MovieColumn = "movie_id"
 )
 
 // Columns holds all SQL columns for watchhistory fields.
@@ -94,4 +104,18 @@ func ByDuration(opts ...sql.OrderTermOption) OrderOption {
 // ByWatchedAt orders the results by the watched_at field.
 func ByWatchedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldWatchedAt, opts...).ToFunc()
+}
+
+// ByMovieField orders the results by movie field.
+func ByMovieField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newMovieStep(), sql.OrderByField(field, opts...))
+	}
+}
+func newMovieStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(MovieInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2O, true, MovieTable, MovieColumn),
+	)
 }

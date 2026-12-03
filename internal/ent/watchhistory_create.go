@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/watchhistory"
 )
 
@@ -91,6 +92,11 @@ func (_c *WatchHistoryCreate) SetNillableWatchedAt(v *time.Time) *WatchHistoryCr
 	return _c
 }
 
+// SetMovie sets the "movie" edge to the Movie entity.
+func (_c *WatchHistoryCreate) SetMovie(v *Movie) *WatchHistoryCreate {
+	return _c.SetMovieID(v.ID)
+}
+
 // Mutation returns the WatchHistoryMutation object of the builder.
 func (_c *WatchHistoryCreate) Mutation() *WatchHistoryMutation {
 	return _c.mutation
@@ -166,6 +172,9 @@ func (_c *WatchHistoryCreate) check() error {
 	if _, ok := _c.mutation.WatchedAt(); !ok {
 		return &ValidationError{Name: "watched_at", err: errors.New(`ent: missing required field "WatchHistory.watched_at"`)}
 	}
+	if len(_c.mutation.MovieIDs()) == 0 {
+		return &ValidationError{Name: "movie", err: errors.New(`ent: missing required edge "WatchHistory.movie"`)}
+	}
 	return nil
 }
 
@@ -193,10 +202,6 @@ func (_c *WatchHistoryCreate) createSpec() (*WatchHistory, *sqlgraph.CreateSpec)
 		_spec = sqlgraph.NewCreateSpec(watchhistory.Table, sqlgraph.NewFieldSpec(watchhistory.FieldID, field.TypeInt))
 	)
 	_spec.OnConflict = _c.conflict
-	if value, ok := _c.mutation.MovieID(); ok {
-		_spec.SetField(watchhistory.FieldMovieID, field.TypeInt, value)
-		_node.MovieID = value
-	}
 	if value, ok := _c.mutation.FileID(); ok {
 		_spec.SetField(watchhistory.FieldFileID, field.TypeString, value)
 		_node.FileID = value
@@ -216,6 +221,23 @@ func (_c *WatchHistoryCreate) createSpec() (*WatchHistory, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.WatchedAt(); ok {
 		_spec.SetField(watchhistory.FieldWatchedAt, field.TypeTime, value)
 		_node.WatchedAt = value
+	}
+	if nodes := _c.mutation.MovieIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: true,
+			Table:   watchhistory.MovieTable,
+			Columns: []string{watchhistory.MovieColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(movie.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_node.MovieID = nodes[0]
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
 }
@@ -278,12 +300,6 @@ func (u *WatchHistoryUpsert) SetMovieID(v int) *WatchHistoryUpsert {
 // UpdateMovieID sets the "movie_id" field to the value that was provided on create.
 func (u *WatchHistoryUpsert) UpdateMovieID() *WatchHistoryUpsert {
 	u.SetExcluded(watchhistory.FieldMovieID)
-	return u
-}
-
-// AddMovieID adds v to the "movie_id" field.
-func (u *WatchHistoryUpsert) AddMovieID(v int) *WatchHistoryUpsert {
-	u.Add(watchhistory.FieldMovieID, v)
 	return u
 }
 
@@ -409,13 +425,6 @@ func (u *WatchHistoryUpsertOne) Update(set func(*WatchHistoryUpsert)) *WatchHist
 func (u *WatchHistoryUpsertOne) SetMovieID(v int) *WatchHistoryUpsertOne {
 	return u.Update(func(s *WatchHistoryUpsert) {
 		s.SetMovieID(v)
-	})
-}
-
-// AddMovieID adds v to the "movie_id" field.
-func (u *WatchHistoryUpsertOne) AddMovieID(v int) *WatchHistoryUpsertOne {
-	return u.Update(func(s *WatchHistoryUpsert) {
-		s.AddMovieID(v)
 	})
 }
 
@@ -725,13 +734,6 @@ func (u *WatchHistoryUpsertBulk) Update(set func(*WatchHistoryUpsert)) *WatchHis
 func (u *WatchHistoryUpsertBulk) SetMovieID(v int) *WatchHistoryUpsertBulk {
 	return u.Update(func(s *WatchHistoryUpsert) {
 		s.SetMovieID(v)
-	})
-}
-
-// AddMovieID adds v to the "movie_id" field.
-func (u *WatchHistoryUpsertBulk) AddMovieID(v int) *WatchHistoryUpsertBulk {
-	return u.Update(func(s *WatchHistoryUpsert) {
-		s.AddMovieID(v)
 	})
 }
 

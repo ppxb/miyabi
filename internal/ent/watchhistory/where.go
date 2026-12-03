@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 )
 
@@ -97,26 +98,6 @@ func MovieIDIn(vs ...int) predicate.WatchHistory {
 // MovieIDNotIn applies the NotIn predicate on the "movie_id" field.
 func MovieIDNotIn(vs ...int) predicate.WatchHistory {
 	return predicate.WatchHistory(sql.FieldNotIn(FieldMovieID, vs...))
-}
-
-// MovieIDGT applies the GT predicate on the "movie_id" field.
-func MovieIDGT(v int) predicate.WatchHistory {
-	return predicate.WatchHistory(sql.FieldGT(FieldMovieID, v))
-}
-
-// MovieIDGTE applies the GTE predicate on the "movie_id" field.
-func MovieIDGTE(v int) predicate.WatchHistory {
-	return predicate.WatchHistory(sql.FieldGTE(FieldMovieID, v))
-}
-
-// MovieIDLT applies the LT predicate on the "movie_id" field.
-func MovieIDLT(v int) predicate.WatchHistory {
-	return predicate.WatchHistory(sql.FieldLT(FieldMovieID, v))
-}
-
-// MovieIDLTE applies the LTE predicate on the "movie_id" field.
-func MovieIDLTE(v int) predicate.WatchHistory {
-	return predicate.WatchHistory(sql.FieldLTE(FieldMovieID, v))
 }
 
 // FileIDEQ applies the EQ predicate on the "file_id" field.
@@ -312,6 +293,29 @@ func WatchedAtLT(v time.Time) predicate.WatchHistory {
 // WatchedAtLTE applies the LTE predicate on the "watched_at" field.
 func WatchedAtLTE(v time.Time) predicate.WatchHistory {
 	return predicate.WatchHistory(sql.FieldLTE(FieldWatchedAt, v))
+}
+
+// HasMovie applies the HasEdge predicate on the "movie" edge.
+func HasMovie() predicate.WatchHistory {
+	return predicate.WatchHistory(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, MovieTable, MovieColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasMovieWith applies the HasEdge predicate on the "movie" edge with a given conditions (other predicates).
+func HasMovieWith(preds ...predicate.Movie) predicate.WatchHistory {
+	return predicate.WatchHistory(func(s *sql.Selector) {
+		step := newMovieStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
 }
 
 // And groups predicates with the AND operator between them.

@@ -6646,51 +6646,53 @@ func (m *MetadataCacheMutation) ResetEdge(name string) error {
 // MovieMutation represents an operation that mutates the Movie nodes in the graph.
 type MovieMutation struct {
 	config
-	op                Op
-	typ               string
-	id                *int
-	created_at        *time.Time
-	updated_at        *time.Time
-	code              *string
-	manual_code       *string
-	canonical_code    *string
-	title             *string
-	release_date      *time.Time
-	duration          *int
-	addduration       *int
-	director_id       *string
-	director_name     *string
-	maker_id          *string
-	maker_name        *string
-	series_id         *string
-	series_name       *string
-	rating            *float64
-	addrating         *float64
-	rating10          *float64
-	addrating10       *float64
-	cover             *string
-	poster            *string
-	fanarts           *[]string
-	appendfanarts     []string
-	metadata          **nfo.Movie
-	metadata_snapshot **domain.MetadataSnapshot
-	scrape_status     *movie.ScrapeStatus
-	clearedFields     map[string]struct{}
-	actors            map[int]struct{}
-	removedactors     map[int]struct{}
-	clearedactors     bool
-	tags              map[int]struct{}
-	removedtags       map[int]struct{}
-	clearedtags       bool
-	files             map[int]struct{}
-	removedfiles      map[int]struct{}
-	clearedfiles      bool
-	subtitles         map[int]struct{}
-	removedsubtitles  map[int]struct{}
-	clearedsubtitles  bool
-	done              bool
-	oldValue          func(context.Context) (*Movie, error)
-	predicates        []predicate.Movie
+	op                   Op
+	typ                  string
+	id                   *int
+	created_at           *time.Time
+	updated_at           *time.Time
+	code                 *string
+	manual_code          *string
+	canonical_code       *string
+	title                *string
+	release_date         *time.Time
+	duration             *int
+	addduration          *int
+	director_id          *string
+	director_name        *string
+	maker_id             *string
+	maker_name           *string
+	series_id            *string
+	series_name          *string
+	rating               *float64
+	addrating            *float64
+	rating10             *float64
+	addrating10          *float64
+	cover                *string
+	poster               *string
+	fanarts              *[]string
+	appendfanarts        []string
+	metadata             **nfo.Movie
+	metadata_snapshot    **domain.MetadataSnapshot
+	scrape_status        *movie.ScrapeStatus
+	clearedFields        map[string]struct{}
+	actors               map[int]struct{}
+	removedactors        map[int]struct{}
+	clearedactors        bool
+	tags                 map[int]struct{}
+	removedtags          map[int]struct{}
+	clearedtags          bool
+	files                map[int]struct{}
+	removedfiles         map[int]struct{}
+	clearedfiles         bool
+	subtitles            map[int]struct{}
+	removedsubtitles     map[int]struct{}
+	clearedsubtitles     bool
+	watch_history        *int
+	clearedwatch_history bool
+	done                 bool
+	oldValue             func(context.Context) (*Movie, error)
+	predicates           []predicate.Movie
 }
 
 var _ ent.Mutation = (*MovieMutation)(nil)
@@ -8045,6 +8047,45 @@ func (m *MovieMutation) ResetSubtitles() {
 	m.removedsubtitles = nil
 }
 
+// SetWatchHistoryID sets the "watch_history" edge to the WatchHistory entity by id.
+func (m *MovieMutation) SetWatchHistoryID(id int) {
+	m.watch_history = &id
+}
+
+// ClearWatchHistory clears the "watch_history" edge to the WatchHistory entity.
+func (m *MovieMutation) ClearWatchHistory() {
+	m.clearedwatch_history = true
+}
+
+// WatchHistoryCleared reports if the "watch_history" edge to the WatchHistory entity was cleared.
+func (m *MovieMutation) WatchHistoryCleared() bool {
+	return m.clearedwatch_history
+}
+
+// WatchHistoryID returns the "watch_history" edge ID in the mutation.
+func (m *MovieMutation) WatchHistoryID() (id int, exists bool) {
+	if m.watch_history != nil {
+		return *m.watch_history, true
+	}
+	return
+}
+
+// WatchHistoryIDs returns the "watch_history" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// WatchHistoryID instead. It exists only for internal usage by the builders.
+func (m *MovieMutation) WatchHistoryIDs() (ids []int) {
+	if id := m.watch_history; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetWatchHistory resets all changes to the "watch_history" edge.
+func (m *MovieMutation) ResetWatchHistory() {
+	m.watch_history = nil
+	m.clearedwatch_history = false
+}
+
 // Where appends a list predicates to the MovieMutation builder.
 func (m *MovieMutation) Where(ps ...predicate.Movie) {
 	m.predicates = append(m.predicates, ps...)
@@ -8655,7 +8696,7 @@ func (m *MovieMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *MovieMutation) AddedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 5)
 	if m.actors != nil {
 		edges = append(edges, movie.EdgeActors)
 	}
@@ -8667,6 +8708,9 @@ func (m *MovieMutation) AddedEdges() []string {
 	}
 	if m.subtitles != nil {
 		edges = append(edges, movie.EdgeSubtitles)
+	}
+	if m.watch_history != nil {
+		edges = append(edges, movie.EdgeWatchHistory)
 	}
 	return edges
 }
@@ -8699,13 +8743,17 @@ func (m *MovieMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case movie.EdgeWatchHistory:
+		if id := m.watch_history; id != nil {
+			return []ent.Value{*id}
+		}
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *MovieMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 5)
 	if m.removedactors != nil {
 		edges = append(edges, movie.EdgeActors)
 	}
@@ -8755,7 +8803,7 @@ func (m *MovieMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *MovieMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 4)
+	edges := make([]string, 0, 5)
 	if m.clearedactors {
 		edges = append(edges, movie.EdgeActors)
 	}
@@ -8767,6 +8815,9 @@ func (m *MovieMutation) ClearedEdges() []string {
 	}
 	if m.clearedsubtitles {
 		edges = append(edges, movie.EdgeSubtitles)
+	}
+	if m.clearedwatch_history {
+		edges = append(edges, movie.EdgeWatchHistory)
 	}
 	return edges
 }
@@ -8783,6 +8834,8 @@ func (m *MovieMutation) EdgeCleared(name string) bool {
 		return m.clearedfiles
 	case movie.EdgeSubtitles:
 		return m.clearedsubtitles
+	case movie.EdgeWatchHistory:
+		return m.clearedwatch_history
 	}
 	return false
 }
@@ -8791,6 +8844,9 @@ func (m *MovieMutation) EdgeCleared(name string) bool {
 // if that edge is not defined in the schema.
 func (m *MovieMutation) ClearEdge(name string) error {
 	switch name {
+	case movie.EdgeWatchHistory:
+		m.ClearWatchHistory()
+		return nil
 	}
 	return fmt.Errorf("unknown Movie unique edge %s", name)
 }
@@ -8810,6 +8866,9 @@ func (m *MovieMutation) ResetEdge(name string) error {
 		return nil
 	case movie.EdgeSubtitles:
 		m.ResetSubtitles()
+		return nil
+	case movie.EdgeWatchHistory:
+		m.ResetWatchHistory()
 		return nil
 	}
 	return fmt.Errorf("unknown Movie edge %s", name)
@@ -16296,8 +16355,6 @@ type WatchHistoryMutation struct {
 	op            Op
 	typ           string
 	id            *int
-	movie_id      *int
-	addmovie_id   *int
 	file_id       *string
 	position      *float64
 	addposition   *float64
@@ -16306,6 +16363,8 @@ type WatchHistoryMutation struct {
 	settings      **domain.PlaybackSettings
 	watched_at    *time.Time
 	clearedFields map[string]struct{}
+	movie         *int
+	clearedmovie  bool
 	done          bool
 	oldValue      func(context.Context) (*WatchHistory, error)
 	predicates    []predicate.WatchHistory
@@ -16411,13 +16470,12 @@ func (m *WatchHistoryMutation) IDs(ctx context.Context) ([]int, error) {
 
 // SetMovieID sets the "movie_id" field.
 func (m *WatchHistoryMutation) SetMovieID(i int) {
-	m.movie_id = &i
-	m.addmovie_id = nil
+	m.movie = &i
 }
 
 // MovieID returns the value of the "movie_id" field in the mutation.
 func (m *WatchHistoryMutation) MovieID() (r int, exists bool) {
-	v := m.movie_id
+	v := m.movie
 	if v == nil {
 		return
 	}
@@ -16441,28 +16499,9 @@ func (m *WatchHistoryMutation) OldMovieID(ctx context.Context) (v int, err error
 	return oldValue.MovieID, nil
 }
 
-// AddMovieID adds i to the "movie_id" field.
-func (m *WatchHistoryMutation) AddMovieID(i int) {
-	if m.addmovie_id != nil {
-		*m.addmovie_id += i
-	} else {
-		m.addmovie_id = &i
-	}
-}
-
-// AddedMovieID returns the value that was added to the "movie_id" field in this mutation.
-func (m *WatchHistoryMutation) AddedMovieID() (r int, exists bool) {
-	v := m.addmovie_id
-	if v == nil {
-		return
-	}
-	return *v, true
-}
-
 // ResetMovieID resets all changes to the "movie_id" field.
 func (m *WatchHistoryMutation) ResetMovieID() {
-	m.movie_id = nil
-	m.addmovie_id = nil
+	m.movie = nil
 }
 
 // SetFileID sets the "file_id" field.
@@ -16698,6 +16737,33 @@ func (m *WatchHistoryMutation) ResetWatchedAt() {
 	m.watched_at = nil
 }
 
+// ClearMovie clears the "movie" edge to the Movie entity.
+func (m *WatchHistoryMutation) ClearMovie() {
+	m.clearedmovie = true
+	m.clearedFields[watchhistory.FieldMovieID] = struct{}{}
+}
+
+// MovieCleared reports if the "movie" edge to the Movie entity was cleared.
+func (m *WatchHistoryMutation) MovieCleared() bool {
+	return m.clearedmovie
+}
+
+// MovieIDs returns the "movie" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// MovieID instead. It exists only for internal usage by the builders.
+func (m *WatchHistoryMutation) MovieIDs() (ids []int) {
+	if id := m.movie; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetMovie resets all changes to the "movie" edge.
+func (m *WatchHistoryMutation) ResetMovie() {
+	m.movie = nil
+	m.clearedmovie = false
+}
+
 // Where appends a list predicates to the WatchHistoryMutation builder.
 func (m *WatchHistoryMutation) Where(ps ...predicate.WatchHistory) {
 	m.predicates = append(m.predicates, ps...)
@@ -16733,7 +16799,7 @@ func (m *WatchHistoryMutation) Type() string {
 // AddedFields().
 func (m *WatchHistoryMutation) Fields() []string {
 	fields := make([]string, 0, 6)
-	if m.movie_id != nil {
+	if m.movie != nil {
 		fields = append(fields, watchhistory.FieldMovieID)
 	}
 	if m.file_id != nil {
@@ -16851,9 +16917,6 @@ func (m *WatchHistoryMutation) SetField(name string, value ent.Value) error {
 // this mutation.
 func (m *WatchHistoryMutation) AddedFields() []string {
 	var fields []string
-	if m.addmovie_id != nil {
-		fields = append(fields, watchhistory.FieldMovieID)
-	}
 	if m.addposition != nil {
 		fields = append(fields, watchhistory.FieldPosition)
 	}
@@ -16868,8 +16931,6 @@ func (m *WatchHistoryMutation) AddedFields() []string {
 // was not set, or was not defined in the schema.
 func (m *WatchHistoryMutation) AddedField(name string) (ent.Value, bool) {
 	switch name {
-	case watchhistory.FieldMovieID:
-		return m.AddedMovieID()
 	case watchhistory.FieldPosition:
 		return m.AddedPosition()
 	case watchhistory.FieldDuration:
@@ -16883,13 +16944,6 @@ func (m *WatchHistoryMutation) AddedField(name string) (ent.Value, bool) {
 // type.
 func (m *WatchHistoryMutation) AddField(name string, value ent.Value) error {
 	switch name {
-	case watchhistory.FieldMovieID:
-		v, ok := value.(int)
-		if !ok {
-			return fmt.Errorf("unexpected type %T for field %s", value, name)
-		}
-		m.AddMovieID(v)
-		return nil
 	case watchhistory.FieldPosition:
 		v, ok := value.(float64)
 		if !ok {
@@ -16964,19 +17018,28 @@ func (m *WatchHistoryMutation) ResetField(name string) error {
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *WatchHistoryMutation) AddedEdges() []string {
-	edges := make([]string, 0, 0)
+	edges := make([]string, 0, 1)
+	if m.movie != nil {
+		edges = append(edges, watchhistory.EdgeMovie)
+	}
 	return edges
 }
 
 // AddedIDs returns all IDs (to other nodes) that were added for the given edge
 // name in this mutation.
 func (m *WatchHistoryMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case watchhistory.EdgeMovie:
+		if id := m.movie; id != nil {
+			return []ent.Value{*id}
+		}
+	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *WatchHistoryMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 0)
+	edges := make([]string, 0, 1)
 	return edges
 }
 
@@ -16988,24 +17051,41 @@ func (m *WatchHistoryMutation) RemovedIDs(name string) []ent.Value {
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *WatchHistoryMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 0)
+	edges := make([]string, 0, 1)
+	if m.clearedmovie {
+		edges = append(edges, watchhistory.EdgeMovie)
+	}
 	return edges
 }
 
 // EdgeCleared returns a boolean which indicates if the edge with the given name
 // was cleared in this mutation.
 func (m *WatchHistoryMutation) EdgeCleared(name string) bool {
+	switch name {
+	case watchhistory.EdgeMovie:
+		return m.clearedmovie
+	}
 	return false
 }
 
 // ClearEdge clears the value of the edge with the given name. It returns an error
 // if that edge is not defined in the schema.
 func (m *WatchHistoryMutation) ClearEdge(name string) error {
+	switch name {
+	case watchhistory.EdgeMovie:
+		m.ClearMovie()
+		return nil
+	}
 	return fmt.Errorf("unknown WatchHistory unique edge %s", name)
 }
 
 // ResetEdge resets all changes to the edge with the given name in this mutation.
 // It returns an error if the edge is not defined in the schema.
 func (m *WatchHistoryMutation) ResetEdge(name string) error {
+	switch name {
+	case watchhistory.EdgeMovie:
+		m.ResetMovie()
+		return nil
+	}
 	return fmt.Errorf("unknown WatchHistory edge %s", name)
 }

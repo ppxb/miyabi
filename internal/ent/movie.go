@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent/movie"
+	"github.com/ppxb/miyabi/internal/ent/watchhistory"
 	"github.com/ppxb/miyabi/internal/nfo"
 )
 
@@ -80,9 +81,11 @@ type MovieEdges struct {
 	Files []*File `json:"files,omitempty"`
 	// Subtitles holds the value of the subtitles edge.
 	Subtitles []*Subtitle `json:"subtitles,omitempty"`
+	// WatchHistory holds the value of the watch_history edge.
+	WatchHistory *WatchHistory `json:"watch_history,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [4]bool
+	loadedTypes [5]bool
 }
 
 // ActorsOrErr returns the Actors value or an error if the edge
@@ -119,6 +122,17 @@ func (e MovieEdges) SubtitlesOrErr() ([]*Subtitle, error) {
 		return e.Subtitles, nil
 	}
 	return nil, &NotLoadedError{edge: "subtitles"}
+}
+
+// WatchHistoryOrErr returns the WatchHistory value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e MovieEdges) WatchHistoryOrErr() (*WatchHistory, error) {
+	if e.WatchHistory != nil {
+		return e.WatchHistory, nil
+	} else if e.loadedTypes[4] {
+		return nil, &NotFoundError{label: watchhistory.Label}
+	}
+	return nil, &NotLoadedError{edge: "watch_history"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -337,6 +351,11 @@ func (_m *Movie) QueryFiles() *FileQuery {
 // QuerySubtitles queries the "subtitles" edge of the Movie entity.
 func (_m *Movie) QuerySubtitles() *SubtitleQuery {
 	return NewMovieClient(_m.config).QuerySubtitles(_m)
+}
+
+// QueryWatchHistory queries the "watch_history" edge of the Movie entity.
+func (_m *Movie) QueryWatchHistory() *WatchHistoryQuery {
+	return NewMovieClient(_m.config).QueryWatchHistory(_m)
 }
 
 // Update returns a builder for updating this Movie.

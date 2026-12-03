@@ -19,6 +19,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/subtitle"
 	"github.com/ppxb/miyabi/internal/ent/tag"
+	"github.com/ppxb/miyabi/internal/ent/watchhistory"
 	"github.com/ppxb/miyabi/internal/nfo"
 )
 
@@ -462,6 +463,25 @@ func (_u *MovieUpdate) AddSubtitles(v ...*Subtitle) *MovieUpdate {
 	return _u.AddSubtitleIDs(ids...)
 }
 
+// SetWatchHistoryID sets the "watch_history" edge to the WatchHistory entity by ID.
+func (_u *MovieUpdate) SetWatchHistoryID(id int) *MovieUpdate {
+	_u.mutation.SetWatchHistoryID(id)
+	return _u
+}
+
+// SetNillableWatchHistoryID sets the "watch_history" edge to the WatchHistory entity by ID if the given value is not nil.
+func (_u *MovieUpdate) SetNillableWatchHistoryID(id *int) *MovieUpdate {
+	if id != nil {
+		_u = _u.SetWatchHistoryID(*id)
+	}
+	return _u
+}
+
+// SetWatchHistory sets the "watch_history" edge to the WatchHistory entity.
+func (_u *MovieUpdate) SetWatchHistory(v *WatchHistory) *MovieUpdate {
+	return _u.SetWatchHistoryID(v.ID)
+}
+
 // Mutation returns the MovieMutation object of the builder.
 func (_u *MovieUpdate) Mutation() *MovieMutation {
 	return _u.mutation
@@ -549,6 +569,12 @@ func (_u *MovieUpdate) RemoveSubtitles(v ...*Subtitle) *MovieUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveSubtitleIDs(ids...)
+}
+
+// ClearWatchHistory clears the "watch_history" edge to the WatchHistory entity.
+func (_u *MovieUpdate) ClearWatchHistory() *MovieUpdate {
+	_u.mutation.ClearWatchHistory()
+	return _u
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -909,6 +935,35 @@ func (_u *MovieUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(subtitle.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.WatchHistoryCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   movie.WatchHistoryTable,
+			Columns: []string{movie.WatchHistoryColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(watchhistory.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.WatchHistoryIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   movie.WatchHistoryTable,
+			Columns: []string{movie.WatchHistoryColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(watchhistory.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -1363,6 +1418,25 @@ func (_u *MovieUpdateOne) AddSubtitles(v ...*Subtitle) *MovieUpdateOne {
 	return _u.AddSubtitleIDs(ids...)
 }
 
+// SetWatchHistoryID sets the "watch_history" edge to the WatchHistory entity by ID.
+func (_u *MovieUpdateOne) SetWatchHistoryID(id int) *MovieUpdateOne {
+	_u.mutation.SetWatchHistoryID(id)
+	return _u
+}
+
+// SetNillableWatchHistoryID sets the "watch_history" edge to the WatchHistory entity by ID if the given value is not nil.
+func (_u *MovieUpdateOne) SetNillableWatchHistoryID(id *int) *MovieUpdateOne {
+	if id != nil {
+		_u = _u.SetWatchHistoryID(*id)
+	}
+	return _u
+}
+
+// SetWatchHistory sets the "watch_history" edge to the WatchHistory entity.
+func (_u *MovieUpdateOne) SetWatchHistory(v *WatchHistory) *MovieUpdateOne {
+	return _u.SetWatchHistoryID(v.ID)
+}
+
 // Mutation returns the MovieMutation object of the builder.
 func (_u *MovieUpdateOne) Mutation() *MovieMutation {
 	return _u.mutation
@@ -1450,6 +1524,12 @@ func (_u *MovieUpdateOne) RemoveSubtitles(v ...*Subtitle) *MovieUpdateOne {
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveSubtitleIDs(ids...)
+}
+
+// ClearWatchHistory clears the "watch_history" edge to the WatchHistory entity.
+func (_u *MovieUpdateOne) ClearWatchHistory() *MovieUpdateOne {
+	_u.mutation.ClearWatchHistory()
+	return _u
 }
 
 // Where appends a list predicates to the MovieUpdate builder.
@@ -1840,6 +1920,35 @@ func (_u *MovieUpdateOne) sqlSave(ctx context.Context) (_node *Movie, err error)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(subtitle.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.WatchHistoryCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   movie.WatchHistoryTable,
+			Columns: []string{movie.WatchHistoryColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(watchhistory.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.WatchHistoryIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   movie.WatchHistoryTable,
+			Columns: []string{movie.WatchHistoryColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(watchhistory.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

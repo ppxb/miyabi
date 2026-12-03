@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"entgo.io/ent"
+	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
 	"entgo.io/ent/schema/index"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -25,6 +26,16 @@ func (WatchHistory) Fields() []ent.Field {
 		// adding a new preference needs no schema change.
 		field.JSON("settings", &domain.PlaybackSettings{}).Optional(),
 		field.Time("watched_at").Default(time.Now),
+	}
+}
+
+func (WatchHistory) Edges() []ent.Edge {
+	return []ent.Edge{
+		edge.From("movie", Movie.Type).
+			Ref("watch_history").
+			Field("movie_id").
+			Unique().
+			Required(),
 	}
 }
 
