@@ -1,7 +1,5 @@
-import { useCanGoBack, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import {
-  ArrowLeftIcon,
   CakeIcon,
   CalendarDaysIcon,
   CupSodaIcon,
@@ -21,6 +19,7 @@ import { ErrorState } from '@/components/error-state'
 import { MediaImage } from '@/components/media-image'
 import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
+import { PageBackButton } from '@/components/page-back-button'
 import { StatList } from '@/components/stat-list'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -51,8 +50,6 @@ function ActorStats({ actor }: { actor: ReturnType<typeof useActorDetail>['data'
 export function ActorDetailPage({ actorKey }: { actorKey: string }) {
   const detail = useActorDetail(actorKey)
   const [playingId, setPlayingId] = useState<number | null>(null)
-  const router = useRouter()
-  const canGoBack = useCanGoBack()
   if (detail.isPending) {
     return (
       <AppPage>
@@ -102,19 +99,7 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
 
   return (
     <AppPage>
-      <Button
-        type="button"
-        variant="ghost"
-        // History back keeps the catalog's search and page in the URL.
-        className="h-11 gap-2 self-start px-3 text-base"
-        onClick={() => {
-          if (canGoBack) router.history.back()
-          else void router.navigate({ to: '/actors', replace: true })
-        }}
-      >
-        <ArrowLeftIcon className="size-5" />
-        返回
-      </Button>
+      <PageBackButton fallback="/actors" />
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
         <Avatar className="size-32">

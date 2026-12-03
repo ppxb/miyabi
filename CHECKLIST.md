@@ -1398,10 +1398,13 @@ go mod tidy
 
 ### 2.4 重复组件与死代码（FE-R）
 
-- [ ] **FE-R-01｜中｜未使用 + 重复** `PageBackButton` 没有任何引用，演员详情页复制了同样的逻辑
+- [x] **FE-R-01｜中｜未使用 + 重复** `PageBackButton` 没有任何引用，演员详情页复制了同样的逻辑
   - 位置：`web/src/components/page-back-button.tsx`、`web/src/features/actors/detail-page.tsx:105-117`
   - 依据：`grep page-back-button src` 没有结果 ✔已复核
   - 建议：给 PageBackButton 加 `fallback` 参数，在详情页中复用。
+  - 已处理（2026-12-03）：`PageBackButton` 增加必填 `fallback` 参数（类型为 `FileRouteTypes['to']`，来自 `routeTree.gen.ts`），无历史可回退时跳转该路径；演员详情页删除复制的 `useRouter`/`useCanGoBack`/`ArrowLeftIcon` 与按钮实现，改为 `<PageBackButton fallback="/actors" />`。原写死的 `/discover` 回退随之移除（组件此前无引用）。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`FileRouteTypes['to']` 依赖 `routeTree.gen.ts` 的生成类型，增删路由后自动更新。按钮的自定义尺寸类 `h-11 gap-2 self-start px-3 text-base` 现在只存在于 `PageBackButton` 一处，FE-U-09 的「写了两遍」已消除；是否进一步在 `buttonVariants` 中抽 `xl` 档仍按 FE-U-09 单独决定。
 
 - [ ] **FE-R-02｜中｜死分支** MovieCard 的内容区分支从未被用到
   - 位置：`web/src/components/movie/movie-card.tsx:10-23`、`:42-50`、`web/src/components/movie/movie-grid-skeleton.tsx:9`、`:27-32`
