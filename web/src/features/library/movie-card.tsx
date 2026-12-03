@@ -85,7 +85,7 @@ export function LibraryMovieCard({
             }
           />
           <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
-            <span className="grid size-12 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm">
+            <span className="grid size-12 place-items-center rounded-full bg-black/60 text-white">
               <PlayIcon className="size-6 fill-current" />
             </span>
           </span>

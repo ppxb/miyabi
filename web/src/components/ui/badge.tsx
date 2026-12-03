@@ -19,7 +19,7 @@ const badgeVariants = cva(
         downloading:
           'bg-downloading text-downloading-foreground focus-visible:ring-downloading/40 [a]:hover:bg-downloading/80',
         frosted:
-          'border-border/80 bg-background/85 text-foreground backdrop-blur [a]:hover:bg-muted [a]:hover:text-muted-foreground',
+          'border-border/80 bg-background/85 text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground',
         outline:
           'border-border bg-input/30 text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground',
         ghost: 'hover:bg-muted hover:text-muted-foreground dark:hover:bg-muted/50',

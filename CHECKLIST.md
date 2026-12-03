@@ -1159,10 +1159,13 @@ go mod tidy
   - 依据：`style={{ backgroundImage: \`url("${imageURL(source, width)}")\` }}`，外层为 `!ready && 'opacity-0'` ✔已复核
   - 建议：`status === 'ready'` 之后再渲染背景层（此时已命中缓存）；或改成第二个 `<img loading="lazy" aria-hidden>`；降为 `blur-md`，或只在 `object-contain` 出现留白时启用。
 
-- [ ] **FE-P-03｜中｜合成层** 每张卡片叠了多层 filter / backdrop-filter
+- [x] **FE-P-03｜中｜合成层** 每张卡片叠了多层 filter / backdrop-filter
   - 位置：`web/src/components/movie/movie-card.tsx:35`、`web/src/components/ui/badge.tsx:22`、`web/src/components/movie/movie-cover-overlay.tsx:8`
   - 问题：frosted Badge 的 `backdrop-blur`、遮罩的 `backdrop-blur-sm`，再加上 FE-P-02 的 `blur-xl`，长网格滚动时会掉帧。
   - 建议：封面上的角标和评分胶囊改用实色半透明背景（如 `bg-black/60`）。
+  - 已处理（2026-12-03）：`Badge` 的 `frosted` 变体移除 `backdrop-blur`（封面番号、片源/字幕/无码、入库处理中等角标共用；播放器/字幕弹窗中的同款角标也一并生效，这些位置背后是实色背景，视觉差异可忽略）。评分胶囊移除 `backdrop-blur-sm`，背景由 `bg-black/55` 提到 `bg-black/60`；库卡片的悬停播放按钮移除 `backdrop-blur-sm`。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：FE-P-02 的封面 `scale-125 blur-xl` 仍保留，长网格的全部滤镜成本需等 FE-P-02 处理；frosted 角标去掉 blur 后 15% 透明背景不再被模糊，需在实际页面确认可读性。
 
 - [ ] **FE-P-04｜中｜加载闪烁** 订阅页翻页时整块闪成骨架屏，分页按钮也会闪
   - 位置：`web/src/api/subscriptions.ts:48-51`、`:100-115`、`web/src/features/subscriptions/page.tsx:54-56`、`:83-88`
