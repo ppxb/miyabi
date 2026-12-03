@@ -1167,14 +1167,20 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：FE-P-02 的封面 `scale-125 blur-xl` 仍保留，长网格的全部滤镜成本需等 FE-P-02 处理；frosted 角标去掉 blur 后 15% 透明背景不再被模糊，需在实际页面确认可读性。
 
-- [ ] **FE-P-04｜中｜加载闪烁** 订阅页翻页时整块闪成骨架屏，分页按钮也会闪
+- [x] **FE-P-04｜中｜加载闪烁** 订阅页翻页时整块闪成骨架屏，分页按钮也会闪
   - 位置：`web/src/api/subscriptions.ts:48-51`、`:100-115`、`web/src/features/subscriptions/page.tsx:54-56`、`:83-88`
   - 问题：没有 `placeholderData`，每次翻页 `isPending` 都为 true，页面换成 `MovieGridSkeleton`；加载期间 `hasMore` 为 false，"下一页"按钮闪成禁用。
   - 建议：加 `placeholderData: keepPreviousData`，与 `useHistory` 和 `useBrowseLibraryMovies` 保持一致。
+  - 已处理（2026-12-03）：`useSubscriptions` 和 `useActorFeed` 共用的 `listOptions` 增加 `placeholderData: keepPreviousData`，翻页/切换演员时保留上一页内容，首次加载仍显示骨架屏；`ListPagination` 的 `hasMore` 在占位数据期间保持为真，避免从非满页返回第 1 页时分页控件短暂消失，加载期间按钮仍由 `isFetching` 禁用。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：翻页窗口内页码来自 URL、内容来自上一页占位数据，可能短暂不一致；切换演员且上一条结果为空时会短暂保留旧空态提示。
 
-- [ ] **FE-P-05｜低｜加载闪烁** 网盘目录选择器翻页时闪 spinner
+- [x] **FE-P-05｜低｜加载闪烁** 网盘目录选择器翻页时闪 spinner
   - 位置：`web/src/api/pan.ts:173-186`、`web/src/features/settings/directory-list.tsx:17-21`
   - 建议：同 FE-P-04。
+  - 已处理（2026-12-03）：`usePanAccountFiles` 增加 `placeholderData: keepPreviousData`，翻页时保留上一页目录内容，首次加载仍显示 spinner；目录切换时同样会短暂保留旧目录内容。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：目录切换期间旧目录内容会短暂保留，列表项仍可点击（当前仅 `select.isPending` 时禁用），面包屑路径也来自占位数据；如需严格禁止交互，可再按 `files.isPlaceholderData` 控制。
 
 - [ ] **FE-P-06｜中｜布局跳动** 媒体库首页的货架没有骨架屏，部分错误被吞
   - 位置：`web/src/features/library/page.tsx:38-47`、`web/src/features/library/movie-shelf.tsx:18`

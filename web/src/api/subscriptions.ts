@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { actorKeys } from './actors'
@@ -47,7 +47,8 @@ export const subscriptionKeys = {
 
 const listOptions = {
   staleTime: Infinity,
-  refetchOnMount: 'always'
+  refetchOnMount: 'always',
+  placeholderData: keepPreviousData
 } as const
 
 // Stable module-level select so the index map is only rebuilt when the data

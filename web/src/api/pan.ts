@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   queryOptions,
   useMutation,
   useQuery,
@@ -173,6 +174,7 @@ export function usePanAccountStatus(accountID: string) {
 export function usePanAccountFiles(accountID: string, directoryID: string, page: number) {
   return useQuery({
     queryKey: panKeys.accountFiles(accountID, directoryID, page),
+    placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       apiGet<PanFilePage>(
         `/api/pan/accounts/${encodeURIComponent(accountID)}/files`,

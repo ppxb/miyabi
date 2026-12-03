@@ -82,7 +82,7 @@ export function SubscriptionsPage({
           )}
           <ListPagination
             page={page}
-            hasMore={(feed.data?.length ?? 0) === SUBSCRIPTION_PAGE_SIZE}
+            hasMore={feed.isPlaceholderData || (feed.data?.length ?? 0) === SUBSCRIPTION_PAGE_SIZE}
             disabled={feed.isFetching}
             onPageChange={next => onSearchChange({ ...search, page: next > 1 ? next : undefined })}
           />
