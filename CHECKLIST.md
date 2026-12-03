@@ -1258,9 +1258,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：`options` 仍保留 `gcTime: 0` 与 `refetchOnReconnect: false`；本次只改配置归属与 effect 复用，播放会话的创建/释放时序未变。
 
-- [ ] **FE-Q-06｜低｜死代码** 未使用的 key、函数和参数（已 grep 确认）
-  - 位置：`web/src/api/pan.ts:82-83`（`panKeys.files`）、`web/src/api/movie-states.ts:83-85`（`invalidateMovieStates`）、`web/src/api/movie-detail-cache.ts:46`、`:56-60`（`freshOnly` 及 `detailStaleTime`）、`web/src/api/subscriptions.ts:77-81`、`:100-105`（`enabled`、`limit` 参数）
+- [x] **FE-Q-06｜低｜死代码** 未使用的 key、函数和参数（已 grep 确认）
+  - 位置：`web/src/api/keys.ts:70-77`、`web/src/api/movie-states.ts:80`、`web/src/api/movie-detail-cache.ts:38-48`、`web/src/api/subscriptions.ts:69`、`:86`
   - 建议：删除。
+  - 已处理（2026-12-03）：删除 `panKeys.files`（唯一引用在 `tests/query-errors.test.ts`，改用生产在用的 `panKeys.accountFiles`）；删除 `invalidateMovieStates`（仅测试引用，测试改用等价的 `refreshQueries(client, movieStateKeys.all)`）；删除 `findCachedMovieCard` 的 `freshOnly` 参数与 `detailStaleTime`，函数简化为返回最新缓存卡，对应测试断言移除并改名为“invalidated card data stays displayable”；删除 `useSubscriptions`/`useActorFeed` 的 `enabled` 参数及 `useActorFeed` 的 `limit` 参数。**`useSubscriptions` 的 `limit` 未删**：`features/subscriptions/page.tsx:27` 用 `ACTOR_LIMIT` 传入了该参数，属于真实使用，与条目描述不一致，按证据保留。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；7 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：均为未使用代码/参数，生产行为无变化；`useActorFeed` 省略 `limit` 后由 key 工厂与 hook 默认值 `SUBSCRIPTION_PAGE_SIZE` 提供，等价；`invalidateMovieStates` 的测试覆盖转移到 `refreshQueries` 本身。
 
 - [ ] **FE-Q-07｜中｜一致性** mutation 的错误提示有三套写法
   - 位置：

@@ -5,8 +5,6 @@ import { discoverKeys } from './keys'
 
 export { discoverKeys }
 
-const detailStaleTime = 5 * 60_000
-
 function containsMovieCards(key: readonly unknown[], id: string) {
   return (
     key[0] === 'discover' &&
@@ -37,20 +35,15 @@ export function findCachedJavdbID(client: QueryClient, id: string) {
 
 // QueryCache is the only source of card data. Keep list items out of the
 // full-detail query, which also contains the upstream recommendation lists.
-export function findCachedMovieCard(client: QueryClient, id: string, freshOnly = false) {
-  let newest: { card: DiscoverMovie; updatedAt: number; invalidated: boolean } | undefined
+export function findCachedMovieCard(client: QueryClient, id: string) {
+  let newest: { card: DiscoverMovie; updatedAt: number } | undefined
   for (const query of client.getQueryCache().findAll({ queryKey: discoverKeys.all })) {
     if (!containsMovieCards(query.queryKey, id)) continue
-    const { data, dataUpdatedAt, isInvalidated } = query.state
+    const { data, dataUpdatedAt } = query.state
     const card = cachedCard(query.queryKey, data, id)
     if (card && (!newest || dataUpdatedAt >= newest.updatedAt)) {
-      newest = { card, updatedAt: dataUpdatedAt, invalidated: isInvalidated }
+      newest = { card, updatedAt: dataUpdatedAt }
     }
   }
-  if (
-    !newest ||
-    (freshOnly && (newest.invalidated || Date.now() - newest.updatedAt > detailStaleTime))
-  )
-    return undefined
-  return newest.card
+  return newest?.card
 }

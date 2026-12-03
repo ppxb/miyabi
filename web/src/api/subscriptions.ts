@@ -66,18 +66,12 @@ export function useSubscriptionTargets(kind?: SubscriptionKind) {
   })
 }
 
-export function useSubscriptions(
-  kind: SubscriptionKind,
-  page = 1,
-  limit = SUBSCRIPTION_PAGE_SIZE,
-  enabled = true
-) {
+export function useSubscriptions(kind: SubscriptionKind, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) {
   return useQuery({
     ...listOptions,
     queryKey: subscriptionKeys.list(kind, page, limit),
     queryFn: ({ signal }) =>
-      apiGet<SubscriptionItem[]>('/api/subscriptions', { kind, page, limit }, signal),
-    enabled
+      apiGet<SubscriptionItem[]>('/api/subscriptions', { kind, page, limit }, signal)
   })
 }
 
@@ -89,20 +83,14 @@ export function useSubscription(kind: SubscriptionKind, targetID: string) {
   }
 }
 
-export function useActorFeed(
-  actorID: number | null,
-  page = 1,
-  limit = SUBSCRIPTION_PAGE_SIZE,
-  enabled = true
-) {
+export function useActorFeed(actorID: number | null, page = 1) {
   const url = actorID
     ? `/api/subscriptions/actors/${actorID}/feed`
     : '/api/subscriptions/actors/feed'
   return useQuery({
     ...listOptions,
-    queryKey: subscriptionKeys.feed(actorID, page, limit),
-    queryFn: ({ signal }) => apiGet<SubscriptionItem[]>(url, { page, limit }, signal),
-    enabled
+    queryKey: subscriptionKeys.feed(actorID, page),
+    queryFn: ({ signal }) => apiGet<SubscriptionItem[]>(url, { page }, signal)
   })
 }
 

@@ -11,12 +11,12 @@ import {
 
 import {
   createMovieStateLoader,
-  invalidateMovieStates,
   movieStateKeys,
   movieStateOptions,
   resetMovieStates
 } from '@/api/movie-states'
 import { isOfflineTaskActive } from '@/api/offline'
+import { refreshQueries } from '@/api/query-refresh'
 import type { MovieState } from '@/api/movie-states'
 import type { MovieIdentity, MovieStateResult } from '@/api/movie-states'
 import { offlineSubmission } from './fixtures'
@@ -81,7 +81,7 @@ test('a grid and detail share movie state and batch requests without fetching ca
   assert.deepEqual(detail.getCurrentResult().data, cards[0]!.getCurrentResult().data)
 
   state = 'in_library'
-  await invalidateMovieStates(client)
+  await refreshQueries(client, movieStateKeys.all)
   assert.equal(requests.length, 2)
   assert.equal(catalogueLoads, 1)
   assert.equal(client.getQueryState(['discover', 'movie', '0'])?.isInvalidated, false)
@@ -107,7 +107,7 @@ test('newly opened and previously inactive movies read current state after a mis
   first.destroy()
 
   state = 'not_in_library'
-  await invalidateMovieStates(client)
+  await refreshQueries(client, movieStateKeys.all)
   const reopened = observe(client, movieStateOptions(load, identity))
   await settled(reopened)
   assert.deepEqual(reopened.getCurrentResult().data, { state: 'not_in_library' })
@@ -134,7 +134,7 @@ test('switching source clears library state and late responses cannot restore it
   requests[0]!.resolve([{ id: 'one', state: 'in_library', library_id: 1 }])
   await settled(observer)
 
-  const previousRefresh = invalidateMovieStates(client)
+  const previousRefresh = refreshQueries(client, movieStateKeys.all)
   await setImmediate()
   assert.equal(requests.length, 2)
   const reset = resetMovieStates(client)
@@ -187,7 +187,7 @@ test('an incomplete state response fails only the missing movie and can recover 
   assert.equal(one.getCurrentResult().isError, true)
   assert.equal(two.getCurrentResult().isSuccess, true)
   missing = false
-  await invalidateMovieStates(client)
+  await refreshQueries(client, movieStateKeys.all)
   assert.equal(one.getCurrentResult().isSuccess, true)
   assert.deepEqual(one.getCurrentResult().data, { state: 'in_library', library_id: 7 })
 })

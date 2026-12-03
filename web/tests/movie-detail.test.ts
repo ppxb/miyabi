@@ -47,13 +47,12 @@ test('card lookup follows list replacement and removal without retaining orphane
   assert.equal(findCachedMovieCard(client, 'one'), undefined)
 })
 
-test('invalidated card data stays displayable but is excluded when fresh-only', async () => {
+test('invalidated card data stays displayable', async () => {
   const client = clientFixture()
   const card = movie('one')
   client.setQueryData(discoverKeys.movies({ page: 1 }), [card])
   await client.invalidateQueries({ queryKey: discoverKeys.movies({ page: 1 }) })
   assert.equal(findCachedMovieCard(client, 'one'), card)
-  assert.equal(findCachedMovieCard(client, 'one', true), undefined)
 })
 
 test('full detail cache counts as a card source', () => {

@@ -2,7 +2,6 @@ import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query'
 
 import { apiPost } from '@/api/client'
 import { movieStateKeys } from '@/api/keys'
-import { refreshQueries } from '@/api/query-refresh'
 
 import type { DiscoverMovie } from '@/api/discover'
 
@@ -76,10 +75,6 @@ export function movieStateOptions(load: StateLoader, movie?: MovieIdentity) {
     staleTime: Infinity,
     refetchOnMount: 'always'
   })
-}
-
-export function invalidateMovieStates(queryClient: QueryClient) {
-  return refreshQueries(queryClient, movieStateKeys.all)
 }
 
 export async function resetMovieStates(queryClient: QueryClient) {

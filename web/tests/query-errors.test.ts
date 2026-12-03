@@ -87,7 +87,7 @@ test('a shared failing query refreshes the account once and account failure cann
   const unsubscribe = observer.subscribe(() => {})
   onTestFinished(unsubscribe)
   const files = {
-    queryKey: panKeys.files('account', 'root', 1),
+    queryKey: panKeys.accountFiles('account', 'root', 1),
     queryFn: async () => {
       throw new ApiError('expired', 401, 'PAN_UNAUTHORIZED')
     }
