@@ -1387,10 +1387,13 @@ go mod tidy
   - 问题：`className="h-11 gap-2 self-start px-3 text-base"`。
   - 建议：与 FE-R-01 一起处理；确实需要的话，在 buttonVariants 中加一个 `xl` 档。
 
-- [ ] **FE-U-10｜低｜调用处覆盖** 全屏预览把 DialogContent 的默认样式全部推翻
+- [x] **FE-U-10｜低｜调用处覆盖** 全屏预览把 DialogContent 的默认样式全部推翻
   - 位置：`web/src/features/movie-detail/preview-viewer.tsx:90`
   - 问题：`inset-0 max-w-none translate-x-0 translate-y-0 rounded-none ring-0 sm:max-w-none`。
   - 建议：给 Dialog 加一个 `fullscreen` 变体。
+  - 已处理（2026-12-03）：`components/ui/dialog.tsx` 用 `cva` 为 `DialogContent` 增加 `variant: 'default' | 'fullscreen'`，两套布局互斥；默认变体保持原有居中卡片样式，`preview-viewer.tsx` 改用 `variant="fullscreen"`，`className` 仅保留 `dark bg-background/70 backdrop-blur-2xl`。全屏变体不渲染 `DialogOverlay`，避免与内容层的 `backdrop-blur-2xl` 叠加。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：全屏预览少了 `DialogOverlay` 的 `bg-black/10` 暗色底，背景观感会略亮；其它 `DialogContent` 调用点仍使用默认变体，`variant` 暂未迁移到其他场景。
 
 - [x] **FE-U-11｜低｜调用处覆盖** Badge 上覆盖了尺寸
   - 位置：`web/src/features/movie-detail/magnets.tsx:286`（条目原记 293 行，因近期重构行号漂移）
