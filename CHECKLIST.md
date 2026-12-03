@@ -982,10 +982,14 @@
 
 #### 启动装配与生命周期
 
-- [ ] **BE-I-18｜中｜启动顺序** 先启动后台副作用，再监听端口
-  - 位置：`internal/app/app.go:317-340`
+- [x] **BE-I-18｜中｜启动顺序** 先启动后台副作用，再监听端口
+  - 位置：`internal/app/app.go:328-340`
   - 问题：扫描、增量同步、STRM 重写和任务池都在 `ListenAndServe` 之前启动；端口被占用时，这些副作用已经执行了才失败退出。
   - 建议：Run 开头先 `net.Listen`，失败立即返回，成功后再 `server.Serve(ln)`。
+  - 已处理（2026-12-03）：`Run` 开头先 `net.Listen("tcp", cfg.Listen)`，失败立即返回（`listen on %s: %w`），不再执行 `start`、任务池与周期任务；绑定成功后改用 `server.Serve(listener)`，移除 `ListenAndServe`；`defer listener.Close()` 兜底 `Shutdown` 先于 `Serve` 注册监听的竞态。
+  - 说明：`serve HTTP: %w` 的错误包装保持不变；`http.Server.Addr` 保留但 `Serve` 不再使用；启动日志仍输出 `cfg.Listen`。
+  - 测试：新增 `TestRunFailsBeforeStartingSideEffectsWhenPortIsBusy`（先占用端口，Run 必须立即返回 listen 错误；测试的 App 依赖全为 nil，旧启动顺序会先触发 `start` 而 panic）；`TestAppLifecycle`（`127.0.0.1:0` 启动与取消退出）通过；`gofmt -l` 无输出、`go vet ./internal/app/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：端口冲突现在在任何启动副作用（含 token 刷新循环、扫描、STRM 重写）之前报错；对原有成功启动路径无行为变化。
 
 - [ ] **BE-I-19｜中｜ctx 传递** `New` 用 `context.Background()` 同步跑全量回填
   - 位置：`internal/app/app.go:75-76`、`:196-207`、`cmd/cmd.go:64`

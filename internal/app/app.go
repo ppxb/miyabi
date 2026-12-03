@@ -319,11 +319,21 @@ func (a *App) start(ctx context.Context) {
 	}
 }
 
-// Run runs the startup side effects, starts the task pools, the periodic
-// workers and the HTTP server, then blocks until ctx is cancelled or one of
-// them fails. Every exit path shuts the server down gracefully and waits for
-// the workers before returning.
+// Run binds the listening socket first, then runs the startup side effects,
+// starts the task pools, the periodic workers and the HTTP server, and blocks
+// until ctx is cancelled or one of them fails. Binding before the side effects
+// means a port conflict exits immediately instead of after scans and syncs
+// have already been queued. Every exit path shuts the server down gracefully
+// and waits for the workers before returning.
 func (a *App) Run(ctx context.Context) error {
+	listener, err := net.Listen("tcp", a.cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", a.cfg.Listen, err)
+	}
+	// Serve stops closing the listener once shutdown begins, so close it on
+	// every path, including a shutdown that races ahead of Serve.
+	defer listener.Close()
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	a.server.BaseContext = func(net.Listener) context.Context { return ctx }
@@ -366,7 +376,7 @@ func (a *App) Run(ctx context.Context) error {
 	serverError := make(chan error, 1)
 	go func() {
 		a.logger.Info("HTTP server started", "address", a.cfg.Listen)
-		serverError <- a.server.ListenAndServe()
+		serverError <- a.server.Serve(listener)
 	}()
 
 	var runError error
