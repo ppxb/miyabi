@@ -1055,10 +1055,14 @@
   - 测试：新增 `dns timeout`（`IsTimeout` 判定重试）与 `dns temporary`（`IsTemporary` 判定不重试）表驱动用例；`go test ./internal/domain/ -count=1` 通过、`gofmt -l` 无输出、`go vet ./internal/domain/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：裸 `*net.DNSError` 的 `IsTemporary`（如 SERVFAIL）不再触发重试；dial/连接类错误不受影响。
 
-- [ ] **BE-I-27｜低｜反爬** TLS 指纹固定为 `profiles.Chrome_120`
+- [x] **BE-I-27｜低｜反爬** TLS 指纹固定为 `profiles.Chrome_120`
   - 位置：`internal/netx/client.go:59`
   - 问题：tls-client v1.15.1 已经提供 `Chrome_146`。
   - 建议：升级 profile，并核对 UA 与之一致。
+  - 已处理（2026-12-03）：`NewFingerprintClient` 改用 `profiles.Chrome_146`（go.mod 实际为 tls-client v1.18.1，`Chrome_146` 已确认存在）；经指纹客户端发出的浏览器 UA 同步对齐：`internal/javbus/client.go:27`、`internal/projectjav/client.go:28`、`internal/sukebei/client.go:25`（Chrome/120 → Chrome/146）、`internal/javdb/web.go:24`（Chrome/131 → Chrome/146）。
+  - 说明：`javdb` App API 的 `userAgent = "Dart/3.4 (dart:io)"`（`internal/javdb/model.go:14`）是有意模拟官方 Flutter App，不随浏览器 TLS profile 调整，保持不变；非指纹客户端（resty 直连、metadata providers、pan 等）的 UA 未动。
+  - 测试：`go test ./internal/netx/ ./internal/javbus/ ./internal/projectjav/ ./internal/sukebei/ ./internal/javdb/ -count=1` 通过；`gofmt -l` 无输出、`go vet` 上述包通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：TLS 指纹与 UA 均为静态模拟，站点仍可能校验其他浏览器特征；实际反爬效果无法由单元测试验证。
 
 #### SQLite / ent / 工程
 

@@ -54,7 +54,7 @@ type FingerprintOptions struct {
 func NewFingerprintClient(options FingerprintOptions) (tlsclient.HttpClient, error) {
 	clientOptions := []tlsclient.HttpClientOption{
 		tlsclient.WithTimeoutSeconds(int(math.Ceil(options.Timeout.Seconds()))),
-		tlsclient.WithClientProfile(profiles.Chrome_120),
+		tlsclient.WithClientProfile(profiles.Chrome_146),
 		tlsclient.WithNotFollowRedirects(),
 	}
 	if options.CookieJar {
