@@ -1430,10 +1430,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；4 个改动/新增文件 `oxfmt --check` 通过；只读子代理对照两个旧实现复核行为一致性，未发现问题。未做浏览器手测。
   - 遗留风险：`pan-login-dialog.tsx`、`guangya-login-dialog.tsx` 已移入回收站，Git 中为删除状态，需随本次改动提交；FE-U-08 的「位置」仍指向这两个旧文件（`size-4` 图标问题现位于 `qr-login-dialog.tsx` 的「重新获取二维码」按钮），处理 FE-U-08 时需改指新文件；FE-A-01 的条目文本为历史记录，保留原文件名。
 
-- [ ] **FE-R-05｜中｜重复 / 行为不一致** 确认对话框手写了 4 遍
+- [x] **FE-R-05｜中｜重复 / 行为不一致** 确认对话框手写了 4 遍
   - 位置：`web/src/features/history/page.tsx:98-122`、`features/settings/data-section.tsx:152-191`、`features/sources/sources-section.tsx:184-217`、`features/settings/media-sync-section.tsx:131-171`
   - 问题：四处对"进行中能否关闭"的处理各不相同。
   - 建议：抽出 `ConfirmDialog({title, description, confirmLabel, pending, onConfirm})`。
+  - 已处理（2026-12-03）：新增 `web/src/components/confirm-dialog.tsx`（受控 `open`/`onOpenChange`，另有 `children` 插槽用于错误提示），统一规则为 `pending` 期间忽略所有关闭请求（Escape/遮罩/关闭按钮）、隐藏 X、取消禁用、确认禁用并显示 Spinner。四处改用后：history 清空历史、data-section 清理缓存（`InlineError` 走 children）、sources 删除存储源（`pending={save.isPending}`，`remove` 成功后同时关闭编辑框与确认框）、media-sync 重建演员数据（改为受控 state 打开，成功回调关闭并 toast）。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；6 个改动/新增文件 `oxfmt --check` 通过；`tests/media-sync-section.test.tsx` 因直接调用组件而补了 `react.useState` 的 no-op mock，并把重建用例改为触发 `ConfirmDialog.onConfirm`；只读子代理复核关闭/待处理/错误路径，未发现问题。未做浏览器手测。
+  - 遗留风险：行为有意统一为「pending 期间不可关闭」——history 之前允许清空进行中关闭、media-sync 之前点确认立即关闭，现在都会保持打开直到成功；data-section 确认按钮不再显示 Trash2 图标（pending 时统一 Spinner）；sources 的确认框仍是条件渲染，关闭时没有退出动画（与旧实现一致）。
 
 - [ ] **FE-R-06｜中｜重复** 来源标签"115 / 光鸭"的映射散落在 6 处
   - 位置：`library/movie-card.tsx:61-62`、`library/player-dialog.tsx:443-444`、`movie-detail/magnets.tsx:101`、`:192-196`、`:294`、`movies/filter-bar.tsx:24-29`、`sources/sources-section.tsx:60-65`

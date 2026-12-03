@@ -12,6 +12,7 @@ import {
 
 import { useDisconnectPanAccount, usePanAccountStatus, type PanAccount } from '@/api/pan'
 import { useSaveSources, useSources, type SourceKind, type StorageSource } from '@/api/sources'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { InlineError } from '@/components/error-state'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -109,7 +110,10 @@ export function SourcesSection() {
   function remove(id: string) {
     persist(
       (sources.data ?? []).filter(item => item.id !== id),
-      () => setOpen(false)
+      () => {
+        setOpen(false)
+        setDeleteTarget(null)
+      }
     )
   }
 
@@ -176,38 +180,17 @@ export function SourcesSection() {
       ) : null}
 
       {deleteTarget ? (
-        <Dialog
+        <ConfirmDialog
           open
           onOpenChange={next => {
             if (!next) setDeleteTarget(null)
           }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>删除存储源？</DialogTitle>
-              <DialogDescription>
-                将移除存储源「{deleteTarget.name || '未命名'}
-                」，其挂载绑定也会一并清除，此操作不可撤销。
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDeleteTarget(null)}>
-                取消
-              </Button>
-              <Button
-                type="button"
-                variant="destructive"
-                onClick={() => {
-                  const id = deleteTarget.id
-                  setDeleteTarget(null)
-                  remove(id)
-                }}
-              >
-                确认删除
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+          title="删除存储源？"
+          description={`将移除存储源「${deleteTarget.name || '未命名'}」，其挂载绑定也会一并清除，此操作不可撤销。`}
+          confirmLabel="确认删除"
+          pending={save.isPending}
+          onConfirm={() => remove(deleteTarget.id)}
+        />
       ) : null}
     </SettingsSection>
   )

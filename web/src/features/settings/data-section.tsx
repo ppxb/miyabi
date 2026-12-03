@@ -4,16 +4,9 @@ import { toast } from 'sonner'
 
 import { describeApiError } from '@/api/client'
 import { useClearCache, useDataInfo, useLogs, useRefreshDataInfo } from '@/api/data'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { formatSize } from '@/lib/format'
@@ -149,47 +142,17 @@ export function DataSection() {
           清理未使用缓存
         </Button>
       </SettingRow>
-      <Dialog
+      <ConfirmDialog
         open={confirmOpen}
-        onOpenChange={open => {
-          if (!clearCache.isPending) setConfirmOpen(open)
-        }}
+        onOpenChange={setConfirmOpen}
+        title="清理未使用的图片缓存？"
+        description="仅删除未被影片或未完成任务引用的图片。媒体库封面和网盘文件会保留。"
+        confirmLabel="确认清理"
+        pending={clearCache.isPending}
+        onConfirm={clearUnusedCache}
       >
-        <DialogContent showCloseButton={!clearCache.isPending}>
-          <DialogHeader>
-            <DialogTitle>清理未使用的图片缓存？</DialogTitle>
-            <DialogDescription>
-              仅删除未被影片或未完成任务引用的图片。媒体库封面和网盘文件会保留。
-            </DialogDescription>
-          </DialogHeader>
-          {clearCache.error ? (
-            <InlineError>{describeApiError(clearCache.error)}</InlineError>
-          ) : null}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={clearCache.isPending}
-              onClick={() => setConfirmOpen(false)}
-            >
-              取消
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={clearCache.isPending}
-              onClick={clearUnusedCache}
-            >
-              {clearCache.isPending ? (
-                <Spinner data-icon="inline-start" />
-              ) : (
-                <Trash2Icon data-icon="inline-start" />
-              )}
-              确认清理
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        {clearCache.error ? <InlineError>{describeApiError(clearCache.error)}</InlineError> : null}
+      </ConfirmDialog>
     </SettingsSection>
   )
 }

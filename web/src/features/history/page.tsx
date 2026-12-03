@@ -2,6 +2,7 @@ import { useState } from 'react'
 
 import { HISTORY_PAGE_SIZE, useClearHistory, useHistory } from '@/api/history'
 import { AppPage } from '@/components/app-page'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { ListPagination } from '@/components/list-pagination'
@@ -9,14 +10,6 @@ import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle
-} from '@/components/ui/dialog'
 import { historyToCard } from '@/features/library/history-card'
 import { LibraryMovieCard } from '@/features/library/movie-card'
 import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
@@ -81,31 +74,19 @@ export function HistoryPage({
         </>
       )}
 
-      <Dialog open={confirming} onOpenChange={setConfirming}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>清空观看历史</DialogTitle>
-            <DialogDescription>将删除所有影片的续播进度，无法撤销。</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setConfirming(false)}>
-              取消
-            </Button>
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={clear.isPending}
-              onClick={() =>
-                clear.mutate(undefined, {
-                  onSuccess: () => setConfirming(false)
-                })
-              }
-            >
-              清空
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title="清空观看历史"
+        description="将删除所有影片的续播进度，无法撤销。"
+        confirmLabel="清空"
+        pending={clear.isPending}
+        onConfirm={() =>
+          clear.mutate(undefined, {
+            onSuccess: () => setConfirming(false)
+          })
+        }
+      />
 
       <LazyLibraryPlayerDialog movieId={playingId} onClose={() => setPlayingId(null)} />
     </AppPage>

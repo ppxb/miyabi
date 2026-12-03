@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { RefreshCwIcon, RotateCcwIcon, ScanSearchIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -10,17 +11,8 @@ import {
   useStartLibraryScan
 } from '@/api/library'
 import { isTaskActive } from '@/api/tasks'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogClose,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger
-} from '@/components/ui/dialog'
 import { Spinner } from '@/components/ui/spinner'
 import { LibraryScanButton } from '@/features/library/scan-button'
 import { useTaskConnection } from '@/features/tasks/task-events'
@@ -34,6 +26,7 @@ export function MediaSyncSection() {
   const rescrape = useRescrapeFailedMovies()
   const startScan = useStartLibraryScan()
   const rebuildActors = useRebuildActorIdentities()
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const notifyScan = useNotifyScanTask()
   const { tasks, scans, active } = useActiveScan()
   const connection = useTaskConnection()
@@ -68,7 +61,10 @@ export function MediaSyncSection() {
 
   const submitActorRebuild = () =>
     rebuildActors.mutate(undefined, {
-      onSuccess: result => toast.success(`已重建 ${result.profiles} 个演员档案`)
+      onSuccess: result => {
+        setConfirmOpen(false)
+        toast.success(`已重建 ${result.profiles} 个演员档案`)
+      }
     })
 
   return (
@@ -126,48 +122,29 @@ export function MediaSyncSection() {
         />
       </SettingRow>
       <SettingRow title="重建演员数据" description="清空演员档案、别名、图片和关注">
-        <Dialog>
-          <DialogTrigger
-            render={
-              <Button variant="destructive" disabled={busy}>
-                {rebuildActors.isPending ? (
-                  <Spinner data-icon="inline-start" />
-                ) : (
-                  <RotateCcwIcon data-icon="inline-start" />
-                )}
-                重建演员数据
-              </Button>
-            }
-          />
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>重建演员数据？</DialogTitle>
-              <DialogDescription>将清空演员档案、别名、图片和关注</DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <DialogClose
-                render={
-                  <Button variant="outline" disabled={rebuildActors.isPending}>
-                    取消
-                  </Button>
-                }
-              />
-              <DialogClose
-                render={
-                  <Button
-                    variant="destructive"
-                    onClick={submitActorRebuild}
-                    disabled={rebuildActors.isPending}
-                  >
-                    {rebuildActors.isPending ? <Spinner data-icon="inline-start" /> : null}
-                    重建演员数据
-                  </Button>
-                }
-              />
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+        <Button
+          type="button"
+          variant="destructive"
+          disabled={busy}
+          onClick={() => setConfirmOpen(true)}
+        >
+          {rebuildActors.isPending ? (
+            <Spinner data-icon="inline-start" />
+          ) : (
+            <RotateCcwIcon data-icon="inline-start" />
+          )}
+          重建演员数据
+        </Button>
       </SettingRow>
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="重建演员数据？"
+        description="将清空演员档案、别名、图片和关注"
+        confirmLabel="重建演员数据"
+        pending={rebuildActors.isPending}
+        onConfirm={submitActorRebuild}
+      />
     </SettingsSection>
   )
 }

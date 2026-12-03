@@ -3,9 +3,20 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { toast } from 'sonner'
 import { beforeEach, expect, test, vi } from 'vitest'
 
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { LibraryScanButton } from '@/features/library/scan-button'
 import { MediaSyncSection } from '@/features/settings/media-sync-section'
 import { notifyTaskError } from '@/features/tasks/task-toast'
+
+// The section is called directly to inspect its element tree, so its useState
+// is replaced by a no-op setter.
+vi.mock('react', async importOriginal => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useState: (initialState: unknown) => [initialState, vi.fn()]
+  }
+})
 
 const state = vi.hoisted(() => ({
   failedCount: 3,
@@ -138,7 +149,9 @@ test('a running library scan disables the bulk rescrape action', () => {
 })
 
 test('rebuilding actor identities submits and reports the profile count', () => {
-  ;(button('重建演员数据').props.onClick as () => void)()
+  const confirm = elements(MediaSyncSection()).find(item => item.type === ConfirmDialog)
+  if (!confirm) throw new Error('confirm dialog not rendered')
+  ;(confirm.props.onConfirm as () => void)()
   expect(state.actorMutate).toHaveBeenCalledOnce()
   const callbacks = state.actorMutate.mock.calls[0]![1] as {
     onSuccess: (task: unknown) => void
