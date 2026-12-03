@@ -1,14 +1,27 @@
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, redirect } from '@tanstack/react-router'
 
-import { historyPageOptions } from '@/api/history'
+import { HISTORY_PAGE_SIZE, historyPageOptions } from '@/api/history'
 import { HistoryPage } from '@/features/history/page'
 import { validateHistorySearch } from '@/features/history/search'
 
 export const Route = createFileRoute('/history')({
   validateSearch: validateHistorySearch,
   loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
-  loader: ({ context, deps }) =>
-    context.queryClient.ensureQueryData(historyPageOptions(deps.page)).catch(() => undefined),
+  loader: async ({ context, deps }) => {
+    // A failed prefetch keeps the page's inline error/retry UI; skip the
+    // redirect so a flaky request never bounces the user to another page.
+    const data = await context.queryClient
+      .ensureQueryData(historyPageOptions(deps.page))
+      .catch(() => undefined)
+    if (!data) return
+    const lastPage = Math.max(1, Math.ceil(data.total / HISTORY_PAGE_SIZE))
+    if (deps.page > lastPage) {
+      throw redirect({
+        search: lastPage > 1 ? { page: lastPage } : {},
+        replace: true
+      })
+    }
+  },
   component: HistoryRoute
 })
 

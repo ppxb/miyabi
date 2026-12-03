@@ -1281,10 +1281,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；22 个改动文件 `oxfmt` 通过。子代理已对交付做只读 review，确认问题已修复；未做浏览器手测。
   - 遗留风险：TanStack Router 在根组件（含 AccessGate）之前执行子路由 loader，硬加载时未登录会先发出受保护请求（401 由全局处理，不弹 toast）；项目未配置 `pendingComponent`，后端慢或挂起时首屏可能空白（旧行为是立即渲染页面骨架），review 建议后续用 `defaultPendingComponent` 或根路由 `beforeLoad` 先做鉴权来缓解。首页只预取 `libraryMoviesOptions(1)`（recent 复用同一缓存做 select 切片），`topRated` 仍由组件加载。stale 缓存（默认 30s）下 `ensureQueryData` 会重新请求，可能略微延长导航。discover 分类页需先取 taxonomy 再取电影，首屏比原先并行请求多一轮串行。历史页越界重定向仍留给 FE-Q-09。
 
-- [ ] **FE-Q-09｜中｜过度复杂** 历史页的越界回退逻辑过于复杂
+- [x] **FE-Q-09｜中｜过度复杂** 历史页的越界回退逻辑过于复杂
   - 位置：`web/src/features/history/page.tsx:37-48`、`:69-70`、`web/src/routes/history.tsx:17`
   - 问题：用 useEffect、`isPlaceholderData` 和 `dataPage` 组合判断后重定向，还要渲染一个中间态；内联的 `onPageChange` 导致 effect 每次渲染都重跑。
   - 建议：放进 loader，越界时 `throw redirect({ search: { page: last } })`，删除组件内这套逻辑。
+  - 已处理（2026-12-03）：`routes/history.tsx` 的 loader 在 `ensureQueryData(historyPageOptions(deps.page))` 成功后计算 `lastPage = max(1, ceil(total / HISTORY_PAGE_SIZE))`，`deps.page > lastPage` 时 `throw redirect({ search: lastPage > 1 ? { page: lastPage } : {}, replace: true })`，与原先 `onPageChange` 在 `page > 1` 时携带 `page`、否则用空 search 的约定一致。预取失败（返回 `undefined`）时跳过重定向，保留页面内联错误与重试 UI。`features/history/page.tsx` 删除 `useEffect`、`dataPage`、`pageOutOfRange`、`redirecting` 计算和“正在返回最后一页…”中间态；列表、分页与清空历史逻辑不变。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt` 通过。未做浏览器手测（未实际访问越界 URL，也未验证 hover 预加载时的重定向行为）。
+  - 遗留风险：越界判断依赖 loader 预取成功；若首次请求失败、用户再通过页面内联重试成功，重试只 refetch 当前页、不会重新执行 loader，因此越界页会显示空列表而不是回退（原 effect 逻辑在这种“先失败后重试”场景下会回退）。总数在两次请求之间变化仍可能触发二次重定向，但每次页码递减，最终收敛。重定向现在发生在路由匹配阶段，旧页不会先渲染再跳转。
 
 - [ ] **FE-Q-10｜低｜重复校验** validateSearch 抛错后又重复判断一次
   - 位置：`web/src/features/actors/search.ts:9-14`、`web/src/features/movies/search.ts:39-52`、`web/src/router.tsx:11-15`
