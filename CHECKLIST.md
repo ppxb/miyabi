@@ -1341,9 +1341,12 @@ go mod tidy
   - 问题：圆角从 xl 改成 2xl，间距从 4/3 改成 6/4，CardFooter 去掉了边框和背景，CardTitle 去掉了 leading 和字号；调用处再用 `gap-0 py-0`、`p-3` 覆盖，而且两处重复写。
   - 建议：恢复上游；或者加一个"零间距封面卡"变体。
 
-- [ ] **FE-U-02｜中｜偏离上游** Skeleton 圆角被改，9 处调用在反向覆盖
+- [x] **FE-U-02｜中｜偏离上游** Skeleton 圆角被改，9 处调用在反向覆盖
   - 位置：`web/src/components/ui/skeleton.tsx:7`；调用处 `features/actors/catalog-page.tsx:91`、`features/actors/detail-page.tsx:61`、`:70`、`:75`、`features/discover/category-filters.tsx:61-63`、`features/library/scan-button.tsx:26`、`components/movie/movie-grid-skeleton.tsx:26`
   - 建议：恢复上游的 `rounded-md`。
+  - 已处理（2026-12-03）：`components/ui/skeleton.tsx` 的默认圆角由 `rounded-xl` 恢复为上游的 `rounded-md`。9 处调用覆盖的是各元素的固有形状（头像 `rounded-full`、演员页标签位 `rounded-2xl`、海报/筛选项/按钮位 `rounded-lg`、影片封面 `rounded-none`），与默认值无关，保持不变。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；1 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：未显式覆盖圆角的骨架（演员/详情文字条、`SettingsLoading` 等）圆角由 12px 变为 6px，属预期视觉变化；9 处按用途指定的圆角仍保留，未进一步统一。
 
 - [ ] **FE-U-03｜中｜风格不一致** 浮层圆角不统一，下拉菜单缺少进出场动画
   - 位置：`web/src/components/ui/tooltip.tsx:38`（`rounded-2xl`）、`web/src/components/ui/dropdown-menu.tsx:38-40`、`web/src/components/ui/popover.tsx:34`
