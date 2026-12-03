@@ -47,9 +47,10 @@ export function validateMoviesSearch(search: Record<string, unknown>): MoviesSea
   }
   return {
     q: parseText(search.q),
-    sort: sort === 'rating' || sort === 'release' ? sort : undefined,
-    source: source === '115' || source === 'guangya' || source === 'local' ? source : undefined,
-    status: status === 'done' || status === 'pending' || status === 'failed' ? status : undefined,
+    // 'recent' is the default sort, so it stays out of the URL.
+    sort: sort === 'recent' ? undefined : (sort as 'rating' | 'release' | undefined),
+    source: source as '115' | 'guangya' | 'local' | undefined,
+    status: status as 'done' | 'pending' | 'failed' | undefined,
     actors: parseText(search.actors),
     makers: parseText(search.makers),
     series: parseText(search.series),

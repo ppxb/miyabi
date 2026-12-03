@@ -1289,10 +1289,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt` 通过。未做浏览器手测（未实际访问越界 URL，也未验证 hover 预加载时的重定向行为）。
   - 遗留风险：越界判断依赖 loader 预取成功；若首次请求失败、用户再通过页面内联重试成功，重试只 refetch 当前页、不会重新执行 loader，因此越界页会显示空列表而不是回退（原 effect 逻辑在这种“先失败后重试”场景下会回退）。总数在两次请求之间变化仍可能触发二次重定向，但每次页码递减，最终收敛。重定向现在发生在路由匹配阶段，旧页不会先渲染再跳转。
 
-- [ ] **FE-Q-10｜低｜重复校验** validateSearch 抛错后又重复判断一次
+- [x] **FE-Q-10｜低｜重复校验** validateSearch 抛错后又重复判断一次
   - 位置：`web/src/features/actors/search.ts:9-14`、`web/src/features/movies/search.ts:39-52`、`web/src/router.tsx:11-15`
   - 问题：URL 参数非法时会进入全页错误。
   - 建议：抛错后直接 `as` 收窄类型；或者对非法值静默回退到默认值。
+  - 已处理（2026-12-03）：采用建议中的“抛错后直接 `as` 收窄类型”，保留现有非法参数报错行为。`validateActorsSearch` 删除 throw 后对 `follow` 的重复三元判断，改为 `follow as ActorFollowFilter | undefined`。`validateMoviesSearch` 删除 `source`/`status` 的重复判断，直接 `as` 到对应字面量联合；`sort` 保留 `'recent' → undefined` 的归一（合法但属于默认值，不写入 URL），其余值 `as 'rating' | 'release' | undefined`。`router.tsx` 的 `defaultErrorComponent` 未改动。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt` 通过。未做浏览器手测（未实际访问非法 URL）。
+  - 遗留风险：非法 URL 参数仍会进入全页错误（未采用“静默回退默认值”方案，与其它 `validateSearch` 的抛错行为保持一致）。`as` 断言的正确性依赖紧邻的 throw 条件：以后若给 `follow`/`sort`/`source`/`status` 增加合法值，必须同步修改 throw 判断，否则新值会被错误收窄为 `undefined`。
 
 - [ ] **FE-Q-11｜低｜一致性** 路由与页面的衔接方式有两种
   - 位置：`web/src/features/discover/page.tsx:10-14`（`getRouteApi`）对比 `web/src/routes/movies.tsx:11-21`（通过 props 传入）

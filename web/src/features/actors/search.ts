@@ -11,7 +11,8 @@ export function validateActorsSearch(search: Record<string, unknown>): ActorsSea
   }
   return {
     q,
-    follow: follow === 'followed' || follow === 'unfollowed' ? follow : undefined,
+    // The throw above already rejects any other value.
+    follow: follow as ActorFollowFilter | undefined,
     page: parseSearchPage(search.page)
   }
 }
