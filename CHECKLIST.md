@@ -1371,10 +1371,13 @@ go mod tidy
   - 位置：`web/src/components/app-search.tsx:86`、`:274`
   - 建议：要全局居中就直接改 `components/ui/command.tsx:49`；否则接受上游的默认定位。
 
-- [ ] **FE-U-08｜低｜冗余 class** Button 内的图标手写 `size-4`
+- [x] **FE-U-08｜低｜冗余 class** Button 内的图标手写 `size-4`
   - 位置：`web/src/components/error-state.tsx:20-21`、`features/settings/pan-login-dialog.tsx:165`、`guangya-login-dialog.tsx:169`、`pan-directory-dialog.tsx:94`、`:105`
   - 问题：Button 已有 `[&_svg:not([class*='size-'])]:size-4`；在 `size="sm"` 下手写 `size-4` 反而把图标放大了。
   - 建议：删掉 `size-4`，统一用 `data-icon="inline-start"`。
+  - 已处理（2026-12-03）：`error-state.tsx` 的重试图标去掉 `size-4`、补 `data-icon="inline-start"`；`qr-login-dialog.tsx` 的「重新获取二维码」同样处理（`pan-login-dialog.tsx`/`guangya-login-dialog.tsx` 已按 FE-R-04 合并进该文件）；`pan-directory-dialog.tsx` 的上一页/下一页图标去掉冗余 `size-4`（纯图标按钮不需要 `data-icon`）。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；3 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`size="sm"` 的重试图标由 16px 变为 14px；带 `data-icon="inline-start"` 的按钮左内边距变紧（sm 10px→6px、default 10px→8px，与其它内联图标按钮一致）；图标尺寸现依赖 Button 的基础规则，脱离 Button 使用时仍需自行指定。
 
 - [ ] **FE-U-09｜低｜调用处覆盖** 返回按钮硬造了一个尺寸，并且写了两遍
   - 位置：`web/src/components/page-back-button.tsx:15`、`web/src/features/actors/detail-page.tsx:105-117`

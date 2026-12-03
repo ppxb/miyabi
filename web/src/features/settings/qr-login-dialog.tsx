@@ -222,7 +222,7 @@ function LoginContent({
       </p>
       {needsRetry && !pending ? (
         <Button type="button" variant="outline" onClick={onRetry}>
-          <RefreshCwIcon className="size-4" />
+          <RefreshCwIcon data-icon="inline-start" />
           重新获取二维码
         </Button>
       ) : null}

@@ -92,7 +92,7 @@ function DirectoryPicker({
             disabled={location.page === 1 || files.isFetching || select.isPending}
             onClick={() => navigate(location.id, location.page - 1)}
           >
-            <ChevronLeftIcon className="size-4" />
+            <ChevronLeftIcon />
           </Button>
           <Button
             type="button"
@@ -104,7 +104,7 @@ function DirectoryPicker({
             }
             onClick={() => navigate(location.id, location.page + 1)}
           >
-            <ChevronRightIcon className="size-4" />
+            <ChevronRightIcon />
           </Button>
         </div>
       </div>
