@@ -1414,10 +1414,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；4 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：`MovieCard` 的 `movie` 入参类型仍带 `title` 字段（调用方数据结构本身就有），未进一步收窄；`OverflowTooltip` 仍被 `features/tasks/scan-progress.tsx` 使用，未变成死代码。`components/movie/index.ts` 的导出保持不变，骨架组件签名变化无其他调用方受影响。
 
-- [ ] **FE-R-03｜低｜未使用** `components/ui/checkbox.tsx` 没有任何引用
+- [x] **FE-R-03｜低｜未使用** `components/ui/checkbox.tsx` 没有任何引用
   - 位置：`web/src/components/ui/checkbox.tsx`
   - 依据：`grep ui/checkbox src` 没有结果 ✔已复核
   - 建议：移到回收站，需要时再执行 `shadcn add`。
+  - 已处理（2026-12-03）：全仓（排除 `node_modules`）搜索 `checkbox` 仅命中文件自身定义、`dropdown-menu.tsx` 自带的 `CheckboxItem`、`field.tsx` 的 data-slot 字符串与测试中的 `role="checkbox"`，无任何 import；确认该文件是普通 git 跟踪文件（非符号链接/硬链接）后，已用 `SendToRecycleBin` 移入回收站，未做永久删除。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；`git status` 显示 `D web/src/components/ui/checkbox.tsx`。未做浏览器手测。
+  - 遗留风险：Git 仍跟踪该文件（工作区为删除状态），需要随本次改动提交删除；若之后需要复选框，执行 `shadcn add checkbox` 重新生成（不自动安装）。
 
 - [ ] **FE-R-04｜中｜重复** 115 与光鸭的扫码登录几乎完全复制
   - 位置：`web/src/features/settings/pan-login-dialog.tsx`、`web/src/features/settings/guangya-login-dialog.tsx`（全文约 90% 相同）、`web/src/api/pan.ts:101-149`
