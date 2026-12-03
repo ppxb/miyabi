@@ -3,7 +3,8 @@ import { setImmediate } from 'node:timers/promises'
 import { QueryClient } from '@tanstack/react-query'
 import { onTestFinished, test, vi } from 'vitest'
 
-import { embyKeys, updateEmbyConfigOptions, type EmbyConfig } from '@/api/emby'
+import { updateEmbyConfigOptions, type EmbyConfig } from '@/api/emby'
+import { settingsKeys } from '@/api/keys'
 
 const previous: EmbyConfig = {
   enabled: true,
@@ -17,7 +18,7 @@ const previous: EmbyConfig = {
 
 function fixture() {
   const client = new QueryClient()
-  client.setQueryData(embyKeys.config, previous)
+  client.setQueryData(settingsKeys.emby, previous)
   onTestFinished(() => client.clear())
   const mutation = client.getMutationCache().build(client, updateEmbyConfigOptions(client))
   return { client, mutation }
@@ -34,12 +35,15 @@ test('Emby saves optimistically preserve the output directory and apply the serv
   const pending = mutation.execute(next)
   await setImmediate()
   assert.equal(mutation.state.status, 'pending')
-  assert.deepEqual(client.getQueryData(embyKeys.config), { ...next, local_dir: previous.local_dir })
+  assert.deepEqual(client.getQueryData(settingsKeys.emby), {
+    ...next,
+    local_dir: previous.local_dir
+  })
   const saved = { ...next, local_dir: previous.local_dir, public_url: 'http://192.168.1.2:8080' }
   response.resolve(Response.json(saved))
   await pending
-  assert.deepEqual(client.getQueryData(embyKeys.config), saved)
-  assert.equal(client.getQueryState(embyKeys.config)?.isInvalidated, false)
+  assert.deepEqual(client.getQueryData(settingsKeys.emby), saved)
+  assert.equal(client.getQueryState(settingsKeys.emby)?.isInvalidated, false)
 })
 
 test('failed Emby saves invalidate cached settings for reconciliation', async () => {
@@ -53,13 +57,13 @@ test('failed Emby saves invalidate cached settings for reconciliation', async ()
   const pending = mutation.execute(optimistic)
   const rejected = assert.rejects(pending)
   await setImmediate()
-  assert.equal(client.getQueryData<EmbyConfig>(embyKeys.config)?.enabled, false)
+  assert.equal(client.getQueryData<EmbyConfig>(settingsKeys.emby)?.enabled, false)
   response.resolve(Response.json({ error: 'scan enqueue failed' }, { status: 503 }))
   await rejected
   // The cache keeps the optimistic values (no stale rollback) and is marked
   // invalid so the next read reconciles with the server's partially saved state.
-  assert.deepEqual(client.getQueryData(embyKeys.config), optimistic)
-  assert.equal(client.getQueryState(embyKeys.config)?.isInvalidated, true)
+  assert.deepEqual(client.getQueryData(settingsKeys.emby), optimistic)
+  assert.equal(client.getQueryState(settingsKeys.emby)?.isInvalidated, true)
 })
 
 test('an older settings read cannot overwrite an optimistic Emby save', async () => {
@@ -68,7 +72,7 @@ test('an older settings read cannot overwrite an optimistic Emby save', async ()
   let readSignal: AbortSignal | undefined
   const read = client
     .fetchQuery({
-      queryKey: embyKeys.config,
+      queryKey: settingsKeys.emby,
       queryFn: ({ signal }) => {
         readSignal = signal
         return readResponse.promise
@@ -86,8 +90,8 @@ test('an older settings read cannot overwrite an optimistic Emby save', async ()
   assert.equal(readSignal?.aborted, true)
   readResponse.resolve(previous)
   await read
-  assert.deepEqual(client.getQueryData(embyKeys.config), next)
+  assert.deepEqual(client.getQueryData(settingsKeys.emby), next)
   response.resolve(Response.json(next))
   await pending
-  assert.deepEqual(client.getQueryData(embyKeys.config), next)
+  assert.deepEqual(client.getQueryData(settingsKeys.emby), next)
 })

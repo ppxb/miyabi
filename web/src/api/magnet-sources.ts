@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPut } from './client'
+import { settingsKeys } from './keys'
 
 export type MagnetSource = { id: string; enabled: boolean }
-const magnetSourcesKey = ['settings', 'magnet-sources'] as const
 
 export const magnetSourceNames: Record<string, string> = {
   sukebei: 'Sukebei',
@@ -12,7 +12,7 @@ export const magnetSourceNames: Record<string, string> = {
 
 export function useMagnetSources() {
   return useQuery({
-    queryKey: magnetSourcesKey,
+    queryKey: settingsKeys.magnetSources,
     queryFn: ({ signal }) =>
       apiGet<MagnetSource[]>('/api/settings/magnet-sources', undefined, signal)
   })
@@ -24,7 +24,7 @@ export function useUpdateMagnetSources() {
     mutationFn: (sources: MagnetSource[]) =>
       apiPut<MagnetSource[]>('/api/settings/magnet-sources', sources),
     onSuccess: sources => {
-      client.setQueryData(magnetSourcesKey, sources)
+      client.setQueryData(settingsKeys.magnetSources, sources)
     }
   })
 }

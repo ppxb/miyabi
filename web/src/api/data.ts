@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiDelete, apiGet } from '@/api/client'
+import { settingsKeys } from '@/api/keys'
 
 export type DataInfo = {
   data_directory: string
@@ -19,14 +20,9 @@ export type LogInfo = {
   size_bytes: number
 }
 
-const dataKeys = {
-  system: ['settings', 'system'] as const,
-  logs: ['settings', 'logs'] as const
-}
-
 export function useDataInfo() {
   return useQuery({
-    queryKey: dataKeys.system,
+    queryKey: settingsKeys.system,
     queryFn: ({ signal }) => apiGet<DataInfo>('/api/settings/system', undefined, signal),
     staleTime: 15_000
   })
@@ -34,7 +30,7 @@ export function useDataInfo() {
 
 export function useLogs() {
   return useQuery({
-    queryKey: dataKeys.logs,
+    queryKey: settingsKeys.logs,
     queryFn: ({ signal }) => apiGet<LogInfo>('/api/settings/logs', { limit: 500 }, signal),
     refetchInterval: 5000
   })
@@ -45,12 +41,12 @@ export function useRefreshDataInfo() {
   return useMutation({
     mutationFn: () => apiGet<DataInfo>('/api/settings/system', { refresh: 1 }),
     meta: { errorTitle: '刷新统计失败' },
-    onMutate: () => ({ previous: queryClient.getQueryData<DataInfo>(dataKeys.system) }),
+    onMutate: () => ({ previous: queryClient.getQueryData<DataInfo>(settingsKeys.system) }),
     onSuccess: (info, _variables, context) => {
       // A cleanup or refetch may have replaced the cache while the forced
       // scan was in flight; keep that newer result.
-      if (queryClient.getQueryData(dataKeys.system) === context?.previous) {
-        queryClient.setQueryData(dataKeys.system, info)
+      if (queryClient.getQueryData(settingsKeys.system) === context?.previous) {
+        queryClient.setQueryData(settingsKeys.system, info)
       }
     }
   })
@@ -62,12 +58,12 @@ export function useClearCache() {
     mutationFn: () => apiDelete<DataInfo>('/api/settings/cache'),
     onSuccess: async info => {
       // An earlier statistics response must not restore the pre-cleanup counts.
-      await queryClient.cancelQueries({ queryKey: dataKeys.system })
-      queryClient.setQueryData(dataKeys.system, info)
+      await queryClient.cancelQueries({ queryKey: settingsKeys.system })
+      queryClient.setQueryData(settingsKeys.system, info)
     },
     onError: () => {
       // A filesystem error may occur after some unused files were removed.
-      void queryClient.invalidateQueries({ queryKey: dataKeys.system })
+      void queryClient.invalidateQueries({ queryKey: settingsKeys.system })
     }
   })
 }

@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPut } from './client'
+import { settingsKeys } from './keys'
 
 export type ScrapingSource = { id: string; enabled: boolean }
-const sourcesKey = ['settings', 'scraping'] as const
 
 export const sourceNames: Record<string, string> = {
   fanza: 'FANZA',
@@ -36,7 +36,7 @@ export const sourceNames: Record<string, string> = {
 
 export function useScrapingSources() {
   return useQuery({
-    queryKey: sourcesKey,
+    queryKey: settingsKeys.scraping,
     queryFn: ({ signal }) => apiGet<ScrapingSource[]>('/api/settings/scraping', undefined, signal)
   })
 }
@@ -47,13 +47,12 @@ export function useUpdateScrapingSources() {
     mutationFn: (sources: ScrapingSource[]) =>
       apiPut<ScrapingSource[]>('/api/settings/scraping', sources),
     onSuccess: sources => {
-      client.setQueryData(sourcesKey, sources)
+      client.setQueryData(settingsKeys.scraping, sources)
     }
   })
 }
 
 export type ActorSource = { id: string; enabled: boolean }
-const actorSourcesKey = ['settings', 'actor-sources'] as const
 
 export const actorSourceNames: Record<string, string> = {
   'av-league': 'AV-LEAGUE',
@@ -63,7 +62,7 @@ export const actorSourceNames: Record<string, string> = {
 
 export function useActorSources() {
   return useQuery({
-    queryKey: actorSourcesKey,
+    queryKey: settingsKeys.actorSources,
     queryFn: ({ signal }) => apiGet<ActorSource[]>('/api/settings/actor-sources', undefined, signal)
   })
 }
@@ -74,7 +73,7 @@ export function useUpdateActorSources() {
     mutationFn: (sources: ActorSource[]) =>
       apiPut<ActorSource[]>('/api/settings/actor-sources', sources),
     onSuccess: sources => {
-      client.setQueryData(actorSourcesKey, sources)
+      client.setQueryData(settingsKeys.actorSources, sources)
     }
   })
 }

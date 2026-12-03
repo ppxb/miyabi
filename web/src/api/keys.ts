@@ -84,6 +84,20 @@ export const playKeys = {
   start: (movieID: number | null) => ['play', 'start', movieID] as const
 }
 
+// Settings screens share the ['settings'] prefix. Keeping every settings key
+// here prevents same-named settings from pointing at different cache entries.
+export const settingsKeys = {
+  system: ['settings', 'system'] as const,
+  logs: ['settings', 'logs'] as const,
+  scraping: ['settings', 'scraping'] as const,
+  actorSources: ['settings', 'actor-sources'] as const,
+  sources: ['settings', 'sources'] as const,
+  magnetSources: ['settings', 'magnet-sources'] as const,
+  emby: ['settings', 'emby'] as const,
+  network: ['settings', 'network'] as const,
+  subscription: ['settings', 'subscription'] as const
+}
+
 export const SUBSCRIPTION_PAGE_SIZE = 20
 
 export type SubscriptionKind = 'movie' | 'actor'

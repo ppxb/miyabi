@@ -1243,9 +1243,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；15 个改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：`libraryKeys.browse` 的参数失去静态约束（调用方 `useBrowseLibraryMovies` 仍有 `BrowseLibraryParams` 类型）；原模块的 re-export 兼容现有导入，但 keys.ts 要等 FE-Q-04 处理 settings key 后才算唯一 key 来源；未做 import-cycle 工具级检查，已人工确认新依赖均指向 keys.ts 且无回边。
 
-- [ ] **FE-Q-04｜低｜Query key** settings 相关 key 分散，`sourcesKey` 同名却指向不同的 key
-  - 位置：`web/src/api/metadata.ts:6`（`['settings','scraping']`）对比 `web/src/api/sources.ts:15`（`['settings','sources']`）；另有 `data.ts:22`、`emby.ts:27`、`network.ts:10`、`subscription-settings.ts:21`
+- [x] **FE-Q-04｜低｜Query key** settings 相关 key 分散，`sourcesKey` 同名却指向不同的 key
+  - 位置：`web/src/api/keys.ts:89-99`、`web/src/api/metadata.ts`、`web/src/api/sources.ts`、`web/src/api/data.ts`、`web/src/api/emby.ts`、`web/src/api/network.ts`、`web/src/api/subscription-settings.ts`、`web/src/api/magnet-sources.ts`
   - 建议：统一为一个 `settingsKeys = { scraping, sources, emby, ... }`。
+  - 已处理（2026-12-03）：在 `api/keys.ts` 新增 `settingsKeys`，收拢 `system`、`logs`、`scraping`、`actorSources`、`sources`、`magnetSources`、`emby`、`network`、`subscription` 九个 settings key。各模块删除本地/重名定义并改用 `settingsKeys`：`metadata.ts` 原私有的 `sourcesKey`（scraping）与 `actorSourcesKey`、`sources.ts` 导出的 `sourcesKey`、`magnet-sources.ts` 的 `magnetSourcesKey`、`data.ts` 的 `dataKeys`、`emby.ts` 的 `embyKeys`、`network.ts` 的 `networkKeys`、`subscription-settings.ts` 的 `subscriptionSettingsKey`。同名 `sourcesKey` 指向不同 key 的问题消除。`tests/emby-settings.test.ts` 改为直接引用 `settingsKeys.emby`；确认无其他外部消费者。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；9 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：本次只统一 key 本身，未新增跨 settings 的整体失效逻辑；后续若需要“保存任一设置后刷新全部设置页”，可在 `settingsKeys` 之外用 `['settings']` 前缀失效，因为所有 settings key 已共享同一前缀。
 
 - [ ] **FE-Q-05｜低｜死配置 / 重复** play.ts 的公共 staleTime 被覆盖，卸载释放的 effect 写了两遍
   - 位置：`web/src/api/play.ts:54-58`、`:63`、`:71-76`、`:91`、`:99-104`

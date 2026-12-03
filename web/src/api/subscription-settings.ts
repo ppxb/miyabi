@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPut } from '@/api/client'
+import { settingsKeys } from '@/api/keys'
 
 export type PreferenceLevel = 'preferred' | 'required' | 'any'
 export type UncensoredFilter = 'preferred' | 'required' | 'exclude' | 'any'
@@ -18,11 +19,9 @@ export type SubscriptionConfig = {
   download: { auto_switch: boolean }
 }
 
-export const subscriptionSettingsKey = ['settings', 'subscription'] as const
-
 export function useSubscriptionSettings() {
   return useQuery({
-    queryKey: subscriptionSettingsKey,
+    queryKey: settingsKeys.subscription,
     queryFn: ({ signal }) =>
       apiGet<SubscriptionConfig>('/api/settings/subscription', undefined, signal),
     staleTime: 15_000
@@ -34,7 +33,7 @@ export function useUpdateSubscriptionSettings() {
   return useMutation({
     mutationFn: (config: SubscriptionConfig) =>
       apiPut<SubscriptionConfig>('/api/settings/subscription', config),
-    onSuccess: next => queryClient.setQueryData(subscriptionSettingsKey, next),
-    onError: () => queryClient.invalidateQueries({ queryKey: subscriptionSettingsKey })
+    onSuccess: next => queryClient.setQueryData(settingsKeys.subscription, next),
+    onError: () => queryClient.invalidateQueries({ queryKey: settingsKeys.subscription })
   })
 }

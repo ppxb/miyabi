@@ -1,19 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPut } from '@/api/client'
+import { settingsKeys } from '@/api/keys'
 
 export type NetworkConfig = {
   enabled: boolean
   url: string
 }
 
-export const networkKeys = {
-  config: ['settings', 'network'] as const
-}
-
 export function useNetworkConfig() {
   return useQuery({
-    queryKey: networkKeys.config,
+    queryKey: settingsKeys.network,
     queryFn: ({ signal }) => apiGet<NetworkConfig>('/api/settings/network', undefined, signal),
     staleTime: 15_000
   })
@@ -24,17 +21,17 @@ export function useUpdateNetworkConfig() {
   return useMutation({
     mutationFn: (config: NetworkConfig) => apiPut<NetworkConfig>('/api/settings/network', config),
     onMutate: async next => {
-      await queryClient.cancelQueries({ queryKey: networkKeys.config })
-      queryClient.setQueryData<NetworkConfig>(networkKeys.config, old => ({
+      await queryClient.cancelQueries({ queryKey: settingsKeys.network })
+      queryClient.setQueryData<NetworkConfig>(settingsKeys.network, old => ({
         enabled: next.enabled,
         url: next.url || old?.url || ''
       }))
     },
     onSuccess: next => {
-      queryClient.setQueryData(networkKeys.config, next)
+      queryClient.setQueryData(settingsKeys.network, next)
     },
     onError: () => {
-      void queryClient.invalidateQueries({ queryKey: networkKeys.config })
+      void queryClient.invalidateQueries({ queryKey: settingsKeys.network })
     }
   })
 }

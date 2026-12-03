@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPut } from '@/api/client'
+import { settingsKeys } from '@/api/keys'
 
 export type SourceKind = 'local' | '115' | 'guangya' | 'pikpak'
 
@@ -12,11 +13,9 @@ export type StorageSource = {
   config?: Record<string, string>
 }
 
-export const sourcesKey = ['settings', 'sources'] as const
-
 export function useSources() {
   return useQuery({
-    queryKey: sourcesKey,
+    queryKey: settingsKeys.sources,
     queryFn: ({ signal }) => apiGet<StorageSource[]>('/api/settings/sources', undefined, signal)
   })
 }
@@ -26,7 +25,7 @@ export function useSaveSources() {
   return useMutation({
     mutationFn: (sources: StorageSource[]) =>
       apiPut<StorageSource[]>('/api/settings/sources', sources),
-    onSuccess: next => queryClient.setQueryData(sourcesKey, next),
-    onError: () => queryClient.invalidateQueries({ queryKey: sourcesKey })
+    onSuccess: next => queryClient.setQueryData(settingsKeys.sources, next),
+    onError: () => queryClient.invalidateQueries({ queryKey: settingsKeys.sources })
   })
 }
