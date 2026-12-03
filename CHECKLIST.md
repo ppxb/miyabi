@@ -1498,9 +1498,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：激活样式依赖「Link 的 `activeProps` 输出 `data-active` + 侧边栏 cva 的 `data-active:` 变体」这一约定；若升级 TanStack Router 改变 activeProps 合并行为，或侧边栏改为按取值（如 `data-active="true"`）匹配，需要同步调整。切换路由时不再订阅 pathname 的 `useLocation`，改为每个 Link 内部订阅，行为等价。
 
-- [ ] **FE-A-06｜低｜写法** 回调 ref 等价于直接传 ref
+- [x] **FE-A-06｜低｜写法** 回调 ref 等价于直接传 ref
   - 位置：`web/src/components/overflow-tooltip.tsx:28-30`
   - 建议：改为 `ref={triggerRef}`。
+  - 已处理（2026-12-03）：`TooltipTrigger` 改为直接传 `ref={triggerRef}`，删除内联回调。因本地 `components/ui/tooltip.tsx` 的包装把 Trigger 的 ref 类型声明为 `Ref<HTMLButtonElement>`（Base UI 的 `Trigger.Props` 含 `ComponentPropsWithRef<'button'>`），`triggerRef` 相应由 `HTMLElement` 收窄为 `HTMLButtonElement`；该 ref 仅用于读取 `scrollWidth`/`scrollHeight`/`clientWidth`/`clientHeight`，对所有元素均有效。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`OverflowTooltip` 的 children 可以是非 button 元素（现有调用处为 `<p>` 与卡片标题元素），而 ref 类型按 Base UI 包装声明为 `HTMLButtonElement`；当前只读通用布局属性，若将来读取 button 专有属性会在非 button 元素上失效。
 
 - [ ] **FE-A-07｜低｜一致性** 加载、空、错误状态的表现不统一
   - 位置：

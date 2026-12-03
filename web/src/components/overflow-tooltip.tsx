@@ -8,7 +8,7 @@ type OverflowTooltipProps = {
 }
 
 export function OverflowTooltip({ children, content }: OverflowTooltipProps) {
-  const triggerRef = useRef<HTMLElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const [open, setOpen] = useState(false)
 
   function handleOpenChange(nextOpen: boolean) {
@@ -23,12 +23,7 @@ export function OverflowTooltip({ children, content }: OverflowTooltipProps) {
 
   return (
     <Tooltip open={open} onOpenChange={handleOpenChange}>
-      <TooltipTrigger
-        render={children}
-        ref={element => {
-          triggerRef.current = element
-        }}
-      />
+      <TooltipTrigger render={children} ref={triggerRef} />
       <TooltipContent>{content}</TooltipContent>
     </Tooltip>
   )
