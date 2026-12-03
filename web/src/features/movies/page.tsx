@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { LIBRARY_PAGE_SIZE, useBrowseLibraryMovies, useLibraryFilterOptions } from '@/api/library'
 import { AppPage } from '@/components/app-page'
@@ -33,19 +33,13 @@ export function MoviesPage({
   const items = movies.data?.movies ?? []
   const totalPages = Math.max(1, Math.ceil((movies.data?.total ?? 0) / LIBRARY_PAGE_SIZE))
 
-  const handleFiltersChange = useCallback(
-    (next: MoviesFilter, options?: { replace?: boolean }) => {
-      onSearchChange({ ...moviesSearchFromFilter(next), page: undefined }, options)
-    },
-    [onSearchChange]
-  )
+  function handleFiltersChange(next: MoviesFilter, options?: { replace?: boolean }) {
+    onSearchChange({ ...moviesSearchFromFilter(next), page: undefined }, options)
+  }
 
-  const handlePageChange = useCallback(
-    (next: number) => {
-      onSearchChange({ ...moviesSearchFromFilter(filters), page: next > 1 ? next : undefined })
-    },
-    [filters, onSearchChange]
-  )
+  function handlePageChange(next: number) {
+    onSearchChange({ ...moviesSearchFromFilter(filters), page: next > 1 ? next : undefined })
+  }
 
   return (
     <AppPage>

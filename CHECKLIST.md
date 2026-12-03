@@ -1482,10 +1482,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。另用内联 Node 脚本对 5.108.4 的 `QueriesObserver.getOptimisticResult` 模拟连续两次渲染，combine 产物与 `data` 数组均返回同一引用（`sameCombined: true, sameData: true`）。未做浏览器手测。
   - 遗留风险：稳定性依赖 TanStack Query 的结构共享保证——若升级后该行为改变，或父组件将来对 `tracks` 做内联 map/filter 产生新数组，effect 会在无关重渲染中重跑并重新添加字幕轨（可能丢失当前选择）。`cueSignature` 的旧写法对「首尾时间与条数不变、中间内容变化」不敏感；新写法按内容引用变化重加，行为更正确。
 
-- [ ] **FE-A-04｜低｜无效 memo** useCallback 没有效果
+- [x] **FE-A-04｜低｜无效 memo** useCallback 没有效果
   - 位置：`web/src/features/movies/page.tsx:38-50`
   - 问题：`MovieFilterBar` 没有用 memo，缓存回调没有收益。
   - 建议：删除。
+  - 已处理（2026-12-03）：`MoviesPage` 的 `handleFiltersChange`、`handlePageChange` 改回普通函数声明，删除 `useCallback` 导入。两者都没有 memo 化的接收方：`MovieFilterBar`（`filter-bar.tsx:38`）与 `ListPagination`（`list-pagination.tsx:12`）都是普通函数组件；`MovieFilterBar` 内的 `useDebouncedSearch` 通过 `useEffectEvent` 读取最新回调，也不依赖 `onChange` 引用稳定。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；改动文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：若将来给 `MovieFilterBar`/`ListPagination` 加 `memo`，需要重新恢复稳定回调（届时再引入 `useCallback`）；当前删除不影响筛选与分页行为。
 
 - [ ] **FE-A-05｜低｜冗余逻辑** 导航激活状态判断了两套
   - 位置：`web/src/components/app-navigation.tsx:43-58`
