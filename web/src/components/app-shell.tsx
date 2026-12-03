@@ -8,7 +8,10 @@ import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
+import {
+  LazyLibraryPlayerDialog,
+  preloadLibraryPlayer
+} from '@/features/library/player-dialog-lazy'
 import { TaskEventsProvider } from '@/features/tasks/task-events'
 import { TaskNotifications } from '@/features/tasks/task-notifications'
 import { useTheme } from '@/stores/theme'
@@ -28,6 +31,16 @@ export function AppShell({ children }: PropsWithChildren) {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
+  useEffect(() => {
+    const preload = () => preloadLibraryPlayer()
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(preload, { timeout: 3000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const timer = setTimeout(preload, 1500)
+    return () => clearTimeout(timer)
   }, [])
 
   return (

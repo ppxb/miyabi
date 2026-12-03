@@ -1,14 +1,19 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useRef, useState } from 'react'
+
+import { useStartMoviePlayback } from '@/api/play'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 
 const loadLibraryPlayer = () => import('@/features/library/player-dialog')
 
-/** Warm the player chunk when the user shows intent (hover or keyboard focus). */
+/** Warm the player chunk on idle or keyboard focus. */
 export function preloadLibraryPlayer() {
   void loadLibraryPlayer().catch(() => {})
 }
 
-const LibraryPlayerDialog = lazy(() =>
-  loadLibraryPlayer().then(module => ({ default: module.LibraryPlayerDialog }))
+const LibraryPlayerBody = lazy(() =>
+  loadLibraryPlayer().then(module => ({ default: module.LibraryPlayerBody }))
 )
 
 /** Shared lazy wrapper so every page mounts the player the same way. */
@@ -20,9 +25,70 @@ export function LazyLibraryPlayerDialog({
   onClose: () => void
 }) {
   if (movieId === null) return null
+  return <LibraryPlayerDialogShell movieId={movieId} onClose={onClose} />
+}
+
+function LibraryPlayerDialogShell({ movieId, onClose }: { movieId: number; onClose: () => void }) {
+  const [open, setOpen] = useState(true)
+  const surfaceRef = useRef<HTMLDivElement>(null)
+  // Start resolving the playback source immediately; the heavy player body and
+  // this request now load in parallel instead of one after the other.
+  const playback = useStartMoviePlayback(movieId)
   return (
-    <Suspense fallback={null}>
-      <LibraryPlayerDialog movieId={movieId} onClose={onClose} />
-    </Suspense>
+    <Dialog
+      open={open}
+      onOpenChange={setOpen}
+      disablePointerDismissal
+      onOpenChangeComplete={next => {
+        if (!next) onClose()
+      }}
+    >
+      <DialogContent
+        initialFocus={() => surfaceRef.current}
+        className="flex h-[min(54rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-[96rem] flex-col gap-0 overflow-hidden p-0 sm:max-w-[96rem] lg:flex-row"
+      >
+        <DialogTitle className="sr-only">播放器</DialogTitle>
+        <Suspense fallback={<PlayerDialogSkeleton />}>
+          <LibraryPlayerBody
+            key={movieId}
+            movieId={movieId}
+            surfaceRef={surfaceRef}
+            playback={playback}
+          />
+        </Suspense>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function PlayerDialogSkeleton() {
+  return (
+    <>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-2 bg-black text-sm text-white/70">
+        <Spinner />
+        正在加载播放器
+      </div>
+      <aside className="min-w-0 shrink-0 border-t bg-background p-5 lg:w-[26rem] lg:border-t-0 lg:border-l">
+        <div className="space-y-4" aria-hidden>
+          <div className="space-y-2">
+            <div className="flex gap-1.5">
+              <Skeleton className="h-5 w-16" />
+              <Skeleton className="h-5 w-10" />
+            </div>
+            <Skeleton className="h-6 w-3/4" />
+            <Skeleton className="h-4 w-1/2" />
+          </div>
+          <Skeleton className="h-16 w-full" />
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-12" />
+            <Skeleton className="h-4 w-40" />
+          </div>
+          <div className="space-y-2">
+            <Skeleton className="h-3 w-12" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+        </div>
+      </aside>
+    </>
   )
 }

@@ -1,5 +1,5 @@
 import { useScrollFade } from '@animate-ui/react/primitives/effects/scroll-fade'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { HlsJsVideo } from '@videojs/react/media/hlsjs-video'
 import { I18nProvider } from '@videojs/react/i18n'
 import { usePlayer, Video, VideoPlayer } from '@videojs/react/video'
@@ -15,14 +15,13 @@ import {
 
 import { useLibraryMovie } from '@/api/library'
 import { refreshCardBadges } from '@/api/history'
-import { savePlaybackProgress, usePlayQualities, useStartMoviePlayback } from '@/api/play'
-import type { PlaybackResume } from '@/api/play'
+import { savePlaybackProgress, usePlayQualities } from '@/api/play'
+import type { Playback, PlaybackResume } from '@/api/play'
 import { useMovieSubtitles } from '@/api/subtitles'
 import { InlineError } from '@/components/error-state'
 import { LibraryMovieBadges } from '@/components/movie/movie-badges'
 import { MovieStats } from '@/components/movie/movie-stats'
 import { Badge } from '@/components/ui/badge'
-import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { VideoSkin } from '@/components/videojs/video/skin'
@@ -40,43 +39,16 @@ type PlayerControls = {
 // A playhead snapshot to re-apply after the media element remounts on a switch.
 type PendingSeek = { time: number; rate: number; paused: boolean }
 
-export function LibraryPlayerDialog({
+export function LibraryPlayerBody({
   movieId,
-  onClose
-}: {
-  movieId: number
-  onClose: () => void
-}) {
-  const [open, setOpen] = useState(true)
-  const surfaceRef = useRef<HTMLDivElement>(null)
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={setOpen}
-      disablePointerDismissal
-      onOpenChangeComplete={next => {
-        if (!next) onClose()
-      }}
-    >
-      <DialogContent
-        initialFocus={() => surfaceRef.current}
-        className="flex h-[min(54rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-[96rem] flex-col gap-0 overflow-hidden p-0 sm:max-w-[96rem] lg:flex-row"
-      >
-        <LibraryPlayer movieId={movieId} surfaceRef={surfaceRef} />
-      </DialogContent>
-    </Dialog>
-  )
-}
-
-function LibraryPlayer({
-  movieId,
-  surfaceRef
+  surfaceRef,
+  playback
 }: {
   movieId: number
   surfaceRef: RefObject<HTMLDivElement | null>
+  playback: UseQueryResult<Playback>
 }) {
   const detail = useLibraryMovie(movieId)
-  const playback = useStartMoviePlayback(movieId)
   const asideRef = useRef<HTMLElement>(null)
   useScrollFade(asideRef)
   const [qualitiesRequested, setQualitiesRequested] = useState(false)
@@ -180,7 +152,6 @@ function LibraryPlayer({
 
   return (
     <>
-      <DialogTitle className="sr-only">{title}</DialogTitle>
       <div
         ref={surfaceRef}
         tabIndex={-1}
