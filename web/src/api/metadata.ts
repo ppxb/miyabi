@@ -1,9 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-
-import { apiGet, apiPut } from './client'
 import { settingsKeys } from './keys'
+import { toggleListApi, type ToggleSource } from './toggle-list'
 
-export type ScrapingSource = { id: string; enabled: boolean }
+// Settings toggles share one shape; this is distinct from the actor profile
+// source (`ActorSource`) exported by api/actors.
+export type ScrapingSource = ToggleSource
+export type ActorSourceToggle = ToggleSource
 
 export const sourceNames: Record<string, string> = {
   fanza: 'FANZA',
@@ -34,46 +35,19 @@ export const sourceNames: Record<string, string> = {
   freejavbt: 'FreeJavBT'
 }
 
-export function useScrapingSources() {
-  return useQuery({
-    queryKey: settingsKeys.scraping,
-    queryFn: ({ signal }) => apiGet<ScrapingSource[]>('/api/settings/scraping', undefined, signal)
-  })
-}
-
-export function useUpdateScrapingSources() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (sources: ScrapingSource[]) =>
-      apiPut<ScrapingSource[]>('/api/settings/scraping', sources),
-    onSuccess: sources => {
-      client.setQueryData(settingsKeys.scraping, sources)
-    }
-  })
-}
-
-export type ActorSource = { id: string; enabled: boolean }
-
 export const actorSourceNames: Record<string, string> = {
   'av-league': 'AV-LEAGUE',
   'minnano-av': 'MINNANO-AV',
   gfriends: 'gfriends'
 }
 
-export function useActorSources() {
-  return useQuery({
-    queryKey: settingsKeys.actorSources,
-    queryFn: ({ signal }) => apiGet<ActorSource[]>('/api/settings/actor-sources', undefined, signal)
-  })
-}
+const scrapingApi = toggleListApi<ScrapingSource>('/api/settings/scraping', settingsKeys.scraping)
+const actorSourceApi = toggleListApi<ActorSourceToggle>(
+  '/api/settings/actor-sources',
+  settingsKeys.actorSources
+)
 
-export function useUpdateActorSources() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (sources: ActorSource[]) =>
-      apiPut<ActorSource[]>('/api/settings/actor-sources', sources),
-    onSuccess: sources => {
-      client.setQueryData(settingsKeys.actorSources, sources)
-    }
-  })
-}
+export const useScrapingSources = scrapingApi.useList
+export const useUpdateScrapingSources = scrapingApi.useUpdate
+export const useActorSources = actorSourceApi.useList
+export const useUpdateActorSources = actorSourceApi.useUpdate

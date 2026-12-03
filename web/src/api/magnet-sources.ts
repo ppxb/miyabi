@@ -1,30 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-
-import { apiGet, apiPut } from './client'
 import { settingsKeys } from './keys'
+import { toggleListApi, type ToggleSource } from './toggle-list'
 
-export type MagnetSource = { id: string; enabled: boolean }
+export type MagnetSource = ToggleSource
 
 export const magnetSourceNames: Record<string, string> = {
   sukebei: 'Sukebei',
   projectjav: 'ProjectJav'
 }
 
-export function useMagnetSources() {
-  return useQuery({
-    queryKey: settingsKeys.magnetSources,
-    queryFn: ({ signal }) =>
-      apiGet<MagnetSource[]>('/api/settings/magnet-sources', undefined, signal)
-  })
-}
+const magnetSourceApi = toggleListApi<MagnetSource>(
+  '/api/settings/magnet-sources',
+  settingsKeys.magnetSources
+)
 
-export function useUpdateMagnetSources() {
-  const client = useQueryClient()
-  return useMutation({
-    mutationFn: (sources: MagnetSource[]) =>
-      apiPut<MagnetSource[]>('/api/settings/magnet-sources', sources),
-    onSuccess: sources => {
-      client.setQueryData(settingsKeys.magnetSources, sources)
-    }
-  })
-}
+export const useMagnetSources = magnetSourceApi.useList
+export const useUpdateMagnetSources = magnetSourceApi.useUpdate

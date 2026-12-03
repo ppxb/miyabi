@@ -1,7 +1,5 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-
-import { apiGet, apiPut } from '@/api/client'
 import { settingsKeys } from '@/api/keys'
+import { toggleListApi } from '@/api/toggle-list'
 
 export type SourceKind = 'local' | '115' | 'guangya' | 'pikpak'
 
@@ -13,20 +11,10 @@ export type StorageSource = {
   config?: Record<string, string>
 }
 
-export function useSources() {
-  return useQuery({
-    queryKey: settingsKeys.sources,
-    queryFn: ({ signal }) => apiGet<StorageSource[]>('/api/settings/sources', undefined, signal)
-  })
-}
+const sourcesApi = toggleListApi<StorageSource>('/api/settings/sources', settingsKeys.sources, {
+  meta: { errorTitle: '存储源保存失败' },
+  invalidateOnError: true
+})
 
-export function useSaveSources() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: (sources: StorageSource[]) =>
-      apiPut<StorageSource[]>('/api/settings/sources', sources),
-    meta: { errorTitle: '存储源保存失败' },
-    onSuccess: next => queryClient.setQueryData(settingsKeys.sources, next),
-    onError: () => queryClient.invalidateQueries({ queryKey: settingsKeys.sources })
-  })
-}
+export const useSources = sourcesApi.useList
+export const useSaveSources = sourcesApi.useUpdate

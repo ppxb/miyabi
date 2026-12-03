@@ -1,21 +1,9 @@
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query'
+
+import type { ToggleSource } from '@/api/toggle-list'
 import { InlineError } from '@/components/error-state'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingsLoading } from './shared'
-
-type ToggleSource = { id: string; enabled: boolean }
-type ToggleQuery = {
-  data?: ToggleSource[]
-  isPending: boolean
-  isError: boolean
-  isFetching: boolean
-  refetch: () => void
-}
-type ToggleUpdate = {
-  isPending: boolean
-  isError: boolean
-  variables?: ToggleSource[]
-  mutate: (next: ToggleSource[]) => void
-}
 
 /** Source on/off toggles with loading, optimistic state and retry handling. */
 export function SourceToggleList({
@@ -25,8 +13,8 @@ export function SourceToggleList({
   descriptions,
   errorText
 }: {
-  query: ToggleQuery
-  update: ToggleUpdate
+  query: UseQueryResult<ToggleSource[]>
+  update: UseMutationResult<ToggleSource[], Error, ToggleSource[]>
   names: Record<string, string>
   descriptions: Record<string, string>
   errorText: string

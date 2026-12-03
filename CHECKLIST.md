@@ -1304,13 +1304,19 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；2 个改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：导航从路由的函数式 search 更新改为页面基于当前渲染的 `search` 对象 spread（与其它页面一致）；每次导航都会触发重新渲染，现有交互下未发现连续操作相互覆盖的风险，但未做手测验证快速切换 tab 后立即翻页的场景。
 
-- [ ] **FE-Q-12｜中｜类型冲突** `ActorSource` 在两个文件中导出，结构不同
+- [x] **FE-Q-12｜中｜类型冲突** `ActorSource` 在两个文件中导出，结构不同
   - 位置：`web/src/api/actors.ts:6-11` 对比 `web/src/api/metadata.ts:55`
   - 建议：后者改名为 `ActorSourceToggle`，或与 FE-Q-13 一起合并。
+  - 已处理（2026-12-03）：`api/metadata.ts` 的设置开关类型重命名为 `ActorSourceToggle`，并与新增的共享类型 `ToggleSource`（`api/toggle-list.ts`）合并；`ScrapingSource` 同样改为 `ToggleSource` 的类型别名。`api/actors.ts` 的 `ActorSource`（演员资料源，含 `provider`/`source_id`/`name`/`avatar`）保持不变。已确认设置页只引用 hooks，未直接导入旧类型名。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；5 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：`ScrapingSource`/`ActorSourceToggle`/`MagnetSource` 现在都是 `ToggleSource` 的别名；若以后设置开关列表需要与演员资料源不同的字段，需要拆回独立类型。`ActorSource`（演员资料源）与 `ActorSourceToggle`（设置开关）名称相近，检索时需注意区分。
 
-- [ ] **FE-Q-13｜低｜重复** "开关列表"类 API 写了 4 份
+- [x] **FE-Q-13｜低｜重复** "开关列表"类 API 写了 4 份
   - 位置：`web/src/api/metadata.ts:37-53`、`:64-80`、`web/src/api/magnet-sources.ts:13-30`、`web/src/api/sources.ts:17-32`、`web/src/features/settings/source-toggle-list.tsx:5-18`
   - 建议：抽工厂函数 `toggleListApi(path, key)`；组件 props 直接使用 `UseQueryResult` 和 `UseMutationResult`。
+  - 已处理（2026-12-03）：新增 `api/toggle-list.ts`，导出 `ToggleSource` 与 `toggleListApi<T extends ToggleSource>(path, queryKey, options?)`；工厂返回 `useList`/`useUpdate`，统一 GET、PUT、`setQueryData` 逻辑，options 支持 `meta` 与 `invalidateOnError`。`metadata.ts`（刮削源、演员源）、`magnet-sources.ts`、`sources.ts` 共四份重复实现全部改为调用工厂；`sources.ts` 通过 options 保留 `meta.errorTitle: '存储源保存失败'` 与失败时 invalidate 的既有行为。`features/settings/source-toggle-list.tsx` 删除手写的 `ToggleSource`/`ToggleQuery`/`ToggleUpdate` 局部类型，props 改为 `UseQueryResult<ToggleSource[]>` 与 `UseMutationResult<ToggleSource[], Error, ToggleSource[]>`；乐观开关、加载态、错误重试逻辑不变。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；5 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：工厂生成 hooks 后以 `export const useXxx = api.useList` 的别名方式导出，调用方名称仍符合 hooks 约定，当前 lint/类型检查通过；若以后要接入更严格的静态 hooks 分析，可能需要改成显式包装函数。工厂 options 目前只覆盖 `meta` 与 `invalidateOnError`，新增其它 mutation 行为时需同步扩展工厂。设置页的开关交互未做手测。
 
 - [ ] **FE-Q-14｜低｜类型重复** 同一结构定义了多个类型
   - 位置：`api/library.ts:26` 的 `LibraryEntity`、`features/movie-detail/metadata.tsx:6` 的 `MetadataEntity`、`api/history.ts:15` 的内联类型；`api/play.ts:30-34` 与 `api/tasks.ts:9-13` 的 `LibrarySource`
