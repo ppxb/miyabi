@@ -36,6 +36,7 @@ export function useEmbyConfig() {
 export function updateEmbyConfigOptions(queryClient: QueryClient) {
   return mutationOptions({
     mutationFn: (config: EmbyConfig) => apiPut<EmbyConfig>('/api/settings/emby', config),
+    meta: { errorTitle: 'Emby 设置保存失败' },
     onMutate: async next => {
       await queryClient.cancelQueries({ queryKey: settingsKeys.emby })
       queryClient.setQueryData<EmbyConfig>(settingsKeys.emby, previous => ({
@@ -62,6 +63,7 @@ export function useUpdateEmbyConfig() {
 export function useTestEmbyConfig() {
   return useMutation({
     mutationFn: (config?: Partial<EmbyConfig>) =>
-      apiPost<EmbyServerInfo>('/api/settings/emby/test', config)
+      apiPost<EmbyServerInfo>('/api/settings/emby/test', config),
+    meta: { errorTitle: 'Emby 连接测试失败' }
   })
 }

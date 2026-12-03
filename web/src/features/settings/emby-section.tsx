@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import { RefreshCwIcon, SaveIcon, TvMinimalIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { describeApiError } from '@/api/client'
 import { type EmbyConfig, useEmbyConfig, useTestEmbyConfig, useUpdateEmbyConfig } from '@/api/emby'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
@@ -91,8 +90,7 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
           toast.success('已关闭 Emby')
           onSaved()
         },
-        onError: error => {
-          toast.error(describeApiError(error))
+        onError: () => {
           setForm(initial)
         }
       }
@@ -119,9 +117,6 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
           toast.success('Emby 连接成功', {
             description: `${data.server_name} (v${data.version})`
           })
-        },
-        onError: error => {
-          toast.error(describeApiError(error))
         }
       }
     )
@@ -153,9 +148,6 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
       onSuccess: () => {
         toast.success('Emby 设置已保存')
         onSaved()
-      },
-      onError: error => {
-        toast.error(describeApiError(error))
       }
     })
   }

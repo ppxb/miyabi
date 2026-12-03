@@ -1,5 +1,4 @@
 import { useState, type ReactElement } from 'react'
-import { toast } from 'sonner'
 import {
   FolderOpenIcon,
   HardDriveIcon,
@@ -11,7 +10,6 @@ import {
   UserRoundIcon
 } from 'lucide-react'
 
-import { describeApiError } from '@/api/client'
 import { useDisconnectPanAccount, usePanAccountStatus, type PanAccount } from '@/api/pan'
 import { useSaveSources, useSources, type SourceKind, type StorageSource } from '@/api/sources'
 import { InlineError } from '@/components/error-state'
@@ -89,10 +87,7 @@ export function SourcesSection() {
   const [deleteTarget, setDeleteTarget] = useState<StorageSource | null>(null)
 
   const persist = (next: StorageSource[], onSuccess?: () => void) =>
-    save.mutate(next, {
-      onSuccess,
-      onError: error => toast.error(describeApiError(error))
-    })
+    save.mutate(next, { onSuccess })
 
   function openDraft(source: StorageSource) {
     setDraft(source)

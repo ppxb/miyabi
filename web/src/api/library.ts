@@ -180,6 +180,7 @@ export function useRescrapeFailedMovies() {
   return useMutation({
     mutationFn: () =>
       apiPost<{ created: number; reused: number; skipped: number }>('/api/library/scrape-failed'),
+    meta: { errorTitle: '提交重新刮削失败' },
     onSuccess: () =>
       refreshQueries(queryClient, ...taskRefreshKeys(streamConnected), libraryKeys.all)
   })

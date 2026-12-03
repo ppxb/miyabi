@@ -20,6 +20,7 @@ export function useUpdateNetworkConfig() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (config: NetworkConfig) => apiPut<NetworkConfig>('/api/settings/network', config),
+    meta: { errorTitle: '网络代理设置保存失败' },
     onMutate: async next => {
       await queryClient.cancelQueries({ queryKey: settingsKeys.network })
       queryClient.setQueryData<NetworkConfig>(settingsKeys.network, old => ({

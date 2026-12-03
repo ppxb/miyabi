@@ -58,6 +58,7 @@ export function useRebuildActorIdentities() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => apiPost<{ profiles: number }>('/api/actors/rebuild'),
+    meta: { errorTitle: '重建演员数据失败' },
     // The rebuild clears actor follows too, so refresh both views even when the
     // request half-fails and the user retries.
     onSettled: () =>

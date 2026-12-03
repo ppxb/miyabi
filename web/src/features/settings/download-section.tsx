@@ -1,7 +1,6 @@
 import { DownloadIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { describeApiError } from '@/api/client'
 import {
   type MagnetPreferences,
   type SubscriptionConfig,
@@ -77,10 +76,7 @@ export function DownloadSection() {
     update.mutate(
       { ...config, ...patch, preferences: { ...config.preferences, ...preferences } },
       {
-        onSuccess: () => toast.success('下载设置已保存'),
-        onError: error => {
-          toast.error(describeApiError(error))
-        }
+        onSuccess: () => toast.success('下载设置已保存')
       }
     )
   }

@@ -1265,13 +1265,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；7 个改动文件 `oxfmt` 通过。未做浏览器手测。
   - 遗留风险：均为未使用代码/参数，生产行为无变化；`useActorFeed` 省略 `limit` 后由 key 工厂与 hook 默认值 `SUBSCRIPTION_PAGE_SIZE` 提供，等价；`invalidateMovieStates` 的测试覆盖转移到 `refreshQueries` 本身。
 
-- [ ] **FE-Q-07｜中｜一致性** mutation 的错误提示有三套写法
-  - 位置：
-    - `meta.errorTitle`：`api/tasks.ts:83`、`api/offline.ts:125`、`api/subscriptions.ts:132`
-    - 调用处手写 `toast.error`：`settings/network-section.tsx:75`、`:100`、`emby-section.tsx:95`、`:124`、`:158`、`download-section.tsx:82`、`sources/sources-section.tsx:94`、`media-sync-section.tsx:72`、`:106`
-    - `notifyTaskError`
+- [x] **FE-Q-07｜中｜一致性** mutation 的错误提示有三套写法
+  - 位置：`web/src/api/network.ts:23`、`web/src/api/emby.ts:39`、`:67`、`web/src/api/subscription-settings.ts:36`、`web/src/api/sources.ts:28`、`web/src/api/actors.ts:61`、`web/src/api/library.ts:183`；调用处 `settings/network-section.tsx`、`settings/emby-section.tsx`、`settings/download-section.tsx`、`sources/sources-section.tsx`、`settings/media-sync-section.tsx`
   - 问题：有的带标题有的不带，容易重复弹出或漏弹。
   - 建议：统一用 `meta: { errorTitle }`，调用处只保留 onSuccess。
+  - 已处理（2026-12-03）：为 7 个 mutation 补 `meta.errorTitle`——网络代理保存、Emby 保存、Emby 连接测试、下载设置保存、存储源保存、重建演员数据、提交重新刮削；删除 5 个组件文件里 8 处调用点手写的 `toast.error(describeApiError(error))`。网络/Emby 的开关失败仍需 `setForm(initial)`，因此保留不含 toast 的 `onError`，其余调用处只保留 `onSuccess`。`notifyTaskError` **有意保留**：三处任务提交错误（扫描/重建任务、影片刮削、加入网盘）使用稳定 sonner `id` 去重并带任务操作按钮，标题还随动作动态变化（如“扫描/重建”），静态 `MutationMeta` 无法表达；强行迁移会重新引入重复弹窗。统一后只剩两种机制：通用 mutation 走 meta，任务提交走 notifyTaskError。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；11 个改动文件 `oxfmt` 通过。未做浏览器手测。
+  - 遗留风险：全局 toast 没有稳定 id，同一 mutation 短时间连续失败仍可能堆叠（与原先手写 toast 一致）；错误提示现在带标题，且全局 handler 会跳过 `UNAUTHORIZED` 与 `AbortError`，这两类错误不再出现在 mutation toast 中（前者由鉴权门槛处理，后者是主动取消）；`notifyTaskError` 仍是独立机制。
 
 - [ ] **FE-Q-08｜中｜Router 最佳实践** 没有使用 loader，intent 预加载只预载了代码
   - 位置：`web/src/router.tsx:7-16`、各 `web/src/routes/*.tsx`（如 `routes/movies.tsx:6-9`）

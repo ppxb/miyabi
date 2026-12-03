@@ -25,6 +25,7 @@ export function useSaveSources() {
   return useMutation({
     mutationFn: (sources: StorageSource[]) =>
       apiPut<StorageSource[]>('/api/settings/sources', sources),
+    meta: { errorTitle: '存储源保存失败' },
     onSuccess: next => queryClient.setQueryData(settingsKeys.sources, next),
     onError: () => queryClient.invalidateQueries({ queryKey: settingsKeys.sources })
   })

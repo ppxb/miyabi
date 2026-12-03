@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'react'
 import { GlobeIcon, SaveIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { describeApiError } from '@/api/client'
 import { type NetworkConfig, useNetworkConfig, useUpdateNetworkConfig } from '@/api/network'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
@@ -71,8 +70,7 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
           toast.success('已关闭网络代理')
           onSaved()
         },
-        onError: error => {
-          toast.error(describeApiError(error))
+        onError: () => {
           setForm(initial)
         }
       }
@@ -95,9 +93,6 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
             form.enabled ? (config.enabled ? '代理地址已保存' : '已开启网络代理') : '代理设置已保存'
           )
           onSaved()
-        },
-        onError: error => {
-          toast.error(describeApiError(error))
         }
       }
     )

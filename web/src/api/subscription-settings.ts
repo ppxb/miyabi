@@ -33,6 +33,7 @@ export function useUpdateSubscriptionSettings() {
   return useMutation({
     mutationFn: (config: SubscriptionConfig) =>
       apiPut<SubscriptionConfig>('/api/settings/subscription', config),
+    meta: { errorTitle: '下载设置保存失败' },
     onSuccess: next => queryClient.setQueryData(settingsKeys.subscription, next),
     onError: () => queryClient.invalidateQueries({ queryKey: settingsKeys.subscription })
   })

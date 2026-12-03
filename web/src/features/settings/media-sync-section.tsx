@@ -68,8 +68,7 @@ export function MediaSyncSection() {
 
   const submitActorRebuild = () =>
     rebuildActors.mutate(undefined, {
-      onSuccess: result => toast.success(`已重建 ${result.profiles} 个演员档案`),
-      onError: error => toast.error(describeApiError(error))
+      onSuccess: result => toast.success(`已重建 ${result.profiles} 个演员档案`)
     })
 
   return (
@@ -102,8 +101,7 @@ export function MediaSyncSection() {
                 if (result.reused) parts.push(`${result.reused} 部已在队列中`)
                 if (result.skipped) parts.push(`${result.skipped} 部无法匹配来源已跳过`)
                 toast.success(parts.length ? parts.join('，') : '没有需要重新刮削的影片')
-              },
-              onError: error => toast.error(describeApiError(error))
+              }
             })
           }
         >
