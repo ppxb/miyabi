@@ -1,16 +1,9 @@
 import { XIcon } from 'lucide-react'
 
 import type { LibraryFilterOptions } from '@/api/library'
+import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 import { providerLabel } from '@/lib/source'
 import { FilterMultiSelect } from './filter-multi-select'
@@ -76,74 +69,26 @@ export function MovieFilterBar({
         onChange={event => setQuery(event.target.value)}
       />
 
-      <Select
-        items={SORT_OPTIONS}
+      <OptionSelect
+        align="start"
         value={sortValue}
-        onValueChange={next =>
-          onChange({ ...value, sort: (next ?? 'recent') as MoviesFilter['sort'] })
-        }
-      >
-        <SelectTrigger>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="start">
-          <SelectGroup>
-            {SORT_OPTIONS.map(option => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+        options={SORT_OPTIONS}
+        onChange={next => onChange({ ...value, sort: next })}
+      />
 
-      <Select
-        items={SOURCE_OPTIONS}
+      <OptionSelect
+        align="start"
         value={sourceValue}
-        onValueChange={next =>
-          onChange({
-            ...value,
-            source: next === 'all' ? undefined : (next as MoviesFilter['source'])
-          })
-        }
-      >
-        <SelectTrigger>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="start">
-          <SelectGroup>
-            {SOURCE_OPTIONS.map(option => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+        options={SOURCE_OPTIONS}
+        onChange={next => onChange({ ...value, source: next === 'all' ? undefined : next })}
+      />
 
-      <Select
-        items={STATUS_OPTIONS}
+      <OptionSelect
+        align="start"
         value={statusValue}
-        onValueChange={next =>
-          onChange({
-            ...value,
-            status: next === 'all' ? undefined : (next as MoviesFilter['status'])
-          })
-        }
-      >
-        <SelectTrigger>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent align="start">
-          <SelectGroup>
-            {STATUS_OPTIONS.map(option => (
-              <SelectItem key={option.value} value={option.value}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectGroup>
-        </SelectContent>
-      </Select>
+        options={STATUS_OPTIONS}
+        onChange={next => onChange({ ...value, status: next === 'all' ? undefined : next })}
+      />
 
       <FilterMultiSelect
         label="演员"

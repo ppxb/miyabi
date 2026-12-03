@@ -8,17 +8,10 @@ import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { ListPagination } from '@/components/list-pagination'
+import { OptionSelect } from '@/components/option-select'
 import { PageHeader } from '@/components/page-header'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Input } from '@/components/ui/input'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 
@@ -59,30 +52,19 @@ export function ActorsCatalogPage({
           value={query}
           onChange={event => setQuery(event.target.value)}
         />
-        <Select
-          items={FOLLOW_OPTIONS}
+        <OptionSelect
+          className="w-36"
+          align="start"
           value={follow ?? 'all'}
-          onValueChange={next =>
+          options={FOLLOW_OPTIONS}
+          onChange={next =>
             onSearchChange({
               q: q?.trim() || undefined,
-              follow: next === 'all' ? undefined : (next as ActorFollowFilter),
+              follow: next === 'all' ? undefined : next,
               page: undefined
             })
           }
-        >
-          <SelectTrigger className="w-36">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent align="start">
-            <SelectGroup>
-              {FOLLOW_OPTIONS.map(option => (
-                <SelectItem key={option.value} value={option.value}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
+        />
       </div>
       {catalog.isPending ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">

@@ -1,12 +1,5 @@
 import type { NamedEntity } from '@/api/discover'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
+import { OptionSelect } from '@/components/option-select'
 
 export function CommonFilterSelect({
   options,
@@ -22,24 +15,12 @@ export function CommonFilterSelect({
     ...options.map(option => ({ value: option.id, label: option.name }))
   ]
   return (
-    <Select
+    <OptionSelect
+      className="w-full sm:w-48"
+      align="start"
       value={value || 'all'}
-      items={items}
-      onValueChange={next => onValueChange(next === 'all' ? '' : (next ?? ''))}
-    >
-      <SelectTrigger className="w-full sm:w-48">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent align="start">
-        <SelectGroup>
-          <SelectItem value="all">全部条件</SelectItem>
-          {options.map(option => (
-            <SelectItem key={option.id} value={option.id}>
-              {option.name}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-      </SelectContent>
-    </Select>
+      options={items}
+      onChange={next => onValueChange(next === 'all' ? '' : next)}
+    />
   )
 }

@@ -1452,10 +1452,13 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；5 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：`LibraryMovieBadges` 只覆盖两个调用点共有的三枚角标，「已看完」仍只出现在库卡片；`MovieStats` 采用 `{ release_date?, duration, rating, rating_max? }` 结构化入参，后端字段类型变化时需同步更新该类型；角标顺序与图标/文案保持不变。
 
-- [ ] **FE-R-08｜中｜重复 / 不一致** Select 样板代码写了 6 遍以上，而通用封装已经存在
+- [x] **FE-R-08｜中｜重复 / 不一致** Select 样板代码写了 6 遍以上，而通用封装已经存在
   - 位置：`movies/filter-bar.tsx:78-145`、`actors/catalog-page.tsx:62-85`、`discover/category-filters.tsx:38-116`、`discover/common-filter-select.tsx`；现成封装在 `settings/download-section.tsx:35-67`（`PreferenceSelect<T>`）
   - 问题：SelectTrigger 的宽度各不相同。
   - 建议：把 `PreferenceSelect` 提升为共享的 `OptionSelect`。
+  - 已处理（2026-12-03）：新增 `web/src/components/option-select.tsx` 的泛型 `OptionSelect`，统一处理 `items`、选项渲染与空值过滤，并用 `className`/`align`/`placeholder`/`disabled` 保留各调用点的布局差异；替换 `settings/download-section.tsx` 的本地 `PreferenceSelect`（3 处）以及 `movies/filter-bar.tsx`（3 个）、`actors/catalog-page.tsx`（1 个）、`discover/category-filters.tsx`（3 个）、`discover/common-filter-select.tsx`（1 个）的手写 Select。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；6 个改动/新增文件 `oxfmt --check` 通过；只读子代理复核宽度、对齐、占位符、选项顺序与 `all` 映射，未发现问题。未做浏览器手测。
+  - 遗留风险：`OptionSelect` 统一用 `SelectGroup` 包裹选项，设置页下拉的内边距与其他页面一致（轻微视觉归一）；宽度仍由各调用点的 `className` 决定（业务上确实不同），如要完全统一仍需逐个调整；`null` 值现在被忽略（原 `PreferenceSelect` 亦如此，filter-bar 的 `next ?? 'recent'` 属不可达兜底）。
 
 - [ ] **FE-R-09｜低｜重复 / 不一致** 演员头像渲染重复，订阅页没走图片代理
   - 位置：`actors/catalog-page.tsx:117-124`、`actors/detail-page.tsx:120-127`、`subscriptions/actor-strip.tsx:57-64`

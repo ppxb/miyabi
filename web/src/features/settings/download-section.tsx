@@ -8,13 +8,7 @@ import {
   useUpdateSubscriptionSettings
 } from '@/api/subscription-settings'
 import { InlineError } from '@/components/error-state'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue
-} from '@/components/ui/select'
+import { OptionSelect } from '@/components/option-select'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingsLoading, SettingsSection } from './shared'
 
@@ -30,40 +24,6 @@ const uncensoredOptions = [
   { value: 'required', label: '必须' },
   { value: 'exclude', label: '排除' }
 ] as const
-
-function PreferenceSelect<T extends string>({
-  value,
-  options,
-  disabled,
-  onChange
-}: {
-  value: T
-  options: ReadonlyArray<{ value: T; label: string }>
-  disabled?: boolean
-  onChange: (value: T) => void
-}) {
-  return (
-    <Select
-      value={value}
-      items={options}
-      disabled={disabled}
-      onValueChange={next => {
-        if (next !== null) onChange(next)
-      }}
-    >
-      <SelectTrigger className="w-32">
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map(option => (
-          <SelectItem key={option.value} value={option.value}>
-            {option.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  )
-}
 
 export function DownloadSection() {
   const settings = useSubscriptionSettings()
@@ -108,7 +68,8 @@ export function DownloadSection() {
             title="字幕"
             description="自动切换磁力时按此挑选；「必须」时只选择符合字幕条件的磁力"
           >
-            <PreferenceSelect
+            <OptionSelect
+              className="w-32"
               value={config.preferences.subtitle}
               options={levelOptions}
               disabled={disabled}
@@ -117,7 +78,8 @@ export function DownloadSection() {
           </SettingRow>
 
           <SettingRow title="高清" description="「必须」时只接受站方标注高清或名称含 4K 的磁力">
-            <PreferenceSelect
+            <OptionSelect
+              className="w-32"
               value={config.preferences.hd}
               options={levelOptions}
               disabled={disabled}
@@ -126,7 +88,8 @@ export function DownloadSection() {
           </SettingRow>
 
           <SettingRow title="无码 / 破解" description="「排除」时过滤掉无码、破解、流出资源">
-            <PreferenceSelect
+            <OptionSelect
+              className="w-32"
               value={config.preferences.uncensored}
               options={uncensoredOptions}
               disabled={disabled}
