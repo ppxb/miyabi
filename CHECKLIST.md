@@ -1103,10 +1103,14 @@
   - 测试：新增 `TestActorAliasesEnforceUniqueAndCascade`（重复 (actor, normalized) 被拒、不同 actor 可共用相同 normalized、删除 profile 级联删除别名）；旧库 fixture（含重复 normalized 与空外键记录）实测迁移成功、去重后保留 1 条、唯一约束与级联生效。`go test ./internal/database/ ./internal/actors/ ./internal/emby/ -count=1` 通过、`gofmt -l` 无输出、`go vet ./internal/database/ ./internal/actors/ ./internal/ent/...` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：迁移会删除旧库中的重复别名（保留最早一条）与空外键别名；如需保留被删拼写，应在升级前人工导出。
 
-- [ ] **BE-I-32｜低｜Dockerfile** 运行镜像未做最小化
+- [x] **BE-I-32｜低｜Dockerfile** 运行镜像未做最小化
   - 位置：`Dockerfile:41-55`
   - 问题：以 root 运行；`CGO_ENABLED=0` 已经是静态二进制，却仍用 debian-slim 加 apt；没有 HEALTHCHECK。多阶段构建、cache mount、`-trimpath` 已经做得不错。
   - 建议：改用 `gcr.io/distroless/static-debian12:nonroot`，或创建 UID 10001 用户并 `chown /app/data` 后切换过去；增加 HEALTHCHECK。
+  - 已处理（2026-12-03）：runtime 阶段改为 `FROM scratch`（避开 gcr.io 可达性风险），只保留静态二进制、LICENSE、从 server-builder 拷贝的 `ca-certificates.crt` 与 `/usr/share/zoneinfo`（代码使用 `time.Local`，TZ 需要）；删除 apt 与 `/app/data` 预创建（`database.Open` 会 `MkdirAll`）。OCI 描述标签同步更新为 `Self-hosted Jav media manager with 115/Guangya playback, scraping, subscriptions and Emby support`（原文案仅提 JavDB/115，已过时）。
+  - 说明：按用户决定不做非 root 用户（无 USER/chown）、不加 HEALTHCHECK；未引入新 registry 依赖，基础镜像仍是现有的 node/golang 镜像。程序无 `os/user` 调用，scratch 无需 `/etc/passwd`；临时文件均使用显式目录（如 `internal/image/cache.go:177`）。
+  - 测试：本机 Docker 无本地 node/golang 基础镜像，按 A6 未自行拉取或构建；请在联网环境执行 `docker build -t miyabi .` 验证两个 COPY 源存在，并启动容器确认启动日志、`/app/data` 写入、HTTPS 请求与 TZ 生效。本次仅改 Dockerfile，Go 测试不受影响。
+  - 遗留风险：首次构建依赖 Docker Hub 拉取现有基础镜像；若 golang:bookworm 中缺少证书或 zoneinfo 文件，构建会在 COPY 阶段直接报错；运行时无 shell，排障只能依赖日志。
 
 ---
 

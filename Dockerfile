@@ -31,16 +31,14 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     GOOS=$TARGETOS GOARCH=$TARGETARCH go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/miyabi ./cmd
 
-FROM debian:bookworm-slim AS runtime
-
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && mkdir -p /app/data
+FROM scratch AS runtime
 
 WORKDIR /app
 COPY --from=server-builder /out/miyabi /app/miyabi
 COPY LICENSE /app/LICENSE
+# The static binary still needs CA certificates for HTTPS and tzdata for TZ.
+COPY --from=server-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=server-builder /usr/share/zoneinfo /usr/share/zoneinfo
 
 ENV MIYABI_LISTEN=":8080" MIYABI_DATA_DIR="/app/data" MIYABI_LOG_LEVEL="info"
 
@@ -53,7 +51,7 @@ ARG VERSION=dev
 ARG REVISION=unknown
 
 LABEL org.opencontainers.image.title="Miyabi" \
-      org.opencontainers.image.description="JavDB media library with 115 cloud playback" \
+      org.opencontainers.image.description="Self-hosted Jav media manager with 115/Guangya playback, scraping, subscriptions and Emby support" \
       org.opencontainers.image.source="https://github.com/ppxb/miyabi" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${REVISION}"
