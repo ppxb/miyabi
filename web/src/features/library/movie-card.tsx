@@ -1,9 +1,9 @@
 import { PlayIcon } from 'lucide-react'
 
 import { MovieCard, MovieCoverCaption, MovieRatingPill } from '@/components/movie'
+import { LibraryMovieBadges } from '@/components/movie/movie-badges'
 import { Badge } from '@/components/ui/badge'
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { providerLabel } from '@/lib/source'
 import { LibraryMovieActions } from './movie-actions'
 import { preloadLibraryPlayer } from './player-dialog-lazy'
 
@@ -58,13 +58,7 @@ export function LibraryMovieCard({
             movie={movie}
             state={
               <>
-                {movie.source === '115' || movie.source === 'guangya' ? (
-                  <Badge variant="frosted">{providerLabel(movie.source)}</Badge>
-                ) : null}
-                {movie.has_subtitle ? <Badge variant="frosted">中文</Badge> : null}
-                {movie.has_uncensored || movie.has_cracked ? (
-                  <Badge variant="frosted">无码</Badge>
-                ) : null}
+                <LibraryMovieBadges movie={movie} />
                 {movie.finished ? <Badge variant="success">已看完</Badge> : null}
               </>
             }

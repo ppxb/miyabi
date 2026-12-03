@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { HlsJsVideo } from '@videojs/react/media/hlsjs-video'
 import { I18nProvider } from '@videojs/react/i18n'
 import { usePlayer, Video, VideoPlayer } from '@videojs/react/video'
-import { CalendarIcon, ClockIcon, StarIcon, type LucideIcon } from 'lucide-react'
 import {
   useEffect,
   useEffectEvent,
@@ -15,19 +14,18 @@ import {
 } from 'react'
 
 import { useLibraryMovie } from '@/api/library'
-import type { LibraryMovieDetail } from '@/api/library'
 import { refreshCardBadges } from '@/api/history'
 import { savePlaybackProgress, usePlayQualities, useStartMoviePlayback } from '@/api/play'
 import type { PlaybackResume } from '@/api/play'
 import { useMovieSubtitles } from '@/api/subtitles'
 import { InlineError } from '@/components/error-state'
-import { StatList } from '@/components/stat-list'
+import { LibraryMovieBadges } from '@/components/movie/movie-badges'
+import { MovieStats } from '@/components/movie/movie-stats'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { VideoSkin } from '@/components/videojs/video/skin'
-import { providerLabel } from '@/lib/source'
 import { PlayerSubtitles, subtitleOffsetOptions } from '@/features/library/player-subtitles'
 
 // The subset of the player store the parent needs to snapshot before a quality
@@ -428,11 +426,7 @@ function MovieInfo({ movieId }: { movieId: number }) {
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <Badge variant="frosted">{movie.code}</Badge>
-          {movie.source === '115' || movie.source === 'guangya' ? (
-            <Badge variant="frosted">{providerLabel(movie.source)}</Badge>
-          ) : null}
-          {movie.has_subtitle ? <Badge variant="frosted">中文</Badge> : null}
-          {movie.has_uncensored || movie.has_cracked ? <Badge variant="frosted">无码</Badge> : null}
+          <LibraryMovieBadges movie={movie} />
         </div>
         <h2 className="text-xl leading-snug font-bold">{movie.title || movie.code}</h2>
         {movie.origin_title && movie.origin_title !== movie.title ? (
@@ -512,28 +506,6 @@ function MovieInfoSkeleton() {
       </div>
     </div>
   )
-}
-
-function MovieStats({ movie }: { movie: LibraryMovieDetail }) {
-  const stats: Array<{ label: string; value: string; icon: LucideIcon }> = []
-  if (movie.release_date) {
-    stats.push({ label: '发行日期', value: movie.release_date, icon: CalendarIcon })
-  }
-  if (movie.duration > 0) {
-    stats.push({ label: '片长', value: `${movie.duration} 分钟`, icon: ClockIcon })
-  }
-  stats.push({
-    label: '评分',
-    value:
-      movie.rating > 0
-        ? movie.rating_max
-          ? `${movie.rating.toFixed(1)} / ${movie.rating_max}`
-          : movie.rating.toFixed(1)
-        : '暂无评分',
-    icon: StarIcon
-  })
-
-  return <StatList stats={stats} />
 }
 
 function InfoRow({ label, children }: { label: string; children: ReactNode }) {

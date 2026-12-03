@@ -1445,9 +1445,12 @@ go mod tidy
   - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；6 个改动文件 `oxfmt --check` 通过。未做浏览器手测。
   - 遗留风险：`qr-login-dialog.tsx` 的登录标题仍写死「登录 115 网盘」「登录光鸭云盘」（属于登录文案而非来源标签，未改）；`providerLabel`/`providerName` 只覆盖 115/光鸭，本地与 PikPak 仍使用各自标签。
 
-- [ ] **FE-R-07｜中｜重复** 影片角标和 MovieStats 各重复了一份
+- [x] **FE-R-07｜中｜重复** 影片角标和 MovieStats 各重复了一份
   - 位置：`library/movie-card.tsx:61-68` 对比 `library/player-dialog.tsx:443-447`；`movie-detail/hero.tsx:55-79` 对比 `library/player-dialog.tsx:529-549`
   - 建议：抽出 `LibraryMovieBadges` 和 `MovieStats`。
+  - 已处理（2026-12-03）：`components/movie/movie-badges.tsx` 新增 `LibraryMovieBadges`（来源/中文/无码），`components/movie/movie-stats.tsx` 新增 `MovieStats`（发行日期/片长/评分，结构化 props）。`library/movie-card.tsx` 的角标改为共享组件并保留卡片独有的「已看完」；`library/player-dialog.tsx`、`movie-detail/hero.tsx` 删除各自的 `MovieStats` 定义并复用共享组件；同步清理不再使用的 lucide 图标、`LucideIcon`/`StatList`/`LibraryMovieDetail` 导入。
+  - 测试：`npm run typecheck`、`npm run lint` 通过；`npm test` 通过（33 个测试文件、195 项）；5 个改动/新增文件 `oxfmt --check` 通过。未做浏览器手测。
+  - 遗留风险：`LibraryMovieBadges` 只覆盖两个调用点共有的三枚角标，「已看完」仍只出现在库卡片；`MovieStats` 采用 `{ release_date?, duration, rating, rating_max? }` 结构化入参，后端字段类型变化时需同步更新该类型；角标顺序与图标/文案保持不变。
 
 - [ ] **FE-R-08｜中｜重复 / 不一致** Select 样板代码写了 6 遍以上，而通用封装已经存在
   - 位置：`movies/filter-bar.tsx:78-145`、`actors/catalog-page.tsx:62-85`、`discover/category-filters.tsx:38-116`、`discover/common-filter-select.tsx`；现成封装在 `settings/download-section.tsx:35-67`（`PreferenceSelect<T>`）

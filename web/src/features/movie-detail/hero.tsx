@@ -1,10 +1,8 @@
-import { CalendarIcon, ClockIcon, StarIcon, type LucideIcon } from 'lucide-react'
-
-import type { DiscoverMovie, DiscoverMovieDetail } from '@/api/discover'
+import type { DiscoverMovieDetail } from '@/api/discover'
 import type { LibraryMovieDetail } from '@/api/library'
 import { MovieStateBadge } from '@/components/movie/movie-badges'
 import { MovieCover } from '@/components/movie/movie-cover'
-import { StatList } from '@/components/stat-list'
+import { MovieStats } from '@/components/movie/movie-stats'
 import { Badge } from '@/components/ui/badge'
 import { MovieMetadata } from './metadata'
 
@@ -50,30 +48,4 @@ export function MovieHero({
       </div>
     </section>
   )
-}
-
-function MovieStats({
-  movie
-}: {
-  movie: Pick<DiscoverMovie, 'release_date' | 'duration' | 'rating' | 'rating_max'>
-}) {
-  const stats: Array<{ label: string; value: string; icon: LucideIcon }> = []
-  if (movie.release_date) {
-    stats.push({ label: '发行日期', value: movie.release_date, icon: CalendarIcon })
-  }
-  if (movie.duration > 0) {
-    stats.push({ label: '片长', value: `${movie.duration} 分钟`, icon: ClockIcon })
-  }
-  stats.push({
-    label: '评分',
-    value:
-      movie.rating > 0
-        ? movie.rating_max
-          ? `${movie.rating.toFixed(1)} / ${movie.rating_max}`
-          : movie.rating.toFixed(1)
-        : '暂无评分',
-    icon: StarIcon
-  })
-
-  return <StatList stats={stats} />
 }
