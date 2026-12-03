@@ -28,14 +28,9 @@ func TestRestyClientResolvesProxyPerRequest(t *testing.T) {
 	}
 }
 
-func TestDirectRestyClientIgnoresManager(t *testing.T) {
+func TestRestyClientWithNilManagerIgnoresEnvironmentProxies(t *testing.T) {
 	t.Setenv("HTTPS_PROXY", "http://127.0.0.1:8888")
 	t.Setenv("HTTP_PROXY", "http://127.0.0.1:8888")
-	client := NewDirectRestyClient(RestyOptions{})
-	transport := client.GetClient().Transport.(*http.Transport)
-	if transport.Proxy != nil {
-		t.Fatalf("direct client transport.Proxy must be nil, got non-nil proxy function")
-	}
 	if NewRestyClient(nil, RestyOptions{}).GetClient().Transport.(*http.Transport).Proxy != nil {
 		t.Fatal("nil manager must also ignore environment proxies")
 	}

@@ -1039,9 +1039,13 @@
   - 测试：`go test ./internal/netx/ -count=1`、`TestClient_ProxyManagerIntegration`、`TestClientRebuildsAndReselectsWhenProxyChanges` 通过；`gofmt -l` 无输出、`go vet ./internal/netx/ ./internal/javbus/ ./internal/javdb/` 通过、全量 `go test ./internal/... -count=1` 通过。
   - 遗留风险：无（测试与生产均先经 `Normalize`，`Apply` 本身不校验）。
 
-- [ ] **BE-I-25｜低｜薄包装** `NewDirectRestyClient` 只有一个调用方，且调用方又设了一遍默认超时
-  - 位置：`internal/netx/client.go:31-33`、`internal/pan/client.go:138`
+- [x] **BE-I-25｜低｜薄包装** `NewDirectRestyClient` 只有一个调用方，且调用方又设了一遍默认超时
+  - 位置：`internal/netx/client.go:31-34`（已删除）、`internal/pan/client.go:45`
   - 建议：内联。
+  - 已处理（2026-12-03）：删除 `netx.NewDirectRestyClient`；`pan.New` 改为 `netx.NewRestyClient(nil, netx.RestyOptions{}).SetPreRequestHook(preserveEmptyUserAgent)`，并去掉冗余的 `.SetTimeout(0)`（resty 默认超时即为 0，设置是空操作）。
+  - 说明：`TestDirectRestyClientIgnoresManager` 改为 `TestRestyClientWithNilManagerIgnoresEnvironmentProxies`，额外断言 `HTTPS_PROXY`/`HTTP_PROXY` 已设置时 nil manager 仍不走环境代理。
+  - 测试：`go test ./internal/netx/ ./internal/pan/ -count=1` 通过；`gofmt -l` 无输出、`go vet ./internal/netx/ ./internal/pan/` 通过、全量 `go test ./internal/... -count=1` 通过。
+  - 遗留风险：无。
 
 - [ ] **BE-I-26｜低｜废弃 API** 使用了已废弃的 `net.Error.Temporary()`
   - 位置：`internal/domain/retry.go:99`

@@ -42,7 +42,7 @@ const (
 func New() *Client {
 	// The transport starts the I/O timeout after shared throttling; a Client
 	// timeout here would also count Retry-After waits against the I/O budget.
-	httpClient := netx.NewDirectRestyClient(netx.RestyOptions{}).SetTimeout(0).SetPreRequestHook(preserveEmptyUserAgent)
+	httpClient := netx.NewRestyClient(nil, netx.RestyOptions{}).SetPreRequestHook(preserveEmptyUserAgent)
 	httpClient.SetTransport(netx.NewThrottleTransport(netx.ThrottleOptions{
 		Base:         httpClient.GetClient().Transport,
 		Limiter:      rate.NewLimiter(rate.Every(requestGap), 1),
