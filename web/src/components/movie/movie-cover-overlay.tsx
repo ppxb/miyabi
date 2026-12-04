@@ -29,7 +29,7 @@ export function MovieCoverCaption({
     <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3 pt-8">
       <GradualBlur
         position="bottom"
-        height="6rem"
+        height="4rem"
         strength={4}
         layers={8}
         tint="rgba(0, 0, 0, 0.45)"
