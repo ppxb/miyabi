@@ -3,7 +3,8 @@ import {
   queryOptions,
   useMutation,
   useQuery,
-  useQueryClient
+  useQueryClient,
+  type QueryClient
 } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
@@ -112,6 +113,12 @@ export function useActorFeed(actorID: number | null, page = 1) {
   return useQuery(actorFeedOptions(actorID, page))
 }
 
+function restoreTargets(queryClient: QueryClient, previous: SubscriptionTarget[] | undefined) {
+  if (previous) {
+    queryClient.setQueryData(subscriptionKeys.targets('actor'), previous)
+  }
+}
+
 // Following a library actor, by actor key, records their new works for the
 // follow page.
 export function useAddSubscription() {
@@ -119,8 +126,39 @@ export function useAddSubscription() {
   return useMutation({
     mutationFn: (actorKey: string) =>
       apiPost<SubscriptionItem>('/api/subscriptions', { kind: 'actor', target_id: actorKey }),
-    // Awaiting the refetch keeps the follow button busy until it shows the new state.
+    // Put the target in the shared cache before the request so every follow
+    // button switches state immediately; the server response replaces the
+    // placeholder and the invalidation reconciles the list.
+    onMutate: async actorKey => {
+      const key = subscriptionKeys.targets('actor')
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous = queryClient.getQueryData<SubscriptionTarget[]>(key)
+      if (previous) {
+        queryClient.setQueryData<SubscriptionTarget[]>(key, [
+          ...previous.filter(target => target.target_id !== actorKey),
+          { id: -1, kind: 'actor', target_id: actorKey, status: 'waiting' }
+        ])
+      }
+      return { previous }
+    },
+    onError: (_error, _actorKey, context) => {
+      restoreTargets(queryClient, context?.previous)
+    },
     onSuccess: async item => {
+      queryClient.setQueryData<SubscriptionTarget[]>(subscriptionKeys.targets('actor'), targets =>
+        targets
+          ? [
+              ...targets.filter(target => target.target_id !== item.target_id),
+              {
+                id: item.id,
+                kind: item.kind,
+                target_id: item.target_id,
+                origin_id: item.origin_id,
+                status: item.status
+              }
+            ]
+          : targets
+      )
       await queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
       void queryClient.invalidateQueries({ queryKey: actorKeys.all })
       toast.success(`已关注 ${item.title}`, {
@@ -147,7 +185,23 @@ export function useUpdateSubscription() {
 export function useRemoveSubscription() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (item: { id: number }) => apiDelete<void>(`/api/subscriptions/${item.id}`),
+    mutationFn: (item: { id: number; target_id?: string }) =>
+      apiDelete<void>(`/api/subscriptions/${item.id}`),
+    onMutate: async item => {
+      const key = subscriptionKeys.targets('actor')
+      await queryClient.cancelQueries({ queryKey: key })
+      const previous = queryClient.getQueryData<SubscriptionTarget[]>(key)
+      if (previous && item.target_id) {
+        queryClient.setQueryData<SubscriptionTarget[]>(
+          key,
+          previous.filter(target => target.target_id !== item.target_id)
+        )
+      }
+      return { previous }
+    },
+    onError: (_error, _item, context) => {
+      restoreTargets(queryClient, context?.previous)
+    },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
       void queryClient.invalidateQueries({ queryKey: actorKeys.all })

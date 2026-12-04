@@ -1,9 +1,4 @@
-import { Link } from '@tanstack/react-router'
-import { BookmarkCheckIcon } from 'lucide-react'
-
 import { ACTOR_PAGE_SIZE, useActorCatalog, type ActorFollowFilter } from '@/api/actors'
-import { useSubscriptionTargets } from '@/api/subscriptions'
-import { ActorAvatar } from '@/components/actor-avatar'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
@@ -13,6 +8,7 @@ import { PageHeader } from '@/components/page-header'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
+import { ActorCard } from './actor-card'
 
 const FOLLOW_OPTIONS = [
   { value: 'all', label: '全部状态' },
@@ -36,7 +32,6 @@ export function ActorsCatalogPage({
   )
 
   const catalog = useActorCatalog({ q: q ?? '', follow, page })
-  const followTargets = useSubscriptionTargets('actor')
   const items = catalog.data?.actors ?? []
   const totalPages = Math.max(1, Math.ceil((catalog.data?.total ?? 0) / ACTOR_PAGE_SIZE))
 
@@ -66,13 +61,20 @@ export function ActorsCatalogPage({
         />
       </div>
       {catalog.isPending ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
           {Array.from({ length: 10 }).map((_, index) => (
-            <div key={index} className="flex items-center gap-3 p-3">
-              <Skeleton className="size-16 shrink-0 rounded-full" />
-              <div className="flex min-w-0 flex-col gap-2">
+            <div key={index} className="flex flex-col gap-3 rounded-2xl border p-4">
+              <div className="flex items-start justify-between gap-2">
+                <Skeleton className="size-16 shrink-0 rounded-full" />
+                <Skeleton className="h-8 w-20 rounded-full" />
+              </div>
+              <div className="flex flex-col gap-2">
                 <Skeleton className="h-4 w-24" />
                 <Skeleton className="h-3 w-16" />
+                <div className="flex gap-1">
+                  <Skeleton className="h-5 w-12 rounded-full" />
+                  <Skeleton className="h-5 w-14 rounded-full" />
+                </div>
               </div>
             </div>
           ))}
@@ -87,27 +89,9 @@ export function ActorsCatalogPage({
         <EmptyState title="没有匹配的演员" />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             {items.map(actor => (
-              <Link
-                key={actor.key}
-                to="/actors/$key"
-                params={{ key: actor.key }}
-                className="group relative flex items-center gap-3 rounded-2xl border p-3 transition-colors hover:bg-muted"
-              >
-                <ActorAvatar className="size-16 shrink-0" name={actor.name} avatar={actor.avatar} />
-                <div className="flex min-w-0 flex-col pr-4">
-                  <span className="truncate text-sm font-medium">{actor.name}</span>
-                  <span className="text-xs text-muted-foreground">{actor.movie_count} 部作品</span>
-                </div>
-                {followTargets.data?.map.has(actor.key) ? (
-                  <BookmarkCheckIcon
-                    role="img"
-                    aria-label="已关注"
-                    className="absolute top-2 right-2 size-4 text-primary"
-                  />
-                ) : null}
-              </Link>
+              <ActorCard key={actor.key} actor={actor} />
             ))}
           </div>
           <ListPagination

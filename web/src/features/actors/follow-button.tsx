@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { BookmarkCheckIcon, BookmarkPlusIcon } from 'lucide-react'
 
 import { useAddSubscription, useRemoveSubscription, useSubscription } from '@/api/subscriptions'
@@ -10,19 +11,32 @@ export function FollowButton({ actorKey }: { actorKey: string }) {
   const { subscription, isPending } = useSubscription('actor', actorKey)
   const follow = useAddSubscription()
   const unfollow = useRemoveSubscription()
+  const [optimistic, setOptimistic] = useState<boolean | null>(null)
+  const followed = optimistic ?? subscription !== undefined
   const busy = isPending || follow.isPending || unfollow.isPending
-  const icon = busy ? <Spinner /> : subscription ? <BookmarkCheckIcon /> : <BookmarkPlusIcon />
+  const icon = isPending ? <Spinner /> : followed ? <BookmarkCheckIcon /> : <BookmarkPlusIcon />
+
+  const toggle = () => {
+    const next = !followed
+    setOptimistic(next)
+    if (next) {
+      follow.mutate(actorKey, { onSettled: () => setOptimistic(null) })
+    } else if (subscription) {
+      unfollow.mutate(subscription, { onSettled: () => setOptimistic(null) })
+    }
+  }
 
   return (
     <Button
       type="button"
-      size="sm"
-      variant={subscription ? 'secondary' : 'default'}
+      size="icon"
+      variant={followed ? 'secondary' : 'outline'}
+      aria-label={followed ? '取消关注' : '关注'}
+      aria-pressed={followed}
       disabled={busy}
-      onClick={() => (subscription ? unfollow.mutate(subscription) : follow.mutate(actorKey))}
+      onClick={toggle}
     >
       {icon}
-      {subscription ? '已关注' : '关注'}
     </Button>
   )
 }
