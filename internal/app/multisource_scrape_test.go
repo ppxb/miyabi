@@ -281,7 +281,7 @@ func TestJavDBMetadataAndArtworkCheckpointSurvivePublishFailure(t *testing.T) {
 		t.Fatalf("catalogue metadata lost during publish: %+v", record)
 	}
 	detail, err := f.library.Movie(t.Context(), record.ID)
-	if err != nil || len(detail.PreviewImages) != 2 || detail.Tags[0].Provider != "fanza" {
+	if err != nil || len(detail.PreviewImages) != 1 || detail.Tags[0].Provider != "fanza" {
 		t.Fatalf("saved detail lost previews or searchable tags: %+v %v", detail, err)
 	}
 	if primary.queries != 1 || fallback.queries != 1 || primary.images != 1 || fallback.images != 1 || len(f.catalogue.calls) != 0 {

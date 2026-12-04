@@ -44,11 +44,48 @@ func TestMergeFillsFieldsBySourceOrder(t *testing.T) {
 		!reflect.DeepEqual(got.Detail.Maker, official.Detail.Maker) || !reflect.DeepEqual(got.Detail.Series, catalogue.Detail.Series) || !reflect.DeepEqual(got.Detail.Director, catalogue.Detail.Director) {
 		t.Fatalf("entity identities not merged by source order: %+v", got.Detail)
 	}
-	if len(got.Images) != 4 || !reflect.DeepEqual(got.Images[:2], official.Images) || len(got.Detail.PreviewImages) != 2 || !got.Detail.HasPreview {
+	// Preview galleries are not unioned: the catalogue source has the larger
+	// gallery, so its two previews replace the official source's single one.
+	if len(got.Images) != 4 || !reflect.DeepEqual(got.Images[0], official.Images[0]) ||
+		!reflect.DeepEqual(got.Images[1:], catalogue.Images) ||
+		len(got.Detail.PreviewImages) != 2 || !got.Detail.HasPreview {
 		t.Fatalf("artwork candidates lost or duplicated: %+v", got)
 	}
 	if input[0].Detail.Sources[0].Provider != "fanza" || official.Detail.Tags[0].Provider != "fanza" {
 		t.Fatal("merge mutated source results")
+	}
+}
+
+func TestMergeKeepsTheMostCompletePreviewGallery(t *testing.T) {
+	small := fixture("fanza", "ABP-123", "fanza title")
+	small.Images = []domain.ImageCandidate{
+		{Provider: "fanza", Role: "preview", URL: "https://fanza.example/preview-1.jpg"},
+	}
+	large := fixture("avmoo", "ABP-123", "avmoo title")
+	large.Images = []domain.ImageCandidate{
+		{Provider: "avmoo", Role: "preview", URL: "https://avmoo.example/preview-1.jpg"},
+		{Provider: "avmoo", Role: "preview", URL: "https://avmoo.example/preview-2.jpg"},
+		{Provider: "avmoo", Role: "preview", URL: "https://avmoo.example/preview-3.jpg"},
+	}
+	tie := fixture("jav321", "ABP-123", "jav321 title")
+	tie.Images = []domain.ImageCandidate{
+		{Provider: "jav321", Role: "preview", URL: "https://jav321.example/preview-1.jpg"},
+		{Provider: "jav321", Role: "preview", URL: "https://jav321.example/preview-2.jpg"},
+		{Provider: "jav321", Role: "preview", URL: "https://jav321.example/preview-3.jpg"},
+	}
+	got := mergeForTest([]domain.MovieMetadata{small, large, tie})
+	want := []domain.PreviewImage{
+		{Original: "https://avmoo.example/preview-1.jpg", Thumbnail: "https://avmoo.example/preview-1.jpg"},
+		{Original: "https://avmoo.example/preview-2.jpg", Thumbnail: "https://avmoo.example/preview-2.jpg"},
+		{Original: "https://avmoo.example/preview-3.jpg", Thumbnail: "https://avmoo.example/preview-3.jpg"},
+	}
+	if !reflect.DeepEqual(got.Detail.PreviewImages, want) {
+		t.Fatalf("previews=%+v", got.Detail.PreviewImages)
+	}
+	for _, image := range got.Images {
+		if image.Role == "preview" && image.Provider != "avmoo" {
+			t.Fatalf("kept preview from another source: %+v", image)
+		}
 	}
 }
 

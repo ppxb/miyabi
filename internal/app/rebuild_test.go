@@ -128,11 +128,11 @@ func TestRebuildReplacesSavedMetadataAndPublishesNewPreviews(t *testing.T) {
 			after := f.store.Client.Movie.Query().WithActors().WithTags().OnlyX(ctx)
 			if after.ID != before.ID || after.ScrapeStatus != movie.ScrapeStatusDone ||
 				after.Metadata.FieldSources["title"] != mergedSource || after.Edges.Tags[0].Provider != mergedSource || after.Edges.Actors[0].Provider != mergedSource ||
-				len(after.Metadata.Previews) != 2 || official.queries != 2 || catalogue.queries != 2 {
+				len(after.Metadata.Previews) != 1 || official.queries != 2 || catalogue.queries != 2 {
 				t.Fatalf("rebuild reused old metadata: id=%d status=%s fields=%v previews=%d calls=%d/%d", after.ID, after.ScrapeStatus, after.Metadata.FieldSources, len(after.Metadata.Previews), official.queries, catalogue.queries)
 			}
 			local, err := f.library.Movie(ctx, after.ID)
-			if err != nil || len(local.PreviewImages) != 2 || local.Tags[0].Provider != mergedSource {
+			if err != nil || len(local.PreviewImages) != 1 || local.Tags[0].Provider != mergedSource {
 				t.Fatalf("local detail not refreshed: %+v %v", local, err)
 			}
 			path := filepath.Join(export.EmbyMovieDir(f.embyDir, after.Code), after.Code+".nfo")
@@ -147,7 +147,7 @@ func TestRebuildReplacesSavedMetadataAndPublishesNewPreviews(t *testing.T) {
 					previews++
 				}
 			}
-			if err != nil || previews != 2 || doc.Tags[0].Provider != mergedSource {
+			if err != nil || previews != 1 || doc.Tags[0].Provider != mergedSource {
 				t.Fatalf("export not refreshed: %+v %v", doc, err)
 			}
 			infos, err := f.library.ListTasks(ctx)
