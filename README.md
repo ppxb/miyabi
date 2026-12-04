@@ -13,6 +13,8 @@ Miyabi 支持直接对接 115、光鸭和本地影片进行刮削、订阅，也
 
 ![影片](./screenshots/ScreenShot_2026-09-19_131853_357.png)
 
+![演员](./screenshots/ScreenShot_2026-12-04_155917_922.png)
+
 ## Docker 部署
 
 > \[!TIP]
