@@ -49,8 +49,8 @@ function MoviePlot({ plot }: { plot?: string }) {
   if (!plot) return null
   return (
     <section className="space-y-2">
-      <h2 className="text-sm font-semibold">简介</h2>
-      <p className="text-sm leading-6 whitespace-pre-line text-muted-foreground">{plot}</p>
+      <h2 className="text-xl font-semibold">简介</h2>
+      <p className="text-sm leading-6 whitespace-pre-line">{plot}</p>
     </section>
   )
 }

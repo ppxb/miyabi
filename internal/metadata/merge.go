@@ -151,6 +151,21 @@ func merge(results []domain.MovieMetadata, plotFallback func(string) bool) domai
 			out.Tags = append(out.Tags, m.Tags...)
 			out.FieldSources["tags"] = provider
 		}
+		for _, magnet := range m.Magnets {
+			if magnet.Hash == "" {
+				continue
+			}
+			duplicate := false
+			for _, existing := range out.Magnets {
+				if existing.Hash == magnet.Hash {
+					duplicate = true
+					break
+				}
+			}
+			if !duplicate {
+				out.Magnets = append(out.Magnets, magnet)
+			}
+		}
 	}
 	if result.Detail.Plot == "" && fallbackPlot != "" {
 		result.Detail.Plot = fallbackPlot

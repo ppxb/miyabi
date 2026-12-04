@@ -52,14 +52,10 @@ export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {
       </EntityRow>
       {movie.tags.length > 0 ? (
         <div className="flex items-start gap-4">
-          <dt className="w-10 shrink-0 pt-0.5 leading-5 text-muted-foreground">标签</dt>
+          <dt className="shrink-0 text-muted-foreground">标签</dt>
           <dd className="flex min-w-0 flex-wrap gap-2">
             {movie.tags.map((tag, index) => (
-              <Badge
-                key={`${tag.provider}:${tag.id || tag.name}:${index}`}
-                variant="outline"
-                className="h-auto max-w-full break-words whitespace-normal"
-              >
+              <Badge key={`${tag.provider}:${tag.id || tag.name}:${index}`} variant="outline">
                 {tag.name}
               </Badge>
             ))}
@@ -71,14 +67,14 @@ export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {
 }
 
 function EntityLink({ entity }: { entity: LibraryEntity }) {
-  return <span className="max-w-full break-words">{entity.name}</span>
+  return <span className="max-w-full wrap-break-word">{entity.name}</span>
 }
 
 function EntityRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-start gap-4">
-      <dt className="w-10 shrink-0 leading-6 text-muted-foreground">{label}</dt>
-      <dd className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 leading-6">{children}</dd>
+      <dt className="shrink-0 text-muted-foreground">{label}</dt>
+      <dd className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">{children}</dd>
     </div>
   )
 }

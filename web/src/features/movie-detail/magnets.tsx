@@ -225,9 +225,7 @@ function MagnetCard({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <div className="min-w-0 flex-1 space-y-2">
             <h3 className="text-base leading-6 font-semibold wrap-break-word">{magnet.name}</h3>
-            <p className="w-fit max-w-full font-mono text-xs break-all text-muted-foreground select-all">
-              {magnet.uri}
-            </p>
+            <p className="w-fit max-w-full text-xs break-all text-muted-foreground">{magnet.uri}</p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm leading-6 text-muted-foreground">
               <span className="text-xs">{magnet.size > 0 ? formatSize(magnet.size) : '未知'}</span>
               {magnet.sources?.map(source => (
@@ -255,9 +253,8 @@ function MagnetCard({
                 {next.isPending ? <Spinner /> : <SkipForwardIcon />}
               </Button>
             ) : null}
-            <Button type="button" variant="outline" size="sm" onClick={onCopy}>
+            <Button type="button" variant="outline" size="icon-sm" onClick={onCopy}>
               {copied ? <CheckIcon /> : <CopyIcon />}
-              {copied ? '已复制' : '复制'}
             </Button>
             {accounts.length > 1 ? (
               <DropdownMenu>
