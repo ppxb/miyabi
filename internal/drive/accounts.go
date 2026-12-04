@@ -8,7 +8,9 @@ import (
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/export"
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
@@ -186,7 +188,8 @@ func (d *Drive) removeAccount(ctx context.Context, accountID string) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := removeAccountLibraryData(ctx, tx, accountID); err != nil {
+	codes, err := removeAccountLibraryData(ctx, tx, accountID)
+	if err != nil {
 		return err
 	}
 	removed, err := tx.PanAccount.Delete().Where(panaccount.AccountID(accountID)).Exec(ctx)
@@ -197,6 +200,19 @@ func (d *Drive) removeAccount(ctx context.Context, accountID string) error {
 		return err
 	}
 	d.invalidateAccountStatus(accountID)
+	if d.exportDir != nil {
+		if dir := d.exportDir(); dir != "" {
+			for _, code := range codes {
+				recreated, err := d.database.Movie.Query().Where(movie.CodeEQ(code)).Exist(ctx)
+				if err != nil || recreated {
+					continue
+				}
+				if _, err := export.RemoveMovieExport(dir, code); err != nil {
+					slog.WarnContext(ctx, "remove account export failed", "account", accountID, "code", code, "error", err)
+				}
+			}
+		}
+	}
 	if removed == 0 {
 		return nil
 	}

@@ -75,6 +75,7 @@ type Drive struct {
 	guangyaLogin  guangyaLogin
 	mountListener MountListener
 	media         mediaResolver
+	exportDir     func() string
 
 	// Account profiles come from the provider; reuse them and invalidate when
 	// the stored account or mount changes.
@@ -129,6 +130,11 @@ func (d *Drive) providerClient(provider string) (Client, bool) {
 	}
 	client, ok := d.providers[provider]
 	return client, ok
+}
+
+// SetExportDir configures the live Emby export directory used for cleanup.
+func (d *Drive) SetExportDir(dir func() string) {
+	d.exportDir = dir
 }
 
 func (d *Drive) Close() {

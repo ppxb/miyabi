@@ -454,10 +454,10 @@ func TestScanReconcile_CleansUpEmbyDirectoryAndNotifiesEmbyOnMovieDeletion(t *te
 	if err := os.MkdirAll(movieDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(movieDir, "ABP-001.strm"), []byte("strm content"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(movieDir, "ABP-001.strm"), []byte("http://127.0.0.1:8080/api/strm/play/101"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(movieDir, "ABP-001.nfo"), []byte("nfo content"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(movieDir, "ABP-001.nfo"), []byte("<movie><miyabi_zone>censored</miyabi_zone></movie>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(movieDir, "poster.jpg"), []byte("poster data"), 0o644); err != nil {

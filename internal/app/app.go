@@ -116,6 +116,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	exportMgr := export.NewManager(export.Config{
 		EmbyDir: cfg.EmbyDir, PublicURL: cfg.PublicURL, STRMToken: cfg.STRMToken,
 	})
+	driveSvc.SetExportDir(func() string { return exportMgr.Config().EmbyDir })
 	playSvc := playback.New(store.Client, driveSvc, 8*time.Hour, sourceSvc.LocalRoots)
 	libSvc := library.New(store.Client, driveSvc, taskSvc, images, library.Options{
 		ExportManager: exportMgr,
