@@ -340,6 +340,25 @@ func (p *countingProvider) Lookup(context.Context, string) (*Profile, error) {
 	return &Profile{Birthday: "2000-01-01"}, nil
 }
 
+// A profile whose only alias duplicates its display name must still return an
+// empty alias array; nil would serialize as JSON null and break the detail page.
+func TestDetailReturnsEmptyAliasesForDuplicateName(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	a := db.Actor.Create().SetProvider("fanza").SetSourceID("x1").SetName("Himari").SaveX(ctx)
+	db.Movie.Create().SetCode("TEST-001").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+
+	detail, err := New(db, nil, "", nil).Detail(ctx, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.Aliases == nil || len(detail.Aliases) != 0 {
+		t.Fatalf("aliases = %#v, want non-nil empty slice", detail.Aliases)
+	}
+}
+
 // The detail page reads stored data only; it never waits on a provider.
 func TestDetailDoesNotCallProviders(t *testing.T) {
 	ctx := t.Context()

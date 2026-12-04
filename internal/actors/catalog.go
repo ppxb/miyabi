@@ -331,6 +331,11 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		aliases[alias.Alias] = true
 	}
 	delete(aliases, p.Name)
+	aliasNames := slices.Sorted(maps.Keys(aliases))
+	if aliasNames == nil {
+		// JSON must carry an array even when the only alias was the display name.
+		aliasNames = []string{}
+	}
 	counts, err := s.movieCounts(ctx, []int{p.ID})
 	if err != nil {
 		return Detail{}, err
@@ -338,7 +343,7 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 	return Detail{
 		Summary:      summaryOf(p, counts[p.ID]),
 		Names:        names,
-		Aliases:      slices.Sorted(maps.Keys(aliases)),
+		Aliases:      aliasNames,
 		ImageCount:   len(s.gallerySources(ctx, p.ID)),
 		SummaryText:  deref(p.Summary),
 		Birthday:     deref(p.Birthday),
