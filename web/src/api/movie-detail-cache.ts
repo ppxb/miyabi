@@ -10,7 +10,7 @@ function containsMovieCards(key: readonly unknown[], id: string) {
     key[0] === 'discover' &&
     (key[1] === 'movies' ||
       key[1] === 'search' ||
-      (key[1] === 'movie' && key.length === 3 && key[2] === id))
+      (key[1] === 'movie' && key.length >= 3 && key[2] === id))
   )
 }
 

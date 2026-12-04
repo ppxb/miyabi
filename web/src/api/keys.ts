@@ -22,7 +22,7 @@ export const browseHistoryKeys = {
 export const discoverKeys = {
   all: ['discover'] as const,
   movies: (params?: unknown) => ['discover', 'movies', params] as const,
-  movie: (id: string) => ['discover', 'movie', id] as const,
+  movie: (id: string, javdbID?: string) => ['discover', 'movie', id, javdbID ?? ''] as const,
   magnets: (id: string, code?: string, javdbID?: string) =>
     ['discover', 'movie', id, 'magnets', code ?? '', javdbID ?? ''] as const
 }

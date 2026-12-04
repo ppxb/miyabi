@@ -14,9 +14,9 @@ import { MovieDetailSkeleton } from './skeleton'
 export function MovieDetailContent({ movie }: { movie: MovieDetailTarget }) {
   if ('libraryId' in movie) return <LibraryMovieDetail movieId={movie.libraryId} />
   return 'id' in movie ? (
-    <IdentifiedMovieDetail movieId={movie.id} code={movie.code} />
+    <IdentifiedMovieDetail movieId={movie.id} code={movie.code} javdbId={movie.javdbId} />
   ) : (
-    <IdentifiedMovieDetail movieId={movie.code} code={movie.code} />
+    <IdentifiedMovieDetail movieId={movie.code} code={movie.code} javdbId={movie.javdbId} />
   )
 }
 
@@ -108,8 +108,16 @@ function LibraryCatalogueExtras({ movie }: { movie: LibraryMovieDetailData }) {
   )
 }
 
-function IdentifiedMovieDetail({ movieId, code }: { movieId: string; code?: string }) {
-  const detail = useDiscoverMovie(movieId, code)
+function IdentifiedMovieDetail({
+  movieId,
+  code,
+  javdbId
+}: {
+  movieId: string
+  code?: string
+  javdbId?: string
+}) {
+  const detail = useDiscoverMovie(movieId, code, javdbId)
   const magnets = useDiscoverMagnets(movieId, detail.data?.code ?? code)
   useRecordMovieView(movieId)
 

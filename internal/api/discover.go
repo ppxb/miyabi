@@ -115,7 +115,8 @@ func trimBrowseMovies(movies []catalogue.Movie) {
 }
 
 type discoverMovieQuery struct {
-	Code string `form:"code" binding:"omitempty,max=200"`
+	Code    string `form:"code" binding:"omitempty,max=200"`
+	JavdbID string `form:"javdb_id" binding:"omitempty,max=64"`
 }
 
 func discoverMovieHandler(discover CatalogueManager) gin.HandlerFunc {
@@ -128,7 +129,11 @@ func discoverMovieHandler(discover CatalogueManager) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		detail, err := discover.DetailWithRecommendations(c.Request.Context(), uri.ID, query.Code)
+		detailID := uri.ID
+		if query.JavdbID != "" {
+			detailID = query.JavdbID
+		}
+		detail, err := discover.DetailWithRecommendations(c.Request.Context(), detailID, query.Code)
 		respond(c, detail, err)
 	}
 }

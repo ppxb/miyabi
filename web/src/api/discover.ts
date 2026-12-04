@@ -139,14 +139,14 @@ export function useDiscoverMovies(params: BrowseMoviesParams) {
   return useQuery(discoverMoviesOptions(params))
 }
 
-export function useDiscoverMovie(id: string, code?: string) {
+export function useDiscoverMovie(id: string, code?: string, javdbId?: string) {
   const queryClient = useQueryClient()
   const query = useQuery({
-    queryKey: discoverKeys.movie(id),
+    queryKey: discoverKeys.movie(id, javdbId),
     queryFn: ({ signal }) =>
       apiGet<DiscoverMovieDetail>(
         `/api/discover/movies/${encodeURIComponent(id)}`,
-        code ? { code } : undefined,
+        code || javdbId ? { code, javdb_id: javdbId } : undefined,
         signal
       ),
     staleTime: 5 * 60_000,

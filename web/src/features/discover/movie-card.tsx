@@ -6,7 +6,7 @@ import { MovieDetailTrigger } from '@/features/movie-detail/detail-trigger'
 /** The fields the explore card actually renders (no subscription affordance). */
 export type DiscoverMovieCardData = Pick<
   DiscoverMovie,
-  'id' | 'code' | 'title' | 'cover' | 'rating' | 'release_date'
+  'id' | 'code' | 'title' | 'cover' | 'rating' | 'release_date' | 'sources'
 >
 
 export function DiscoverMovieCard({
@@ -17,9 +17,10 @@ export function DiscoverMovieCard({
   hideState?: boolean
 }) {
   const title = movie.title || movie.code
+  const javdbID = movie.sources?.find(source => source.provider === 'javdb' && source.id)?.id
   return (
     <MovieDetailTrigger
-      movie={{ id: movie.id, code: movie.code }}
+      movie={{ id: movie.id, code: movie.code, javdbId: javdbID }}
       className="block h-full min-w-0 rounded-2xl outline-ring"
     >
       <MovieCard
