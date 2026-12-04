@@ -2,6 +2,7 @@ package javdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -19,12 +20,10 @@ type transport struct {
 	deviceUUID string
 }
 
-// routeTransport uses the managed client for normal API requests. Probe
-// transports remain independent and retain the proxy they were created with.
-func routeTransport(host string, client netx.FingerprintHTTPClient, options Options) (*transport, error) {
-	host, err := normalizeHost(host)
-	if err != nil {
-		return nil, err
+func newTransport(host string, client netx.FingerprintHTTPClient, options Options) (*transport, error) {
+	host = strings.TrimRight(strings.TrimSpace(host), "/")
+	if host == "" {
+		return nil, errors.New("JavDB host is required")
 	}
 	return &transport{host: host, client: client, deviceUUID: options.DeviceUUID}, nil
 }
@@ -42,26 +41,6 @@ func (e *networkError) Unwrap() error {
 }
 
 func (e *networkError) DomainKind() domain.Kind { return domain.KindUpstream }
-
-func (e *networkError) PublicMessage() string {
-	return "暂时无法连接 JavDB，请稍后重试或检查网络代理"
-}
-
-// newTransport builds an independent client for a route probe. Its proxy stays
-// fixed for the duration of that measurement.
-func newTransport(host string, proxy *url.URL, options Options) (*transport, error) {
-	host, err := normalizeHost(host)
-	if err != nil {
-		return nil, err
-	}
-	client, err := netx.NewFingerprintClient(netx.FingerprintOptions{
-		Timeout: options.Timeout, Proxy: proxy, CookieJar: true,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("create JavDB transport: %w", err)
-	}
-	return &transport{host: host, client: client, deviceUUID: options.DeviceUUID}, nil
-}
 
 func (t *transport) closeIdleConnections() {
 	t.client.CloseIdleConnections()

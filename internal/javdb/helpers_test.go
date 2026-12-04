@@ -48,9 +48,7 @@ func fixtureFile(t *testing.T, name string) []byte {
 }
 
 func clientWithTransport(transport jsonTransport) *Client {
-	client := &Client{limiter: rate.NewLimiter(rate.Inf, 1)}
-	client.current.Store(&routeState{transport: transport})
-	return client
+	return &Client{limiter: rate.NewLimiter(rate.Inf, 1), transport: transport}
 }
 
 var _ = domain.Media{}

@@ -4,7 +4,6 @@ import (
 	"container/list"
 	"context"
 	"errors"
-	"log/slog"
 	"sync"
 	"time"
 )
@@ -122,18 +121,6 @@ func (cache *responseCache[T]) release(key string, call *cacheLoad[T]) {
 func (cache *responseCache[T]) remove(element *list.Element) {
 	delete(cache.entries, element.Value.(cacheEntry[T]).key)
 	cache.recent.Remove(element)
-}
-
-func cachedJavDB[T any](ctx context.Context, service *Service, cache *responseCache[T], key string, load func(context.Context) (T, time.Duration, error)) (T, error) {
-	return cache.get(ctx, key, func(ctx context.Context) (T, time.Duration, error) {
-		value, ttl, err := load(ctx)
-		if err == nil {
-			if routeErr := service.persistActiveRoute(ctx); routeErr != nil {
-				slog.WarnContext(ctx, "failed to persist active JavDB route", "error", routeErr)
-			}
-		}
-		return value, ttl, err
-	})
 }
 
 // invalidate lets a refresh replace one entry without an older load overwriting it.

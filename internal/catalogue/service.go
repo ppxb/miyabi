@@ -17,15 +17,7 @@ import (
 	"github.com/ppxb/miyabi/internal/netx"
 )
 
-const (
-	javdbDeviceSetting = "javdb.device_uuid"
-	javdbRouteSetting  = "javdb.route"
-)
-
-type persistedRoute struct {
-	Host      string `json:"host"`
-	LatencyMS int64  `json:"latency_ms"`
-}
+const javdbDeviceSetting = "javdb.device_uuid"
 
 // Service combines JavDB catalogue data with Miyabi's local library and workflow state.
 type Service struct {
@@ -47,13 +39,9 @@ type Service struct {
 	lists   *responseCache[[]domain.Movie]
 	details *responseCache[domain.MovieDetail]
 	magnets *responseCache[[]domain.Magnet]
-
-	persistRouteMu sync.Mutex
-	// Used only to avoid redundant database writes; live state belongs to JavDB.
-	lastSavedRoute persistedRoute
 }
 
-// New creates the lazy JavDB client and restores/persists device UUID and route settings.
+// New creates the lazy JavDB client and restores/persists its device UUID.
 // On success, Close also releases the supplied magnet source.
 func New(
 	ctx context.Context,
@@ -78,15 +66,9 @@ func New(
 		}
 	}
 
-	route, _, err := database.LoadSetting[persistedRoute](ctx, db, javdbRouteSetting)
-	if err != nil {
-		return nil, err
-	}
 	client, err := javdb.New(javdb.Options{
-		DeviceUUID:    deviceUUID,
-		Proxy:         proxy,
-		CachedHost:    route.Host,
-		CachedLatency: time.Duration(route.LatencyMS) * time.Millisecond,
+		DeviceUUID: deviceUUID,
+		Proxy:      proxy,
 	})
 	if err != nil {
 		return nil, err
@@ -97,7 +79,7 @@ func New(
 	magnetSources := make([]magnet.Source, 0, len(extraMagnets)+1)
 	magnetSources = append(magnetSources, extraMagnets...)
 	magnetSources = append(magnetSources, javdb.NewMagnetSource(client))
-	service := newService(db, client, supplement, local, route, sukebei, magnetSources...)
+	service := newService(db, client, supplement, local, sukebei, magnetSources...)
 	if err := service.restoreMagnetSettings(ctx); err != nil {
 		return nil, err
 	}
@@ -116,11 +98,7 @@ func NewWithClients(
 	sukebei magnet.Source,
 	extraMagnets ...magnet.Source,
 ) (*Service, error) {
-	route, _, err := database.LoadSetting[persistedRoute](ctx, db, javdbRouteSetting)
-	if err != nil {
-		return nil, err
-	}
-	service := newService(db, primary, supplement, local, route, sukebei, extraMagnets...)
+	service := newService(db, primary, supplement, local, sukebei, extraMagnets...)
 	if err := service.restoreMagnetSettings(ctx); err != nil {
 		return nil, err
 	}
@@ -138,7 +116,7 @@ const (
 	magnetsEmptyTTL                   = 5 * time.Minute
 )
 
-func newService(database *ent.Client, primary JavDBClient, supplement JavBusSource, local LocalState, route persistedRoute, sukebei magnet.Source, extraMagnets ...magnet.Source) *Service {
+func newService(database *ent.Client, primary JavDBClient, supplement JavBusSource, local LocalState, sukebei magnet.Source, extraMagnets ...magnet.Source) *Service {
 	// Magnet sources are the supplementary providers plus any extra sources. JavDB
 	// (wired by New) is one extra source that self-skips without a JavDB id.
 	sources := make([]magnet.Source, 0, 2+len(extraMagnets))
@@ -167,7 +145,6 @@ func newService(database *ent.Client, primary JavDBClient, supplement JavBusSour
 		details:        newResponseCache[domain.MovieDetail](detailCacheSize, detailCacheTTL),
 		magnets:        newResponseCache[[]domain.Magnet](magnetsCacheSize, magnetsCacheTTL),
 		local:          local,
-		lastSavedRoute: route,
 	}
 }
 
@@ -193,7 +170,7 @@ func (service *Service) Browse(
 	options domain.BrowseOptions,
 ) ([]Movie, error) {
 	key := fmt.Sprintf("browse:%#v", options)
-	movies, err := cachedJavDB(ctx, service, service.lists, key, func(ctx context.Context) ([]domain.Movie, time.Duration, error) {
+	movies, err := service.lists.get(ctx, key, func(ctx context.Context) ([]domain.Movie, time.Duration, error) {
 		movies, err := service.javdb.Browse(ctx, options)
 		return movies, 0, err
 	})
@@ -203,16 +180,8 @@ func (service *Service) Browse(
 	return projectMovies(ctx, movies), nil
 }
 
-func (service *Service) ResolveMovieID(ctx context.Context, code string) (string, error) {
-	id, err := service.javdb.ResolveMovieID(ctx, code)
-	if err != nil {
-		return "", fmt.Errorf("resolve JavDB movie ID: %w", err)
-	}
-	return id, nil
-}
-
 func (service *Service) CatalogueDetail(ctx context.Context, movieID string) (domain.MovieDetail, error) {
-	return cachedJavDB(ctx, service, service.details, movieID, func(ctx context.Context) (domain.MovieDetail, time.Duration, error) {
+	return service.details.get(ctx, movieID, func(ctx context.Context) (domain.MovieDetail, time.Duration, error) {
 		detail, err := service.javdb.MovieDetail(ctx, movieID)
 		if err != nil {
 			return domain.MovieDetail{}, 0, err
@@ -338,22 +307,4 @@ func projectMovies(
 		}
 	}
 	return result
-}
-
-func (service *Service) persistActiveRoute(ctx context.Context) error {
-	service.persistRouteMu.Lock()
-	defer service.persistRouteMu.Unlock()
-	active, ok := service.javdb.Route()
-	if !ok {
-		return nil
-	}
-	route := persistedRoute{Host: active.Host, LatencyMS: active.Latency.Milliseconds()}
-	if route == service.lastSavedRoute {
-		return nil
-	}
-	if err := database.SaveSetting(ctx, service.database, javdbRouteSetting, route); err != nil {
-		return fmt.Errorf("cache JavDB route: %w", err)
-	}
-	service.lastSavedRoute = route
-	return nil
 }

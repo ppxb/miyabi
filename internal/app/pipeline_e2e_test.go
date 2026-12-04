@@ -273,17 +273,6 @@ func (catalogue *fakeCatalogue) FetchMedia(_ context.Context, rawURL string) (do
 	return domain.Media{ContentType: "image/jpeg", Body: catalogue.cover}, nil
 }
 
-func (catalogue *fakeCatalogue) ResolveMovieID(_ context.Context, code string) (string, error) {
-	catalogue.count("resolve")
-	id, ok := catalogue.ids[code]
-	if !ok {
-		return "", fmt.Errorf("catalogue number %s was not found on JavDB", code)
-	}
-	return id, nil
-}
-
-func (catalogue *fakeCatalogue) Route() (javdb.RouteStatus, bool) { return javdb.RouteStatus{}, false }
-
 func fixtureJPEG(t testing.TB, width, height int) []byte {
 	t.Helper()
 	var body bytes.Buffer

@@ -52,7 +52,7 @@ func (service *Service) magnetsByCode(ctx context.Context, code, javdbID string)
 	// block or cooldown, and re-querying every source on each page load is what
 	// made this cache ineffective. Empty results expire sooner so a release
 	// whose magnets have not appeared yet is picked up quickly.
-	magnets, err := cachedJavDB(ctx, service, service.magnets, key, func(ctx context.Context) ([]domain.Magnet, time.Duration, error) {
+	magnets, err := service.magnets.get(ctx, key, func(ctx context.Context) ([]domain.Magnet, time.Duration, error) {
 		magnets, _, err := service.aggregator.FindDetailed(ctx, ref)
 		if err != nil {
 			return nil, 0, err

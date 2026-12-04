@@ -63,6 +63,21 @@ func TestDetailWithRecommendationsUsesMetadataAndLocalRecommendations(t *testing
 	}
 }
 
+func TestDetailWithRecommendationsPassesJavdbIDFromPath(t *testing.T) {
+	service := &Service{}
+	resolver := &stubMetadataResolver{meta: domain.MovieMetadata{Detail: domain.MovieDetail{Movie: domain.Movie{
+		Code: "SSIS-001", Title: "Title",
+	}}}}
+	service.SetMetadataResolver(resolver)
+
+	if _, err := service.DetailWithRecommendations(t.Context(), "ZY5eq", "SSIS-001"); err != nil {
+		t.Fatal(err)
+	}
+	if resolver.ref.Code != "SSIS-001" || resolver.ref.JavdbID != "ZY5eq" {
+		t.Fatalf("resolver ref = %+v", resolver.ref)
+	}
+}
+
 func TestDetailWithRecommendationsPropagatesResolverErrors(t *testing.T) {
 	service := &Service{}
 	resolver := &stubMetadataResolver{err: domain.E(domain.KindUpstream, "resolve failed", nil)}
@@ -107,7 +122,7 @@ func TestDetailWithRecommendationsKeepsDetailWhenRecommendationsFail(t *testing.
 
 func TestDetailWithRecommendationsFallsBackToCatalogueForInvalidCodes(t *testing.T) {
 	provider := &stubProviderWithMagnets{}
-	service := newService(nil, provider, nil, unexpectedLocalState{t: t}, persistedRoute{}, nil)
+	service := newService(nil, provider, nil, unexpectedLocalState{t: t}, nil)
 	defer service.Close()
 
 	detail, err := service.DetailWithRecommendations(t.Context(), "movie-exact", "")

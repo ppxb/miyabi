@@ -18,8 +18,8 @@ import (
 	"golang.org/x/net/html"
 )
 
-// JavDB gates its anonymous App API for search and detail. Movie detail is
-// served from the public web pages; search requires a configured account.
+// JavDB gates its anonymous App API for detail; movie detail is served from
+// the public web pages.
 const (
 	webUserAgent  = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
 	webMaxBody    = 4 << 20
@@ -34,20 +34,6 @@ var (
 	webRatingPattern   = regexp.MustCompile(`([0-9]+(?:\.[0-9]+)?)\s*分`)
 	webDatePattern     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 )
-
-// requiresWebFallback reports whether the API refused the request in a way the
-// public web pages can serve (missing token or a challenge-style rejection).
-func requiresWebFallback(err error) bool {
-	var api *APIError
-	if errors.As(err, &api) {
-		return strings.EqualFold(api.Action, "JWTVerificationError")
-	}
-	var response *HTTPError
-	if errors.As(err, &response) {
-		return response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden
-	}
-	return false
-}
 
 // fetchWebHTML downloads one public page through the fingerprint client so it
 // keeps the configured proxy and browser TLS profile.

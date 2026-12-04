@@ -2,7 +2,6 @@ package javdb
 
 import (
 	"bytes"
-	"context"
 	"encoding/base64"
 	"errors"
 	"image/png"
@@ -77,7 +76,7 @@ func TestFetchMediaRejectsOversizedResponse(t *testing.T) {
 	}
 }
 
-func TestFetchMediaUsesImageTransportWithoutAPIRoute(t *testing.T) {
+func TestFetchMediaUsesImageTransportWithoutAPIClient(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
 		t.Run(http.StatusText(status), func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -95,10 +94,6 @@ func TestFetchMediaUsesImageTransportWithoutAPIRoute(t *testing.T) {
 			}
 			t.Cleanup(client.Close)
 			client.media.SetTransport(server.Client().Transport)
-			client.selector = func(context.Context, routeSelection) (*routeState, error) {
-				t.Fatal("image download must not select an API route")
-				return nil, nil
-			}
 
 			media, err := client.FetchMedia(t.Context(), server.URL+"/cover.jpg")
 			if status != http.StatusOK {

@@ -51,24 +51,6 @@ type wireMoviesData struct {
 	Movies []wireMovie `json:"movies"`
 }
 
-type wireMovieData struct {
-	Movie wireMovieDetail `json:"movie"`
-}
-
-type wireMovieDetail struct {
-	wireMovie
-	Type          *int                 `json:"type"`
-	ActorMovies   []wireMovieReference `json:"actor_movies"`
-	RelatedMovies []wireMovieReference `json:"relative_movies"`
-}
-
-type wireMovieReference struct {
-	ID       string `json:"id"`
-	Number   string `json:"number"`
-	ThumbURL string `json:"thumb_url"`
-	CoverURL string `json:"cover_url"`
-}
-
 // A score can be a JSON number or a quoted decimal; null means no rating.
 type wireRating float64
 

@@ -28,7 +28,7 @@ func TestProjectMetadataDetailNormalizesRatingToTen(t *testing.T) {
 
 func TestCatalogueMetadataDoesNotReadLocalState(t *testing.T) {
 	provider := &stubProviderWithMagnets{movies: []domain.Movie{{ID: "movie-1", Code: "SSIS-001"}}}
-	service := newService(nil, provider, nil, unexpectedLocalState{t: t}, persistedRoute{}, nil)
+	service := newService(nil, provider, nil, unexpectedLocalState{t: t}, nil)
 	defer service.Close()
 	if movies, err := service.Browse(t.Context(), domain.BrowseOptions{}); err != nil || len(movies) != 1 {
 		t.Fatalf("browse = %+v, %v", movies, err)

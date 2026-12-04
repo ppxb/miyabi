@@ -3,6 +3,7 @@ package catalogue
 import (
 	"context"
 	"log/slog"
+	"strings"
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -42,7 +43,7 @@ func (service *Service) DetailWithRecommendations(ctx context.Context, id, code 
 	if service.metadata == nil {
 		return MovieDetail{}, domain.E(domain.KindUnexpected, "metadata resolver is not configured", nil)
 	}
-	meta, err := service.metadata.Resolve(ctx, domain.MovieRef{Code: code})
+	meta, err := service.metadata.Resolve(ctx, domain.MovieRef{Code: code, JavdbID: service.javdbIDForDetail(ctx, id, code)})
 	if err != nil {
 		return MovieDetail{}, err
 	}
@@ -52,6 +53,22 @@ func (service *Service) DetailWithRecommendations(ctx context.Context, id, code 
 		detail.RelatedMovies = related
 	}
 	return detail, nil
+}
+
+// javdbIDForDetail prefers the id from a JavDB catalogue card, then the id
+// persisted in the local library metadata. JavDB detail pages are id-only;
+// searching for a code is no longer available anonymously.
+func (service *Service) javdbIDForDetail(ctx context.Context, id, code string) string {
+	if id = strings.TrimSpace(id); id != "" && !codeid.IsFormatEquivalent(id, code) {
+		return id
+	}
+	if service.database != nil {
+		record, err := service.database.Movie.Query().Where(movie.CodeEQ(code)).Only(ctx)
+		if err == nil && record.Metadata != nil {
+			return record.Metadata.SourceID(domain.MagnetSourceJavDB)
+		}
+	}
+	return ""
 }
 
 // AttachRecommendations fills a saved-library detail with recommendations

@@ -13,8 +13,6 @@ import (
 	"github.com/ppxb/miyabi/internal/ttlcache"
 )
 
-var webAuthRequiredEnvelope = []byte(`{"success":0,"action":"JWTVerificationError","message":"請登錄帳號","data":null}`)
-
 func webFixture(t *testing.T, name string) []byte {
 	t.Helper()
 	body, err := os.ReadFile("testdata/" + name)
@@ -63,21 +61,6 @@ func TestParseWebMovieDetail(t *testing.T) {
 	}
 	if len(detail.RelatedMovies) != 1 || detail.RelatedMovies[0].Code != "IPX-018" {
 		t.Fatalf("related movies = %#v", detail.RelatedMovies)
-	}
-}
-
-func TestRequiresWebFallback(t *testing.T) {
-	if !requiresWebFallback(&APIError{Action: "JWTVerificationError", Message: "請登錄帳號"}) {
-		t.Fatal("JWT verification error must fall back")
-	}
-	if !requiresWebFallback(&HTTPError{StatusCode: http.StatusForbidden}) {
-		t.Fatal("HTTP 403 must fall back")
-	}
-	if requiresWebFallback(&APIError{Action: "NotFound", Message: "missing"}) {
-		t.Fatal("ordinary API error must not fall back")
-	}
-	if requiresWebFallback(nil) {
-		t.Fatal("nil error must not fall back")
 	}
 }
 
@@ -131,7 +114,7 @@ func TestMagnetsReadFromWebDetail(t *testing.T) {
 	}
 }
 
-func TestDetailFallsBackToWeb(t *testing.T) {
+func TestDetailUsesWebPage(t *testing.T) {
 	movieHTML := webFixture(t, "web_movie.html")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v/QD3n9" {
@@ -152,24 +135,18 @@ func TestDetailFallsBackToWeb(t *testing.T) {
 	}
 	defer fingerprint.Close()
 
-	transport := &fixtureTransport{responses: map[string][]byte{
-		"/api/v4/movies/QD3n9": webAuthRequiredEnvelope,
-	}}
-	client := clientWithTransport(transport)
+	client := clientWithTransport(&fixtureTransport{responses: map[string][]byte{}})
 	client.fingerprint = fingerprint
 	client.webDetails = ttlcache.New[string, domain.MovieDetail](time.Minute, 1)
 	client.webDetails.Set("QD3n9", domain.MovieDetail{Movie: domain.Movie{Code: "STALE", Title: "Stale"}})
 
-	// Detail keeps working anonymously through the public page and must not
-	// serve a stale page from the magnet-sharing cache.
+	// Detail always comes from the public page and must not serve a stale page
+	// from the magnet-sharing cache.
 	detail, err := client.MovieDetail(context.Background(), "QD3n9")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if detail.Code != "IPX-811" || len(detail.ActorMovies) != 2 {
 		t.Fatalf("web detail = %#v", detail)
-	}
-	if len(transport.calls) != 1 {
-		t.Fatalf("detail API calls = %d, want 1", len(transport.calls))
 	}
 }

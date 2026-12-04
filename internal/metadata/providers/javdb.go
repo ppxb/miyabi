@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -14,7 +15,6 @@ import (
 type JavDBCatalogue interface {
 	CatalogueDetail(context.Context, string) (domain.MovieDetail, error)
 	RefreshCatalogueDetail(context.Context, string) (domain.MovieDetail, error)
-	ResolveMovieID(context.Context, string) (string, error)
 	Media(context.Context, string) (domain.Media, error)
 }
 
@@ -29,12 +29,9 @@ func (s *JavDB) Media(ctx context.Context, url string) (domain.Media, error) {
 
 func (s *JavDB) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	code := codeid.Normalize(ref.Code)
-	id, err := s.catalogue.ResolveMovieID(ctx, code)
-	if err != nil {
-		if domain.IsKind(err, domain.KindNotFound) {
-			return domain.MovieMetadata{}, metadata.ErrNotFound
-		}
-		return domain.MovieMetadata{}, err
+	id := strings.TrimSpace(ref.JavdbID)
+	if id == "" {
+		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	detail := s.catalogue.CatalogueDetail
 	if ref.Refresh {
