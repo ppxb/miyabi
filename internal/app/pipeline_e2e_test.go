@@ -273,11 +273,6 @@ func (catalogue *fakeCatalogue) FetchMedia(_ context.Context, rawURL string) (do
 	return domain.Media{ContentType: "image/jpeg", Body: catalogue.cover}, nil
 }
 
-func (catalogue *fakeCatalogue) Tags(context.Context, domain.Zone) ([]domain.TagCategory, error) {
-	catalogue.count("tags")
-	return []domain.TagCategory{}, nil
-}
-
 func (catalogue *fakeCatalogue) ResolveMovieID(_ context.Context, code string) (string, error) {
 	catalogue.count("resolve")
 	id, ok := catalogue.ids[code]

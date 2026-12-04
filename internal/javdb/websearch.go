@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/codeid"
+	"github.com/ppxb/miyabi/internal/domain"
 )
 
 var webSearchBoxRe = regexp.MustCompile(`(?is)<a href="/v/([A-Za-z0-9]+)"[^>]*class="box".*?<div class="video-title"><strong>([^<]*)</strong>`)
@@ -72,7 +73,7 @@ func (c *Client) ResolveMovieID(ctx context.Context, number string) (string, err
 			}
 		}
 	}
-	return "", fmt.Errorf("catalogue number %s was not found on JavDB", layers[0][0])
+	return "", domain.E(domain.KindNotFound, fmt.Sprintf("catalogue number %s was not found on JavDB", layers[0][0]), nil)
 }
 
 func matchWebResults(results []webSearchResult, candidates []string, equivalent bool) (string, error) {
@@ -99,7 +100,7 @@ func matchWebResults(results []webSearchResult, candidates []string, equivalent 
 		if equivalent {
 			kind = "format-equivalent"
 		}
-		return "", fmt.Errorf("catalogue number %s has multiple %s JavDB matches", candidates[0], kind)
+		return "", domain.E(domain.KindConflict, fmt.Sprintf("catalogue number %s has multiple %s JavDB matches", candidates[0], kind), nil)
 	}
 	return matched, nil
 }

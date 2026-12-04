@@ -46,7 +46,6 @@ type Service struct {
 
 	lists   *responseCache[[]domain.Movie]
 	details *responseCache[domain.MovieDetail]
-	tags    *responseCache[[]domain.TagCategory]
 	magnets *responseCache[[]domain.Magnet]
 
 	persistRouteMu sync.Mutex
@@ -135,7 +134,6 @@ func NewWithClients(
 const (
 	listCacheSize, listCacheTTL       = 128, time.Minute
 	detailCacheSize, detailCacheTTL   = 256, 5 * time.Minute
-	tagsCacheSize, tagsCacheTTL       = 5, 24 * time.Hour
 	magnetsCacheSize, magnetsCacheTTL = 512, 6 * time.Hour
 	magnetsEmptyTTL                   = 5 * time.Minute
 )
@@ -167,7 +165,6 @@ func newService(database *ent.Client, primary JavDBClient, supplement JavBusSour
 		aggregator:     magnet.NewAggregator(toggled, 0),
 		lists:          newResponseCache[[]domain.Movie](listCacheSize, listCacheTTL),
 		details:        newResponseCache[domain.MovieDetail](detailCacheSize, detailCacheTTL),
-		tags:           newResponseCache[[]domain.TagCategory](tagsCacheSize, tagsCacheTTL),
 		magnets:        newResponseCache[[]domain.Magnet](magnetsCacheSize, magnetsCacheTTL),
 		local:          local,
 		lastSavedRoute: route,
@@ -220,9 +217,7 @@ func (service *Service) CatalogueDetail(ctx context.Context, movieID string) (do
 		if err != nil {
 			return domain.MovieDetail{}, 0, err
 		}
-		if err := service.completeMovieTags(ctx, &detail); err != nil {
-			return domain.MovieDetail{}, 0, err
-		}
+		detail.Tags = namedMovieTags(detail.Tags)
 		return detail, 0, nil
 	})
 }
@@ -265,17 +260,6 @@ func (service *Service) Media(ctx context.Context, rawURL string) (domain.Media,
 		return domain.Media{}, fmt.Errorf("fetch JavDB media: %w", err)
 	}
 	return media, nil
-}
-
-func (service *Service) Tags(ctx context.Context, zone domain.Zone) ([]domain.TagCategory, error) {
-	categories, err := cachedJavDB(ctx, service, service.tags, string(zone), func(ctx context.Context) ([]domain.TagCategory, time.Duration, error) {
-		categories, err := service.javdb.Tags(ctx, zone)
-		return categories, 0, err
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get JavDB tags: %w", err)
-	}
-	return categories, nil
 }
 
 // ProjectMetadataDetail converts resolved multi-source metadata into the discover

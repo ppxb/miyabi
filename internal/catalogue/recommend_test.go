@@ -9,17 +9,15 @@ import (
 )
 
 type stubMetadataResolver struct {
-	meta     domain.MovieMetadata
-	err      error
-	calls    int
-	ref      domain.MovieRef
-	excluded []string
+	meta  domain.MovieMetadata
+	err   error
+	calls int
+	ref   domain.MovieRef
 }
 
-func (resolver *stubMetadataResolver) ResolveExcept(_ context.Context, ref domain.MovieRef, excluded ...string) (domain.MovieMetadata, error) {
+func (resolver *stubMetadataResolver) Resolve(_ context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	resolver.calls++
 	resolver.ref = ref
-	resolver.excluded = excluded
 	return resolver.meta, resolver.err
 }
 
@@ -48,9 +46,8 @@ func TestDetailWithRecommendationsUsesMetadataAndLocalRecommendations(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolver.calls != 1 || resolver.ref.Code != "SSIS-001" ||
-		len(resolver.excluded) != 1 || resolver.excluded[0] != "javdb" {
-		t.Fatalf("resolver call = %d ref = %+v excluded = %v", resolver.calls, resolver.ref, resolver.excluded)
+	if resolver.calls != 1 || resolver.ref.Code != "SSIS-001" {
+		t.Fatalf("resolver call = %d ref = %+v", resolver.calls, resolver.ref)
 	}
 	if detail.Code != "SSIS-001" || detail.Title != "Title" || detail.Zone != domain.ZoneCensored {
 		t.Fatalf("detail = %+v", detail)

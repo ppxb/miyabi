@@ -100,6 +100,14 @@ func TestJavDBPropagatesResolveError(t *testing.T) {
 	}
 }
 
+func TestJavDBResolveNotFoundBecomesMetadataMiss(t *testing.T) {
+	s := &javdbStub{resolveErr: domain.E(domain.KindNotFound, "missing", nil)}
+	_, err := NewJavDB(s).Fetch(t.Context(), domain.MovieRef{Code: "ABP-123"})
+	if !errors.Is(err, metadata.ErrNotFound) {
+		t.Fatalf("not-found error = %v, want metadata miss", err)
+	}
+}
+
 func TestJavDBRejectsAmbiguousYearVariants(t *testing.T) {
 	s := &javdbStub{resolveErr: domain.E(domain.KindConflict, "ambiguous year spelling", nil)}
 	_, err := NewJavDB(s).Fetch(t.Context(), domain.MovieRef{Code: "STUDIO.26.09.27"})

@@ -244,9 +244,6 @@ func (s *stubProviderWithMagnets) Magnets(context.Context, string) ([]domain.Mag
 func (s *stubProviderWithMagnets) FetchMedia(context.Context, string) (domain.Media, error) {
 	return domain.Media{}, nil
 }
-func (s *stubProviderWithMagnets) Tags(context.Context, domain.Zone) ([]domain.TagCategory, error) {
-	return nil, nil
-}
 func (s *stubProviderWithMagnets) ResolveMovieID(context.Context, string) (string, error) {
 	return "movie-1", nil
 }

@@ -8,7 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
+	"github.com/ppxb/miyabi/internal/ttlcache"
 )
 
 var webAuthRequiredEnvelope = []byte(`{"success":0,"action":"JWTVerificationError","message":"請登錄帳號","data":null}`)
@@ -48,7 +50,8 @@ func TestParseWebMovieDetail(t *testing.T) {
 	if len(detail.Actors) != 2 || detail.Actors[0].ID != "kzx6" || detail.Actors[0].Gender != "female" || detail.Actors[1].Gender != "unknown" {
 		t.Fatalf("actors = %#v", detail.Actors)
 	}
-	if len(detail.Tags) != 3 || detail.Tags[0].Name != "戲劇" {
+	if len(detail.Tags) != 3 || detail.Tags[0].Name != "戲劇" ||
+		detail.Tags[0].ID != "11" || detail.Tags[0].CategoryID != "7" {
 		t.Fatalf("tags = %#v", detail.Tags)
 	}
 	if len(detail.PreviewImages) != 2 || detail.PreviewImages[0].Original != "https://c0.jdbstatic.com/samples/qd/QD3n9_l_0.jpg" ||
@@ -78,6 +81,56 @@ func TestRequiresWebFallback(t *testing.T) {
 	}
 }
 
+func TestMagnetsReadFromWebDetail(t *testing.T) {
+	page := []byte(`<html><body>
+<h2 class="title"><strong class="current-title">IPX-811</strong></h2>
+<div class="panel-block"><strong>番號:</strong><span class="value">IPX-811</span></div>
+<div class="magnet-links">
+  <div class="item" data-size="1024" data-files="1" data-date="20261204">
+    <div class="magnet-name">
+      <a href="magnet:?xt=urn:btih:5E88C346525CDB57DD5DA8D58D9B725FF09C27AE"><span class="name">IPX-811-C</span>
+        <div class="tags"><span class="tag">字幕</span></div>
+      </a>
+    </div>
+  </div>
+</div>
+</body></html>`)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v/QD3n9" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(page)
+	}))
+	defer server.Close()
+
+	previousBase := webBaseURL
+	webBaseURL = server.URL
+	defer func() { webBaseURL = previousBase }()
+
+	fingerprint, err := netx.NewProxiedFingerprintClient(nil, netx.FingerprintOptions{Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fingerprint.Close()
+
+	transport := &fixtureTransport{responses: map[string][]byte{}}
+	client := clientWithTransport(transport)
+	client.fingerprint = fingerprint
+
+	magnets, err := client.Magnets(context.Background(), "QD3n9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(magnets) != 1 || magnets[0].Hash != "5e88c346525cdb57dd5da8d58d9b725ff09c27ae" ||
+		magnets[0].Name != "IPX-811-C" || !magnets[0].HasSubtitle {
+		t.Fatalf("magnets = %+v", magnets)
+	}
+	if len(transport.calls) != 0 {
+		t.Fatalf("magnets used the retired API: %+v", transport.calls)
+	}
+}
+
 func TestDetailFallsBackToWeb(t *testing.T) {
 	movieHTML := webFixture(t, "web_movie.html")
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -104,8 +157,11 @@ func TestDetailFallsBackToWeb(t *testing.T) {
 	}}
 	client := clientWithTransport(transport)
 	client.fingerprint = fingerprint
+	client.webDetails = ttlcache.New[string, domain.MovieDetail](time.Minute, 1)
+	client.webDetails.Set("QD3n9", domain.MovieDetail{Movie: domain.Movie{Code: "STALE", Title: "Stale"}})
 
-	// Detail keeps working anonymously through the public page.
+	// Detail keeps working anonymously through the public page and must not
+	// serve a stale page from the magnet-sharing cache.
 	detail, err := client.MovieDetail(context.Background(), "QD3n9")
 	if err != nil {
 		t.Fatal(err)

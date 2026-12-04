@@ -56,6 +56,7 @@ function SubmitLabel({
 }
 
 const sourceLabels: Record<string, string> = {
+  javdb: 'JavDB',
   javbus: 'JavBus',
   sukebei: 'Sukebei',
   projectjav: 'ProjectJav',

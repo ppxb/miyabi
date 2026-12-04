@@ -105,23 +105,10 @@ func (s *Service) UpdateSettings(ctx context.Context, settings []domain.SourceTo
 // merges the collected results in source order. No source is privileged; a
 // network failure never permits a weaker identity.
 func (s *Service) Resolve(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
-	return s.resolve(ctx, ref, nil)
+	return s.resolve(ctx, ref)
 }
 
-// ResolveExcept behaves like Resolve but skips the given source IDs, letting a
-// caller resolve detail without a particular provider (for example JavDB).
-func (s *Service) ResolveExcept(ctx context.Context, ref domain.MovieRef, excluded ...string) (domain.MovieMetadata, error) {
-	var skip map[string]bool
-	if len(excluded) > 0 {
-		skip = make(map[string]bool, len(excluded))
-		for _, id := range excluded {
-			skip[id] = true
-		}
-	}
-	return s.resolve(ctx, ref, skip)
-}
-
-func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[string]bool) (domain.MovieMetadata, error) {
+func (s *Service) resolve(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	settings := s.Settings()
 	var failures []error
 	var failedSources []string
@@ -131,7 +118,7 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 	// supplemental outage still leaves the scrape retryable.
 	authoritative := false
 	for _, setting := range settings {
-		if setting.Enabled && !skip[setting.ID] && s.authoritative(setting.ID) {
+		if setting.Enabled && s.authoritative(setting.ID) {
 			authoritative = true
 			break
 		}
@@ -151,7 +138,7 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef, skip map[str
 		outcomes := make([]outcome, len(settings))
 		var wg sync.WaitGroup
 		for i, setting := range settings {
-			if !setting.Enabled || skip[setting.ID] {
+			if !setting.Enabled {
 				continue
 			}
 			source := s.sources[setting.ID]

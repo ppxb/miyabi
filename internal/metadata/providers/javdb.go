@@ -31,6 +31,9 @@ func (s *JavDB) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMet
 	code := codeid.Normalize(ref.Code)
 	id, err := s.catalogue.ResolveMovieID(ctx, code)
 	if err != nil {
+		if domain.IsKind(err, domain.KindNotFound) {
+			return domain.MovieMetadata{}, metadata.ErrNotFound
+		}
 		return domain.MovieMetadata{}, err
 	}
 	detail := s.catalogue.CatalogueDetail

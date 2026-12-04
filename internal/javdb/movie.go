@@ -21,7 +21,7 @@ func (c *Client) MovieDetail(ctx context.Context, movieID string) (domain.MovieD
 
 	var data wireMovieData
 	if c.webFallback.Load() {
-		return c.movieDetailFromWeb(ctx, movieID)
+		return c.movieDetailFromWeb(ctx, movieID, false)
 	}
 	if err := c.getJSON(
 		ctx,
@@ -31,7 +31,7 @@ func (c *Client) MovieDetail(ctx context.Context, movieID string) (domain.MovieD
 	); err != nil {
 		if requiresWebFallback(err) {
 			c.webFallback.Store(true)
-			return c.movieDetailFromWeb(ctx, movieID)
+			return c.movieDetailFromWeb(ctx, movieID, false)
 		}
 		return domain.MovieDetail{}, err
 	}

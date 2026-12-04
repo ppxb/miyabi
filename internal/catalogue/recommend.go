@@ -18,7 +18,7 @@ const recommendationLimit = 12
 
 // MetadataResolver supplies multi-source metadata for code-based details.
 type MetadataResolver interface {
-	ResolveExcept(context.Context, domain.MovieRef, ...string) (domain.MovieMetadata, error)
+	Resolve(context.Context, domain.MovieRef) (domain.MovieMetadata, error)
 }
 
 // SetMetadataResolver wires the metadata layer used by DetailWithRecommendations.
@@ -28,9 +28,9 @@ func (service *Service) SetMetadataResolver(resolver MetadataResolver) {
 }
 
 // DetailWithRecommendations resolves a discover detail. A valid code is resolved
-// from multi-source metadata with JavDB excluded; otherwise the JavDB catalogue
-// entry is used. Recommendations always come from already-indexed local data,
-// never from a source's suggestion lists.
+// from all enabled metadata sources, including JavDB; otherwise the JavDB
+// catalogue entry is used. Recommendations always come from already-indexed
+// local data, never from a source's suggestion lists.
 func (service *Service) DetailWithRecommendations(ctx context.Context, id, code string) (MovieDetail, error) {
 	code = codeid.Normalize(code)
 	if code == "" {
@@ -42,7 +42,7 @@ func (service *Service) DetailWithRecommendations(ctx context.Context, id, code 
 	if service.metadata == nil {
 		return MovieDetail{}, domain.E(domain.KindUnexpected, "metadata resolver is not configured", nil)
 	}
-	meta, err := service.metadata.ResolveExcept(ctx, domain.MovieRef{Code: code}, "javdb")
+	meta, err := service.metadata.Resolve(ctx, domain.MovieRef{Code: code})
 	if err != nil {
 		return MovieDetail{}, err
 	}

@@ -69,20 +69,6 @@ type wireMovieReference struct {
 	CoverURL string `json:"cover_url"`
 }
 
-type wireMagnetsData struct {
-	Magnets []wireMagnet `json:"magnets"`
-}
-
-type wireMagnet struct {
-	Hash       string `json:"hash"`
-	Name       string `json:"name"`
-	SizeMiB    int64  `json:"size"`
-	CNSub      bool   `json:"cnsub"`
-	HD         bool   `json:"hd"`
-	FilesCount int    `json:"files_count"`
-	CreatedAt  string `json:"created_at"`
-}
-
 // A score can be a JSON number or a quoted decimal; null means no rating.
 type wireRating float64
 
@@ -146,14 +132,4 @@ type wireTag struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
 	CategoryID string `json:"category_id"`
-}
-
-type wireTagsData struct {
-	Tags []wireTagCategory `json:"tags"`
-}
-
-type wireTagCategory struct {
-	ID   string    `json:"category_id"`
-	Name string    `json:"category"`
-	Tags []wireTag `json:"tags"`
 }

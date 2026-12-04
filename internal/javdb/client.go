@@ -14,7 +14,9 @@ import (
 
 	"github.com/go-resty/resty/v2"
 	"github.com/google/uuid"
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
+	"github.com/ppxb/miyabi/internal/ttlcache"
 	"golang.org/x/sync/singleflight"
 	"golang.org/x/time/rate"
 )
@@ -37,9 +39,11 @@ type Client struct {
 	cooldownMu    sync.Mutex
 	cooldownUntil time.Time
 	media         *resty.Client
+	webDetails    *ttlcache.Cache[string, domain.MovieDetail]
 	current       atomic.Pointer[routeState]
 	lastProbe     atomic.Pointer[[]RouteCandidate]
 	routes        singleflight.Group
+	detailFetches singleflight.Group
 	selectionMu   sync.Mutex
 	routeContext  context.Context
 	stopRoutes    context.CancelFunc
@@ -74,6 +78,7 @@ func New(options Options) (*Client, error) {
 		options:      options,
 		limiter:      rate.NewLimiter(defaultRate, defaultBurst),
 		media:        newMediaClient(options),
+		webDetails:   ttlcache.New[string, domain.MovieDetail](5*time.Minute, 128),
 		routeContext: routeContext,
 		stopRoutes:   stopRoutes,
 		fingerprint:  fingerprint,
