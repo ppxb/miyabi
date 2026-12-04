@@ -181,10 +181,24 @@ func (d *Drive) removeAccount(ctx context.Context, accountID string) error {
 	if accountID == "" {
 		return nil
 	}
-	removed, err := d.database.PanAccount.Delete().Where(panaccount.AccountID(accountID)).Exec(ctx)
-	d.invalidateAccountStatus(accountID)
-	if err != nil || removed == 0 {
+	tx, err := d.database.Tx(ctx)
+	if err != nil {
 		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := removeAccountLibraryData(ctx, tx, accountID); err != nil {
+		return err
+	}
+	removed, err := tx.PanAccount.Delete().Where(panaccount.AccountID(accountID)).Exec(ctx)
+	if err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	d.invalidateAccountStatus(accountID)
+	if removed == 0 {
+		return nil
 	}
 	d.bumpAccountCredential(accountID)
 	d.bumpAccountAuthorization(accountID)
