@@ -30,7 +30,8 @@ function TooltipContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
-        className="isolate z-50"
+        // Sonner toasts sit at z-index 999999999; tooltips must stack above them.
+        className="isolate z-[1000000000]"
       >
         <TooltipPrimitive.Popup
           data-slot="tooltip-content"
