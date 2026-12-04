@@ -38,6 +38,9 @@ func TestWriteMedia_WritesSTRMLast(t *testing.T) {
 	if err != nil {
 		t.Fatalf("nfo not found: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(movieDir, "movie.nfo")); err != nil {
+		t.Fatalf("movie.nfo not found: %v", err)
+	}
 	strmStat, err := os.Stat(filepath.Join(movieDir, "SSIS-999.strm"))
 	if err != nil {
 		t.Fatalf("strm not found: %v", err)
@@ -174,5 +177,68 @@ func TestWriteMedia_MultiVideoOrder(t *testing.T) {
 	}
 	if !strings.Contains(string(cd2Bytes), "vid-part2") {
 		t.Fatalf("expected cd2 strm to contain vid-part2, got %s", string(cd2Bytes))
+	}
+}
+
+// Emby merges -cdN files into one movie whose main item is -cd1.strm, and only
+// looks for movie.nfo in that folder, never the bare code NFO.
+func TestWriteMedia_WritesMovieNFOForMultiPart(t *testing.T) {
+	tempDir := t.TempDir()
+	embyDir := filepath.Join(tempDir, "emby")
+	doc := nfo.Movie{Code: "ABP-123", Title: "Multi Part Movie"}
+	videos := []pan.File{
+		{ID: "part-1", Name: "ABP-123-cd1.mp4"},
+		{ID: "part-2", Name: "ABP-123-cd2.mp4"},
+	}
+
+	if _, err := WriteMedia(Config{EmbyDir: embyDir, PublicURL: "http://localhost:8080", STRMToken: "tok"}, "ABP-123", doc, videos, nil, nil); err != nil {
+		t.Fatalf("WriteMedia failed: %v", err)
+	}
+
+	movieDir := filepath.Join(embyDir, "ABP", "ABP-123")
+	for _, name := range []string{"ABP-123.nfo", "movie.nfo"} {
+		body, err := os.ReadFile(filepath.Join(movieDir, name))
+		if err != nil {
+			t.Fatalf("%s missing: %v", name, err)
+		}
+		decoded, err := nfo.Decode(body)
+		if err != nil || decoded.Title != "Multi Part Movie" {
+			t.Fatalf("%s content mismatch: %+v %v", name, decoded, err)
+		}
+	}
+}
+
+// Existing exports only have <stem>.nfo. A later export must backfill movie.nfo
+// so multi-part movies already on disk start working in Emby without a rebuild.
+func TestWriteMedia_BackfillsMovieNFOForExistingExport(t *testing.T) {
+	tempDir := t.TempDir()
+	embyDir := filepath.Join(tempDir, "emby")
+	doc := nfo.Movie{Code: "ABP-123", Title: "Backfill Movie"}
+	videos := []pan.File{
+		{ID: "part-1", Name: "ABP-123-cd1.mp4"},
+		{ID: "part-2", Name: "ABP-123-cd2.mp4"},
+	}
+	movieDir := EmbyMovieDir(embyDir, "ABP-123")
+	if err := os.MkdirAll(movieDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(movieDir, "ABP-123.nfo"), []byte("old nfo"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	changed, err := WriteMedia(Config{EmbyDir: embyDir, PublicURL: "http://localhost:8080", STRMToken: "tok"}, "ABP-123", doc, videos, nil, nil)
+	if err != nil || !changed {
+		t.Fatalf("backfill export: changed=%v err=%v", changed, err)
+	}
+	body, err := os.ReadFile(filepath.Join(movieDir, "movie.nfo"))
+	if err != nil {
+		t.Fatalf("movie.nfo missing after backfill: %v", err)
+	}
+	decoded, err := nfo.Decode(body)
+	if err != nil || decoded.Title != "Backfill Movie" {
+		t.Fatalf("movie.nfo content mismatch: %+v %v", decoded, err)
+	}
+	if changed, err := WriteMedia(Config{EmbyDir: embyDir, PublicURL: "http://localhost:8080", STRMToken: "tok"}, "ABP-123", doc, videos, nil, nil); err != nil || changed {
+		t.Fatalf("second export should not rewrite files: changed=%v err=%v", changed, err)
 	}
 }

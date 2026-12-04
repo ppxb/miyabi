@@ -60,15 +60,19 @@ func WriteMedia(cfg Config, code string, doc nfo.Movie, videos []pan.File, poste
 	}
 
 	// 2. Write NFO file SECOND
-	nfoName := stem + ".nfo"
+	// Emby merges -cdN files into one movie whose main item is -cd1.strm and only
+	// looks for a same-name NFO or movie.nfo, never the bare code NFO. Write both
+	// names so single-file and multi-part exports work in Emby, Jellyfin and Kodi.
 	doc.Thumbs = []nfo.Thumb{{Aspect: "poster", Path: posterName}}
 	doc.Fanart = fanartName
 	nfoBody, err := nfo.Encode(doc)
 	if err != nil {
 		return changed, fmt.Errorf("encode nfo: %w", err)
 	}
-	if err := write(nfoName, nfoBody); err != nil {
-		return changed, fmt.Errorf("write nfo file: %w", err)
+	for _, nfoName := range []string{stem + ".nfo", "movie.nfo"} {
+		if err := write(nfoName, nfoBody); err != nil {
+			return changed, fmt.Errorf("write nfo file: %w", err)
+		}
 	}
 
 	// 3. Write STRM files LAST so media servers (Emby) watching via inotify detect complete assets

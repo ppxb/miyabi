@@ -26,7 +26,7 @@ func TestCorrectedExportCleanupPreservesCustomFilesAndCanReplay(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	generated := []string{"ABP-001.strm", "ABP-001-cd1.strm", "ABP-001-cd2.strm", "ABP-001-cd10.strm", "ABP-001.nfo", "poster.jpg", "fanart.jpg"}
+	generated := []string{"ABP-001.strm", "ABP-001-cd1.strm", "ABP-001-cd2.strm", "ABP-001-cd10.strm", "ABP-001.nfo", "movie.nfo", "poster.jpg", "fanart.jpg"}
 	retained := []string{
 		"original.mp4", "notes.txt", "custom.nfo", "bonus.strm", "custom-upper.NFO", "bonus-upper.STRM",
 		"ABP-001-extra.nfo", "ABP-001-bonus.strm", "ABP-0010.strm",
@@ -97,7 +97,7 @@ func TestCorrectedExportCleanupUsesEncodedFileStem(t *testing.T) {
 		t.Fatal(err)
 	}
 	stem := nfo.FileStem(oldCode)
-	generated := []string{stem + ".nfo", stem + ".strm", stem + "-cd12.strm"}
+	generated := []string{stem + ".nfo", "movie.nfo", stem + ".strm", stem + "-cd12.strm"}
 	custom := nfo.FileStem("ABCx123/特別 1") + ".nfo"
 	for _, name := range append(generated, custom) {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(name), 0644); err != nil {

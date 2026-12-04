@@ -36,8 +36,9 @@ func (service *Service) removePreviousExport(ctx context.Context, root string, r
 	if err != nil {
 		return "", err
 	}
-	// Match the writer's exact naming rules, including positive disc numbers.
-	generated := regexp.MustCompile(`^` + regexp.QuoteMeta(nfo.FileStem(oldCode)) + `(?:\.nfo|(?:-cd[1-9][0-9]*)?\.strm)$`)
+	// Match the writer's exact naming rules, including the generic NFO and
+	// positive disc numbers.
+	generated := regexp.MustCompile(`^(?:movie\.nfo|` + regexp.QuoteMeta(nfo.FileStem(oldCode)) + `(?:\.nfo|(?:-cd[1-9][0-9]*)?\.strm))$`)
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || (name != "poster.jpg" && name != "fanart.jpg" && !generated.MatchString(name)) {
