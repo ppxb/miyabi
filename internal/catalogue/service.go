@@ -232,6 +232,7 @@ func (service *Service) MovieDetail(ctx context.Context, movieID string) (MovieD
 	if err != nil {
 		return MovieDetail{}, fmt.Errorf("get JavDB movie detail: %w", err)
 	}
+	normalizeDetailRating(&movie.Movie)
 	projected := projectMovies(ctx, []domain.Movie{movie.Movie})
 	return MovieDetail{
 		Movie:         projected[0],
@@ -283,6 +284,7 @@ func ProjectMetadataDetail(meta domain.MovieMetadata) MovieDetail {
 	if relatedMovies == nil {
 		relatedMovies = []domain.MovieReference{}
 	}
+	normalizeDetailRating(&movie)
 	projected := projectMovies(context.Background(), []domain.Movie{movie})
 	return MovieDetail{
 		Movie:         projected[0],
@@ -290,6 +292,17 @@ func ProjectMetadataDetail(meta domain.MovieMetadata) MovieDetail {
 		ActorMovies:   actorMovies,
 		RelatedMovies: relatedMovies,
 	}
+}
+
+// normalizeDetailRating keeps detail metrics on one scale. Cards keep their
+// source scale; only the detail projection promises a 10-point maximum.
+func normalizeDetailRating(movie *domain.Movie) {
+	if movie.Rating <= 0 {
+		movie.RatingMax = 10
+		return
+	}
+	movie.Rating = domain.NormalizeRating10(movie.Rating, movie.RatingMax)
+	movie.RatingMax = 10
 }
 
 func projectMovies(

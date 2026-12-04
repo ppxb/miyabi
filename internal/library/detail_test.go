@@ -73,7 +73,7 @@ func TestSavedDetailNeedsNoJavDBAndKeepsSourceIdentities(t *testing.T) {
 	if detail.LibraryID != film.ID || detail.ID != doc.Code || detail.Title != doc.Title || detail.Zone != doc.Zone {
 		t.Fatalf("wrong saved detail: %+v", detail)
 	}
-	if detail.RatingSource != "fanza" || detail.RatingMax != 10 || detail.Actors[0].Provider != "fanza" || detail.Maker.Provider != "fanza" {
+	if detail.Rating != 8.4 || detail.RatingSource != "fanza" || detail.RatingMax != 10 || detail.Actors[0].Provider != "fanza" || detail.Maker.Provider != "fanza" {
 		t.Fatalf("source identity lost: %+v", detail)
 	}
 	if detail.Source != "115" {
