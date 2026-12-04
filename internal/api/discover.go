@@ -16,7 +16,6 @@ type CatalogueManager interface {
 	MovieDetail(context.Context, string) (catalogue.MovieDetail, error)
 	MovieStates(context.Context, []catalogue.MovieIdentity) ([]catalogue.MovieStateItem, error)
 	MagnetsByCode(ctx context.Context, code, javdbID string) ([]catalogue.Magnet, error)
-	Tags(context.Context, domain.Zone) ([]domain.TagCategory, error)
 	Media(context.Context, string) (domain.Media, error)
 	DetailWithRecommendations(context.Context, string, string) (catalogue.MovieDetail, error)
 	AttachRecommendations(context.Context, domain.MovieMetadata, *domain.MovieDetail)
@@ -46,10 +45,6 @@ type discoverBrowseQuery struct {
 	Order      string   `form:"order,default=desc" binding:"oneof=asc desc"`
 	Page       int      `form:"page,default=1" binding:"min=1"`
 	Limit      int      `form:"limit,default=20" binding:"min=1,max=100"`
-}
-
-type discoverTagsQuery struct {
-	Zone string `form:"zone,default=censored" binding:"oneof=censored uncensored western fc2 anime"`
 }
 
 type movieURI struct {
@@ -135,17 +130,6 @@ func discoverMovieHandler(discover CatalogueManager) gin.HandlerFunc {
 		}
 		detail, err := discover.DetailWithRecommendations(c.Request.Context(), uri.ID, query.Code)
 		respond(c, detail, err)
-	}
-}
-
-func discoverTagsHandler(discover CatalogueManager) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		query, ok := bindQuery[discoverTagsQuery](c)
-		if !ok {
-			return
-		}
-		categories, err := discover.Tags(c.Request.Context(), domain.Zone(query.Zone))
-		respond(c, categories, err)
 	}
 }
 

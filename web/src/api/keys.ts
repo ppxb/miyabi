@@ -24,8 +24,7 @@ export const discoverKeys = {
   movies: (params?: unknown) => ['discover', 'movies', params] as const,
   movie: (id: string) => ['discover', 'movie', id] as const,
   magnets: (id: string, code?: string, javdbID?: string) =>
-    ['discover', 'movie', id, 'magnets', code ?? '', javdbID ?? ''] as const,
-  tags: (zone: string) => ['discover', 'tags', zone] as const
+    ['discover', 'movie', id, 'magnets', code ?? '', javdbID ?? ''] as const
 }
 
 export const headerSearchKeys = {

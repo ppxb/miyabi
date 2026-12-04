@@ -93,12 +93,6 @@ export type DiscoverMagnet = {
   inferred?: boolean
 }
 
-export type TagCategory = {
-  id: string
-  name: string
-  tags: NamedEntity[]
-}
-
 export type BrowseMoviesParams = {
   zone?: Zone
   entityType?: EntityType
@@ -191,16 +185,4 @@ export function useDiscoverMagnets(id: string, code?: string, knownJavdbID?: str
     staleTime: 60_000,
     enabled: Boolean(code)
   })
-}
-
-export function discoverTagsOptions(zone: Zone) {
-  return queryOptions({
-    queryKey: discoverKeys.tags(zone),
-    queryFn: ({ signal }) => apiGet<TagCategory[]>('/api/discover/tags', { zone }, signal),
-    staleTime: 24 * 60 * 60_000
-  })
-}
-
-export function useDiscoverTags(zone: Zone) {
-  return useQuery(discoverTagsOptions(zone))
 }

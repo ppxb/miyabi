@@ -103,10 +103,6 @@ func (goldenDiscover) MagnetsByCode(context.Context, string, string) ([]catalogu
 	}, nil
 }
 
-func (goldenDiscover) Tags(context.Context, domain.Zone) ([]domain.TagCategory, error) {
-	return []domain.TagCategory{{ID: "category-1", Name: "主題", Tags: []domain.TagOption{{ID: "tag-1", Name: "Tag"}, {ID: "tag-2", Name: "Other"}}}}, nil
-}
-
 type goldenLibrary struct {
 	LibraryManager
 }
@@ -244,7 +240,6 @@ func TestResponseContractsMatchGoldenFiles(t *testing.T) {
 		{name: "discover_magnets", method: http.MethodGet, path: "/api/discover/movies/movie-exact/magnets?code=SSIS-001"},
 		{name: "discover_movie_states", method: http.MethodPost, path: "/api/discover/movie-states",
 			body: `{"movies":[{"id":"movie-exact","code":"ABP-123"},{"id":"movie-near","code":"ABP-124"},{"id":"movie-saving","code":"SONE-001"}]}`},
-		{name: "discover_tags", method: http.MethodGet, path: "/api/discover/tags?zone=censored"},
 		{name: "library_movies", method: http.MethodGet, path: "/api/library/movies"},
 		{name: "tasks", method: http.MethodGet, path: "/api/tasks"},
 		{name: "offline_tasks", method: http.MethodGet, path: "/api/offline/tasks"},

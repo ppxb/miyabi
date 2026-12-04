@@ -1,15 +1,9 @@
 import { AppPage } from '@/components/app-page'
 import { PageHeader } from '@/components/page-header'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  categoryFromSearch,
-  updateCategorySearch,
-  type DiscoverSearch,
-  type DiscoverView
-} from './search'
 import { BrowseResults } from './browse-results'
-import { CategoryContent } from './category-content'
-import { viewBrowseParams } from './category-params'
+import { viewBrowseParams } from './browse-params'
+import type { DiscoverSearch, DiscoverView } from './search'
 
 export function DiscoverPage({
   search,
@@ -27,32 +21,20 @@ export function DiscoverPage({
 
   return (
     <AppPage>
-      <PageHeader title="探索" description="浏览最新发行、即将发行和分类内容" />
+      <PageHeader title="探索" description="浏览最新发行和即将发行" />
       <div className="min-w-0 space-y-6">
         <Tabs value={view} onValueChange={value => setView(value as DiscoverView)}>
           <TabsList>
             <TabsTrigger value="released">最新发行</TabsTrigger>
             <TabsTrigger value="upcoming">即将发行</TabsTrigger>
-            <TabsTrigger value="category">分类浏览</TabsTrigger>
           </TabsList>
         </Tabs>
 
-        {view === 'category' ? (
-          <CategoryContent
-            category={categoryFromSearch(search)}
-            onCategoryChange={filters =>
-              onSearchChange(updateCategorySearch(search, filters), { replace: true })
-            }
-            page={page}
-            onPageChange={next => setPage('category', next)}
-          />
-        ) : (
-          <BrowseResults
-            key={view}
-            params={viewBrowseParams(view, page)}
-            onPageChange={next => setPage(view, next)}
-          />
-        )}
+        <BrowseResults
+          key={view}
+          params={viewBrowseParams(view, page)}
+          onPageChange={next => setPage(view, next)}
+        />
       </div>
     </AppPage>
   )
