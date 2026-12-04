@@ -1,6 +1,8 @@
 import { StarIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 
+import { GradualBlur } from './gradual-blur'
+
 /** Rating pill shown at the top-right of a cover; renders nothing for unrated. */
 export function MovieRatingPill({ rating }: { rating: number }) {
   if (!(rating > 0)) return null
@@ -24,10 +26,19 @@ export function MovieCoverCaption({
   children?: ReactNode
 }) {
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-linear-to-t from-black/85 via-black/45 to-transparent p-3 pt-8">
-      <h3 className="truncate text-sm leading-5 font-semibold text-white">{title}</h3>
-      {subtitle ? <p className="mt-0.5 truncate text-xs text-white/75">{subtitle}</p> : null}
-      {children}
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 p-3 pt-8">
+      <GradualBlur
+        position="bottom"
+        height="6rem"
+        strength={4}
+        layers={8}
+        tint="rgba(0, 0, 0, 0.45)"
+      />
+      <div className="relative z-10">
+        <h3 className="truncate text-sm leading-5 font-semibold text-white">{title}</h3>
+        {subtitle ? <p className="mt-0.5 truncate text-xs text-white/75">{subtitle}</p> : null}
+        {children}
+      </div>
     </div>
   )
 }
