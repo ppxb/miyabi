@@ -34,7 +34,7 @@ export function MovieDetailDialogProvider({ children }: PropsWithChildren) {
       {children}
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          showCloseButton={false}
+          showCloseButton={true}
           className="flex h-[min(56rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl"
         >
           <DialogTitle className="sr-only">影片详情</DialogTitle>

@@ -5,25 +5,24 @@
 - 数据基线：本机媒体库 8 部影片、8 位演员、8 个文件、0 条订阅、1 条观看历史；SQLite 约 0.56MB；后端 `127.0.0.1:8080`，前端 `127.0.0.1:5173`。
 - 本清单整体替换 2026-11-30 旧版；旧版中已修复或已过时的条目不再保留。
 - 严重度：**P0**＝明显破坏一致性、可用性或整体性能；**P1**＝明显不协调或明显浪费；**P2**＝细节、可维护性或规模隐患。
-- 所有条目默认 `[ ]` 未处理；每条均附文件和行号证据。本地数据量很小，API 绝对耗时偏乐观，代码层面的规模风险单独标注。
+- 条目默认 `[ ]` 未处理，已处理项标记 `[x]` 并注明日期；每条均附文件和行号证据。本地数据量很小，API 绝对耗时偏乐观，代码层面的规模风险单独标注。
 
 ---
 
-## 0. 优先处理 Top 11
+## 0. 优先处理 Top 10
 
 | 序 | ID | 级别 | 一句话 |
 |---|---|---|---|
-| 1 | UI-02 | P0 | 影片详情弹窗没有可见关闭按钮，移动端只能靠 Esc 或点弹窗外边缘 |
-| 2 | FE-01 | P0 | 首屏 40 个 JS 请求/约 828KB，静态资源与 JSON 均未 gzip/brotli |
-| 3 | FE-02 | P0 | 播放器 989KB 在 idle 时全站预加载，HLS 还静态打进播放器 chunk |
-| 4 | FE-03 | P0 | 每张影片卡 4 层 backdrop-filter + 1 层模糊背景，首页约 144 个滤镜层 |
-| 5 | FE-04 | P1 | Noto Sans SC 全量字体约 100 个分片/4.4MB，106 条 `@font-face` |
-| 6 | FE-05 | P1 | 演员目录 40 张 SpotlightCard，每卡注册全局指针/滚动监听和 RAF |
-| 7 | FE-06 | P1 | 演员详情一次渲染 100 张影片卡，约 3,000–4,000 个 DOM 节点 |
-| 8 | BE-01 | P0 | 影片详情 10 张预览图无服务端缓存/缩放，串行实测约 6.5 秒 |
-| 9 | BE-02 | P0 | `/api/image` 下载无 singleflight、无 ETag、部分路径永不缓存 |
-| 10 | BE-03 | P1 | `/api/pan/accounts` 每次实时调用上游，未复用 6 小时账户状态缓存 |
-| 11 | BE-05 | P1 | `movie_actors` 缺反向 `actor_id` 索引，演员列表全表扫描 |
+| 1 | FE-01 | P0 | 首屏 40 个 JS 请求/约 828KB，静态资源与 JSON 均未 gzip/brotli |
+| 2 | FE-02 | P0 | 播放器 989KB 在 idle 时全站预加载，HLS 还静态打进播放器 chunk |
+| 3 | FE-03 | P0 | 每张影片卡 4 层 backdrop-filter + 1 层模糊背景，首页约 144 个滤镜层 |
+| 4 | FE-04 | P1 | Noto Sans SC 全量字体约 100 个分片/4.4MB，106 条 `@font-face` |
+| 5 | FE-05 | P1 | 演员目录 40 张 SpotlightCard，每卡注册全局指针/滚动监听和 RAF |
+| 6 | FE-06 | P1 | 演员详情一次渲染 100 张影片卡，约 3,000–4,000 个 DOM 节点 |
+| 7 | BE-01 | P0 | 影片详情 10 张预览图无服务端缓存/缩放，串行实测约 6.5 秒 |
+| 8 | BE-02 | P0 | `/api/image` 下载无 singleflight、无 ETag、部分路径永不缓存 |
+| 9 | BE-03 | P1 | `/api/pan/accounts` 每次实时调用上游，未复用 6 小时账户状态缓存 |
+| 10 | BE-05 | P1 | `movie_actors` 缺反向 `actor_id` 索引，演员列表全表扫描 |
 
 ---
 
@@ -37,10 +36,9 @@
 
 ### UI-02｜P0｜影片详情弹窗没有可见关闭按钮
 
-- [ ] 未处理
-- 位置：[web/src/features/movie-detail/dialog.tsx](web/src/features/movie-detail/dialog.tsx#L36-L39)、[web/src/features/movie-detail/content.tsx](web/src/features/movie-detail/content.tsx#L79-L89)
-- 现状/影响：`DialogContent` 明确设置 `showCloseButton={false}`，内容区没有其他关闭入口；弹窗接近全屏，只能按 Esc 或点击弹窗外 16px 边缘关闭。移动端没有 Esc，关闭路径不可发现。
-- 建议：在 `DialogContent` 内增加 sticky 右上角 `DialogClose`，使用 `Button variant="ghost" size="icon" aria-label="关闭影片详情"`；错误态同样保留。
+- [x] 已处理（2026-12-05）：将 `showCloseButton={false}` 改为 `showCloseButton={true}`，复用 `DialogContent` 默认的右上角关闭按钮（`Button variant="ghost" size="icon-sm"`，绝对定位 top-2/right-2）。
+- 位置：[web/src/features/movie-detail/dialog.tsx](web/src/features/movie-detail/dialog.tsx#L36-L39)、[web/src/components/ui/dialog.tsx](web/src/components/ui/dialog.tsx#L73-L81)
+- 备注：通用关闭按钮的屏幕阅读器文案仍是 `Close`，已记录在 UI-17 的无障碍文案项中。
 
 ### UI-03｜P1｜标题层级断层，36px 页面标题与 14px section 标题缺少中间层
 
@@ -467,7 +465,7 @@
 
 - 按第 5 节落地标题、间距、栅格、圆角、按钮、Badge、空态、设置页规范。
 - 先改全局组件与 `PageHeader`/`Card`/`Button`/`Badge`，再逐页删除调用点覆盖。
-- 同步修复 UI-02、UI-03、UI-04、UI-05、UI-06、UI-07、UI-08、UI-09。
+- 同步修复 UI-03、UI-04、UI-05、UI-06、UI-07、UI-08、UI-09。
 
 ### 第三梯队：大库扩展性（3–5 天）
 
@@ -480,7 +478,7 @@
 
 ## 7. 审计边界与说明
 
-- 本清单为只读审计结果，未修改任何代码；所有修复项仍待执行。
+- 本清单为审计结果；已处理项在各条目标注，其余修复项仍待执行。
 - 本机媒体库只有 8 部影片、8 位演员、8 个文件，API 绝对耗时不能代表真实大库；涉及大库的结论已标为“规模风险”。
 - 前端构建产物体积来自当前 `web/dist`；源码改动后需重新构建再复核体积。
 - 旧版 CHECKLIST 已备份到 `backups/checklist-replace-20261205-202810/CHECKLIST.md`。
