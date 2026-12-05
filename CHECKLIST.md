@@ -9,33 +9,31 @@
 
 ---
 
-## 0. 优先处理 Top 12
+## 0. 优先处理 Top 11
 
 | 序 | ID | 级别 | 一句话 |
 |---|---|---|---|
-| 1 | UI-01 | P0 | 演员卡与影片卡是两套设计语言，5 列/24px 姓名/Spotlight 与 4 列/14px 标题/扁平卡片冲突 |
-| 2 | UI-02 | P0 | 影片详情弹窗没有可见关闭按钮，移动端只能靠 Esc 或点弹窗外边缘 |
-| 3 | FE-01 | P0 | 首屏 40 个 JS 请求/约 828KB，静态资源与 JSON 均未 gzip/brotli |
-| 4 | FE-02 | P0 | 播放器 989KB 在 idle 时全站预加载，HLS 还静态打进播放器 chunk |
-| 5 | FE-03 | P0 | 每张影片卡 4 层 backdrop-filter + 1 层模糊背景，首页约 144 个滤镜层 |
-| 6 | FE-04 | P1 | Noto Sans SC 全量字体约 100 个分片/4.4MB，106 条 `@font-face` |
-| 7 | FE-05 | P1 | 演员目录 40 张 SpotlightCard，每卡注册全局指针/滚动监听和 RAF |
-| 8 | FE-06 | P1 | 演员详情一次渲染 100 张影片卡，约 3,000–4,000 个 DOM 节点 |
-| 9 | BE-01 | P0 | 影片详情 10 张预览图无服务端缓存/缩放，串行实测约 6.5 秒 |
-| 10 | BE-02 | P0 | `/api/image` 下载无 singleflight、无 ETag、部分路径永不缓存 |
-| 11 | BE-03 | P1 | `/api/pan/accounts` 每次实时调用上游，未复用 6 小时账户状态缓存 |
-| 12 | BE-05 | P1 | `movie_actors` 缺反向 `actor_id` 索引，演员列表全表扫描 |
+| 1 | UI-02 | P0 | 影片详情弹窗没有可见关闭按钮，移动端只能靠 Esc 或点弹窗外边缘 |
+| 2 | FE-01 | P0 | 首屏 40 个 JS 请求/约 828KB，静态资源与 JSON 均未 gzip/brotli |
+| 3 | FE-02 | P0 | 播放器 989KB 在 idle 时全站预加载，HLS 还静态打进播放器 chunk |
+| 4 | FE-03 | P0 | 每张影片卡 4 层 backdrop-filter + 1 层模糊背景，首页约 144 个滤镜层 |
+| 5 | FE-04 | P1 | Noto Sans SC 全量字体约 100 个分片/4.4MB，106 条 `@font-face` |
+| 6 | FE-05 | P1 | 演员目录 40 张 SpotlightCard，每卡注册全局指针/滚动监听和 RAF |
+| 7 | FE-06 | P1 | 演员详情一次渲染 100 张影片卡，约 3,000–4,000 个 DOM 节点 |
+| 8 | BE-01 | P0 | 影片详情 10 张预览图无服务端缓存/缩放，串行实测约 6.5 秒 |
+| 9 | BE-02 | P0 | `/api/image` 下载无 singleflight、无 ETag、部分路径永不缓存 |
+| 10 | BE-03 | P1 | `/api/pan/accounts` 每次实时调用上游，未复用 6 小时账户状态缓存 |
+| 11 | BE-05 | P1 | `movie_actors` 缺反向 `actor_id` 索引，演员列表全表扫描 |
 
 ---
 
 ## 1. UI 一致性与可用性（UI）
 
-### UI-01｜P0｜演员卡与影片卡使用两套设计语言
+### UI-01｜已决策/已处理｜演员卡保留 SpotlightCard，Badge 尺寸已统一
 
-- [ ] 未处理
-- 位置：[web/src/features/actors/actor-card.tsx](web/src/features/actors/actor-card.tsx#L17-L25)、[web/src/features/actors/actor-card.tsx](web/src/features/actors/actor-card.tsx#L42-L47)、[web/src/components/movie/movie-card.tsx](web/src/components/movie/movie-card.tsx#L17-L18)、[web/src/components/movie/movie-grid-layout.tsx](web/src/components/movie/movie-grid-layout.tsx#L5)、[web/src/features/actors/catalog-page.tsx](web/src/features/actors/catalog-page.tsx#L92)
-- 现状/影响：演员页 5 列、卡片 `p-4`、姓名 24px/600、作品数 15px、来源徽章 11px、使用 SpotlightCard 光斑/阴影/focus-within ring；影片页 4 列、封面标题 14px、使用扁平 `Card` + `ring-1 ring-foreground/10`。同为“内容卡”但密度、字重、hover、焦点反馈和徽章都不同，是当前“UI 不和谐”的最大来源。
-- 建议：演员卡回到与影片卡同一级别的卡片规格：姓名 18px/600、作品数 13px、`p-3`；来源徽章统一 12px；Spotlight 只作为可选增强，不能改变基础边框、圆角和焦点样式。若保留 5 列，只在 2xl 断点出现。
+- [x] 设计决策（2026-12-05）：演员页表达人物档案、影片页表达作品，语义不同，允许保留不同的卡片语言；SpotlightCard、5 列、姓名 24px/600、作品数 15px、`p-4` 均保留，不再要求向影片卡统一。
+- [x] 已处理（2026-12-05）：删除演员卡来源 Badge 的 `px-1.5 text-[11px]` 覆盖，保留 `max-w-full`；现在继承全站默认 `h-5 px-2 text-xs`。涉及 [web/src/features/actors/actor-card.tsx](web/src/features/actors/actor-card.tsx#L47)。
+- 位置：[web/src/features/actors/actor-card.tsx](web/src/features/actors/actor-card.tsx#L47)、[web/src/components/ui/badge.tsx](web/src/components/ui/badge.tsx#L7)
 
 ### UI-02｜P0｜影片详情弹窗没有可见关闭按钮
 
@@ -72,12 +70,12 @@
 - 现状/影响：`xs h-6`、`sm h-7`、`default h-8`、`lg h-9`；页面主操作 32px、返回 36px、卡片操作 28px、任务重试 24px 同时存在，同一“行内操作”跨页面呈现四种高度。
 - 建议：只保留三档：28px 密集工具条、32px 默认、36px 页面主操作；纯图标统一 32px，触控热区用伪元素扩展到 44px。
 
-### UI-07｜P1｜同一语义的 Badge 换 variant/字号
+### UI-07｜P1｜Badge 尺寸不统一，演员卡来源标签小一档
 
-- [ ] 未处理
-- 位置：[web/src/features/actors/actor-card.tsx](web/src/features/actors/actor-card.tsx#L47)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L117)、[web/src/components/movie/movie-badges.tsx](web/src/components/movie/movie-badges.tsx#L43-L50)、[web/src/features/movie-detail/hero.tsx](web/src/features/movie-detail/hero.tsx#L25-L35)、[web/src/components/ui/badge.tsx](web/src/components/ui/badge.tsx#L13-L25)
-- 现状/影响：演员卡来源徽章 `secondary` + 强制 11px；演员详情同来源用默认 `outline` + 12px；影片卡来源/中文字幕用 `frosted`，详情 hero 又把“中文/无码”改成 `outline`，用户无法建立颜色/字号与语义的稳定认知。
-- 建议：固定语义组件：来源 `secondary`、媒体状态 `success/library/downloading`、元数据 `outline`、封面浮层 `frosted`；全部 h-5、px-2、12px/500，禁止调用点覆盖字号。
+- [x] 已处理（2026-12-05）：演员卡来源 Badge 已移除 `px-1.5 text-[11px]`，统一继承 `h-5 px-2 text-xs`；variant 的页面语义差异保留。
+- 位置：[web/src/features/actors/actor-card.tsx](web/src/features/actors/actor-card.tsx#L47)、[web/src/components/ui/badge.tsx](web/src/components/ui/badge.tsx#L7)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L117)、[web/src/components/movie/movie-badges.tsx](web/src/components/movie/movie-badges.tsx#L43-L50)
+- 现状/影响：全站 Badge 基础为 `h-5 px-2 text-xs`（20px 高、12px 字）；演员卡来源 Badge 覆盖为 `px-1.5 text-[11px]`，比同页及影片卡低一档。variant 的语义差异（演员来源 `secondary`、影片来源 `frosted`、详情 `outline`）可保留，不强行跨页面统一。
+- 建议：只删除演员卡上的 `px-1.5 text-[11px]`，保留 `max-w-full`；统一 h-5、px-2、12px/500。该修复与 UI-01 的剩余项是同一处改动。
 
 ### UI-08｜P1｜设置页同时存在“即时保存”和“底部保存”两套模型
 
@@ -186,7 +184,7 @@
 - [ ] 未处理
 - 位置：[web/src/components/ui/spotlight-card.tsx](web/src/components/ui/spotlight-card.tsx#L202-L245)、[web/src/components/ui/spotlight-card.tsx](web/src/components/ui/spotlight-card.tsx#L299-L312)、[web/src/features/actors/catalog-page.tsx](web/src/features/actors/catalog-page.tsx#L92)、[web/src/api/actors.ts](web/src/api/actors.ts#L35)
 - 现状/影响：演员页每页 40 张 `SpotlightCard`；每张卡创建 IntersectionObserver，并注册 window `pointermove`、`pointerup`、`pointercancel`、`scroll`，document `pointerout`，以及 root 的 `pointerdown/focusin/focusout`；每帧还要执行 `getBoundingClientRect` 并重绘渐变。40 张卡约 300+ 个事件监听和 40 个 observer。
-- 建议：父容器共享一个指针/滚动监听，或改用纯 CSS `:hover` 渐变；删除组件每次 render 都调用 `wake()` 的 effect。
+- 建议：保留 SpotlightCard 的视觉语义，改为父容器共享一个 pointermove/scroll 监听并用 CSS 变量传递光斑位置；删除组件每次 render 都调用 `wake()` 的 effect。
 
 ### FE-06｜P1｜演员详情一次渲染 100 张影片卡
 

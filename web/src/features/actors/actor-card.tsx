@@ -44,7 +44,7 @@ export function ActorCard({ actor }: { actor: ActorSummary }) {
         </div>
         <div className="flex flex-wrap gap-1">
           {providers.map(provider => (
-            <Badge key={provider} variant="secondary" className="h-5 max-w-full px-1.5 text-[11px]">
+            <Badge key={provider} variant="secondary" className="max-w-full">
               {sourceNames[provider] ?? provider}
             </Badge>
           ))}
