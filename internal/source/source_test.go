@@ -236,12 +236,18 @@ func TestLibrarySourcesSeparatesProviders(t *testing.T) {
 			AccountID: "B",
 			Directory: domain.LibraryDirectory{ID: "30", Name: "Other media", Path: "/other"},
 		},
+		"pikpak-A": {
+			Provider:  string(KindPikPak),
+			AccountID: "A",
+			Directory: domain.LibraryDirectory{ID: "40", Name: "PikPak media", Path: "/pikpak"},
+		},
 	}
 	service := newTestService(t, fakeMounts{mounts: mounts})
 	if _, _, err := service.Replace(ctx, []Source{
 		{Kind: Kind115, Name: "115", Enabled: true, Config: map[string]string{"account_id": "A"}},
 		{Kind: KindGuangya, Name: "guangya", Enabled: true, Config: map[string]string{"account_id": "A"}},
 		{Kind: KindGuangya, Name: "other", Enabled: true, Config: map[string]string{"account_id": "B"}},
+		{Kind: KindPikPak, Name: "pikpak", Enabled: true, Config: map[string]string{"account_id": "A"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +255,7 @@ func TestLibrarySourcesSeparatesProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 3 {
+	if len(list) != 4 {
 		t.Fatalf("library sources = %+v", list)
 	}
 	byProviderAccount := make(map[string]string, len(list))
@@ -264,6 +270,7 @@ func TestLibrarySourcesSeparatesProviders(t *testing.T) {
 		"115|A":     "10",
 		"guangya|A": "20",
 		"guangya|B": "30",
+		"pikpak|A":  "40",
 	} {
 		if byProviderAccount[key] != directory {
 			t.Errorf("%s directory = %q, want %q", key, byProviderAccount[key], directory)

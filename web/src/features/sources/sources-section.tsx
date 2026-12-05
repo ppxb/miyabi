@@ -321,20 +321,16 @@ function PanSourceCard({
 
             <PanSpaceBlocks space={profile.space} />
 
-            {provider === 'pikpak' ? (
-              <span className="text-xs text-muted-foreground">PikPak 目录功能待接入</span>
-            ) : (
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs text-muted-foreground">
-                  {status.data?.directory?.path ?? '未绑定目录'}
-                </span>
-                <PanDirectoryDialog accountID={profile.id} directory={status.data?.directory}>
-                  <Button variant="ghost" size="icon" aria-label="修改目录">
-                    <FolderOpenIcon />
-                  </Button>
-                </PanDirectoryDialog>
-              </div>
-            )}
+            <div className="flex items-center justify-between gap-2">
+              <span className="truncate text-xs text-muted-foreground">
+                {status.data?.directory?.path ?? '未绑定目录'}
+              </span>
+              <PanDirectoryDialog accountID={profile.id} directory={status.data?.directory}>
+                <Button variant="ghost" size="icon" aria-label="修改目录">
+                  <FolderOpenIcon />
+                </Button>
+              </PanDirectoryDialog>
+            </div>
           </div>
         )}
       </CardContent>
@@ -490,11 +486,7 @@ function SourceDialog({
               </Field>
             </>
           ) : (
-            <FieldDescription>
-              {kind === 'pikpak'
-                ? '保存后请在卡片中登录 PikPak 账号。目录功能待接入。'
-                : '保存后请在卡片中登录账号，登录后再选择媒体目录。'}
-            </FieldDescription>
+            <FieldDescription>保存后请在卡片中登录账号，登录后再选择媒体目录。</FieldDescription>
           )}
 
           <Field orientation="horizontal">

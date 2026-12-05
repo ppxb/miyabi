@@ -150,7 +150,7 @@ func scanTargetsChanged(before, after []Source) bool {
 	return false
 }
 
-// LibrarySources returns the enabled 115 sources that have a mounted directory.
+// LibrarySources returns the enabled cloud sources that have a mounted directory.
 // Mounts are read once and matched by account id.
 func (s *Service) LibrarySources(ctx context.Context) ([]domain.LibrarySource, error) {
 	sources, err := s.List(ctx)
@@ -175,7 +175,7 @@ func (s *Service) LibrarySources(ctx context.Context) ([]domain.LibrarySource, e
 			continue
 		}
 		kind := string(src.Kind)
-		if kind != string(Kind115) && kind != string(KindGuangya) {
+		if kind != string(Kind115) && kind != string(KindGuangya) && kind != string(KindPikPak) {
 			continue
 		}
 		accountID := strings.TrimSpace(src.Config["account_id"])

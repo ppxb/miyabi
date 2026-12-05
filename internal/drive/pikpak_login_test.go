@@ -166,3 +166,41 @@ func TestPikPakLoginUnknownSessionExpires(t *testing.T) {
 		t.Fatalf("state = %q", status.State)
 	}
 }
+
+func TestPikPakSelectDirectoryMountsSource(t *testing.T) {
+	d := newTestDrive(t, &stubClient{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/drive/v1/files" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		if r.URL.Query().Get("parent_id") == "" {
+			fmt.Fprint(w, `{"files":[{"id":"folder-1","parent_id":"","name":"Movies","kind":"drive#folder"}]}`)
+			return
+		}
+		fmt.Fprint(w, `{"files":[]}`)
+	}))
+	t.Cleanup(server.Close)
+	d.pikpak = pikpak.NewWithBases(server.URL, server.URL)
+	d.providers[ProviderPikPak] = d.pikpak
+	if err := d.saveAccountTokens(t.Context(), "pikpak-user", testTokens("pikpak"), ProviderPikPak); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := d.FilesFor(t.Context(), "pikpak-user", "0", 1); err != nil {
+		t.Fatal(err)
+	}
+	directory, err := d.SelectDirectoryForAccount(t.Context(), "pikpak-user", "folder-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if directory.ID != "folder-1" || directory.Name != "Movies" {
+		t.Fatalf("directory = %+v", directory)
+	}
+	record, err := d.accountRecord(t.Context(), "pikpak-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if record.Provider != ProviderPikPak || record.Directory.ID != "folder-1" {
+		t.Fatalf("record = %+v", record)
+	}
+}
