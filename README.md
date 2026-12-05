@@ -20,32 +20,6 @@ Miyabi 支持直接对接 115、光鸭和本地影片进行刮削、订阅，也
 > \[!TIP]
 > 您可以借助 AI 完成项目的部署，如果要对公网访问，请注意网络安全。
 
-公开镜像：
-
-```text
-ghcr.io/ppxb/miyabi
-```
-
-### 1. 使用 Docker CLI 运行
-
-请将 `/path/to/data` 替换为主机上的数据持久化目录，并将 `change-this-password` 替换为自定义密码：
-
-```bash
-docker run -d \
-  --name miyabi \
-  --restart unless-stopped \
-  --security-opt no-new-privileges:true \
-  -p 8080:8080 \
-  -v /path/to/data:/app/data \
-  -e MIYABI_ACCESS_PASSWORD='change-this-password' \
-  ghcr.io/ppxb/miyabi:latest
-```
-
-> [!NOTE]
-> 如果配合 Emby 使用，生成的 STRM 播放直链与元数据默认输出在 `/app/data/emby`（对应宿主机目录 `/path/to/data/emby`）。您可将该目录挂载至 Emby 容器作为媒体库。公开地址与 Emby 集成请在服务启动后通过 Web 界面「设置」→「输出目标」中配置。
-
-### 2. 使用 Docker Compose（推荐）
-
 创建 `docker-compose.yml` 文件：
 
 ```yaml
@@ -78,6 +52,9 @@ docker compose up -d
 ```bash
 docker logs -f miyabi
 ```
+
+> [!NOTE]
+> 如果配合 Emby 使用，生成的 STRM 播放直链与元数据默认输出在 `/app/data/emby`（对应宿主机目录 `/path/to/data/emby`）。您可将该目录挂载至 Emby 容器作为媒体库。公开地址与 Emby 集成请在服务启动后通过 Web 界面「设置」→「输出目标」中配置。
 
 ### 升级镜像
 
