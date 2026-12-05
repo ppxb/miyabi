@@ -27,8 +27,13 @@ const (
 	// requestTimeout bounds network I/O after throttling; media transfers only bound the
 	// wait for response headers because video bodies stream for hours.
 	requestTimeout = 35 * time.Second
-	// requestGap keeps the client under the 4 req/s that 115 tolerates safely.
-	requestGap = 250 * time.Millisecond
+	// requestGap keeps the client under the conservative 2 req/s observed for
+	// 115 accounts; background scans must not consume the playback budget.
+	requestGap = 500 * time.Millisecond
+	// minuteLimit and hourLimit are rolling-window caps; they smooth bursts that
+	// a QPS limiter alone would allow over a whole minute or hour.
+	minuteLimit = 120
+	hourLimit   = 7200
 	// maxInFlight bounds concurrent in-flight requests to avoid tripping 115 risk control.
 	maxInFlight = 2
 	// maxInlineRetryWait caps waiting inside one request. A longer Retry-After
@@ -46,6 +51,8 @@ func New() *Client {
 	httpClient.SetTransport(netx.NewThrottleTransport(netx.ThrottleOptions{
 		Base:         httpClient.GetClient().Transport,
 		Limiter:      rate.NewLimiter(rate.Every(requestGap), 1),
+		MinuteLimit:  minuteLimit,
+		HourLimit:    hourLimit,
 		MaxInFlight:  maxInFlight,
 		Timeout:      requestTimeout,
 		Retries:      2,

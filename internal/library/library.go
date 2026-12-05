@@ -167,6 +167,8 @@ func New(database *ent.Client, d *drive.Drive, tasks *tasks.Service, images *med
 	return svc
 }
 
+// StartScan queues a cloud catalog scan: the root listing creates movie
+// folders, while their file contents are resolved later.
 func (s *Service) StartScan(ctx context.Context) (domain.TaskInfo, error) {
 	info, queued, err := s.enqueueAllScans(ctx, false)
 	if err != nil {
@@ -190,12 +192,13 @@ func (s *Service) StartRebuild(ctx context.Context) (domain.TaskInfo, error) {
 	return info, nil
 }
 
-// enqueueAllScans queues a full scan (or rebuild) for every enabled source:
-// configured local directories and enabled 115 sources. It reports the first
-// queued task and whether anything was
-// configured, so callers can fall back to the single primary mount only when no
-// sources exist. This keeps multi-account and local-only setups from needlessly
-// requiring one specific 115 account to be logged in.
+// enqueueAllScans queues a scan (or rebuild) for every enabled source:
+// configured local directories and enabled cloud sources. Cloud sources use the
+// root-folder catalog mode; local sources keep their local scanner. It reports
+// the first queued task and whether anything is configured, so callers can
+// fall back to the single primary mount only when no sources exist. This keeps
+// multi-account and local-only setups from needlessly requiring one specific
+// 115 account to be logged in.
 func (s *Service) enqueueAllScans(ctx context.Context, rebuild bool) (domain.TaskInfo, bool, error) {
 	var first domain.TaskInfo
 	queued := false
@@ -242,9 +245,9 @@ func (s *Service) enqueueAllScans(ctx context.Context, rebuild bool) (domain.Tas
 		var info domain.TaskInfo
 		var err error
 		if rebuild {
-			info, err = s.enqueueScan(ctx, src, true, task.StatusQueued, task.StatusRunning)
+			info, err = s.EnqueueCatalogScan(ctx, src, true, task.StatusQueued, task.StatusRunning)
 		} else {
-			info, err = s.EnqueueScan(ctx, src)
+			info, err = s.EnqueueCatalogScan(ctx, src, false, task.StatusQueued, task.StatusRunning)
 		}
 		if err := record(info, err); err != nil {
 			return first, queued, err
@@ -366,7 +369,7 @@ func (s *Service) StartIncrementalSync(ctx context.Context) (int, error) {
 		list, err := s.sources(ctx)
 		errs = append(errs, err)
 		for _, source := range list {
-			if _, err := s.EnqueueSyncMode(ctx, source, false); err != nil {
+			if _, err := s.EnqueueCatalogSync(ctx, source, task.StatusQueued, task.StatusRunning); err != nil {
 				errs = append(errs, fmt.Errorf("queue cloud source %s: %w", source.AccountID, err))
 				continue
 			}

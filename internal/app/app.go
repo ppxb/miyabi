@@ -310,8 +310,8 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 
 // start runs the startup side effects that New deliberately leaves out: the
 // account token refresh loop, the startup scans and the STRM rewrite. Sources
-// only get an incremental sync: new files are still discovered, but existing
-// movies are not all re-scraped on every start.
+// get a catalog sync: the root listing discovers new folders, while already
+// indexed movies are not re-listed or re-scraped on every start.
 func (a *App) start(ctx context.Context) {
 	a.driveSvc.StartAccountRefresh(ctx)
 	if err := a.library.ScheduleLocalScan(ctx); err != nil {

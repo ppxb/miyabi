@@ -4915,6 +4915,7 @@ type FileMutation struct {
 	created_at        *time.Time
 	updated_at        *time.Time
 	file_id           *string
+	is_folder         *bool
 	pick_code         *string
 	sha1              *string
 	name              *string
@@ -5140,6 +5141,42 @@ func (m *FileMutation) OldFileID(ctx context.Context) (v string, err error) {
 // ResetFileID resets all changes to the "file_id" field.
 func (m *FileMutation) ResetFileID() {
 	m.file_id = nil
+}
+
+// SetIsFolder sets the "is_folder" field.
+func (m *FileMutation) SetIsFolder(b bool) {
+	m.is_folder = &b
+}
+
+// IsFolder returns the value of the "is_folder" field in the mutation.
+func (m *FileMutation) IsFolder() (r bool, exists bool) {
+	v := m.is_folder
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIsFolder returns the old "is_folder" field's value of the File entity.
+// If the File object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *FileMutation) OldIsFolder(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIsFolder is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIsFolder requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIsFolder: %w", err)
+	}
+	return oldValue.IsFolder, nil
+}
+
+// ResetIsFolder resets all changes to the "is_folder" field.
+func (m *FileMutation) ResetIsFolder() {
+	m.is_folder = nil
 }
 
 // SetPickCode sets the "pick_code" field.
@@ -5688,7 +5725,7 @@ func (m *FileMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *FileMutation) Fields() []string {
-	fields := make([]string, 0, 15)
+	fields := make([]string, 0, 16)
 	if m.created_at != nil {
 		fields = append(fields, file.FieldCreatedAt)
 	}
@@ -5697,6 +5734,9 @@ func (m *FileMutation) Fields() []string {
 	}
 	if m.file_id != nil {
 		fields = append(fields, file.FieldFileID)
+	}
+	if m.is_folder != nil {
+		fields = append(fields, file.FieldIsFolder)
 	}
 	if m.pick_code != nil {
 		fields = append(fields, file.FieldPickCode)
@@ -5748,6 +5788,8 @@ func (m *FileMutation) Field(name string) (ent.Value, bool) {
 		return m.UpdatedAt()
 	case file.FieldFileID:
 		return m.FileID()
+	case file.FieldIsFolder:
+		return m.IsFolder()
 	case file.FieldPickCode:
 		return m.PickCode()
 	case file.FieldSha1:
@@ -5787,6 +5829,8 @@ func (m *FileMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldUpdatedAt(ctx)
 	case file.FieldFileID:
 		return m.OldFileID(ctx)
+	case file.FieldIsFolder:
+		return m.OldIsFolder(ctx)
 	case file.FieldPickCode:
 		return m.OldPickCode(ctx)
 	case file.FieldSha1:
@@ -5840,6 +5884,13 @@ func (m *FileMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetFileID(v)
+		return nil
+	case file.FieldIsFolder:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIsFolder(v)
 		return nil
 	case file.FieldPickCode:
 		v, ok := value.(string)
@@ -6018,6 +6069,9 @@ func (m *FileMutation) ResetField(name string) error {
 		return nil
 	case file.FieldFileID:
 		m.ResetFileID()
+		return nil
+	case file.FieldIsFolder:
+		m.ResetIsFolder()
 		return nil
 	case file.FieldPickCode:
 		m.ResetPickCode()

@@ -20,6 +20,8 @@ const (
 	FieldUpdatedAt = "updated_at"
 	// FieldFileID holds the string denoting the file_id field in the database.
 	FieldFileID = "file_id"
+	// FieldIsFolder holds the string denoting the is_folder field in the database.
+	FieldIsFolder = "is_folder"
 	// FieldPickCode holds the string denoting the pick_code field in the database.
 	FieldPickCode = "pick_code"
 	// FieldSha1 holds the string denoting the sha1 field in the database.
@@ -63,6 +65,7 @@ var Columns = []string{
 	FieldCreatedAt,
 	FieldUpdatedAt,
 	FieldFileID,
+	FieldIsFolder,
 	FieldPickCode,
 	FieldSha1,
 	FieldName,
@@ -96,6 +99,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// FileIDValidator is a validator for the "file_id" field. It is called by the builders before save.
 	FileIDValidator func(string) error
+	// DefaultIsFolder holds the default value on creation for the "is_folder" field.
+	DefaultIsFolder bool
 	// DefaultPickCode holds the default value on creation for the "pick_code" field.
 	DefaultPickCode string
 	// DefaultSha1 holds the default value on creation for the "sha1" field.
@@ -141,6 +146,11 @@ func ByUpdatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByFileID orders the results by the file_id field.
 func ByFileID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldFileID, opts...).ToFunc()
+}
+
+// ByIsFolder orders the results by the is_folder field.
+func ByIsFolder(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIsFolder, opts...).ToFunc()
 }
 
 // ByPickCode orders the results by the pick_code field.

@@ -67,8 +67,8 @@ func (s *Scanner) SetMediaNotifier(notifier export.MediaNotifier) {
 	s.notifier = notifier
 }
 
-// Run executes a library scan job: it walks the media directories, matches NFOs
-// and videos, indexes movies and files, and enqueues metadata scraping.
+// Run executes a library scan job. Normal scans walk every directory; catalog
+// scans discover movie folders from the root and defer their file listing.
 func (s *Scanner) Run(ctx context.Context, job tasks.Job) error {
 	payload, err := tasks.DecodePayload[domain.ScanPayload](job.Payload)
 	if err != nil {
@@ -112,6 +112,9 @@ func (s *Scanner) Run(ctx context.Context, job tasks.Job) error {
 	}
 	if payload.TargetID != "" {
 		return run.runTarget(ctx, isResume)
+	}
+	if payload.FolderCatalog {
+		return run.catalog(ctx)
 	}
 	return run.walk(ctx, Directory{ID: source.Directory.ID, Path: source.Directory.Path}, isResume)
 }

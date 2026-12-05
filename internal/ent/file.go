@@ -24,6 +24,8 @@ type File struct {
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
 	// FileID holds the value of the "file_id" field.
 	FileID string `json:"file_id,omitempty"`
+	// True for an unresolved movie folder placeholder.
+	IsFolder bool `json:"is_folder,omitempty"`
 	// PickCode holds the value of the "pick_code" field.
 	PickCode string `json:"pick_code,omitempty"`
 	// Sha1 holds the value of the "sha1" field.
@@ -79,6 +81,8 @@ func (*File) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
+		case file.FieldIsFolder:
+			values[i] = new(sql.NullBool)
 		case file.FieldID, file.FieldSize, file.FieldUploadTime, file.FieldMovieID:
 			values[i] = new(sql.NullInt64)
 		case file.FieldFileID, file.FieldPickCode, file.FieldSha1, file.FieldName, file.FieldParentID, file.FieldAccountID, file.FieldRootID, file.FieldPath, file.FieldScanID, file.FieldSidecarSignature:
@@ -123,6 +127,12 @@ func (_m *File) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field file_id", values[i])
 			} else if value.Valid {
 				_m.FileID = value.String
+			}
+		case file.FieldIsFolder:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field is_folder", values[i])
+			} else if value.Valid {
+				_m.IsFolder = value.Bool
 			}
 		case file.FieldPickCode:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -246,6 +256,9 @@ func (_m *File) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("file_id=")
 	builder.WriteString(_m.FileID)
+	builder.WriteString(", ")
+	builder.WriteString("is_folder=")
+	builder.WriteString(fmt.Sprintf("%v", _m.IsFolder))
 	builder.WriteString(", ")
 	builder.WriteString("pick_code=")
 	builder.WriteString(_m.PickCode)

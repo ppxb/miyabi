@@ -321,7 +321,7 @@ func scanTaskInfoFrom(record *ent.Task, payload domain.ScanPayload) domain.TaskI
 // A queued scan takes the requested mode, widening incremental to full but never
 // narrowing it. A running scan is reused only when its work covers the request.
 // Callers hold the queue lock, so a queued scan cannot be claimed meanwhile.
-func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source domain.LibrarySource, rebuild, metadataOnly, incremental bool, reusable ...task.Status) (*ent.Task, error) {
+func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source domain.LibrarySource, rebuild, metadataOnly, incremental, folderCatalog bool, reusable ...task.Status) (*ent.Task, error) {
 	records, err := taskClient.Query().Where(
 		task.TypeEQ(string(tasks.KindScan)), task.StatusIn(reusable...),
 		func(selector *sql.Selector) {
@@ -350,18 +350,21 @@ func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source doma
 			continue
 		}
 		if record.Status != task.StatusQueued {
-			if existing.MetadataOnly == metadataOnly && (incremental || !existing.Incremental) {
+			if existing.FolderCatalog == folderCatalog && existing.MetadataOnly == metadataOnly &&
+				(incremental || !existing.Incremental) {
 				return record, nil
 			}
 			continue
 		}
 		widened := existing.Incremental && incremental
-		if existing.MetadataOnly == metadataOnly && existing.Incremental == widened {
+		modeChanged := existing.FolderCatalog != folderCatalog
+		if existing.MetadataOnly == metadataOnly && existing.Incremental == widened && !modeChanged {
 			return record, nil
 		}
-		if !incremental && existing.Incremental {
-			// Widening a paused incremental scan to a full scan must restart
-			// from the root instead of resuming an incremental checkpoint.
+		if modeChanged || !incremental && existing.Incremental {
+			// Switching scan mode or widening a paused incremental scan to a
+			// full scan must restart from the root instead of resuming an
+			// incompatible checkpoint.
 			existing.ScanID = ""
 			existing.Checkpoint = ""
 			existing.Scan = domain.ScanProgress{Stage: "queued", CurrentPath: source.Directory.Path}
@@ -370,7 +373,12 @@ func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source doma
 			existing.RemovedCodes = nil
 			existing.ExportedCodes = nil
 		}
-		existing.MetadataOnly, existing.Incremental = metadataOnly, widened
+		existing.MetadataOnly, existing.FolderCatalog = metadataOnly, folderCatalog
+		if modeChanged {
+			existing.Incremental = incremental
+		} else {
+			existing.Incremental = widened
+		}
 		encoded, err := tasks.EncodePayload(existing)
 		if err != nil {
 			return nil, err
@@ -383,7 +391,8 @@ func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source doma
 	}
 	payload, err := tasks.EncodePayload(domain.ScanPayload{
 		Source: source, Rebuild: rebuild, MetadataOnly: metadataOnly, Incremental: incremental,
-		Scan: domain.ScanProgress{Stage: "queued", CurrentPath: source.Directory.Path},
+		FolderCatalog: folderCatalog,
+		Scan:          domain.ScanProgress{Stage: "queued", CurrentPath: source.Directory.Path},
 	})
 	if err != nil {
 		return nil, err
@@ -404,12 +413,24 @@ func (s *Service) EnqueueScan(ctx context.Context, source domain.LibrarySource) 
 // EnqueueScanMode queues a scan that either auto-completes metadata or keeps
 // only the local data.
 func (s *Service) EnqueueScanMode(ctx context.Context, source domain.LibrarySource, metadataOnly bool) (domain.TaskInfo, error) {
-	return s.enqueueScanWith(ctx, source, false, metadataOnly, false, task.StatusQueued, task.StatusRunning)
+	return s.enqueueScanWith(ctx, source, false, metadataOnly, false, false, task.StatusQueued, task.StatusRunning)
 }
 
 // EnqueueSyncMode queues an incremental scan that only completes pending movies.
 func (s *Service) EnqueueSyncMode(ctx context.Context, source domain.LibrarySource, metadataOnly bool) (domain.TaskInfo, error) {
-	return s.enqueueScanWith(ctx, source, false, metadataOnly, true, task.StatusQueued, task.StatusRunning)
+	return s.enqueueScanWith(ctx, source, false, metadataOnly, true, false, task.StatusQueued, task.StatusRunning)
+}
+
+// EnqueueCatalogScan queues a root-folder discovery scan for a cloud source.
+func (s *Service) EnqueueCatalogScan(ctx context.Context, source domain.LibrarySource, rebuild bool, reusable ...task.Status) (domain.TaskInfo, error) {
+	return s.enqueueScanWith(ctx, source, rebuild, false, false, true, reusable...)
+}
+
+// EnqueueCatalogSync queues the startup/source-change variant of the catalog
+// scan: it still discovers folders from the root but only enqueues metadata
+// work for pending movies.
+func (s *Service) EnqueueCatalogSync(ctx context.Context, source domain.LibrarySource, reusable ...task.Status) (domain.TaskInfo, error) {
+	return s.enqueueScanWith(ctx, source, false, false, true, true, reusable...)
 }
 
 // EnqueueFreshScan queues a full scan that observes the current mount. Only a
@@ -417,19 +438,19 @@ func (s *Service) EnqueueSyncMode(ctx context.Context, source domain.LibrarySour
 // against an earlier mount of the same directory and is about to fail its
 // source check.
 func (s *Service) EnqueueFreshScan(ctx context.Context, source domain.LibrarySource) (domain.TaskInfo, error) {
-	return s.enqueueScan(ctx, source, false, task.StatusQueued)
+	return s.EnqueueCatalogScan(ctx, source, false, task.StatusQueued)
 }
 
 func (s *Service) enqueueScan(ctx context.Context, source domain.LibrarySource, rebuild bool, reusable ...task.Status) (domain.TaskInfo, error) {
-	return s.enqueueScanWith(ctx, source, rebuild, false, false, reusable...)
+	return s.enqueueScanWith(ctx, source, rebuild, false, false, false, reusable...)
 }
 
-func (s *Service) enqueueScanWith(ctx context.Context, source domain.LibrarySource, rebuild, metadataOnly, incremental bool, reusable ...task.Status) (domain.TaskInfo, error) {
+func (s *Service) enqueueScanWith(ctx context.Context, source domain.LibrarySource, rebuild, metadataOnly, incremental, folderCatalog bool, reusable ...task.Status) (domain.TaskInfo, error) {
 	if err := s.tasks.Queue().Lock(ctx); err != nil {
 		return domain.TaskInfo{}, err
 	}
 	defer s.tasks.Queue().Unlock()
-	record, err := ensureScanTask(ctx, s.database.Task, source, rebuild, metadataOnly, incremental, reusable...)
+	record, err := ensureScanTask(ctx, s.database.Task, source, rebuild, metadataOnly, incremental, folderCatalog, reusable...)
 	if err != nil {
 		return domain.TaskInfo{}, err
 	}

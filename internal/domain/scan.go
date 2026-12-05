@@ -14,6 +14,9 @@ type ScanPayload struct {
 	Code          string        `json:"code,omitempty"`
 	// MetadataOnly keeps local scans from auto-completing metadata from sources.
 	MetadataOnly bool `json:"metadata_only,omitempty"`
+	// FolderCatalog discovers movie folders from the root listing and defers
+	// their file contents until playback, export, or a targeted scan.
+	FolderCatalog bool `json:"folder_catalog,omitempty"`
 	// Incremental skips directories that already have indexed files and limits
 	// metadata work to still-pending movies.
 	Incremental bool `json:"incremental,omitempty"`

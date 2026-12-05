@@ -163,6 +163,7 @@ var (
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "file_id", Type: field.TypeString, Unique: true},
+		{Name: "is_folder", Type: field.TypeBool, Default: false},
 		{Name: "pick_code", Type: field.TypeString, Default: ""},
 		{Name: "sha1", Type: field.TypeString, Default: ""},
 		{Name: "name", Type: field.TypeString},
@@ -184,7 +185,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "files_movies_files",
-				Columns:    []*schema.Column{FilesColumns[15]},
+				Columns:    []*schema.Column{FilesColumns[16]},
 				RefColumns: []*schema.Column{MoviesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
@@ -193,12 +194,12 @@ var (
 			{
 				Name:    "file_account_id_root_id_scan_id",
 				Unique:  false,
-				Columns: []*schema.Column{FilesColumns[9], FilesColumns[10], FilesColumns[13]},
+				Columns: []*schema.Column{FilesColumns[10], FilesColumns[11], FilesColumns[14]},
 			},
 			{
 				Name:    "file_movie_files_account_id_root_id",
 				Unique:  false,
-				Columns: []*schema.Column{FilesColumns[15], FilesColumns[9], FilesColumns[10]},
+				Columns: []*schema.Column{FilesColumns[16], FilesColumns[10], FilesColumns[11]},
 			},
 		},
 	}

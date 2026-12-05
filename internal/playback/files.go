@@ -35,20 +35,21 @@ func (service *Service) StartHLS(ctx context.Context, fileID, userAgent string) 
 	if err != nil {
 		return Playback{}, err
 	}
-	result.FileID = fileID
+	result.FileID = opened.fileID
 	return result, nil
 }
 
 type openedFile struct {
 	source   domain.LibrarySource
 	sess     drive.Session
+	fileID   string
 	pickCode string
 	name     string
 }
 
 func (service *Service) openFile(ctx context.Context, fileID string) (openedFile, error) {
 	record, err := service.database.File.Query().Where(file.FileIDEQ(fileID)).
-		Select(file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName).Only(ctx)
+		Select(file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).Only(ctx)
 	if err != nil {
 		return openedFile{}, fmt.Errorf("read indexed video: %w", err)
 	}
@@ -63,6 +64,20 @@ func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (o
 			return openedFile{}, domain.E(domain.KindNotFound, "当前挂载目录中未找到该影片的媒体文件", nil)
 		}
 		return openedFile{}, err
+	}
+	if record.IsFolder {
+		if record.MovieID == nil {
+			return openedFile{}, domain.E(domain.KindNotFound, "影片文件夹未关联影片", nil)
+		}
+		resolved, err := drive.ResolveFolder(ctx, sess, source, *record.MovieID, record.FileID, record.Path)
+		if err != nil {
+			return openedFile{}, err
+		}
+		if len(resolved) == 0 {
+			return openedFile{}, domain.E(domain.KindNotFound, "影片文件夹中没有可播放的视频", nil)
+		}
+		record = resolved[0]
+		fileID = record.FileID
 	}
 	pickCode, name := record.PickCode, record.Name
 	// Only ask 115 for file info when the index predates pick-code storage.
@@ -82,7 +97,33 @@ func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (o
 	if pickCode == "" {
 		return openedFile{}, fmt.Errorf("115 returned no pick code for video")
 	}
-	return openedFile{source: source, sess: sess, pickCode: pickCode, name: name}, nil
+	return openedFile{source: source, sess: sess, fileID: fileID, pickCode: pickCode, name: name}, nil
+}
+
+// resolveMovieFolders expands folder placeholders before choosing a playable
+// file. It is called by movie-level playback and by the primary-file endpoint.
+func (service *Service) resolveMovieFolders(ctx context.Context, movieID int, records []*ent.File) ([]*ent.File, error) {
+	changed := false
+	var resolved []*ent.File
+	for _, record := range records {
+		if !record.IsFolder {
+			continue
+		}
+		sess, source, err := service.drive.OpenFileSource(ctx, record.AccountID, record.RootID)
+		if err != nil {
+			return nil, err
+		}
+		files, err := drive.ResolveFolder(ctx, sess, source, movieID, record.FileID, record.Path)
+		if err != nil {
+			return nil, err
+		}
+		resolved = append(resolved, files...)
+		changed = true
+	}
+	if !changed {
+		return records, nil
+	}
+	return resolved, nil
 }
 
 // StartMovie starts playback for a movie's primary video in one call.
@@ -99,7 +140,7 @@ func (service *Service) StartMovie(ctx context.Context, movieID int, userAgent s
 		defer wg.Done()
 		records, fileErr = service.database.File.Query().
 			Where(file.MovieIDEQ(movieID)).
-			Select(file.FieldFileID, file.FieldSize, file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath).
+			Select(file.FieldFileID, file.FieldSize, file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).
 			Order(ent.Desc(file.FieldSize), ent.Asc(file.FieldPath), ent.Asc(file.FieldID)).All(ctx)
 	}()
 	go func() {
@@ -112,6 +153,10 @@ func (service *Service) StartMovie(ctx context.Context, movieID int, userAgent s
 	}
 	if resumeErr != nil {
 		return Playback{}, resumeErr
+	}
+	records, fileErr = service.resolveMovieFolders(ctx, movieID, records)
+	if fileErr != nil {
+		return Playback{}, fileErr
 	}
 	target, resume := service.selectPlayableFile(ctx, records, resume)
 	if target == nil {
@@ -187,10 +232,14 @@ type PrimaryFile struct {
 func (service *Service) PrimaryFile(ctx context.Context, movieID int) (PrimaryFile, error) {
 	records, err := service.database.File.Query().
 		Where(file.MovieIDEQ(movieID)).
-		Select(file.FieldFileID, file.FieldName, file.FieldSize, file.FieldAccountID, file.FieldPath).
+		Select(file.FieldFileID, file.FieldName, file.FieldSize, file.FieldAccountID, file.FieldRootID, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).
 		Order(ent.Desc(file.FieldSize), ent.Asc(file.FieldPath), ent.Asc(file.FieldID)).All(ctx)
 	if err != nil {
 		return PrimaryFile{}, fmt.Errorf("read indexed videos: %w", err)
+	}
+	records, err = service.resolveMovieFolders(ctx, movieID, records)
+	if err != nil {
+		return PrimaryFile{}, err
 	}
 	target, _ := service.selectPlayableFile(ctx, records, nil)
 	if target == nil {

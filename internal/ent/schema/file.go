@@ -20,6 +20,9 @@ func (File) Fields() []ent.Field {
 		field.String("file_id").
 			NotEmpty().
 			Unique(),
+		field.Bool("is_folder").
+			Default(false).
+			Comment("True for an unresolved movie folder placeholder."),
 		field.String("pick_code").
 			Default(""),
 		field.String("sha1").

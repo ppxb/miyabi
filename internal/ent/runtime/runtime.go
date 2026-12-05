@@ -197,48 +197,52 @@ func init() {
 	fileDescFileID := fileFields[0].Descriptor()
 	// file.FileIDValidator is a validator for the "file_id" field. It is called by the builders before save.
 	file.FileIDValidator = fileDescFileID.Validators[0].(func(string) error)
+	// fileDescIsFolder is the schema descriptor for is_folder field.
+	fileDescIsFolder := fileFields[1].Descriptor()
+	// file.DefaultIsFolder holds the default value on creation for the is_folder field.
+	file.DefaultIsFolder = fileDescIsFolder.Default.(bool)
 	// fileDescPickCode is the schema descriptor for pick_code field.
-	fileDescPickCode := fileFields[1].Descriptor()
+	fileDescPickCode := fileFields[2].Descriptor()
 	// file.DefaultPickCode holds the default value on creation for the pick_code field.
 	file.DefaultPickCode = fileDescPickCode.Default.(string)
 	// fileDescSha1 is the schema descriptor for sha1 field.
-	fileDescSha1 := fileFields[2].Descriptor()
+	fileDescSha1 := fileFields[3].Descriptor()
 	// file.DefaultSha1 holds the default value on creation for the sha1 field.
 	file.DefaultSha1 = fileDescSha1.Default.(string)
 	// fileDescName is the schema descriptor for name field.
-	fileDescName := fileFields[3].Descriptor()
+	fileDescName := fileFields[4].Descriptor()
 	// file.NameValidator is a validator for the "name" field. It is called by the builders before save.
 	file.NameValidator = fileDescName.Validators[0].(func(string) error)
 	// fileDescSize is the schema descriptor for size field.
-	fileDescSize := fileFields[4].Descriptor()
+	fileDescSize := fileFields[5].Descriptor()
 	// file.SizeValidator is a validator for the "size" field. It is called by the builders before save.
 	file.SizeValidator = fileDescSize.Validators[0].(func(int64) error)
 	// fileDescParentID is the schema descriptor for parent_id field.
-	fileDescParentID := fileFields[5].Descriptor()
+	fileDescParentID := fileFields[6].Descriptor()
 	// file.DefaultParentID holds the default value on creation for the parent_id field.
 	file.DefaultParentID = fileDescParentID.Default.(string)
 	// fileDescAccountID is the schema descriptor for account_id field.
-	fileDescAccountID := fileFields[6].Descriptor()
+	fileDescAccountID := fileFields[7].Descriptor()
 	// file.DefaultAccountID holds the default value on creation for the account_id field.
 	file.DefaultAccountID = fileDescAccountID.Default.(string)
 	// fileDescRootID is the schema descriptor for root_id field.
-	fileDescRootID := fileFields[7].Descriptor()
+	fileDescRootID := fileFields[8].Descriptor()
 	// file.DefaultRootID holds the default value on creation for the root_id field.
 	file.DefaultRootID = fileDescRootID.Default.(string)
 	// fileDescUploadTime is the schema descriptor for upload_time field.
-	fileDescUploadTime := fileFields[8].Descriptor()
+	fileDescUploadTime := fileFields[9].Descriptor()
 	// file.DefaultUploadTime holds the default value on creation for the upload_time field.
 	file.DefaultUploadTime = fileDescUploadTime.Default.(int64)
 	// fileDescPath is the schema descriptor for path field.
-	fileDescPath := fileFields[9].Descriptor()
+	fileDescPath := fileFields[10].Descriptor()
 	// file.DefaultPath holds the default value on creation for the path field.
 	file.DefaultPath = fileDescPath.Default.(string)
 	// fileDescScanID is the schema descriptor for scan_id field.
-	fileDescScanID := fileFields[10].Descriptor()
+	fileDescScanID := fileFields[11].Descriptor()
 	// file.DefaultScanID holds the default value on creation for the scan_id field.
 	file.DefaultScanID = fileDescScanID.Default.(string)
 	// fileDescSidecarSignature is the schema descriptor for sidecar_signature field.
-	fileDescSidecarSignature := fileFields[11].Descriptor()
+	fileDescSidecarSignature := fileFields[12].Descriptor()
 	// file.DefaultSidecarSignature holds the default value on creation for the sidecar_signature field.
 	file.DefaultSidecarSignature = fileDescSidecarSignature.Default.(string)
 	metadatacacheFields := schema.MetadataCache{}.Fields()

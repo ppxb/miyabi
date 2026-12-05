@@ -321,6 +321,29 @@ func (service *Service) movieDirectories(ctx context.Context, sess drive.Session
 	if err != nil {
 		return nil, fmt.Errorf("load movie file directories: %w", err)
 	}
+	hasFolder := false
+	for _, entry := range files {
+		if entry.IsFolder {
+			hasFolder = true
+			break
+		}
+	}
+	if hasFolder {
+		for _, entry := range files {
+			if !entry.IsFolder {
+				continue
+			}
+			if _, err := drive.ResolveFolder(ctx, sess, input.Source, input.MovieID, entry.FileID, entry.Path); err != nil {
+				return nil, err
+			}
+		}
+		files, err = service.db.File.Query().
+			Where(database.LibraryFiles(input.Source), file.MovieIDEQ(input.MovieID), file.IsFolderEQ(false)).
+			Order(ent.Asc(file.FieldParentID), ent.Asc(file.FieldFileID)).All(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("reload resolved movie files: %w", err)
+		}
+	}
 	if len(files) == 0 {
 		return nil, domain.E(domain.KindNotFound, "影片已没有媒体文件，请重新扫描", nil)
 	}

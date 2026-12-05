@@ -17,6 +17,10 @@ type ThrottleOptions struct {
 	Base http.RoundTripper
 	// Limiter spaces requests; nil disables pacing.
 	Limiter *rate.Limiter
+	// MinuteLimit and HourLimit enable rolling request windows per transport.
+	// Zero disables the corresponding window.
+	MinuteLimit int
+	HourLimit   int
 	// MaxInFlight bounds concurrent exchanges until response headers arrive;
 	// body streaming happens after the slot is released.
 	MaxInFlight int
@@ -39,6 +43,7 @@ type ThrottleTransport struct {
 	// Base sends each attempt. Replace it only before any request is in flight.
 	Base         http.RoundTripper
 	limiter      *rate.Limiter
+	windows      []*requestWindow
 	inFlight     chan struct{}
 	timeout      time.Duration
 	retries      int
@@ -70,6 +75,12 @@ func NewThrottleTransport(options ThrottleOptions) *ThrottleTransport {
 	}
 	if transport.maxRetryWait <= 0 {
 		transport.maxRetryWait = 5 * time.Second
+	}
+	if options.MinuteLimit > 0 {
+		transport.windows = append(transport.windows, newRequestWindow(options.MinuteLimit, time.Minute))
+	}
+	if options.HourLimit > 0 {
+		transport.windows = append(transport.windows, newRequestWindow(options.HourLimit, time.Hour))
 	}
 	if options.MaxInFlight > 0 {
 		transport.inFlight = make(chan struct{}, options.MaxInFlight)
@@ -133,6 +144,11 @@ func (t *ThrottleTransport) admit(ctx context.Context) error {
 		}
 		if t.limiter != nil {
 			if err := t.limiter.Wait(ctx); err != nil {
+				return err
+			}
+		}
+		for _, window := range t.windows {
+			if err := window.acquire(ctx); err != nil {
 				return err
 			}
 		}

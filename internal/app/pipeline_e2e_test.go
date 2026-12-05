@@ -662,10 +662,10 @@ func TestPipelineRemovesMovieWhenDeletedFrom115(t *testing.T) {
 		t.Fatalf("initial movie states = %+v", states)
 	}
 
-	// 2. User deletes the file directly from 115
+	// 2. User deletes the movie folder directly from 115
 	fixture.drive.mu.Lock()
+	delete(fixture.drive.dirs, "11")
 	delete(fixture.drive.files, "101")
-	delete(fixture.drive.contents, "101")
 	fixture.drive.mu.Unlock()
 
 	// 3. User clicks "Scan Media Library"

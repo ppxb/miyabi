@@ -70,6 +70,11 @@ func FileID(v string) predicate.File {
 	return predicate.File(sql.FieldEQ(FieldFileID, v))
 }
 
+// IsFolder applies equality check predicate on the "is_folder" field. It's identical to IsFolderEQ.
+func IsFolder(v bool) predicate.File {
+	return predicate.File(sql.FieldEQ(FieldIsFolder, v))
+}
+
 // PickCode applies equality check predicate on the "pick_code" field. It's identical to PickCodeEQ.
 func PickCode(v string) predicate.File {
 	return predicate.File(sql.FieldEQ(FieldPickCode, v))
@@ -273,6 +278,16 @@ func FileIDEqualFold(v string) predicate.File {
 // FileIDContainsFold applies the ContainsFold predicate on the "file_id" field.
 func FileIDContainsFold(v string) predicate.File {
 	return predicate.File(sql.FieldContainsFold(FieldFileID, v))
+}
+
+// IsFolderEQ applies the EQ predicate on the "is_folder" field.
+func IsFolderEQ(v bool) predicate.File {
+	return predicate.File(sql.FieldEQ(FieldIsFolder, v))
+}
+
+// IsFolderNEQ applies the NEQ predicate on the "is_folder" field.
+func IsFolderNEQ(v bool) predicate.File {
+	return predicate.File(sql.FieldNEQ(FieldIsFolder, v))
 }
 
 // PickCodeEQ applies the EQ predicate on the "pick_code" field.
