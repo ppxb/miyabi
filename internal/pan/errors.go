@@ -3,9 +3,14 @@ package pan
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
 )
+
+// 115 applies an account-wide access cooldown when its risk control trips.
+const rateLimitCooldown = time.Hour
 
 var (
 	ErrUnauthorized         = domain.E(domain.KindUnauthorized, "pan authorization required", nil)
@@ -26,6 +31,17 @@ func (err *apiError) Error() string {
 
 func (err *apiError) PublicMessage() string {
 	return err.Message
+}
+
+func (err *apiError) Retryable() bool {
+	return strings.Contains(err.Message, "访问上限")
+}
+
+func (err *apiError) RetryWait() time.Duration {
+	if err.Retryable() {
+		return rateLimitCooldown
+	}
+	return 0
 }
 
 func (err *apiError) DomainKind() domain.Kind {

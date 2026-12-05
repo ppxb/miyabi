@@ -534,7 +534,7 @@ func TestPipelineScansScrapesAndWritesSidecarsEndToEnd(t *testing.T) {
 	}
 }
 
-func TestPipelineUsesNFOCodeButScrapesCatalogueMetadata(t *testing.T) {
+func TestPipelineScrapesCatalogueMetadataWithoutCloudNFORead(t *testing.T) {
 	fixture := newPipelineFixture(t)
 	ctx := t.Context()
 	fixture.addCatalogueMovie(fixtureDetail())
@@ -577,8 +577,8 @@ func TestPipelineUsesNFOCodeButScrapesCatalogueMetadata(t *testing.T) {
 		t.Fatalf("movie from NFO = %+v actors %d", record, len(record.Edges.Actors))
 	}
 
-	if len(fixture.drive.reads) != 1 || fixture.drive.reads[0] != "pc-104" {
-		t.Fatalf("only the scan should read the NFO; reads = %v", fixture.drive.reads)
+	if len(fixture.drive.reads) != 0 {
+		t.Fatalf("cloud scan must not read NFO contents; reads = %v", fixture.drive.reads)
 	}
 	calls := maps.Clone(fixture.catalogue.calls)
 	doc.Title = "Edited remote title"
@@ -592,8 +592,8 @@ func TestPipelineUsesNFOCodeButScrapesCatalogueMetadata(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.runQueue(t)
-	if !maps.Equal(fixture.catalogue.calls, calls) || len(fixture.drive.reads) != 1 {
-		t.Fatalf("rescan of unchanged video caused redundant scraping or NFO read: calls=%v reads=%v", fixture.catalogue.calls, fixture.drive.reads)
+	if !maps.Equal(fixture.catalogue.calls, calls) || len(fixture.drive.reads) != 0 {
+		t.Fatalf("rescan caused redundant scraping or NFO read: calls=%v reads=%v", fixture.catalogue.calls, fixture.drive.reads)
 	}
 }
 

@@ -25,8 +25,8 @@ import (
 )
 
 // DefaultPacing is an optional extra delay between scan pages. Transports
-// already throttle requests, so New leaves pacing disabled unless a caller
-// explicitly passes this function.
+// already throttle requests, so callers that need 115 risk-control pacing
+// should construct a longer cooldown pacer explicitly.
 func DefaultPacing(ctx context.Context) error {
 	delay := 350*time.Millisecond + time.Duration(rand.N(150))*time.Millisecond
 	select {
@@ -346,7 +346,7 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 
 func (r *scanRun) indexDirectory(ctx context.Context, directory Directory) error {
 	var directoryVideos []Video
-	var sidecars []pan.File
+	var sidecars []pan.File // names only; cloud NFO contents are never downloaded
 
 	err := drive.WalkFilePages(ctx, func(offset int) (pan.FilePage, error) {
 		if r.scanner.pace != nil {
@@ -401,9 +401,6 @@ func (r *scanRun) indexDirectory(ctx context.Context, directory Directory) error
 		if err := applyKnownCodes(ctx, r.scanner.db, r.payload.Source.AccountID, directoryVideos, r.payload.OfflineTaskID == 0); err != nil {
 			return err
 		}
-	}
-	if err := ResolveNFOCodes(ctx, r.session, sidecars, directoryVideos); err != nil {
-		return err
 	}
 
 	// Save directory videos in chunks of 100.

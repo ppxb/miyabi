@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/ppxb/miyabi/internal/domain"
 )
 
 func TestAPIErrorExposesPublicMessageWithoutLosingDiagnostics(t *testing.T) {
@@ -20,5 +23,21 @@ func TestAPIErrorExposesPublicMessageWithoutLosingDiagnostics(t *testing.T) {
 	unauthorized := fmt.Errorf("read account: %w", &apiError{Code: 40140115, Message: "授权已过期"})
 	if !errors.Is(unauthorized, ErrUnauthorized) || !errors.As(unauthorized, &public) || public.PublicMessage() != "授权已过期" {
 		t.Fatal("public messages changed authorization error handling")
+	}
+}
+
+func TestAPIRateLimitErrorRequestsCooldown(t *testing.T) {
+	err := &apiError{Message: "已达到当前访问上限，请稍后再试"}
+	wait, retry := domain.RetryDelay(err)
+	if !retry || wait != time.Hour {
+		t.Fatalf("RetryDelay = %v, %v; want %v, true", wait, retry, time.Hour)
+	}
+}
+
+func TestAPINormalErrorDoesNotRetry(t *testing.T) {
+	err := errors.New("ordinary upstream failure")
+	_, retry := domain.RetryDelay(err)
+	if retry {
+		t.Fatal("ordinary error should not be retryable")
 	}
 }

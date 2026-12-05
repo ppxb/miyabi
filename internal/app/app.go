@@ -26,6 +26,7 @@ import (
 	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/javbus"
 	"github.com/ppxb/miyabi/internal/library"
+	"github.com/ppxb/miyabi/internal/library/scan"
 	"github.com/ppxb/miyabi/internal/library/scrape"
 	"github.com/ppxb/miyabi/internal/maintenance"
 	"github.com/ppxb/miyabi/internal/metadata"
@@ -122,6 +123,9 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		ExportManager: exportMgr,
 		Sources:       sourceSvc.LibrarySources,
 		LocalSources:  sourceSvc.LocalTargets,
+		// 115 risk control is account-wide; pause the scan between directory
+		// pages without slowing normal browsing or playback.
+		Pacing: scan.NewCooldownPacing(100, time.Minute, 3*time.Minute),
 	})
 	// Saving sources queues an incremental scan from the source service, which
 	// is constructed first because the library reads its source list.
