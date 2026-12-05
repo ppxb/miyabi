@@ -25,6 +25,7 @@ export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton render={<Link to="/" onClick={() => setOpenMobile(false)} />}>
+              <img src="/logo.png" alt="" className="size-5 shrink-0 object-contain" />
               <span className="text-base font-semibold">Miyabi</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
