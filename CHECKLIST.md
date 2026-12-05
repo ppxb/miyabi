@@ -58,12 +58,11 @@
 - [x] 已处理（2026-12-05）：Dialog/Popover/Select/Tooltip/DropdownMenu/ContextMenu/Sonner 统一为 `rounded-xl`（14px，沿用现有 `--radius-xl` token）；DropdownMenuContent/SubContent 恢复 `data-open`/`data-closed` 进出场与 side slide 动画。Card 仍保留 18px，Sheet 全高抽屉不设圆角。
 - 位置：[web/src/components/ui/popover.tsx](web/src/components/ui/popover.tsx#L34)、[web/src/components/ui/select.tsx](web/src/components/ui/select.tsx#L82)、[web/src/components/ui/tooltip.tsx](web/src/components/ui/tooltip.tsx#L39)、[web/src/components/ui/dropdown-menu.tsx](web/src/components/ui/dropdown-menu.tsx#L36-L43)、[web/src/components/ui/context-menu.tsx](web/src/components/ui/context-menu.tsx#L23)、[web/src/components/ui/sonner.tsx](web/src/components/ui/sonner.tsx#L32-L37)
 
-### UI-06｜P1｜按钮高度 24/28/32/36px 四档混用
+### UI-06｜P1｜按钮高度已收敛为三档
 
-- [ ] 未处理
-- 位置：[web/src/components/ui/button.tsx](web/src/components/ui/button.tsx#L22-L32)、[web/src/components/page-back-button.tsx](web/src/components/page-back-button.tsx#L16)、[web/src/features/library/movie-shelf.tsx](web/src/features/library/movie-shelf.tsx#L107)、[web/src/features/movie-detail/magnets.tsx](web/src/features/movie-detail/magnets.tsx#L258-L264)、[web/src/features/tasks/scan-progress.tsx](web/src/features/tasks/scan-progress.tsx#L30)
-- 现状/影响：`xs h-6`、`sm h-7`、`default h-8`、`lg h-9`；页面主操作 32px、返回 36px、卡片操作 28px、任务重试 24px 同时存在，同一“行内操作”跨页面呈现四种高度。
-- 建议：只保留三档：28px 密集工具条、32px 默认、36px 页面主操作；纯图标统一 32px，触控热区用伪元素扩展到 44px。
+- [x] 已处理（2026-12-05）：删除 Button 的 `xs h-6` 与 `icon-xs size-6` 两个 24px 变体；保留 `sm h-7`（28px）、`default h-8`（32px）、`lg h-9`（36px），纯图标保留 `icon-sm`/`icon`/`icon-lg` 对应三档。唯一 `size="xs"` 调用（任务“重新连接”）改为 `size="sm"`，并保留 `h-5 px-0 text-xs` 的原紧凑外观。
+- 位置：[web/src/components/ui/button.tsx](web/src/components/ui/button.tsx#L21-L30)、[web/src/features/tasks/scan-progress.tsx](web/src/features/tasks/scan-progress.tsx#L30)
+- 备注：按“不扩展”要求，未把所有纯图标统一到 32px，也未增加 44px 触控热区。
 
 ### UI-07｜P1｜Badge 尺寸不统一，演员卡来源标签小一档
 
@@ -462,7 +461,7 @@
 
 - 按第 5 节落地标题、间距、栅格、圆角、按钮、Badge、空态、设置页规范。
 - 先改全局组件与 `PageHeader`/`Card`/`Button`/`Badge`，再逐页删除调用点覆盖。
-- 同步修复 UI-04、UI-06、UI-07、UI-08、UI-09。
+- 同步修复 UI-04、UI-07、UI-08、UI-09。
 
 ### 第三梯队：大库扩展性（3–5 天）
 

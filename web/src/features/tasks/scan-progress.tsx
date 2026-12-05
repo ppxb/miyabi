@@ -27,7 +27,7 @@ export function ScanProgressView({ task }: { task: ScanTask }) {
     <div className="min-w-0 flex-1 space-y-2">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {disconnected ? (
-          <Button variant="link" size="xs" className="h-5 px-0" onClick={connection.reconnect}>
+          <Button variant="link" size="sm" onClick={connection.reconnect}>
             <RefreshCwIcon />
             重新连接
           </Button>
