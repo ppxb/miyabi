@@ -49,7 +49,7 @@ type PanFilePage = {
   has_more: boolean
 }
 
-export type LoginProvider = 'pan' | 'guangya'
+export type LoginProvider = 'pan' | 'guangya' | 'pikpak'
 
 export type PanLoginSession = {
   id: string
@@ -63,9 +63,15 @@ export type GuangyaLoginSession = {
   qr_code_url: string
 }
 
+export type PikPakLoginSession = {
+  id: string
+  qr_code_url: string
+}
+
 export type LoginSession =
   | ({ provider: 'pan' } & PanLoginSession)
   | ({ provider: 'guangya' } & GuangyaLoginSession)
+  | ({ provider: 'pikpak' } & PikPakLoginSession)
 
 type PanLoginStatus = {
   state: PanLoginState
@@ -74,7 +80,8 @@ type PanLoginStatus = {
 
 const loginProviderConfig = {
   pan: { path: '/api/pan/login', queryKey: panKeys.login, pollInterval: 1500 },
-  guangya: { path: '/api/pan/guangya/login', queryKey: panKeys.guangyaLogin, pollInterval: 2000 }
+  guangya: { path: '/api/pan/guangya/login', queryKey: panKeys.guangyaLogin, pollInterval: 2000 },
+  pikpak: { path: '/api/pan/pikpak/login', queryKey: panKeys.pikpakLogin, pollInterval: 2000 }
 } as const
 
 export { panKeys }
@@ -92,8 +99,12 @@ export function useBeginLogin(provider: LoginProvider) {
         const session = await apiPost<PanLoginSession>(loginProviderConfig.pan.path)
         return { provider: 'pan', ...session }
       }
-      const session = await apiPost<GuangyaLoginSession>(loginProviderConfig.guangya.path)
-      return { provider: 'guangya', ...session }
+      if (provider === 'guangya') {
+        const session = await apiPost<GuangyaLoginSession>(loginProviderConfig.guangya.path)
+        return { provider: 'guangya', ...session }
+      }
+      const session = await apiPost<PikPakLoginSession>(loginProviderConfig.pikpak.path)
+      return { provider: 'pikpak', ...session }
     },
     gcTime: 0
   })

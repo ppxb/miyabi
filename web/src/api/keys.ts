@@ -73,7 +73,8 @@ export const panKeys = {
   accountFiles: (accountID: string, directoryID: string, page: number) =>
     ['pan', 'accounts', accountID, 'files', directoryID, page] as const,
   login: (id: string) => ['pan', 'login', id] as const,
-  guangyaLogin: (id: string) => ['pan', 'guangya-login', id] as const
+  guangyaLogin: (id: string) => ['pan', 'guangya-login', id] as const,
+  pikpakLogin: (id: string) => ['pan', 'pikpak-login', id] as const
 }
 
 export const playKeys = {

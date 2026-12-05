@@ -9,6 +9,22 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
+func TestNewRegistersPikPakClient(t *testing.T) {
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	d, err := New(t.Context(), store.Client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	if d.pikpak == nil {
+		t.Fatal("pikpak client was not registered")
+	}
+}
+
 func TestFilesForRoutesToAccountProvider(t *testing.T) {
 	store, err := database.Open(t.Context(), t.TempDir())
 	if err != nil {
@@ -32,7 +48,7 @@ func TestFilesForRoutesToAccountProvider(t *testing.T) {
 	d, err := newDrive(t.Context(), store.Client, map[string]Client{
 		Provider115:     client115,
 		ProviderGuangya: clientGuangya,
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +91,7 @@ func TestOpenMediaForRoutesToAccountProvider(t *testing.T) {
 	d, err := newDrive(t.Context(), store.Client, map[string]Client{
 		Provider115:     &stubClient{openMedia: media(Provider115)},
 		ProviderGuangya: &stubClient{openMedia: media(ProviderGuangya)},
-	}, nil)
+	}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

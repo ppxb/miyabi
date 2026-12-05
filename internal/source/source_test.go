@@ -36,7 +36,6 @@ func TestReplaceValidates(t *testing.T) {
 	}{
 		{"empty name", Source{ID: "1", Kind: KindLocal, Name: " ", Config: map[string]string{"path": dir}}},
 		{"unknown kind", Source{ID: "1", Kind: "ftp", Name: "x"}},
-		{"pikpak not supported yet", Source{ID: "1", Kind: KindPikPak, Name: "x"}},
 		{"local missing path", Source{ID: "1", Kind: KindLocal, Name: "x"}},
 		{"local not directory", Source{ID: "1", Kind: KindLocal, Name: "x", Config: map[string]string{"path": file}}},
 		{"local missing directory", Source{ID: "1", Kind: KindLocal, Name: "x", Config: map[string]string{"path": filepath.Join(dir, "nope")}}},
@@ -47,6 +46,20 @@ func TestReplaceValidates(t *testing.T) {
 				t.Fatal("expected validation error")
 			}
 		})
+	}
+}
+
+func TestReplaceAcceptsPikPakSource(t *testing.T) {
+	ctx := t.Context()
+	service := newTestService(t, nil)
+	saved, _, err := service.Replace(ctx, []Source{
+		{Kind: KindPikPak, Name: "PikPak", Enabled: true, Config: map[string]string{"account_id": "pikpak-user"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 1 || saved[0].Kind != KindPikPak {
+		t.Fatalf("saved = %+v", saved)
 	}
 }
 

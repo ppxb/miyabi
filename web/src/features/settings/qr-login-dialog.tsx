@@ -39,6 +39,14 @@ const loginConfig = {
     canceledMessage: '已取消授权或会话已被替换，请重新扫码。',
     refreshExpired: false,
     deferAuthorized: true
+  },
+  pikpak: {
+    title: '登录 PikPak',
+    description: '请使用 PikPak App 扫码，并在手机上确认登录。',
+    expiredMessage: '二维码已过期，请重新获取。',
+    canceledMessage: '已取消授权或会话已被替换，请重新扫码。',
+    refreshExpired: false,
+    deferAuthorized: true
   }
 } as const
 
@@ -55,9 +63,9 @@ export function QrLoginDialog({
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const login = useBeginLogin(provider)
-  // Binding the Guangya account switches the source card away from its login
-  // branch, which unmounts this dialog. Report the account only after the exit
-  // animation completes.
+  // Binding a Guangya/PikPak account switches the source card away from its
+  // login branch, which unmounts this dialog. Report the account only after the
+  // exit animation completes.
   const authorizedAccountID = useRef('')
 
   function changeOpen(next: boolean) {
@@ -207,7 +215,7 @@ function LoginContent({
                 level="M"
                 bgColor="#ffffff"
                 fgColor="#000000"
-                title="光鸭登录二维码"
+                title="登录二维码"
                 className="size-full"
               />
             </div>
