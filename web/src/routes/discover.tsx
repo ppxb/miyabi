@@ -11,9 +11,9 @@ export const Route = createFileRoute('/discover')({
     const view: DiscoverView = search.view ?? 'released'
     return { view, page: search[`${view}Page`] ?? 1 }
   },
-  loader: async ({ context, deps }) => {
-    await context.queryClient
-      .ensureQueryData(discoverMoviesOptions(viewBrowseParams(deps.view, deps.page)))
+  loader: ({ context, deps }) => {
+    void context.queryClient
+      .prefetchQuery(discoverMoviesOptions(viewBrowseParams(deps.view, deps.page)))
       .catch(() => undefined)
   },
   component: DiscoverRoute

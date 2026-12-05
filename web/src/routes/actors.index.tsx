@@ -11,8 +11,9 @@ export const Route = createFileRoute('/actors/')({
     follow: search.follow,
     page: search.page ?? 1
   }),
-  loader: ({ context, deps }) =>
-    context.queryClient.ensureQueryData(actorCatalogOptions(deps)).catch(() => undefined),
+  loader: ({ context, deps }) => {
+    void context.queryClient.prefetchQuery(actorCatalogOptions(deps)).catch(() => undefined)
+  },
   component: ActorsRoute
 })
 

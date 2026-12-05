@@ -11,8 +11,9 @@ export const Route = createFileRoute('/movies')({
     page: search.page ?? 1,
     limit: LIBRARY_PAGE_SIZE
   }),
-  loader: ({ context, deps }) =>
-    context.queryClient.ensureQueryData(browseLibraryMoviesOptions(deps)).catch(() => undefined),
+  loader: ({ context, deps }) => {
+    void context.queryClient.prefetchQuery(browseLibraryMoviesOptions(deps)).catch(() => undefined)
+  },
   component: MoviesRoute
 })
 
