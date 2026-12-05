@@ -1,8 +1,8 @@
 # Miyabi
 
-A one-stop JAV management platform.
+A one-stop Jav management platform supporting 115, Guangya, PikPak, and Emby.
 
-Miyabi connects directly to 115, Guangya, PikPak, and local media for scraping and subscriptions, and can also serve as an underlying service for Emby.
+Miyabi also supports local media scraping and subscriptions, and can serve as an underlying service for Emby.
 
 [Telegram Channel](https://t.me/miyabi_cn) | [中文](README_CN.md)
 
