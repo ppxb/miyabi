@@ -78,12 +78,11 @@
 - 现状/影响：下载设置和来源开关变更即提交；Emby、网络代理必须点右下角“保存”；外观设置又是即时生效。外观相同的 `SettingRow` 行为不同，用户无法预判改动何时生效。
 - 建议：全站统一一套；若保留混合，在 section 标题旁明确标注“即时保存/需保存”，并提供保存成功状态。
 
-### UI-09｜P1｜源管理页 Card 套 Card
+### UI-09｜P1｜源管理页已改为 SpotlightCard，外层 SettingsCard 保留
 
-- [ ] 未处理
-- 位置：[web/src/routes/settings.sources.tsx](web/src/routes/settings.sources.tsx#L12-L14)、[web/src/features/sources/sources-section.tsx](web/src/features/sources/sources-section.tsx#L153)、[web/src/features/sources/sources-section.tsx](web/src/features/sources/sources-section.tsx#L229-L240)
-- 现状/影响：外层 `SettingsCard` 是 18px 圆角大卡，内部列表又用 `Card size="sm"`，形成双层 ring、双层 padding；源卡片标题 16px 甚至比 section 标题 14px 更大，层级反转。
-- 建议：`SettingsCard` 增加 `bare` 变体，源管理页只用 section 标题 + 平铺卡片；或把源卡片改成无边框的 Row。
+- [x] 已处理（2026-12-05）：保留外层 `SettingsCard` 以与其他设置 section 保持一致；`PlainSourceCard` / `PanSourceCard` 改用 `SourceSpotlight`（SpotlightCard，18px 圆角、bg-card、p-4），空态改为虚线平铺提示，不再使用内层 `Card`。
+- 位置：[web/src/features/sources/sources-section.tsx](web/src/features/sources/sources-section.tsx#L208-L225)、[web/src/features/sources/sources-section.tsx](web/src/features/sources/sources-section.tsx#L235-L255)、[web/src/features/sources/sources-section.tsx](web/src/features/sources/sources-section.tsx#L282-L351)
+- 备注：未改 `SettingsCard` 和路由；用户已回退 bare 方案，本次只调整源卡片与空态。
 
 ### UI-10｜P2｜骨架屏数量与真实分页大小不一致
 
@@ -461,7 +460,7 @@
 
 - 按第 5 节落地标题、间距、栅格、圆角、按钮、Badge、空态、设置页规范。
 - 先改全局组件与 `PageHeader`/`Card`/`Button`/`Badge`，再逐页删除调用点覆盖。
-- 同步修复 UI-04、UI-07、UI-08、UI-09。
+- 同步修复 UI-04、UI-07、UI-08。
 
 ### 第三梯队：大库扩展性（3–5 天）
 

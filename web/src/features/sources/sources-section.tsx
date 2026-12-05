@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
 import {
   FolderOpenIcon,
   HardDriveIcon,
@@ -17,14 +17,7 @@ import { InlineError } from '@/components/error-state'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle
-} from '@/components/ui/card'
+import { SpotlightCard } from '@/components/ui/spotlight-card'
 import {
   Dialog,
   DialogContent,
@@ -52,6 +45,7 @@ import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { providerName } from '@/lib/source'
+import { useTheme } from '@/stores/theme'
 import { PanDirectoryDialog } from '@/features/settings/pan-directory-dialog'
 import { QrLoginDialog } from '@/features/settings/qr-login-dialog'
 import { SettingsLoading, SettingsSection } from '@/features/settings/shared'
@@ -160,11 +154,9 @@ export function SourcesSection() {
           />
         ))}
         {(sources.data?.length ?? 0) === 0 && !sources.isPending && !sources.isError ? (
-          <Card size="sm" className="sm:col-span-2">
-            <CardContent>
-              <CardDescription>还没有存储源，点击「添加源」开始。</CardDescription>
-            </CardContent>
-          </Card>
+          <div className="rounded-2xl border border-dashed border-border p-4 text-sm text-muted-foreground sm:col-span-2">
+            还没有存储源，点击「添加源」开始。
+          </div>
         ) : null}
       </div>
 
@@ -213,6 +205,25 @@ function SourceCard({
   )
 }
 
+function SourceSpotlight({ children }: { children: ReactNode }) {
+  const { resolvedTheme } = useTheme()
+  return (
+    <SpotlightCard
+      theme={resolvedTheme}
+      spotlightColor="var(--primary)"
+      intensity={0.14}
+      spotlightSize={200}
+      proximity={0}
+      grain={0}
+      ambient={false}
+      className="h-full rounded-2xl bg-card p-4 text-card-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-card/90"
+      style={{ '--spotlight-card-border': 'var(--border)' } as CSSProperties}
+    >
+      {children}
+    </SpotlightCard>
+  )
+}
+
 function EditAction({ onEdit }: { onEdit: () => void }) {
   return (
     <Button variant="ghost" size="icon" aria-label="编辑存储源" onClick={onEdit}>
@@ -226,18 +237,20 @@ function PlainSourceCard({ source, onEdit }: { source: StorageSource; onEdit: ()
   const path = sourcePath(source)
 
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <span className="truncate">{source.name}</span>
-          <Badge variant="secondary">{label}</Badge>
-        </CardTitle>
-        {path ? <CardDescription className="truncate">{path}</CardDescription> : null}
-        <CardAction>
+    <SourceSpotlight>
+      <div className="relative z-10 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="truncate text-base font-semibold">{source.name}</span>
+            <Badge variant="secondary">{label}</Badge>
+          </div>
+          {path ? <p className="mt-1 truncate text-sm text-muted-foreground">{path}</p> : null}
+        </div>
+        <div className="shrink-0">
           <EditAction onEdit={onEdit} />
-        </CardAction>
-      </CardHeader>
-    </Card>
+        </div>
+      </div>
+    </SourceSpotlight>
   )
 }
 
@@ -267,17 +280,17 @@ function PanSourceCard({
   )
 
   return (
-    <Card size="sm">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <span className="truncate">{source.name}</span>
-          <Badge variant="secondary">{providerLabel}</Badge>
-        </CardTitle>
-        <CardAction>
-          <EditAction onEdit={onEdit} />
-        </CardAction>
-      </CardHeader>
-      <CardContent>
+    <SourceSpotlight>
+      <div className="relative z-10 flex h-full flex-col gap-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-base font-semibold">{source.name}</span>
+            <Badge variant="secondary">{providerLabel}</Badge>
+          </div>
+          <div className="shrink-0">
+            <EditAction onEdit={onEdit} />
+          </div>
+        </div>
         {!accountID ? (
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs text-muted-foreground">未绑定账号</span>
@@ -333,8 +346,8 @@ function PanSourceCard({
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </SourceSpotlight>
   )
 }
 
