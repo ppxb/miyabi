@@ -80,12 +80,12 @@ test('library preview URLs keep their own provider route and revision', () => {
 
 test('known identities open details by id', () => {
   renderToStaticMarkup(<MovieDetailContent movie={{ id: 'catalogue-movie' }} />)
-  expect(useDiscoverMovie).toHaveBeenCalledWith('catalogue-movie', undefined)
+  expect(useDiscoverMovie).toHaveBeenCalledWith('catalogue-movie', undefined, undefined)
 })
 
 test('code targets open detail directly by code without a lookup step', () => {
   renderToStaticMarkup(<MovieDetailContent movie={{ code: 'ABP-123' }} />)
-  expect(useDiscoverMovie).toHaveBeenCalledWith('ABP-123', 'ABP-123')
+  expect(useDiscoverMovie).toHaveBeenCalledWith('ABP-123', 'ABP-123', undefined)
   expect(useDiscoverMagnets).toHaveBeenCalledWith('ABP-123', 'ABP-123')
   expect(useRecordMovieView).toHaveBeenCalledWith('ABP-123')
 })

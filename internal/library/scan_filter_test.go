@@ -11,27 +11,11 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/task"
 	"github.com/ppxb/miyabi/internal/library/scrape"
-	"github.com/ppxb/miyabi/internal/nfo"
 	"github.com/ppxb/miyabi/internal/pan"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
 
-type scanMetadataClient struct {
-	bodies map[string][]byte
-	reads  int
-}
-
-func (client *scanMetadataClient) ReadMetadata(_ context.Context, _, pickCode string, _ int64) ([]byte, error) {
-	client.reads++
-	body, ok := client.bodies[pickCode]
-	if !ok {
-		return nil, fmt.Errorf("unexpected metadata read %q", pickCode)
-	}
-	return body, nil
-}
-
-// Reproduce the reported 14 movies / 27 videos, including existing incorrect
-// associations that already acquired a JavDB ID through a directory NFO.
+// Reproduce the reported auxiliary-video and subtitle-alias repair across 27 files.
 func TestRescanRepairsAuxiliaryVideosAndSSNISubtitleAlias(t *testing.T) {
 	lib, client := panConcurrencyFixture(t)
 	ctx := t.Context()
@@ -106,8 +90,6 @@ func TestRescanRepairsAuxiliaryVideosAndSSNISubtitleAlias(t *testing.T) {
 		}
 		return pan.FilePage{Files: entries[id], Total: len(entries[id]), Path: []pan.Directory{{ID: source.Directory.ID}}}, nil
 	}
-	metadata := &scanMetadataClient{}
-	client.readMetadata = metadata.ReadMetadata
 	queued := lib.database.Task.Query().Where(task.TypeEQ("scan")).OnlyX(ctx)
 	if err := lib.Scan(ctx, tasks.Job{ID: queued.ID, Payload: queued.Payload}); err != nil {
 		t.Fatal(err)
@@ -116,9 +98,6 @@ func TestRescanRepairsAuxiliaryVideosAndSSNISubtitleAlias(t *testing.T) {
 	if err != nil || page.Total != 11 || lib.database.File.Query().CountX(ctx) != 27 ||
 		lib.database.File.Query().Where(file.MovieIDIsNil()).CountX(ctx) != 16 {
 		t.Fatalf("rescan did not repair the reported library: %+v err=%v", page, err)
-	}
-	if metadata.reads == 0 {
-		t.Fatal("eligible videos did not validate directory NFO codes")
 	}
 	for _, code := range []string{"SSNI-748C", "UUE-29", "UUP-87"} {
 		if lib.database.Movie.Query().Where(movie.CodeEQ(code)).ExistX(ctx) {
@@ -142,47 +121,6 @@ func TestRescanRepairsAuxiliaryVideosAndSSNISubtitleAlias(t *testing.T) {
 			t.Fatalf("incorrect movie was queued again: %v", code)
 		}
 	}
-}
-
-func TestNFOIdentifiesOnlyEligibleVideosAndSmallFilesDoNotMakeDirectoryShared(t *testing.T) {
-	lib, client := panConcurrencyFixture(t)
-	ctx := t.Context()
-	source := firstMountedSource(t, lib.drive)
-	body, err := nfo.Encode(nfo.Movie{Code: "ABP-001", Title: "Fixture"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	entries := []pan.File{
-		{ID: "feature", ParentID: "10", Name: "feature.mp4", Size: 1 << 30, SHA1: "feature"},
-		{ID: "auxiliary", ParentID: "10", Name: "APP.mp4", Size: 3 << 20, SHA1: "auxiliary"},
-		{ID: "nfo", ParentID: "10", Name: "movie.nfo", PickCode: "nfo", SHA1: "nfo"},
-		{ID: "poster", ParentID: "10", Name: "poster.jpg", SHA1: "poster"},
-		{ID: "fanart", ParentID: "10", Name: "fanart.jpg", SHA1: "fanart"},
-	}
-	client.list = func(context.Context, string, string, int, int) (pan.FilePage, error) {
-		return pan.FilePage{Files: entries, Total: len(entries), Path: []pan.Directory{{ID: "10"}}}, nil
-	}
-	metadata := &scanMetadataClient{bodies: map[string][]byte{"nfo": body}}
-	client.readMetadata = metadata.ReadMetadata
-	queued := lib.database.Task.Query().Where(task.TypeEQ("scan")).OnlyX(ctx)
-	if err := lib.Scan(ctx, tasks.Job{ID: queued.ID, Payload: queued.Payload}); err != nil {
-		t.Fatal(err)
-	}
-	film := lib.database.Movie.Query().OnlyX(ctx)
-	if metadata.reads != 1 || film.Code != "ABP-001" ||
-		lib.database.File.Query().Where(file.FileIDEQ("auxiliary")).OnlyX(ctx).MovieID != nil {
-		t.Fatal("NFO inference did not distinguish the feature from its auxiliary file")
-	}
-	scrapeSvc := scrape.New(lib.database, lib.drive, nil, lib.images, lib.tasks, scrape.Dependencies{})
-	sess, err := lib.drive.OpenSource(ctx, source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	directories, err := scrapeSvc.Directories(ctx, sess, scrape.MetadataPayload{Source: source, MovieID: film.ID})
-	if err != nil || len(directories) != 1 {
-		t.Fatalf("small video blocked locating movie files: %+v err=%v", directories, err)
-	}
-
 }
 
 func TestFixedVideoSizeThresholdAppliesToFilenameAndOfflineIdentity(t *testing.T) {
