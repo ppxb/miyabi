@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -124,6 +125,9 @@ type scanRun struct {
 	directories []Directory
 	seen        map[string]bool
 	codes       map[string]bool
+	// skippedDirectories holds already-indexed directories skipped by an
+	// incremental scan; their files are retained before reconciliation.
+	skippedDirectories []Directory
 	// Counters saved with the last checkpoint; chunk commits persist these so a
 	// restart never double-counts work the checkpoint will replay.
 	checkpointProgress *domain.ScanProgress
@@ -281,6 +285,58 @@ func (r *scanRun) saveCheckpoint(ctx context.Context, next int) error {
 	return ReportScan(ctx, r.scanner.db.Task, r.taskID, *r.payload, r.scanner.tasksSvc)
 }
 
+// indexedParentSet returns the parent IDs that already have indexed files for
+// this account and root. An incremental scan skips those directories without
+// listing them again.
+func (r *scanRun) indexedParentSet(ctx context.Context) (map[string]bool, error) {
+	query := r.scanner.db.File.Query().Where(database.LibraryFiles(r.payload.Source))
+	if r.payload.ScanID != "" {
+		// A resumed scan must re-list directories whose files only came from
+		// its own partial run; otherwise a half-written page could be skipped.
+		query = query.Where(file.ScanIDNEQ(r.payload.ScanID))
+	}
+	records, err := query.Select(file.FieldParentID).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	parents := make(map[string]bool, len(records))
+	for _, record := range records {
+		if record.ParentID != "" {
+			parents[record.ParentID] = true
+		}
+	}
+	return parents, nil
+}
+
+// retainSkippedDirectories marks files in already-indexed directories with the
+// current scan ID. Reconciliation uses that ID to distinguish retained files
+// from files deleted after the previous scan. Path prefixes cover files in
+// nested subdirectories that were never listed because their parent was
+// skipped.
+func (r *scanRun) retainSkippedDirectories(ctx context.Context) error {
+	if len(r.skippedDirectories) == 0 {
+		return nil
+	}
+	directories := r.skippedDirectories
+	if err := r.withCommit(ctx, func(tx *ent.Tx) error {
+		for _, directory := range directories {
+			prefix := strings.TrimSuffix(directory.Path, "/") + "/"
+			if _, err := tx.File.Update().
+				Where(database.LibraryFiles(r.payload.Source),
+					file.Or(file.PathHasPrefix(prefix), file.ParentIDEQ(directory.ID))).
+				SetScanID(r.payload.ScanID).
+				Save(ctx); err != nil {
+				return fmt.Errorf("retain skipped directory %s: %w", directory.Path, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	r.skippedDirectories = nil
+	return nil
+}
+
 // checkpoint yields to a pause. It prefers the queue's cached flag, so walking
 // every directory does not issue a settings query per directory.
 func (r *scanRun) checkpoint(ctx context.Context) error {
@@ -310,26 +366,52 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 			r.codes[code] = true
 		}
 	}
+	var indexedParents map[string]bool
+	if r.payload.Incremental {
+		var err error
+		indexedParents, err = r.indexedParentSet(ctx)
+		if err != nil {
+			return fmt.Errorf("load indexed directories: %w", err)
+		}
+	}
 	for next := 0; next < len(r.directories); next++ {
 		directory := r.directories[next]
 		r.payload.Scan.CurrentPath = directory.Path
 		// Pause checks are cheap and run for every directory; progress writes
 		// are throttled because the payload grows with the remaining list.
 		if err := r.checkpoint(ctx); err != nil {
-			// Persist the exact resume point before yielding to the pause.
+			// Retain files skipped before this resume point, then persist the
+			// exact resume point before yielding to the pause.
+			if retainErr := r.retainSkippedDirectories(ctx); retainErr != nil {
+				return errors.Join(err, retainErr)
+			}
 			if saveErr := r.saveCheckpoint(ctx, next); saveErr != nil {
 				return errors.Join(err, saveErr)
 			}
 			return err
 		}
 		if next%checkpointEvery == 0 {
+			if err := r.retainSkippedDirectories(ctx); err != nil {
+				return err
+			}
 			if err := r.saveCheckpoint(ctx, next); err != nil {
 				return err
 			}
 		}
+		// An incremental scan treats a directory with indexed files as already
+		// indexed; a full scan still traverses it and detects deletions or
+		// replacements.
+		if r.payload.Incremental && directory.ID != r.payload.Source.Directory.ID && indexedParents[directory.ID] {
+			r.skippedDirectories = append(r.skippedDirectories, directory)
+			r.payload.Scan.DirectoriesSkipped++
+			continue
+		}
 		if err := r.indexDirectory(ctx, directory); err != nil {
 			return err
 		}
+	}
+	if err := r.retainSkippedDirectories(ctx); err != nil {
+		return err
 	}
 
 	r.payload.Checkpoint = ""

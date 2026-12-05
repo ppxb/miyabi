@@ -14,7 +14,8 @@ type ScanPayload struct {
 	Code          string        `json:"code,omitempty"`
 	// MetadataOnly keeps local scans from auto-completing metadata from sources.
 	MetadataOnly bool `json:"metadata_only,omitempty"`
-	// Incremental limits metadata work to still-pending movies.
+	// Incremental skips directories that already have indexed files and limits
+	// metadata work to still-pending movies.
 	Incremental bool `json:"incremental,omitempty"`
 	// BulkRescrape marks the parent workflow created by the bulk failed-movie retry.
 	BulkRescrape bool   `json:"bulk_rescrape,omitempty"`

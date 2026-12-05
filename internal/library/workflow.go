@@ -359,6 +359,17 @@ func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source doma
 		if existing.MetadataOnly == metadataOnly && existing.Incremental == widened {
 			return record, nil
 		}
+		if !incremental && existing.Incremental {
+			// Widening a paused incremental scan to a full scan must restart
+			// from the root instead of resuming an incremental checkpoint.
+			existing.ScanID = ""
+			existing.Checkpoint = ""
+			existing.Scan = domain.ScanProgress{Stage: "queued", CurrentPath: source.Directory.Path}
+			existing.ReusedTasks = nil
+			existing.ObsoleteCodes = nil
+			existing.RemovedCodes = nil
+			existing.ExportedCodes = nil
+		}
 		existing.MetadataOnly, existing.Incremental = metadataOnly, widened
 		encoded, err := tasks.EncodePayload(existing)
 		if err != nil {

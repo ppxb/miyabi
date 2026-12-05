@@ -33,6 +33,7 @@ type ScanProgress struct {
 	CurrentPath           string `json:"current_path"`
 	DirectoriesDiscovered int    `json:"directories_discovered"`
 	DirectoriesScanned    int    `json:"directories_scanned"`
+	DirectoriesSkipped    int    `json:"directories_skipped,omitempty"`
 	FilesScanned          int    `json:"files_scanned"`
 	VideoFiles            int    `json:"video_files"`
 	MatchedFiles          int    `json:"matched_files"`

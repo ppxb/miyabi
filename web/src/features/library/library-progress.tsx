@@ -9,17 +9,18 @@ export function LibraryProgress() {
   const total = scan.metadata_total
   const done = scan.metadata_completed
   const failed = scan.metadata_failed ?? 0
+  const skipped = scan.directories_skipped ?? 0
   const percent =
     total > 0
       ? ((done + failed) / total) * 100
       : scan.directories_discovered > 0
-        ? (scan.directories_scanned / scan.directories_discovered) * 100
+        ? ((scan.directories_scanned + skipped) / scan.directories_discovered) * 100
         : task.progress
   const bounded = Math.max(0, Math.min(100, Math.round(percent)))
   const label =
     total > 0
       ? `刮削 ${done}/${total}${failed > 0 ? ` · 失败 ${failed}` : ''}`
-      : `扫描中：${scan.movies} 部影片 / ${scan.files_scanned} 个文件`
+      : `扫描中：${scan.movies} 部影片 / ${scan.files_scanned} 个文件${skipped > 0 ? ` · 跳过 ${skipped} 个已索引目录` : ''}`
   const radius = 18
   const circumference = 2 * Math.PI * radius
   const offset = circumference * (1 - bounded / 100)

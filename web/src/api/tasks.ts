@@ -40,6 +40,7 @@ export type ScanTask = TaskBase & {
     current_path: string
     directories_discovered: number
     directories_scanned: number
+    directories_skipped?: number
     files_scanned: number
     video_files: number
     matched_files: number
