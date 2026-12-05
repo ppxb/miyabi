@@ -2,7 +2,7 @@
 
 一站式 Jav 管理平台。
 
-Miyabi 支持直接对接 115、光鸭和本地影片进行刮削、订阅，也可由 Miyabi 作为底层服务，对 Emby 提供支持。
+Miyabi 支持直接对接 115、光鸭、PikPak 和本地影片进行刮削、订阅，也可由 Miyabi 作为底层服务，对 Emby 提供支持。
 
 [Telegram Channel](https://t.me/miyabi_cn)
 
