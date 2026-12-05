@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/file"
@@ -175,7 +176,7 @@ func (service *Service) History(ctx context.Context, page int) (domain.WatchHist
 	for _, account := range accounts {
 		provider := account.Provider
 		if provider == "" {
-			provider = "115"
+			provider = drive.Provider115
 		}
 		providers[account.AccountID] = provider
 		if account.DirectoryID != "" {

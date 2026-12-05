@@ -31,7 +31,7 @@ type Library interface {
 	EnqueueTargetedScan(ctx context.Context, tx *ent.Tx, source domain.LibrarySource, targetID string, offlineTaskID int, code string) (int, error)
 }
 
-// Service coordinates 115 offline download submissions, remote polling, and indexing transitions.
+// Service coordinates offline download submissions, remote polling, and indexing transitions.
 type Service struct {
 	database  *ent.Client
 	catalogue Catalogue

@@ -19,7 +19,7 @@ const (
 	accountRefreshWindow = 30 * time.Minute
 )
 
-// accountRecord is one 115 account's tokens and mounted directory. Each account
+// accountRecord is one storage account's tokens and mounted directory. Each account
 // is its own PanAccount row, so writes update a single row and need no global
 // lock or in-memory mirror.
 type accountRecord struct {
@@ -348,13 +348,13 @@ func (d *Drive) StartAccountRefresh(ctx context.Context) {
 func (d *Drive) refreshExpiringAccounts(ctx context.Context) {
 	rows, err := d.listAccounts(ctx)
 	if err != nil {
-		slog.Warn("load 115 accounts for refresh", "error", err)
+		slog.Warn("load accounts for refresh", "error", err)
 		return
 	}
 	for _, row := range rows {
 		if tokensNeedRefresh(recordOf(row).Tokens) {
 			if err := d.refreshAccountTokens(ctx, row.AccountID); err != nil {
-				slog.Warn("refresh 115 account tokens", "account", row.AccountID, "error", err)
+				slog.Warn("refresh account tokens", "account", row.AccountID, "error", err)
 			}
 		}
 	}

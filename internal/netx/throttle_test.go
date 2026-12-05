@@ -35,6 +35,23 @@ func okResponse() *http.Response {
 	return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: http.NoBody}
 }
 
+func TestDefaultThrottleOptionsSharePolicy(t *testing.T) {
+	transport := NewThrottleTransport(DefaultThrottleOptions(http.DefaultTransport))
+	if transport.limiter == nil || transport.limiter.Burst() != 1 || transport.limiter.Limit() != rate.Limit(2) {
+		t.Fatalf("limiter = %+v, want 2 requests/second burst 1", transport.limiter)
+	}
+	if len(transport.windows) != 2 {
+		t.Fatalf("windows = %d, want minute and hour windows", len(transport.windows))
+	}
+	if cap(transport.inFlight) != 2 {
+		t.Fatalf("in-flight capacity = %d, want 2", cap(transport.inFlight))
+	}
+	if transport.timeout != 35*time.Second || transport.retries != 2 ||
+		transport.retryWait != time.Second || transport.maxRetryWait != 5*time.Second {
+		t.Fatalf("timeout/retry policy = %v/%d/%v/%v", transport.timeout, transport.retries, transport.retryWait, transport.maxRetryWait)
+	}
+}
+
 func TestThrottleTransportRateLimitsRetries(t *testing.T) {
 	var requestTimes []time.Time
 	var mu sync.Mutex

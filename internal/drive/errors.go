@@ -6,7 +6,7 @@ import (
 )
 
 var (
-	// ErrSourceChanged indicates the mounted media directory or authenticated 115 account has changed.
+	// ErrSourceChanged indicates the mounted media directory or authenticated storage account has changed.
 	ErrSourceChanged = domain.E(domain.KindConflict, "媒体目录或登录账号已变更，请重新扫描", nil)
 
 	// ErrMediaDirectoryRequired indicates operations requiring a mounted directory were attempted without one.

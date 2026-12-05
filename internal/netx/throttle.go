@@ -11,6 +11,36 @@ import (
 	"golang.org/x/time/rate"
 )
 
+// Default request policy shared by every cloud storage client. It keeps
+// provider traffic at a conservative rate so scans, playback and offline
+// polling cannot exhaust an upstream's risk-control budget.
+const (
+	DefaultRequestGap   = 500 * time.Millisecond
+	DefaultMinuteLimit  = 120
+	DefaultHourLimit    = 7200
+	DefaultMaxInFlight  = 2
+	DefaultTimeout      = 35 * time.Second
+	DefaultRetries      = 2
+	DefaultRetryWait    = time.Second
+	DefaultMaxRetryWait = 5 * time.Second
+)
+
+// DefaultThrottleOptions builds the shared cloud-storage request policy:
+// 2 requests per second with rolling minute/hour caps and two in-flight slots.
+func DefaultThrottleOptions(base http.RoundTripper) ThrottleOptions {
+	return ThrottleOptions{
+		Base:         base,
+		Limiter:      rate.NewLimiter(rate.Every(DefaultRequestGap), 1),
+		MinuteLimit:  DefaultMinuteLimit,
+		HourLimit:    DefaultHourLimit,
+		MaxInFlight:  DefaultMaxInFlight,
+		Timeout:      DefaultTimeout,
+		Retries:      DefaultRetries,
+		RetryWait:    DefaultRetryWait,
+		MaxRetryWait: DefaultMaxRetryWait,
+	}
+}
+
 // ThrottleOptions configures ThrottleTransport.
 type ThrottleOptions struct {
 	// Base sends each attempt; nil means http.DefaultTransport.

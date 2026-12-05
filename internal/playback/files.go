@@ -29,7 +29,7 @@ func (service *Service) StartHLS(ctx context.Context, fileID, userAgent string) 
 		if errors.Is(err, pan.ErrTranscodeUnavailable) {
 			return Playback{}, drive.ErrTranscodeUnavailable
 		}
-		return Playback{}, fmt.Errorf("get 115 playback URL: %w", err)
+		return Playback{}, fmt.Errorf("get playback URL: %w", err)
 	}
 	result, err := service.createSession(opened.source, opened.sess.AuthorizationVersion(), hlsSpecs(sources))
 	if err != nil {
@@ -80,11 +80,11 @@ func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (o
 		fileID = record.FileID
 	}
 	pickCode, name := record.PickCode, record.Name
-	// Only ask 115 for file info when the index predates pick-code storage.
+	// Only ask the provider for file info when the index predates pick-code storage.
 	if pickCode == "" {
 		info, err := sess.Info(ctx, fileID)
 		if err != nil {
-			return openedFile{}, fmt.Errorf("read 115 video: %w", err)
+			return openedFile{}, fmt.Errorf("read video: %w", err)
 		}
 		if info.IsDirectory || !domain.IsVideo(info.Name) || !drive.WithinSource(info, source) {
 			return openedFile{}, domain.E(domain.KindNotFound, "视频已不在当前媒体目录中，请重新扫描", fs.ErrNotExist)
@@ -95,7 +95,7 @@ func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (o
 		return openedFile{}, domain.E(domain.KindNotFound, "视频已不在当前媒体目录中，请重新扫描", fs.ErrNotExist)
 	}
 	if pickCode == "" {
-		return openedFile{}, fmt.Errorf("115 returned no pick code for video")
+		return openedFile{}, fmt.Errorf("provider returned no pick code for video")
 	}
 	return openedFile{source: source, sess: sess, fileID: fileID, pickCode: pickCode, name: name}, nil
 }
@@ -221,7 +221,7 @@ func (service *Service) selectPlayableFile(ctx context.Context, records []*ent.F
 }
 
 // PrimaryFile reports the file MPV should open for a movie, and whether it is a
-// local file (served from disk) or a cloud file (served through the 115 relay).
+// local file (served from disk) or a cloud file (served through the cloud relay).
 type PrimaryFile struct {
 	FileID   string `json:"file_id"`
 	Name     string `json:"name"`
@@ -383,7 +383,7 @@ func withinAny(roots []string, target string) bool {
 }
 
 // startLocalPlayback exposes a local file through this server (see the
-// /api/play-local route) instead of the 115 proxy session.
+// /api/play-local route) instead of the cloud proxy session.
 func (service *Service) startLocalPlayback(ctx context.Context, record *ent.File, resume *domain.WatchResume) (Playback, error) {
 	if !domain.IsMedia(record.Name) {
 		return Playback{}, domain.E(domain.KindNotFound, "视频已不在当前媒体目录中，请重新扫描", fs.ErrNotExist)

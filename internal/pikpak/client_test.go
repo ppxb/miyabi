@@ -277,15 +277,16 @@ func TestOfflineTasksMapsPikPakPhases(t *testing.T) {
 			return
 		}
 		fmt.Fprint(w, `{"tasks":[`+
-			`{"id":"task-1","phase":"PHASE_TYPE_RUNNING","progress":42,"file_id":"file-1","params":{"url":"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311"}},`+
-			`{"id":"task-2","phase":"PHASE_TYPE_COMPLETE","progress":100,"file_id":"file-2","params":{"url":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}]}`)
+			`{"id":"task-1","phase":"PHASE_TYPE_RUNNING","progress":42,"file_id":"file-1","params":{"url":"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311"},"reference_resource":{"parent_id":"folder-1"}},`+
+			`{"id":"task-2","phase":"PHASE_TYPE_COMPLETE","progress":100,"file_id":"file-2","params":{"url":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},"reference_resource":{"parent_id":"folder-2"}}]}`)
 	})
 	page, err := client.OfflineTasks(context.Background(), "token", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(page.Tasks) != 2 || page.Tasks[0].Hash != "62CB85B6C39D7038B330EF922FE7BB830394E311" ||
-		page.Tasks[0].Status != pan.OfflineStatusRunning || page.Tasks[1].Status != pan.OfflineStatusDone {
+		page.Tasks[0].Status != pan.OfflineStatusRunning || page.Tasks[1].Status != pan.OfflineStatusDone ||
+		page.Tasks[0].DirectoryID != "folder-1" || page.Tasks[1].DirectoryID != "folder-2" {
 		t.Fatalf("offline page = %+v", page)
 	}
 }

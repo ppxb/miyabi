@@ -23,7 +23,6 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
-	"golang.org/x/time/rate"
 )
 
 const (
@@ -61,14 +60,7 @@ func New() *Client { return NewWithBases(accountBase, apiBase) }
 
 // NewWithBases allows tests to point the client at a local server.
 func NewWithBases(accountURL, apiURL string) *Client {
-	apiTransport := netx.NewThrottleTransport(netx.ThrottleOptions{
-		Base:         http.DefaultTransport,
-		Limiter:      rate.NewLimiter(rate.Limit(5), 5),
-		Timeout:      35 * time.Second,
-		Retries:      2,
-		RetryWait:    time.Second,
-		MaxRetryWait: 5 * time.Second,
-	})
+	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(http.DefaultTransport))
 	mediaTransport := http.DefaultTransport.(*http.Transport).Clone()
 	mediaTransport.ResponseHeaderTimeout = 35 * time.Second
 	return &Client{

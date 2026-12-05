@@ -38,7 +38,7 @@ type playSession struct {
 	resources []playResource
 	byURL     map[string]int
 	// proxySegments relays HLS segment bytes through this server (same-origin) so
-	// browser MSE isn't blocked by the 115 CDN's fixed CORS origin.
+	// browser MSE isn't blocked by the upstream CDN's fixed CORS origin.
 	proxySegments bool
 }
 
@@ -58,7 +58,7 @@ func (service *Service) createSession(source domain.LibrarySource, authVersion u
 	for _, spec := range specs {
 		address, err := url.Parse(spec.address)
 		if err != nil {
-			return Playback{}, fmt.Errorf("115 returned an invalid playback URL")
+			return Playback{}, fmt.Errorf("provider returned an invalid playback URL")
 		}
 		local, err := session.register(address, spec.playlist)
 		if err != nil {
@@ -75,11 +75,11 @@ func (service *Service) createSession(source domain.LibrarySource, authVersion u
 	return result, nil
 }
 
-// Only URLs returned by 115 or referenced by its playlists become proxy resources.
+// Only URLs returned by the provider or referenced by its playlists become proxy resources.
 // The browser receives opaque local paths, never signed upstream URLs.
 func (session *playSession) register(address *url.URL, playlist bool) (string, error) {
 	if (address.Scheme != "https" && address.Scheme != "http") || address.Host == "" || address.User != nil {
-		return "", fmt.Errorf("115 returned an unsupported media URL")
+		return "", fmt.Errorf("provider returned an unsupported media URL")
 	}
 	key := address.String()
 	session.mu.Lock()

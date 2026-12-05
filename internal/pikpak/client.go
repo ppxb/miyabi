@@ -23,7 +23,6 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
-	"golang.org/x/time/rate"
 )
 
 const (
@@ -105,15 +104,7 @@ func New() *Client { return NewWithBases(userBase, apiBase) }
 
 // NewWithBases allows tests to point the client at a local server.
 func NewWithBases(userURL, apiURL string) *Client {
-	apiTransport := netx.NewThrottleTransport(netx.ThrottleOptions{
-		Base:         http.DefaultTransport,
-		Limiter:      rate.NewLimiter(rate.Limit(4), 4),
-		MaxInFlight:  2,
-		Timeout:      35 * time.Second,
-		Retries:      2,
-		RetryWait:    time.Second,
-		MaxRetryWait: 5 * time.Second,
-	})
+	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(http.DefaultTransport))
 	mediaTransport := http.DefaultTransport.(*http.Transport).Clone()
 	mediaTransport.ResponseHeaderTimeout = 35 * time.Second
 	return &Client{
@@ -972,17 +963,19 @@ func (c *Client) OfflineTasks(ctx context.Context, accessToken string, page int)
 			Progress:    task.Progress,
 			RawProgress: float64(task.Progress),
 			FileID:      task.FileID,
+			DirectoryID: task.DirectoryID,
 		})
 	}
 	return result, nil
 }
 
 type pikpakOfflineTask struct {
-	ID       string
-	Hash     string
-	Status   int
-	Progress int
-	FileID   string
+	ID          string
+	Hash        string
+	Status      int
+	Progress    int
+	FileID      string
+	DirectoryID string
 }
 
 func (c *Client) offlineTasks(ctx context.Context, accessToken string) ([]pikpakOfflineTask, error) {
@@ -1007,6 +1000,9 @@ func (c *Client) offlineTasks(ctx context.Context, accessToken string) ([]pikpak
 				Params   struct {
 					URL string `json:"url"`
 				} `json:"params"`
+				ReferenceResource struct {
+					ParentID string `json:"parent_id"`
+				} `json:"reference_resource"`
 			} `json:"tasks"`
 			NextPageToken string `json:"next_page_token"`
 		}
@@ -1018,6 +1014,7 @@ func (c *Client) offlineTasks(ctx context.Context, accessToken string) ([]pikpak
 			all = append(all, pikpakOfflineTask{
 				ID: item.ID, Hash: hash, Status: offlineStatus(item.Phase),
 				Progress: clampPercent(item.Progress), FileID: item.FileID,
+				DirectoryID: item.ReferenceResource.ParentID,
 			})
 		}
 		if result.NextPageToken == "" {

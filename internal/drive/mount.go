@@ -14,7 +14,7 @@ func WithinSource(info pan.FileInfo, source domain.LibrarySource) bool {
 		slices.ContainsFunc(info.Path, func(dir pan.Directory) bool { return dir.ID == source.Directory.ID })
 }
 
-// directoryPath builds a root-anchored path string from 115 path segments,
+// directoryPath builds a root-anchored path string from path segments,
 // skipping the root folder (ID "0").
 func directoryPath(segments []pan.Directory) string {
 	names := make([]string, 0, len(segments))
@@ -26,7 +26,7 @@ func directoryPath(segments []pan.Directory) string {
 	return "/" + strings.Join(names, "/")
 }
 
-// FilePath builds a root-anchored path string from 115 path segments and a file name.
+// FilePath builds a root-anchored path string from path segments and a file name.
 func FilePath(segments []pan.Directory, name string) string {
 	dir := directoryPath(segments)
 	if dir == "/" {

@@ -9,7 +9,7 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
-// Session represents controlled access to one 115 account during an operation.
+// Session represents controlled access to one storage account during an operation.
 type Session interface {
 	Source() domain.LibrarySource
 	// AuthorizationVersion changes on login or mount changes for this account.

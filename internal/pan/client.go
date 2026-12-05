@@ -9,7 +9,6 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
-	"golang.org/x/time/rate"
 )
 
 const (
@@ -26,20 +25,9 @@ type Client struct {
 const (
 	// requestTimeout bounds network I/O after throttling; media transfers only bound the
 	// wait for response headers because video bodies stream for hours.
-	requestTimeout = 35 * time.Second
-	// requestGap keeps the client under the conservative 2 req/s observed for
-	// 115 accounts; background scans must not consume the playback budget.
-	requestGap = 500 * time.Millisecond
-	// minuteLimit and hourLimit are rolling-window caps; they smooth bursts that
-	// a QPS limiter alone would allow over a whole minute or hour.
-	minuteLimit = 120
-	hourLimit   = 7200
-	// maxInFlight bounds concurrent in-flight requests to avoid tripping 115 risk control.
-	maxInFlight = 2
-	// maxInlineRetryWait caps waiting inside one request. A longer Retry-After
-	// ends the request with an HTTPError hint so the task scheduler defers the
-	// work instead of holding a worker.
-	maxInlineRetryWait = 5 * time.Second
+	requestTimeout = netx.DefaultTimeout
+	// requestGap is retained for tests that assert the shared throttle policy.
+	requestGap = netx.DefaultRequestGap
 )
 
 // New creates a 115 client. 115 is always reached directly: routing it through
@@ -48,17 +36,7 @@ func New() *Client {
 	// The transport starts the I/O timeout after shared throttling; a Client
 	// timeout here would also count Retry-After waits against the I/O budget.
 	httpClient := netx.NewRestyClient(nil, netx.RestyOptions{}).SetPreRequestHook(preserveEmptyUserAgent)
-	httpClient.SetTransport(netx.NewThrottleTransport(netx.ThrottleOptions{
-		Base:         httpClient.GetClient().Transport,
-		Limiter:      rate.NewLimiter(rate.Every(requestGap), 1),
-		MinuteLimit:  minuteLimit,
-		HourLimit:    hourLimit,
-		MaxInFlight:  maxInFlight,
-		Timeout:      requestTimeout,
-		Retries:      2,
-		RetryWait:    time.Second,
-		MaxRetryWait: maxInlineRetryWait,
-	}))
+	httpClient.SetTransport(netx.NewThrottleTransport(netx.DefaultThrottleOptions(httpClient.GetClient().Transport)))
 
 	mediaTransport := netx.NewTransport(nil)
 	mediaTransport.ResponseHeaderTimeout = requestTimeout

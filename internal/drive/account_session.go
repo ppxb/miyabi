@@ -11,7 +11,7 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
-// accountSession is a 115 account session backed by the account registry, with
+// accountSession is a storage account session backed by the account registry, with
 // its own token cache/refresh and credential/authorization version guards.
 type accountSession struct {
 	drive       *Drive
@@ -219,7 +219,9 @@ func (s *accountSession) OfflineTasks(ctx context.Context, page int) (pan.Offlin
 		// Guangya's task list does not expose the target directory. All tasks
 		// observed through this session belong to the mounted source.
 		for i := range result.Tasks {
-			result.Tasks[i].DirectoryID = s.source.Directory.ID
+			if result.Tasks[i].DirectoryID == "" {
+				result.Tasks[i].DirectoryID = s.source.Directory.ID
+			}
 		}
 	}
 	return result, nil

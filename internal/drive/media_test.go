@@ -143,8 +143,8 @@ func TestResolveMediaCachesDirectURL(t *testing.T) {
 	}
 }
 
-// 115 direct URLs are bound to the requesting user agent and authorization, so
-// another browser or a new login must resolve its own URL.
+// Signed direct URLs are bound to the requesting user agent and authorization,
+// so another browser or a new login must resolve its own URL.
 func TestResolveMediaCacheIsScopedToUserAgentAndAuthorization(t *testing.T) {
 	d := &Drive{}
 	downloads := 0
@@ -229,8 +229,8 @@ func TestResolveMediaRefreshesBeforeSignatureExpires(t *testing.T) {
 func TestMediaCacheSkipsUncertainOrExpiringSignatures(t *testing.T) {
 	now := time.Unix(1700000000, 0)
 	for _, address := range []string{
-		"https://cdn.example/video.mp4",
-		"https://cdn.example/video.m3u8?auth_key=opaque",
+		"https://cdn.example/video.mp4?auth_key=opaque",
+		"https://cdn.example/video.mp4?sign=opaque",
 		"https://cdn.example/video.mp4?t=invalid",
 		"https://cdn.example/video.mp4?t=",
 		"https://cdn.example/video.mp4?t=-1",
@@ -247,6 +247,33 @@ func TestMediaCacheSkipsUncertainOrExpiringSignatures(t *testing.T) {
 	address := "https://cdn.example/video.mp4?t=1700003600&expires=1700000045"
 	if expires := mediaCacheExpiry(address, now); !expires.Equal(now.Add(15 * time.Second)) {
 		t.Errorf("earliest signature deadline = %v", expires)
+	}
+	for _, name := range []string{"expire", "expiry", "X-OSS-Expires"} {
+		address := "https://cdn.example/video.mp4?" + name + "=1700000045"
+		if expires := mediaCacheExpiry(address, now); !expires.Equal(now.Add(15 * time.Second)) {
+			t.Errorf("%s signature deadline = %v", name, expires)
+		}
+	}
+	resolver := &mediaResolver{}
+	resolver.remember("stream", Media{Streams: []pan.PlaySource{{URL: "https://cdn.example/video.m3u8?auth_key=opaque"}}}, now)
+	if media, ok := resolver.cached("stream", now); ok {
+		t.Errorf("stream with unknown expiry cached: %+v", media)
+	}
+}
+
+func TestMediaCacheUsesShortFallbackForDirectURLWithoutExpiry(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	address := "https://cdn.example/video.mp4"
+	if expires := mediaExpiry(Media{DownloadURL: address}, now); !expires.Equal(now.Add(mediaFallbackCacheTTL)) {
+		t.Fatalf("fallback deadline = %v, want %v", expires, now.Add(mediaFallbackCacheTTL))
+	}
+	resolver := &mediaResolver{}
+	resolver.remember("file", Media{DownloadURL: address}, now)
+	if _, ok := resolver.cached("file", now.Add(mediaFallbackCacheTTL-time.Millisecond)); !ok {
+		t.Fatal("direct URL without expiry was not cached")
+	}
+	if _, ok := resolver.cached("file", now.Add(mediaFallbackCacheTTL)); ok {
+		t.Fatal("fallback cache outlived its deadline")
 	}
 }
 

@@ -1,5 +1,6 @@
 // Package strm resolves the fixed URLs written into exported .strm files to
-// short-lived 115 media URLs, so Emby clients stream directly from the 115 CDN.
+// short-lived storage media URLs, so Emby clients stream directly from the
+// upstream CDN.
 package strm
 
 import (
@@ -15,10 +16,10 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
-// originalDefinition marks the untranscoded source among 115 playback streams.
+// originalDefinition marks the untranscoded source among playback streams.
 const originalDefinition = 100
 
-// Relay exchanges indexed 115 video IDs for playable media URLs.
+// Relay exchanges indexed video IDs for playable media URLs.
 type Relay struct {
 	database *ent.Client
 	drive    *drive.Drive
@@ -87,7 +88,7 @@ func bestStream(sources []pan.PlaySource) string {
 }
 
 // Probe forwards a HEAD request through the client that owns the indexed file,
-// so 115 and Guangya media are probed by their own provider.
+// so every provider's media is probed by its own client.
 func (relay *Relay) Probe(ctx context.Context, fileID, address string, headers http.Header) (*http.Response, error) {
 	record, err := relay.indexedFile(ctx, fileID)
 	if err != nil {

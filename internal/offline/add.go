@@ -13,7 +13,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 )
 
-// AddForAccount validates and records a new offline download for the given 115
+// AddForAccount validates and records a new offline download for the given
 // account's mounted directory.
 func (service *Service) AddForAccount(ctx context.Context, accountID, movieID, hash string) (domain.OfflineSubmission, error) {
 	return service.addForAccount(ctx, accountID, movieID, hash)
@@ -73,7 +73,7 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 	}
 	sess, err := service.drive.OpenSource(ctx, source)
 	if err != nil {
-		return domain.OfflineSubmission{}, fmt.Errorf("open 115 account for offline download: %w", err)
+		return domain.OfflineSubmission{}, fmt.Errorf("open pan account for offline download: %w", err)
 	}
 	directory := source.Directory
 
@@ -135,11 +135,11 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 			Save(submitContext)
 		return err
 	}); err != nil {
-		return domain.OfflineSubmission{}, fmt.Errorf("record 115 offline download: %w", err)
+		return domain.OfflineSubmission{}, fmt.Errorf("record offline download: %w", err)
 	}
 	remote, err := service.submit(submitContext, sess, hash, nil)
 	if err != nil {
-		return domain.OfflineSubmission{}, service.deferAction(submitContext, created, state, fmt.Errorf("submit 115 offline download: %w", err))
+		return domain.OfflineSubmission{}, service.deferAction(submitContext, created, state, fmt.Errorf("submit offline download: %w", err))
 	}
 	if err := service.recordSubmission(submitContext, sess, created, state, remote); err != nil {
 		return domain.OfflineSubmission{}, service.deferAction(submitContext, created, state, err)

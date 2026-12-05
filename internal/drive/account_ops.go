@@ -45,7 +45,7 @@ func (d *Drive) AccountStatusFor(ctx context.Context, accountID string) (Account
 		return session.client.Account(ctx, token)
 	})
 	if err != nil {
-		return AccountStatus{}, fmt.Errorf("get 115 account: %w", err)
+		return AccountStatus{}, fmt.Errorf("get pan account: %w", err)
 	}
 	status := AccountStatus{AccountID: account.ID, Provider: session.provider, Connected: true, Account: &account}
 	if record, err := d.accountRecord(ctx, accountID); err == nil && record.Directory.ID != "" && record.Directory.AccountID == account.ID {

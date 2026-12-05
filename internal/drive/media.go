@@ -16,10 +16,11 @@ import (
 )
 
 const (
-	mediaCacheLimit     = 256
-	mediaCacheTTL       = time.Minute
-	mediaExpiryMargin   = 30 * time.Second
-	mediaResolveTimeout = 45 * time.Second
+	mediaCacheLimit       = 256
+	mediaCacheTTL         = time.Minute
+	mediaFallbackCacheTTL = 30 * time.Second
+	mediaExpiryMargin     = 30 * time.Second
+	mediaResolveTimeout   = 45 * time.Second
 )
 
 // MediaSession is the session subset required to resolve playable media.
@@ -31,7 +32,7 @@ type MediaSession interface {
 	WithSource(ctx context.Context, fn func() error) error
 }
 
-// Media is a resolved 115 file: a direct download URL or transcoded streams.
+// Media is a resolved storage file: a direct download URL or transcoded streams.
 type Media struct {
 	DownloadURL string
 	Streams     []pan.PlaySource
@@ -94,7 +95,7 @@ func resolveMedia(ctx context.Context, sess MediaSession, fileID, pickCode, user
 	if pickCode == "" {
 		info, err := sess.Info(ctx, fileID)
 		if err != nil {
-			return Media{}, fmt.Errorf("read 115 video info: %w", err)
+			return Media{}, fmt.Errorf("read video info: %w", err)
 		}
 		if info.PickCode == "" {
 			return Media{}, domain.E(domain.KindNotFound, "未能获取到视频的播放句柄", nil)
@@ -107,14 +108,14 @@ func resolveMedia(ctx context.Context, sess MediaSession, fileID, pickCode, user
 		return Media{DownloadURL: address}, nil
 	}
 	if !errors.Is(err, pan.ErrDownloadUnavailable) {
-		return Media{}, fmt.Errorf("get 115 download URL: %w", err)
+		return Media{}, fmt.Errorf("get download URL: %w", err)
 	}
 	streams, err := sess.PlayURL(ctx, pickCode, userAgent)
 	if err != nil {
 		if errors.Is(err, pan.ErrTranscodeUnavailable) {
 			return Media{}, ErrTranscodeUnavailable
 		}
-		return Media{}, fmt.Errorf("get 115 playback URL: %w", err)
+		return Media{}, fmt.Errorf("get playback URL: %w", err)
 	}
 	return Media{Streams: streams}, nil
 }
@@ -159,15 +160,23 @@ func (resolver *mediaResolver) remember(key string, media Media, now time.Time) 
 	resolver.urls[key] = mediaCacheEntry{media: media, expires: expires}
 }
 
-// mediaExpiry returns the earliest signature deadline. Any stream with an
-// unknown expiry makes the whole result unsafe to cache.
+// mediaExpiry returns the earliest signature deadline. A direct URL without a
+// recognized expiry parameter gets a short conservative cache; streams with an
+// unknown expiry are not cached because every segment URL must stay valid.
 func mediaExpiry(media Media, now time.Time) time.Time {
 	if media.DownloadURL != "" {
-		return mediaCacheExpiry(media.DownloadURL, now)
+		deadline, hasExpiry := mediaCacheDeadline(media.DownloadURL, now)
+		if !deadline.IsZero() {
+			return deadline
+		}
+		if !hasExpiry && !hasSignatureLikeQuery(media.DownloadURL) {
+			return now.Add(mediaFallbackCacheTTL)
+		}
+		return time.Time{}
 	}
 	var expires time.Time
 	for _, stream := range media.Streams {
-		deadline := mediaCacheExpiry(stream.URL, now)
+		deadline, _ := mediaCacheDeadline(stream.URL, now)
 		if deadline.IsZero() {
 			return time.Time{}
 		}
@@ -178,25 +187,36 @@ func mediaExpiry(media Media, now time.Time) time.Time {
 	return expires
 }
 
-// 115 download links carry a Unix expiry in t; explicit expires timestamps are
-// also accepted. Unknown or malformed expiry formats are never persisted in the
-// cache. Keep the original URL intact and stop reusing it before its signature ends.
+// Signed download links carry a Unix expiry in t; explicit expires timestamps
+// and the common expire/expiry variants are also accepted. Malformed expiry
+// values are never persisted in the cache. Keep the original URL intact and
+// stop reusing it before its signature ends.
 func mediaCacheExpiry(address string, now time.Time) time.Time {
+	deadline, _ := mediaCacheDeadline(address, now)
+	return deadline
+}
+
+func mediaCacheDeadline(address string, now time.Time) (time.Time, bool) {
 	parsed, err := url.Parse(address)
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, true
 	}
 	query, err := url.ParseQuery(parsed.RawQuery)
 	if err != nil {
-		return time.Time{}
+		return time.Time{}, true
 	}
 	expires := now.Add(mediaCacheTTL)
 	known := false
-	for _, name := range []string{"t", "expires"} {
-		for _, value := range query[name] {
+	for name, values := range query {
+		switch strings.ToLower(name) {
+		case "t", "expires", "expire", "expiry", "x-oss-expires":
+		default:
+			continue
+		}
+		for _, value := range values {
 			seconds, err := strconv.ParseInt(value, 10, 64)
 			if err != nil || seconds <= 0 {
-				return time.Time{}
+				return time.Time{}, true
 			}
 			deadline := time.Unix(seconds, 0).Add(-mediaExpiryMargin)
 			if deadline.Before(expires) {
@@ -206,7 +226,28 @@ func mediaCacheExpiry(address string, now time.Time) time.Time {
 		}
 	}
 	if !known {
-		return time.Time{}
+		return time.Time{}, false
 	}
-	return expires
+	return expires, true
+}
+
+// hasSignatureLikeQuery reports whether a URL carries a signing parameter whose
+// expiry cannot be derived safely. Such URLs must not use the fallback cache.
+func hasSignatureLikeQuery(address string) bool {
+	parsed, err := url.Parse(address)
+	if err != nil {
+		return true
+	}
+	query, err := url.ParseQuery(parsed.RawQuery)
+	if err != nil {
+		return true
+	}
+	for name := range query {
+		switch strings.ToLower(name) {
+		case "sign", "signature", "sig", "auth_key", "token", "access_token",
+			"x-amz-signature", "x-amz-credential", "x-oss-credential":
+			return true
+		}
+	}
+	return false
 }

@@ -61,7 +61,7 @@ func (r mountRecord) source() domain.LibrarySource {
 	}
 }
 
-// Drive coordinates the registry of 115 accounts and their mounts. Every account
+// Drive coordinates the registry of storage accounts and their mounts. Every account
 // is independent; there is no primary account.
 type Drive struct {
 	database  *ent.Client

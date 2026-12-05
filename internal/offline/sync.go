@@ -15,7 +15,7 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
-// Sync polls active and pending 115 offline tasks for every mounted account and
+// Sync polls active and pending offline tasks for every mounted account and
 // updates their state in the database. The scheduler runs syncs serially;
 // per-magnet locks coordinate with submissions.
 func (service *Service) Sync(ctx context.Context) error {
@@ -125,7 +125,7 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 			return len(wanted) > 0, nil
 		}); err != nil {
 			// Do not mark unseen tasks missing after an incomplete listing.
-			return errors.Join(append(syncErrors, fmt.Errorf("sync 115 offline tasks: %w", err))...)
+			return errors.Join(append(syncErrors, fmt.Errorf("sync offline tasks: %w", err))...)
 		}
 	}
 
@@ -154,7 +154,7 @@ func (service *Service) currentMountFor(ctx context.Context, record *ent.Offline
 	return &source, nil
 }
 
-// updateTask applies a 115 offline remote task state to a local offline task.
+// updateTask applies a remote offline task state to a local offline task.
 // The caller has already matched the remote task to the record by info hash.
 func (service *Service) updateTask(ctx context.Context, sess drive.Session, record *ent.OfflineDownload, remote pan.OfflineTask, prefs magnet.Preferences) error {
 	unlock, err := service.lockTask(ctx, record.ID)
@@ -198,7 +198,7 @@ func (service *Service) updateTask(ctx context.Context, sess drive.Session, reco
 		case pan.OfflineStatusFailed:
 			status = offlinedownload.StatusFailed
 		default:
-			return fmt.Errorf("115 returned unknown offline status %d", remote.Status)
+			return fmt.Errorf("provider returned unknown offline status %d", remote.Status)
 		}
 		state := recovery(current, prefs)
 		now, progress := service.now(), rawProgress(remote)

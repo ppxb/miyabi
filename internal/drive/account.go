@@ -38,7 +38,7 @@ func (d *Drive) acceptLogin(ctx context.Context, session *loginSession, tokens p
 	}
 	account, err := d.client.Account(ctx, tokens.AccessToken)
 	if err != nil {
-		return fmt.Errorf("verify 115 login account: %w", err)
+		return fmt.Errorf("verify login account: %w", err)
 	}
 	if err := d.saveAccountTokens(ctx, account.ID, tokens, Provider115); err != nil {
 		return err

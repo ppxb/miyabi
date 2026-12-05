@@ -16,7 +16,7 @@ func rewritePlaylist(body []byte, base *url.URL, register func(*url.URL, bool) (
 	rewrite := func(value string, playlist bool) (string, error) {
 		reference, err := url.Parse(value)
 		if err != nil {
-			return "", fmt.Errorf("115 playlist contains an invalid URI")
+			return "", fmt.Errorf("playback playlist contains an invalid URI")
 		}
 		return register(base.ResolveReference(reference), playlist)
 	}
