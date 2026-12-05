@@ -1,13 +1,16 @@
-export type PanProvider = '115' | 'guangya'
+export type PanProvider = '115' | 'guangya' | 'pikpak'
 
 const providerInfo = {
   '115': { label: '115', name: '115 网盘' },
-  guangya: { label: '光鸭', name: '光鸭云盘' }
+  guangya: { label: '光鸭', name: '光鸭云盘' },
+  pikpak: { label: 'PikPak', name: 'PikPak' }
 } as const
 
-/** Normalizes the backend's provider string to the two pan providers. */
+/** Normalizes the backend's provider string to a known pan provider. */
 export function panProvider(provider?: string): PanProvider {
-  return provider === 'guangya' ? 'guangya' : '115'
+  if (provider === 'guangya') return 'guangya'
+  if (provider === 'pikpak') return 'pikpak'
+  return '115'
 }
 
 export function providerLabel(provider: PanProvider): string {

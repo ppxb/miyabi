@@ -5,7 +5,7 @@ import type { MoviesFilter } from './types'
 export type MoviesSearch = {
   q?: string
   sort?: 'recent' | 'rating' | 'release'
-  source?: '115' | 'guangya' | 'local'
+  source?: '115' | 'guangya' | 'pikpak' | 'local'
   status?: 'done' | 'pending' | 'failed'
   actors?: string
   makers?: string
@@ -39,7 +39,13 @@ export function validateMoviesSearch(search: Record<string, unknown>): MoviesSea
   if (sort !== undefined && sort !== 'recent' && sort !== 'rating' && sort !== 'release') {
     throw new Error('排序无效')
   }
-  if (source !== undefined && source !== '115' && source !== 'guangya' && source !== 'local') {
+  if (
+    source !== undefined &&
+    source !== '115' &&
+    source !== 'guangya' &&
+    source !== 'pikpak' &&
+    source !== 'local'
+  ) {
     throw new Error('来源无效')
   }
   if (status !== undefined && status !== 'done' && status !== 'pending' && status !== 'failed') {
@@ -49,7 +55,7 @@ export function validateMoviesSearch(search: Record<string, unknown>): MoviesSea
     q: parseText(search.q),
     // 'recent' is the default sort, so it stays out of the URL.
     sort: sort === 'recent' ? undefined : (sort as 'rating' | 'release' | undefined),
-    source: source as '115' | 'guangya' | 'local' | undefined,
+    source: source as '115' | 'guangya' | 'pikpak' | 'local' | undefined,
     status: status as 'done' | 'pending' | 'failed' | undefined,
     actors: parseText(search.actors),
     makers: parseText(search.makers),

@@ -42,7 +42,7 @@ export function LibraryMovieBadges({
 }) {
   return (
     <>
-      {movie.source === '115' || movie.source === 'guangya' ? (
+      {movie.source === '115' || movie.source === 'guangya' || movie.source === 'pikpak' ? (
         <Badge variant="frosted">{providerLabel(movie.source)}</Badge>
       ) : null}
       {movie.has_subtitle ? <Badge variant="frosted">中文</Badge> : null}

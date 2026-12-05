@@ -14,7 +14,13 @@ import (
 
 func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	t.Helper()
-	server := httptest.NewServer(handler)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/shield/captcha/init" {
+			fmt.Fprint(w, `{"captcha_token":"test-captcha","expires_in":300}`)
+			return
+		}
+		handler(w, r)
+	}))
 	t.Cleanup(server.Close)
 	return NewWithBases(server.URL, server.URL)
 }
@@ -109,6 +115,9 @@ func TestListFetchesAllPagesAndCaches(t *testing.T) {
 		if r.URL.Path != "/drive/v1/files" {
 			t.Errorf("path = %s", r.URL.Path)
 			return
+		}
+		if r.Header.Get("x-captcha-token") != "test-captcha" {
+			t.Errorf("x-captcha-token = %q", r.Header.Get("x-captcha-token"))
 		}
 		if parent := r.URL.Query().Get("parent_id"); parent != "" && parent != "folder-1" {
 			t.Errorf("unexpected parent_id = %q", parent)
@@ -231,5 +240,52 @@ func TestInfoResolvesFileParentPath(t *testing.T) {
 	}
 	if info.ID != "file-1" || info.Name != "Movie.mp4" || len(info.Path) != 2 || info.Path[1].ID != "folder-1" {
 		t.Fatalf("info = %+v", info)
+	}
+}
+
+func TestDownloadAndPlayURLUseFileMedia(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/drive/v1/files/file-1" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+			return
+		}
+		fmt.Fprint(w, `{"id":"file-1","parent_id":"","name":"Movie.mp4","kind":"drive#file",`+
+			`"web_content_link":"https://cdn.example/download.mp4",`+
+			`"medias":[{"link":{"url":"https://cdn.example/1080.mp4"},"video":{"height":1080},"is_origin":true},`+
+			`{"link":{"url":"https://cdn.example/720.mp4"},"video":{"height":720}}]}`)
+	})
+	download, err := client.DownloadURL(context.Background(), "token", "file-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if download != "https://cdn.example/download.mp4" {
+		t.Fatalf("download = %q", download)
+	}
+	sources, err := client.PlayURL(context.Background(), "token", "file-1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sources) != 2 || sources[0].Definition != 100 || sources[0].Height != 1080 || sources[1].Height != 720 {
+		t.Fatalf("sources = %+v", sources)
+	}
+}
+
+func TestOfflineTasksMapsPikPakPhases(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/drive/v1/tasks" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+			return
+		}
+		fmt.Fprint(w, `{"tasks":[`+
+			`{"id":"task-1","phase":"PHASE_TYPE_RUNNING","progress":42,"file_id":"file-1","params":{"url":"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311"}},`+
+			`{"id":"task-2","phase":"PHASE_TYPE_COMPLETE","progress":100,"file_id":"file-2","params":{"url":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}}]}`)
+	})
+	page, err := client.OfflineTasks(context.Background(), "token", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Tasks) != 2 || page.Tasks[0].Hash != "62CB85B6C39D7038B330EF922FE7BB830394E311" ||
+		page.Tasks[0].Status != pan.OfflineStatusRunning || page.Tasks[1].Status != pan.OfflineStatusDone {
+		t.Fatalf("offline page = %+v", page)
 	}
 }

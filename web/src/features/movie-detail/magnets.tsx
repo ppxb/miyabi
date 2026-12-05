@@ -34,7 +34,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/ui/spinner'
 import { formatSize } from '@/lib/format'
-import { panProvider, providerLabel } from '@/lib/source'
+import { panProvider, providerLabel, type PanProvider } from '@/lib/source'
 import { notifyOfflineTask, notifyTaskError } from '@/features/tasks/task-toast'
 import { MovieMagnetsSkeleton } from './skeleton'
 
@@ -75,7 +75,7 @@ export type OfflineAccount = {
   id: string
   name: string
   directory: string
-  provider: '115' | 'guangya'
+  provider: PanProvider
 }
 
 export function MovieMagnets({
@@ -191,7 +191,9 @@ function MagnetCard({
       ? `加入 ${providerLabel('guangya')}`
       : providers.size === 1 && providers.has('115')
         ? `加入 ${providerLabel('115')}`
-        : '加入网盘'
+        : providers.size === 1 && providers.has('pikpak')
+          ? `加入 ${providerLabel('pikpak')}`
+          : '加入网盘'
   if (add.isPending) {
     label = '提交中'
   } else if (submitted) {

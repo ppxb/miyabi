@@ -68,7 +68,7 @@ export type LibraryFilterOptions = {
 export type BrowseLibraryParams = {
   q?: string
   sort?: 'recent' | 'rating' | 'release'
-  source?: '115' | 'guangya' | 'local'
+  source?: '115' | 'guangya' | 'pikpak' | 'local'
   status?: 'done' | 'pending' | 'failed'
   actorNames?: string[]
   makerNames?: string[]

@@ -33,12 +33,12 @@ type panAccountURI struct {
 }
 
 type panFilesQuery struct {
-	DirectoryID string `form:"directory_id,default=0" binding:"number"`
+	DirectoryID string `form:"directory_id,default=0" binding:"required"`
 	Page        int    `form:"page,default=1" binding:"min=1"`
 }
 
 type panDirectoryInput struct {
-	ID string `json:"id" binding:"required,number"`
+	ID string `json:"id" binding:"required"`
 }
 
 func panAccountsHandler(pan DriveManager) gin.HandlerFunc {

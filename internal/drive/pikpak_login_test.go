@@ -117,6 +117,8 @@ func TestPikPakLoginStoresAuthorizedAccount(t *testing.T) {
 			fmt.Fprint(w, `{"sub":"pikpak-user","name":"Tester","picture":"https://img.example/avatar.png"}`)
 		case "/drive/v1/about":
 			fmt.Fprint(w, `{"quota":{"limit":"1024","usage":"0"}}`)
+		case "/v1/shield/captcha/init":
+			fmt.Fprint(w, `{"captcha_token":"test-captcha","expires_in":300}`)
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
@@ -170,6 +172,10 @@ func TestPikPakLoginUnknownSessionExpires(t *testing.T) {
 func TestPikPakSelectDirectoryMountsSource(t *testing.T) {
 	d := newTestDrive(t, &stubClient{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/shield/captcha/init" {
+			fmt.Fprint(w, `{"captcha_token":"test-captcha","expires_in":300}`)
+			return
+		}
 		if r.URL.Path != "/drive/v1/files" {
 			t.Errorf("path = %s", r.URL.Path)
 		}

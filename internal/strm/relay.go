@@ -47,15 +47,15 @@ func (relay *Relay) StreamURL(ctx context.Context, fileID, userAgent string) (st
 }
 
 // MPVTargets returns the video URL and the stable relay URL for an external
-// player. Local files use the local endpoint; Guangya hands out its temporary
-// direct mp4 URL when available; other providers keep the relay so short-lived
-// signed URLs are resolved at playback time.
+// player. Local files use the local endpoint; providers with directly playable
+// URLs hand them out when available; other providers keep the relay so
+// short-lived signed URLs are resolved at playback time.
 func (relay *Relay) MPVTargets(ctx context.Context, fileID, provider string, local bool, base, token, userAgent string) (videoURL, relayURL string) {
 	if local {
 		return tokenURL(base+"/api/play-local/"+fileID, token), ""
 	}
 	relayURL = tokenURL(base+"/api/strm/play/"+fileID, token)
-	if provider == drive.ProviderGuangya {
+	if provider == drive.ProviderGuangya || provider == drive.ProviderPikPak {
 		if direct, err := relay.StreamURL(ctx, fileID, userAgent); err == nil && direct != "" {
 			return direct, relayURL
 		}

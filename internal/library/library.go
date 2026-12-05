@@ -94,7 +94,7 @@ type Page struct {
 type BrowseFilter struct {
 	Query        string
 	Sort         string // "recent" (default), "rating", "release"
-	Source       string // "" (all), "115", "guangya", "local"
+	Source       string // "" (all), "115", "guangya", "pikpak", "local"
 	ScrapeStatus string // "" (all), "done", "pending", "failed"
 	HighRated    bool
 	ActorNames   []string
@@ -744,7 +744,7 @@ func normalizeSort(value string) string {
 
 func normalizeSource(value string) string {
 	switch value {
-	case "115", "guangya", "local":
+	case "115", "guangya", "pikpak", "local":
 		return value
 	default:
 		return ""
@@ -789,7 +789,7 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 	switch filter.Source {
 	case "local":
 		preds = append(preds, movie.HasFilesWith(file.AccountIDEQ(domain.LocalAccountID)))
-	case "115", "guangya":
+	case "115", "guangya", "pikpak":
 		scoped := cloudFileScopeProvider(sources, filter.Source)
 		if scoped == nil {
 			return result, nil

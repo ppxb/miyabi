@@ -60,7 +60,7 @@ const KIND_LABELS: Record<SourceKind, string> = {
   local: '本地目录',
   '115': providerName('115'),
   guangya: providerName('guangya'),
-  pikpak: 'PikPak'
+  pikpak: providerName('pikpak')
 }
 
 const KIND_ORDER: SourceKind[] = ['local', '115', 'guangya', 'pikpak']
