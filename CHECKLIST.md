@@ -90,12 +90,10 @@
 - 位置：[web/src/features/subscriptions/page.tsx](web/src/features/subscriptions/page.tsx#L54-L55)、[web/src/features/actors/catalog-page.tsx](web/src/features/actors/catalog-page.tsx#L63-L81)、[web/src/features/settings/shared.tsx](web/src/features/settings/shared.tsx#L24-L43)、[web/src/features/settings/download-section.tsx](web/src/features/settings/download-section.tsx#L51)、[web/src/features/settings/emby-section.tsx](web/src/features/settings/emby-section.tsx#L45)、[web/src/features/settings/network-section.tsx](web/src/features/settings/network-section.tsx#L34)、[web/src/features/settings/tasks-section.tsx](web/src/features/settings/tasks-section.tsx#L28)
 - 备注：源管理页仍使用 `SettingsLoading` 默认 3 行（该页主体是源卡片而非 `SettingRow`），未额外新增源卡片骨架。
 
-### UI-11｜P2｜空态/错误态规格不统一
+### UI-11｜P2｜空态/错误态规格已统一
 
-- [ ] 未处理
-- 位置：[web/src/components/empty-state.tsx](web/src/components/empty-state.tsx#L18-L24)、[web/src/features/history/page.tsx](web/src/features/history/page.tsx#L51)、[web/src/features/library/movie-shelf-section.tsx](web/src/features/library/movie-shelf-section.tsx#L51-L59)、[web/src/features/subscriptions/page.tsx](web/src/features/subscriptions/page.tsx#L39-L44)
-- 现状/影响：`EmptyState` 默认 `min-h-80` + 60px emoji + 14px 文案；历史页用 `fill`，影片/演员/关注不用；媒体库模块失败用 `InlineError`，关注页模块失败却用整页 `ErrorState`。
-- 建议：EmptyState 明确 `page`（最小 240px、居中、40px 图形）和 `inline`（无最小高度、左对齐、16px 图标）两种规格；页面级不可用才用 ErrorState，模块失败用 InlineError。空态尽量提供可点击的下一步 action。
+- [x] 已处理（2026-12-05）：`EmptyState` 增加 `page`（最小 240px、居中、40px 图形）和 `inline`（无最小高度、左对齐、紧凑 emoji）两种规格；`ErrorState` 固定 page 规格；关注页的演员加载、作品流加载改为 `InlineError`；媒体库无源和关注页无关注空态增加“去源管理/去演员页”按钮；演员详情「暂无参演作品」改为 inline。
+- 位置：[web/src/components/empty-state.tsx](web/src/components/empty-state.tsx#L5-L43)、[web/src/components/error-state.tsx](web/src/components/error-state.tsx#L27-L41)、[web/src/features/subscriptions/page.tsx](web/src/features/subscriptions/page.tsx#L40-L75)、[web/src/features/library/page.tsx](web/src/features/library/page.tsx#L83-L115)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L164-L166)
 
 ### UI-12｜P2｜`PageHeader` 的 `inlineActions` 输出冲突的 flex 类
 

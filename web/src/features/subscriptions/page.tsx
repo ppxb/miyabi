@@ -1,11 +1,14 @@
+import { Link } from '@tanstack/react-router'
+
 import { SUBSCRIPTION_PAGE_SIZE, useActorFeed, useSubscriptions } from '@/api/subscriptions'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
-import { ErrorState } from '@/components/error-state'
+import { InlineError } from '@/components/error-state'
 import { ListPagination } from '@/components/list-pagination'
 import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DiscoverMovieCard } from '@/features/discover/movie-card'
 import { ActorStrip } from './actor-strip'
@@ -37,13 +40,18 @@ export function SubscriptionsPage({
           ))}
         </div>
       ) : actors.isError ? (
-        <ErrorState
-          message="关注的演员加载失败"
-          onRetry={() => void actors.refetch()}
-          retrying={actors.isFetching}
-        />
+        <InlineError onRetry={() => void actors.refetch()} retrying={actors.isFetching}>
+          关注的演员加载失败
+        </InlineError>
       ) : actors.data.length === 0 ? (
-        <EmptyState title="还没有关注演员，在「演员」详情页进行关注" />
+        <EmptyState
+          title="还没有关注演员，在「演员」详情页进行关注"
+          actions={
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link to="/actors" />}>
+              去演员页
+            </Button>
+          }
+        />
       ) : (
         <>
           <ActorStrip
@@ -54,11 +62,9 @@ export function SubscriptionsPage({
           {feed.isPending ? (
             <MovieGridSkeleton count={SUBSCRIPTION_PAGE_SIZE} />
           ) : feed.isError ? (
-            <ErrorState
-              message="演员新作加载失败"
-              onRetry={() => void feed.refetch()}
-              retrying={feed.isFetching}
-            />
+            <InlineError onRetry={() => void feed.refetch()} retrying={feed.isFetching}>
+              演员新作加载失败
+            </InlineError>
           ) : page === 1 && feed.data.length === 0 ? (
             <EmptyState
               title={selectedID === null ? '关注的演员暂时没有新作' : '这位演员暂时没有新作'}

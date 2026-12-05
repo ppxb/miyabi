@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 
 import { useLibraryMovies, useRecentMovies, useTopRatedMovies } from '@/api/library'
@@ -6,6 +7,7 @@ import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState, InlineError } from '@/components/error-state'
 import { PageHeader } from '@/components/page-header'
+import { Button } from '@/components/ui/button'
 import { ContinueWatching } from '@/features/library/continue-watching'
 import { LibraryProgress } from '@/features/library/library-progress'
 import { MovieShelfSection } from '@/features/library/movie-shelf-section'
@@ -91,6 +93,18 @@ function LibraryEmptyState({ source }: { source?: LibrarySource }) {
               ? `${latestScan?.rebuild ? '正在重建' : '正在同步'}，识别到的影片会陆续显示`
               : '连接中，等待更新媒体库进度'
             : '未识别到影片'
+      }
+      actions={
+        !source ? (
+          <Button
+            variant="outline"
+            size="sm"
+            nativeButton={false}
+            render={<Link to="/settings/sources" />}
+          >
+            去源管理
+          </Button>
+        ) : undefined
       }
     />
   )

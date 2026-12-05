@@ -32,6 +32,7 @@ export function ErrorState({
 }: RetryProps & { message: string; className?: string }) {
   return (
     <EmptyState
+      variant="page"
       emoji="(･o･;)"
       title={message}
       className={className}

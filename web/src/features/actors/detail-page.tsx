@@ -163,7 +163,7 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
 
       <h2 className="text-xl font-semibold">参演作品</h2>
       {films.length === 0 ? (
-        <EmptyState title="暂无参演作品" />
+        <EmptyState variant="inline" title="暂无参演作品" />
       ) : (
         <MovieGridLayout>
           {films.map(movie => (
