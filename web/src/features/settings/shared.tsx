@@ -39,11 +39,11 @@ export function SettingsSection({
 }) {
   return (
     <section className="space-y-5">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">
+      <h2 className="flex items-center gap-2 text-lg font-semibold">
         <span className="text-muted-foreground [&_svg]:size-4">{icon}</span>
         {title}
       </h2>
-      {description ? <p className="text-muted-foreground">{description}</p> : null}
+      {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
       {children}
     </section>
   )

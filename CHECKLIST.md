@@ -40,12 +40,11 @@
 - 位置：[web/src/features/movie-detail/dialog.tsx](web/src/features/movie-detail/dialog.tsx#L36-L39)、[web/src/components/ui/dialog.tsx](web/src/components/ui/dialog.tsx#L73-L81)
 - 备注：通用关闭按钮的屏幕阅读器文案仍是 `Close`，已记录在 UI-17 的无障碍文案项中。
 
-### UI-03｜P1｜标题层级断层，36px 页面标题与 14px section 标题缺少中间层
+### UI-03｜P1｜标题层级已调整（原 36px 页面标题与 14px section 标题断层）
 
-- [ ] 未处理
-- 位置：[web/src/components/page-header.tsx](web/src/components/page-header.tsx#L26-L27)、[web/src/features/settings/shared.tsx](web/src/features/settings/shared.tsx#L42)、[web/src/components/ui/field.tsx](web/src/components/ui/field.tsx#L107-L113)、[web/src/features/movie-detail/hero.tsx](web/src/features/movie-detail/hero.tsx#L40)
-- 现状/影响：7 个一级页 h1 统一 36px/700，描述 16px；设置 section 标题 14px/600，与表单字段标题 14px/500 几乎同级；影片详情 hero 标题只有 20–24px。页面标题过重、section 层级塌陷。
-- 建议：统一为页面标题 30px/700、section 18px/600、Card 16px/600、表单字段 14px/500、正文 14px、辅助信息 13px；新增 `SectionHeading`，页面禁止直接写 `text-4xl`。
+- [x] 已处理（2026-12-05）：页面标题 36→30px、页面描述 16→14px；设置 section 标题 14→18px、section 描述 16→14px；Card 标题 16/500→16/600；演员详情姓名 36→30px。
+- 位置：[web/src/components/page-header.tsx](web/src/components/page-header.tsx#L26-L27)、[web/src/features/settings/shared.tsx](web/src/features/settings/shared.tsx#L42-L46)、[web/src/components/ui/card.tsx](web/src/components/ui/card.tsx#L39)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L107)
+- 备注：页面级 `text-4xl` 已移除；后续新增页面继续使用 `PageHeader`，不再直接写 `text-4xl`。
 
 ### UI-04｜P1｜顶栏/内容 gutter 不一致，内容区无最大宽度，侧栏 272px 是孤立魔数
 
@@ -465,7 +464,7 @@
 
 - 按第 5 节落地标题、间距、栅格、圆角、按钮、Badge、空态、设置页规范。
 - 先改全局组件与 `PageHeader`/`Card`/`Button`/`Badge`，再逐页删除调用点覆盖。
-- 同步修复 UI-03、UI-04、UI-05、UI-06、UI-07、UI-08、UI-09。
+- 同步修复 UI-04、UI-05、UI-06、UI-07、UI-08、UI-09。
 
 ### 第三梯队：大库扩展性（3–5 天）
 
