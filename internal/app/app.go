@@ -123,8 +123,8 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		ExportManager: exportMgr,
 		Sources:       sourceSvc.LibrarySources,
 		LocalSources:  sourceSvc.LocalTargets,
-		// 115 risk control is account-wide; pause the scan between directory
-		// pages without slowing normal browsing or playback.
+		// Cloud-provider risk control is account-wide; pause the scan between
+		// directory pages without slowing normal browsing or playback.
 		Pacing: scan.NewCooldownPacing(100, time.Minute, 3*time.Minute),
 	})
 	// Saving sources queues an incremental scan from the source service, which

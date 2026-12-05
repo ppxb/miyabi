@@ -9,8 +9,29 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
-// 115 applies an account-wide access cooldown when its risk control trips.
-const rateLimitCooldown = time.Hour
+// RateLimitCooldown is the provider-wide cooldown after a risk-control or
+// rate-limit response. It is shared by all pan providers so their tasks handle
+// limits consistently.
+const RateLimitCooldown = time.Hour
+
+func IsRateLimitMessage(message string) bool {
+	lower := strings.ToLower(message)
+	return strings.Contains(message, "访问上限") ||
+		strings.Contains(message, "请求过于频繁") ||
+		strings.Contains(message, "限流") ||
+		strings.Contains(lower, "rate limit") ||
+		strings.Contains(lower, "too many request") ||
+		strings.Contains(lower, "too frequent")
+}
+
+// NewRateLimitError marks a provider response as rate-limited and asks the
+// task scheduler to retry it after the shared cooldown.
+func NewRateLimitError(message string) error {
+	if strings.TrimSpace(message) == "" {
+		message = "请求过于频繁，请稍后再试"
+	}
+	return &domain.RetryError{Cause: domain.E(domain.KindRateLimited, message, nil), After: RateLimitCooldown}
+}
 
 var (
 	ErrUnauthorized         = domain.E(domain.KindUnauthorized, "pan authorization required", nil)
@@ -34,12 +55,12 @@ func (err *apiError) PublicMessage() string {
 }
 
 func (err *apiError) Retryable() bool {
-	return strings.Contains(err.Message, "访问上限")
+	return IsRateLimitMessage(err.Message)
 }
 
 func (err *apiError) RetryWait() time.Duration {
 	if err.Retryable() {
-		return rateLimitCooldown
+		return RateLimitCooldown
 	}
 	return 0
 }

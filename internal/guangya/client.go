@@ -102,6 +102,15 @@ func (e *apiError) Error() string { return fmt.Sprintf("guangya error %d: %s", e
 
 func (e *apiError) PublicMessage() string { return e.msg }
 
+func (e *apiError) Retryable() bool { return pan.IsRateLimitMessage(e.msg) }
+
+func (e *apiError) RetryWait() time.Duration {
+	if e.Retryable() {
+		return pan.RateLimitCooldown
+	}
+	return 0
+}
+
 func (e *apiError) DomainKind() domain.Kind {
 	switch {
 	case e.Is(pan.ErrUnauthorized):
@@ -136,6 +145,9 @@ func (e *envelope) err() error {
 	if e == nil || e.Code == 0 {
 		return nil
 	}
+	if pan.IsRateLimitMessage(e.Msg) {
+		return pan.NewRateLimitError(e.Msg)
+	}
 	return &apiError{code: e.Code, msg: e.Msg}
 }
 
@@ -154,7 +166,12 @@ func (e *statusError) Retryable() bool {
 	return e.status == http.StatusRequestTimeout || e.status == http.StatusTooManyRequests ||
 		e.status >= 500 && e.status < 600
 }
-func (e *statusError) RetryWait() time.Duration { return e.retryAfter }
+func (e *statusError) RetryWait() time.Duration {
+	if e.status == http.StatusTooManyRequests && e.retryAfter <= 0 {
+		return pan.RateLimitCooldown
+	}
+	return e.retryAfter
+}
 
 func (c *Client) do(ctx context.Context, method, address string, headers map[string]string, body any) (int, []byte, time.Duration, error) {
 	var reader io.Reader

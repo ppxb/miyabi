@@ -34,6 +34,17 @@ func TestAPIRateLimitErrorRequestsCooldown(t *testing.T) {
 	}
 }
 
+func TestNewRateLimitErrorIsSharedAcrossProviders(t *testing.T) {
+	err := NewRateLimitError("请求过于频繁，请稍后再试")
+	wait, retry := domain.RetryDelay(err)
+	if !retry || wait != RateLimitCooldown {
+		t.Fatalf("RetryDelay = %v, %v; want %v, true", wait, retry, RateLimitCooldown)
+	}
+	if !domain.IsKind(err, domain.KindRateLimited) {
+		t.Fatalf("kind = %v, want rate limited", domain.KindOf(err))
+	}
+}
+
 func TestAPINormalErrorDoesNotRetry(t *testing.T) {
 	err := errors.New("ordinary upstream failure")
 	_, retry := domain.RetryDelay(err)

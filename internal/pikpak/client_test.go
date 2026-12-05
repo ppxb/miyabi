@@ -265,7 +265,7 @@ func TestDownloadAndPlayURLUseFileMedia(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sources) != 2 || sources[0].Definition != 100 || sources[0].Height != 1080 || sources[1].Height != 720 {
+	if len(sources) != 2 || sources[0].Definition != 1080 || sources[0].Height != 1080 || sources[1].Height != 720 {
 		t.Fatalf("sources = %+v", sources)
 	}
 }

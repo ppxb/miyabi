@@ -74,6 +74,13 @@ func (client *Client) request(request *resty.Request, method, endpoint string) (
 	if response.StatusCode() == http.StatusUnauthorized {
 		return nil, ErrUnauthorized
 	}
+	if response.StatusCode() == http.StatusTooManyRequests {
+		retryAfter := domain.ParseRetryAfter(response.Header().Get("Retry-After"), time.Now())
+		if retryAfter <= 0 {
+			retryAfter = RateLimitCooldown
+		}
+		return nil, &domain.HTTPError{Source: "115", StatusCode: response.StatusCode(), RetryAfter: retryAfter}
+	}
 	if !response.IsSuccess() {
 		return nil, &domain.HTTPError{Source: "115", StatusCode: response.StatusCode(), RetryAfter: domain.ParseRetryAfter(response.Header().Get("Retry-After"), time.Now())}
 	}
@@ -116,6 +123,9 @@ type apiResponse struct {
 
 func (response apiResponse) err() error {
 	if !response.State || response.Code != 0 {
+		if IsRateLimitMessage(response.Message) {
+			return NewRateLimitError(response.Message)
+		}
 		return &apiError{Code: response.Code, Message: response.Message}
 	}
 	return nil

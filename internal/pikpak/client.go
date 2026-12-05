@@ -21,7 +21,9 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
+	"golang.org/x/time/rate"
 )
 
 const (
@@ -103,10 +105,19 @@ func New() *Client { return NewWithBases(userBase, apiBase) }
 
 // NewWithBases allows tests to point the client at a local server.
 func NewWithBases(userURL, apiURL string) *Client {
+	apiTransport := netx.NewThrottleTransport(netx.ThrottleOptions{
+		Base:         http.DefaultTransport,
+		Limiter:      rate.NewLimiter(rate.Limit(4), 4),
+		MaxInFlight:  2,
+		Timeout:      35 * time.Second,
+		Retries:      2,
+		RetryWait:    time.Second,
+		MaxRetryWait: 5 * time.Second,
+	})
 	mediaTransport := http.DefaultTransport.(*http.Transport).Clone()
 	mediaTransport.ResponseHeaderTimeout = 35 * time.Second
 	return &Client{
-		http:       &http.Client{Timeout: 35 * time.Second},
+		http:       &http.Client{Transport: apiTransport},
 		media:      &http.Client{Transport: mediaTransport},
 		userBase:   userURL,
 		apiBase:    apiURL,
@@ -186,6 +197,9 @@ func (c *Client) callWithHeaders(ctx context.Context, method, address, token str
 	}
 	if status == http.StatusUnauthorized || status == http.StatusForbidden {
 		return pan.ErrUnauthorized
+	}
+	if status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)) {
+		return pan.NewRateLimitError("PikPak 请求过于频繁，请稍后再试")
 	}
 	if status < 200 || status >= 300 {
 		return domain.E(domain.KindUpstream, fmt.Sprintf("PikPak 返回 HTTP %d%s", status, upstreamDetail(raw)), nil)
@@ -376,7 +390,7 @@ func (c *Client) PollDeviceLogin(ctx context.Context, deviceCode string) (pan.To
 	}
 	if status == http.StatusTooManyRequests {
 		return pan.Tokens{}, pan.LoginWaiting,
-			domain.E(domain.KindRateLimited, "PikPak 登录请求过于频繁，请稍后再试", nil)
+			pan.NewRateLimitError("PikPak 登录请求过于频繁，请稍后再试")
 	}
 	if status < 200 || status >= 300 {
 		detail := strings.TrimSpace(result.ErrorDescription)
@@ -560,6 +574,9 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tok
 	if status == http.StatusUnauthorized || status == http.StatusForbidden ||
 		result.Error == "invalid_grant" || result.Error == "invalid_token" {
 		return pan.Tokens{}, pan.ErrUnauthorized
+	}
+	if status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)) {
+		return pan.Tokens{}, pan.NewRateLimitError("PikPak 刷新令牌请求过于频繁，请稍后再试")
 	}
 	if status < 200 || status >= 300 {
 		return pan.Tokens{}, domain.E(domain.KindUpstream,
@@ -1068,14 +1085,10 @@ func (c *Client) PlayURL(ctx context.Context, accessToken, pickCode, _ string) (
 		if media.Link.URL == "" || media.Video.Height <= 0 {
 			continue
 		}
-		definition := media.Video.Height
-		if media.IsOrigin {
-			definition = 100
-		}
 		sources = append(sources, pan.PlaySource{
 			URL:        media.Link.URL,
 			Height:     media.Video.Height,
-			Definition: definition,
+			Definition: media.Video.Height,
 		})
 	}
 	if len(sources) == 0 {
