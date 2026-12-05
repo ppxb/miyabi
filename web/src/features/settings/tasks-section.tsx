@@ -25,7 +25,7 @@ export function TasksSection() {
       <SettingRow title="媒体库进度" description="管理同步与重建进度">
         {active && <LibraryPauseButton paused={!!active.paused} />}
       </SettingRow>
-      {tasks.isPending && <SettingsLoading />}
+      {tasks.isPending && <SettingsLoading rows={1} />}
       {scans?.length === 0 ? (
         <p className="text-xs text-muted-foreground">还没有媒体库任务。</p>
       ) : null}

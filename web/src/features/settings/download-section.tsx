@@ -48,7 +48,7 @@ export function DownloadSection() {
           后端服务暂不可用，无法读取下载设置。
         </InlineError>
       ) : null}
-      {settings.isPending ? <SettingsLoading /> : null}
+      {settings.isPending ? <SettingsLoading rows={4} /> : null}
       {config ? (
         <>
           <SettingRow

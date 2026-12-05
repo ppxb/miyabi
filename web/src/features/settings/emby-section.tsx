@@ -42,7 +42,7 @@ export function EmbySection() {
           后端服务暂不可用，无法读取 Emby 配置。
         </InlineError>
       ) : null}
-      {emby.isPending ? <SettingsLoading /> : null}
+      {emby.isPending ? <SettingsLoading rows={6} /> : null}
       {emby.data ? (
         <EmbyForm
           key={resetToken}

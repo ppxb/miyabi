@@ -52,7 +52,7 @@ export function SubscriptionsPage({
             onSelect={id => onSearchChange({ actorID: id ?? undefined })}
           />
           {feed.isPending ? (
-            <MovieGridSkeleton />
+            <MovieGridSkeleton count={SUBSCRIPTION_PAGE_SIZE} />
           ) : feed.isError ? (
             <ErrorState
               message="演员新作加载失败"

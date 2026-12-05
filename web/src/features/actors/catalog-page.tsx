@@ -62,7 +62,7 @@ export function ActorsCatalogPage({
       </div>
       {catalog.isPending ? (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {Array.from({ length: 10 }).map((_, index) => (
+          {Array.from({ length: ACTOR_PAGE_SIZE }).map((_, index) => (
             <div key={index} className="flex flex-col gap-3 rounded-2xl border p-4">
               <div className="flex items-start justify-between gap-2">
                 <Skeleton className="size-16 shrink-0 rounded-full" />

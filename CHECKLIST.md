@@ -84,12 +84,11 @@
 - 位置：[web/src/features/sources/sources-section.tsx](web/src/features/sources/sources-section.tsx#L208-L225)、[web/src/features/sources/sources-section.tsx](web/src/features/sources/sources-section.tsx#L235-L255)、[web/src/features/sources/sources-section.tsx](web/src/features/sources/sources-section.tsx#L282-L351)
 - 备注：未改 `SettingsCard` 和路由；用户已回退 bare 方案，本次只调整源卡片与空态。
 
-### UI-10｜P2｜骨架屏数量与真实分页大小不一致
+### UI-10｜P2｜骨架屏已与分页/内容规模对齐
 
-- [ ] 未处理
-- 位置：[web/src/features/subscriptions/page.tsx](web/src/features/subscriptions/page.tsx#L54-L55)、[web/src/components/movie/movie-grid-skeleton.tsx](web/src/components/movie/movie-grid-skeleton.tsx#L6)、[web/src/api/keys.ts](web/src/api/keys.ts#L99)、[web/src/features/actors/catalog-page.tsx](web/src/features/actors/catalog-page.tsx#L65)、[web/src/api/actors.ts](web/src/api/actors.ts#L35)、[web/src/features/settings/shared.tsx](web/src/features/settings/shared.tsx#L25-L26)
-- 现状/影响：关注页骨架默认 8 个但页大小 20；演员页骨架 10 个但页大小 40；设置页 `SettingsLoading` 只有一行 `h-4 w-40`，加载完成后高度大幅跳变。
-- 建议：骨架按“首屏可见行数 × 列数”生成；`SettingsLoading` 接收 `rows`，按 `SettingRow` 形状渲染。
+- [x] 已处理（2026-12-05）：关注页 `MovieGridSkeleton` 传入 `SUBSCRIPTION_PAGE_SIZE`（20）；演员页骨架改用 `ACTOR_PAGE_SIZE`（40）；`SettingsLoading` 支持 `rows` 并按 `SettingRow` 形状渲染，下载 4 行、Emby 6 行、网络 2 行、任务 1 行，其余默认 3 行。
+- 位置：[web/src/features/subscriptions/page.tsx](web/src/features/subscriptions/page.tsx#L54-L55)、[web/src/features/actors/catalog-page.tsx](web/src/features/actors/catalog-page.tsx#L63-L81)、[web/src/features/settings/shared.tsx](web/src/features/settings/shared.tsx#L24-L43)、[web/src/features/settings/download-section.tsx](web/src/features/settings/download-section.tsx#L51)、[web/src/features/settings/emby-section.tsx](web/src/features/settings/emby-section.tsx#L45)、[web/src/features/settings/network-section.tsx](web/src/features/settings/network-section.tsx#L34)、[web/src/features/settings/tasks-section.tsx](web/src/features/settings/tasks-section.tsx#L28)
+- 备注：源管理页仍使用 `SettingsLoading` 默认 3 行（该页主体是源卡片而非 `SettingRow`），未额外新增源卡片骨架。
 
 ### UI-11｜P2｜空态/错误态规格不统一
 

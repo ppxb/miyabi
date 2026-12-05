@@ -31,7 +31,7 @@ export function NetworkSection() {
           后端服务暂不可用，无法读取网络设置。请检查后端服务状态后刷新重试。
         </InlineError>
       ) : null}
-      {network.isPending ? <SettingsLoading /> : null}
+      {network.isPending ? <SettingsLoading rows={2} /> : null}
       {network.data ? (
         <NetworkForm
           key={resetToken}
