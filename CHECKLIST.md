@@ -53,12 +53,10 @@
 - 现状/影响：顶栏 `px-4 lg:px-6`（桌面 24px），内容区固定 `p-4`（16px），左边缘错位 8px；`AppPage` 只有 `w-full` 没有 `max-w`；侧栏 UI 默认 `16rem`，AppShell 内联覆盖为 `272px`。1920px 下影片卡约 384px，2560px 下约 546px。
 - 建议：定义 `--page-gutter`（移动 16px、桌面 24px）由顶栏和内容区共用；内容区 `max-w-[1440px] mx-auto`；侧栏统一 256/264px token，删除内联 `--sidebar-width`。
 
-### UI-05｜P1｜浮层圆角不统一，DropdownMenu 缺少进出场动画
+### UI-05｜P1｜浮层圆角已统一，DropdownMenu 动画已恢复
 
-- [ ] 未处理
-- 位置：[web/src/components/ui/card.tsx](web/src/components/ui/card.tsx#L14)、[web/src/components/ui/dialog.tsx](web/src/components/ui/dialog.tsx#L44)、[web/src/components/ui/popover.tsx](web/src/components/ui/popover.tsx#L34)、[web/src/components/ui/select.tsx](web/src/components/ui/select.tsx#L41)、[web/src/components/ui/tooltip.tsx](web/src/components/ui/tooltip.tsx#L39)、[web/src/components/ui/dropdown-menu.tsx](web/src/components/ui/dropdown-menu.tsx#L36-L43)
-- 现状/影响：Card 18px、Dialog 14px、Popover/Select/Dropdown 10px、Tooltip 18px；Popover/Select/Tooltip 有 `data-open:animate-in … zoom-in-95`，DropdownMenu 只有静态样式，视觉上“硬切”。
-- 建议：定义 `--radius-card`、`--radius-media`、`--radius-control` 语义变量；Dropdown 恢复 `data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 duration-100` 和对应关闭动画。
+- [x] 已处理（2026-12-05）：Dialog/Popover/Select/Tooltip/DropdownMenu/ContextMenu/Sonner 统一为 `rounded-xl`（14px，沿用现有 `--radius-xl` token）；DropdownMenuContent/SubContent 恢复 `data-open`/`data-closed` 进出场与 side slide 动画。Card 仍保留 18px，Sheet 全高抽屉不设圆角。
+- 位置：[web/src/components/ui/popover.tsx](web/src/components/ui/popover.tsx#L34)、[web/src/components/ui/select.tsx](web/src/components/ui/select.tsx#L82)、[web/src/components/ui/tooltip.tsx](web/src/components/ui/tooltip.tsx#L39)、[web/src/components/ui/dropdown-menu.tsx](web/src/components/ui/dropdown-menu.tsx#L36-L43)、[web/src/components/ui/context-menu.tsx](web/src/components/ui/context-menu.tsx#L23)、[web/src/components/ui/sonner.tsx](web/src/components/ui/sonner.tsx#L32-L37)
 
 ### UI-06｜P1｜按钮高度 24/28/32/36px 四档混用
 
@@ -464,7 +462,7 @@
 
 - 按第 5 节落地标题、间距、栅格、圆角、按钮、Badge、空态、设置页规范。
 - 先改全局组件与 `PageHeader`/`Card`/`Button`/`Badge`，再逐页删除调用点覆盖。
-- 同步修复 UI-04、UI-05、UI-06、UI-07、UI-08、UI-09。
+- 同步修复 UI-04、UI-06、UI-07、UI-08、UI-09。
 
 ### 第三梯队：大库扩展性（3–5 天）
 
