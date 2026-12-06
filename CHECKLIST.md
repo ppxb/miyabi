@@ -226,12 +226,10 @@
 - 现状/影响：每张 LibraryMovieCard 都渲染 `LibraryMovieActions`，其中包含字幕/离线等 Dialog 状态；20/100 张卡产生 20/100 套 Dialog 状态与 portal 组件树。
 - 建议：右键菜单打开后再 lazy 挂载操作 Dialog；把共享状态提升到页面级单例。
 
-### FE-14｜P2｜`useTasks` 在 SSE 已连接时仍 `refetchOnMount: 'always'`
+### FE-14｜P2｜`useTasks` 在 SSE 已连接时不再强制 `refetchOnMount`
 
-- [ ] 未处理
-- 位置：[web/src/api/tasks.ts](web/src/api/tasks.ts#L68-L74)、[web/src/features/tasks/task-notifications.tsx](web/src/features/tasks/task-notifications.tsx#L11-L14)
-- 现状/影响：每个挂载 `useTasks` 的组件都会额外发起一次 GET，可能与 SSE 首帧 snapshot 重复。
-- 建议：根据 `useTaskStreamConnected()` 条件化 `refetchOnMount`；SSE 已连接时只依赖 snapshot。
+- [x] 已处理（2026-12-06）：`useTasks` 读取 `useTaskStreamConnected()`；SSE 已连接时 `refetchOnMount: false`，未连接或缺少 Provider 时保持 `always`，避免重复 GET 同时保留降级刷新。
+- 位置：[web/src/api/tasks.ts](web/src/api/tasks.ts#L68-L79)、[web/src/features/tasks/task-notifications.tsx](web/src/features/tasks/task-notifications.tsx#L11-L14)
 
 ### FE-15｜P2｜首页“正在观看”取完整 20 条历史再截 12 条；窗口 focus 拉最多 5000 个已浏览 ID
 

@@ -66,11 +66,14 @@ export function taskRefreshKeys(streamConnected: boolean) {
 }
 
 export function useTasks() {
+  const streamConnected = useTaskStreamConnected()
   return useQuery({
     queryKey: taskKeys.all,
     queryFn: ({ signal }) => apiGet<Task[]>('/api/tasks', undefined, signal),
     staleTime: Infinity,
-    refetchOnMount: 'always'
+    // The SSE stream sends an authoritative snapshot on connect; only fall
+    // back to an extra HTTP fetch while the stream is unavailable.
+    refetchOnMount: streamConnected ? false : 'always'
   })
 }
 
