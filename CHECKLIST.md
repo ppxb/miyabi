@@ -184,10 +184,10 @@
 - 现状/影响：关注页 `ACTOR_LIMIT = 100` 并一次渲染；`ActorAvatar` 没有 `width`、`loading`、`decoding`；`/api/actors/*` 直接返回原图；NSFW 模式只覆盖 `MediaImage`。本机 8 个头像实测共 828KB（均值约 103KB），100 个头像约 10MB。
 - 建议：`ActorAvatar` 增加 `width={128}`、`loading="lazy"`、`decoding="async"`；只渲染视口附近 20 个；把 `nsfwMode` 接入 `ActorAvatar`；后端支持头像 `w` 参数并生成 128/256px 变体。
 
-### FE-08｜P1｜motion、cmdk、SearchDialog、Toaster 常驻首屏
+### FE-08｜P1｜cmdk、SearchDialog、Toaster 常驻首屏
 
 - [ ] 未处理
-- 进展（2026-12-06）：AppSidebar、ActorStrip、SubtitleDialog、PlayerDialog 的 `useScrollFade` 已移除并改用 shadcn `scroll-fade-y`/`scroll-fade-x`；ContextMenu 已改用 `@base-ui/react/context-menu`；`@animate-ui/react` 依赖已删除。剩余 `SearchDialog`/`Toaster`/`TaskNotifications` 的懒加载未处理。
+- 进展（2026-12-06）：AppSidebar、ActorStrip、SubtitleDialog、PlayerDialog 的 `useScrollFade` 已移除并改用 shadcn `scroll-fade-y`/`scroll-fade-x`；ContextMenu 已改用 `@base-ui/react/context-menu`；`@animate-ui/react` 与 `motion` 依赖均已删除。剩余 `SearchDialog`/`Toaster`/`TaskNotifications` 的懒加载未处理。
 - 位置：[web/src/components/app-shell.tsx](web/src/components/app-shell.tsx#L5-L16)、[web/src/components/app-search.tsx](web/src/components/app-search.tsx#L14-L22)、[web/src/components/ui/context-menu.tsx](web/src/components/ui/context-menu.tsx#L2)、[web/src/components/app-sidebar.tsx](web/src/components/app-sidebar.tsx#L18-L27)
 - 现状/影响：`SearchDialog`/`Toaster`/`TaskNotifications` 在 AppShell 常驻。主包约 502KB，包含 cmdk/Base UI 等非首屏必需代码。
 - 建议：`SearchDialog`/`Toaster`/`TaskNotifications` 懒加载；搜索触发 hover 时再预加载。
