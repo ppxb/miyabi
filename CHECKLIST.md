@@ -125,12 +125,11 @@
 - 现状/影响：遮罩固定 `bg-black/10`，暗色背景上几乎看不出压暗，弹窗层级不明确。
 - 建议：增加 `--overlay` 语义变量，Dialog/Sheet/CommandDialog 共用；建议 `bg-black/40 dark:bg-black/60`。
 
-### UI-17｜P2｜无障碍文案与空值文案中英/符号混用
+### UI-17｜P2｜无障碍文案与空值文案中英/符号已统一
 
-- [ ] 未处理
-- 位置：[web/src/components/ui/spinner.tsx](web/src/components/ui/spinner.tsx#L9)、[web/src/components/ui/dialog.tsx](web/src/components/ui/dialog.tsx#L79)、[web/src/features/library/movie-card.tsx](web/src/features/library/movie-card.tsx#L64)、[web/src/features/movie-detail/metadata.tsx](web/src/features/movie-detail/metadata.tsx#L23-L50)、[web/src/features/settings/data-section.tsx](web/src/features/settings/data-section.tsx#L81)
-- 现状/影响：视觉全中文，但 Spinner `aria-label="Loading"`、Dialog 关闭按钮 `sr-only Close`；空值同时存在 `N/A` 与 `—`。
-- 建议：统一中文无障碍文案（“加载中”“关闭”）；文本空值统一“暂无”，数值空值统一“—”。
+- [x] 已处理（2026-12-06）：Spinner `aria-label` 改为“加载中”；Dialog/Sheet 关闭按钮 `sr-only` 与 DialogFooter `Close` 改为“关闭”；Breadcrumb 省略号 `More`、Sidebar toggle `Toggle Sidebar` 一并改为中文。
+- [x] 空值：影片卡演员、影片详情厂牌/系列/导演、播放器厂商/系列/演员/标签统一为“暂无”；演员资料文本空值为“暂无”、身高数值空值为“—”；`data-section` 数据库数值保持“—”。
+- 位置：[web/src/components/ui/spinner.tsx](web/src/components/ui/spinner.tsx#L9)、[web/src/components/ui/dialog.tsx](web/src/components/ui/dialog.tsx#L79-L112)、[web/src/components/ui/sheet.tsx](web/src/components/ui/sheet.tsx#L66)、[web/src/components/ui/breadcrumb.tsx](web/src/components/ui/breadcrumb.tsx#L87)、[web/src/components/ui/sidebar.tsx](web/src/components/ui/sidebar.tsx#L261-L276)、[web/src/features/library/movie-card.tsx](web/src/features/library/movie-card.tsx#L64)、[web/src/features/movie-detail/metadata.tsx](web/src/features/movie-detail/metadata.tsx#L23-L50)、[web/src/features/library/player-dialog.tsx](web/src/features/library/player-dialog.tsx#L444-L475)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L34-L45)、[web/src/features/settings/data-section.tsx](web/src/features/settings/data-section.tsx#L81)
 
 ---
 

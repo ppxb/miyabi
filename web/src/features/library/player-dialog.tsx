@@ -441,8 +441,8 @@ function MovieInfo({ movieId }: { movieId: number }) {
 
       <MovieStats movie={movie} />
 
-      <InfoRow label="厂商">{movie.maker?.name || 'N/A'}</InfoRow>
-      <InfoRow label="系列">{movie.series?.name || 'N/A'}</InfoRow>
+      <InfoRow label="厂商">{movie.maker?.name || '暂无'}</InfoRow>
+      <InfoRow label="系列">{movie.series?.name || '暂无'}</InfoRow>
 
       <InfoRow label="演员">
         {movie.actors.length > 0 ? (
@@ -458,7 +458,7 @@ function MovieInfo({ movieId }: { movieId: number }) {
             ))}
           </span>
         ) : (
-          <span className="text-muted-foreground">N/A</span>
+          <span className="text-muted-foreground">暂无</span>
         )}
       </InfoRow>
 
@@ -472,7 +472,7 @@ function MovieInfo({ movieId }: { movieId: number }) {
             ))}
           </span>
         ) : (
-          <span className="text-muted-foreground">N/A</span>
+          <span className="text-muted-foreground">暂无</span>
         )}
       </InfoRow>
 
