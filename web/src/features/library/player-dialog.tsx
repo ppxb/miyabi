@@ -1,4 +1,3 @@
-import { useScrollFade } from '@animate-ui/react/primitives/effects/scroll-fade'
 import { useQueryClient, type UseQueryResult } from '@tanstack/react-query'
 import { HlsJsVideo } from '@videojs/react/media/hlsjs-video'
 import { I18nProvider } from '@videojs/react/i18n'
@@ -49,8 +48,6 @@ export function LibraryPlayerBody({
   playback: UseQueryResult<Playback>
 }) {
   const detail = useLibraryMovie(movieId)
-  const asideRef = useRef<HTMLElement>(null)
-  useScrollFade(asideRef)
   const [qualitiesRequested, setQualitiesRequested] = useState(false)
 
   // Saved rendition is restored by deriving the effective label from the resume
@@ -229,8 +226,7 @@ export function LibraryPlayerBody({
         )}
       </div>
       <aside
-        ref={asideRef}
-        className="min-w-0 shrink-0 overflow-y-auto border-t bg-background p-5 lg:w-[26rem] lg:border-t-0 lg:border-l"
+        className="scroll-fade-y min-w-0 shrink-0 overflow-y-auto border-t bg-background p-5 lg:w-[26rem] lg:border-t-0 lg:border-l"
       >
         <MovieInfo movieId={movieId} />
       </aside>

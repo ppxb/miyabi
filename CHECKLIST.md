@@ -187,9 +187,10 @@
 ### FE-08｜P1｜motion、cmdk、SearchDialog、Toaster 常驻首屏
 
 - [ ] 未处理
-- 位置：[web/src/components/app-sidebar.tsx](web/src/components/app-sidebar.tsx#L1)、[web/src/components/app-sidebar.tsx](web/src/components/app-sidebar.tsx#L21)、[web/src/features/library/subtitle-dialog.tsx](web/src/features/library/subtitle-dialog.tsx#L2)、[web/src/features/library/movie-actions.tsx](web/src/features/library/movie-actions.tsx#L20)、[web/src/components/app-search.tsx](web/src/components/app-search.tsx#L14-L22)、[web/src/components/app-shell.tsx](web/src/components/app-shell.tsx#L5-L16)
-- 现状/影响：`useScrollFade` 依赖 `motion/react`，被 AppSidebar、SubtitleDialog 使用；ContextMenu 的 `@animate-ui` 菜单也依赖 motion；`SearchDialog`/`Toaster`/`TaskNotifications` 在 AppShell 常驻。主包约 502KB，包含 motion/cmdk/Base UI 等非首屏必需代码。
-- 建议：侧栏 `useScrollFade` 改 CSS `scroll-fade-y`；`SubtitleDialog`/`SearchDialog`/`Toaster` 懒加载；搜索触发 hover 时再预加载；ContextMenu 可换 Base UI 原生实现以去掉 motion 依赖。
+- 进展（2026-12-06）：AppSidebar、ActorStrip、SubtitleDialog、PlayerDialog 的 `useScrollFade` 已移除并改用 shadcn `scroll-fade-y`/`scroll-fade-x`；ContextMenu 已改用 `@base-ui/react/context-menu`；`@animate-ui/react` 依赖已删除。剩余 `SearchDialog`/`Toaster`/`TaskNotifications` 的懒加载未处理。
+- 位置：[web/src/components/app-shell.tsx](web/src/components/app-shell.tsx#L5-L16)、[web/src/components/app-search.tsx](web/src/components/app-search.tsx#L14-L22)、[web/src/components/ui/context-menu.tsx](web/src/components/ui/context-menu.tsx#L2)、[web/src/components/app-sidebar.tsx](web/src/components/app-sidebar.tsx#L18-L27)
+- 现状/影响：`SearchDialog`/`Toaster`/`TaskNotifications` 在 AppShell 常驻。主包约 502KB，包含 cmdk/Base UI 等非首屏必需代码。
+- 建议：`SearchDialog`/`Toaster`/`TaskNotifications` 懒加载；搜索触发 hover 时再预加载。
 
 ### FE-09｜P1｜设置→数据和任务页每 5 秒拉 500 行日志，且日志 ETag 永远失效
 

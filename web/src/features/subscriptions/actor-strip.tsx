@@ -1,4 +1,3 @@
-import { useScrollFade } from '@animate-ui/react/primitives/effects/scroll-fade'
 import { UserRoundIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
@@ -18,7 +17,6 @@ export function ActorStrip({
   onSelect: (id: number | null) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  useScrollFade(ref, { orientation: 'horizontal' })
 
   useEffect(() => {
     const element = ref.current
@@ -42,7 +40,7 @@ export function ActorStrip({
   }, [])
 
   return (
-    <div ref={ref} className="flex gap-4 overflow-x-auto pb-2">
+    <div ref={ref} className="scroll-fade-x flex gap-4 overflow-x-auto pb-2">
       {actors.map(actor => {
         const selected = actor.id === selectedID
         return (
