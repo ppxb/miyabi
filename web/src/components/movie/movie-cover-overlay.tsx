@@ -31,7 +31,7 @@ export function MovieCoverCaption({
         position="bottom"
         height="4rem"
         strength={4}
-        layers={4}
+        layers={2}
         tint="rgba(0, 0, 0, 0.45)"
       />
       <div className="relative z-10">
