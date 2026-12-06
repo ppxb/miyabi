@@ -13,7 +13,7 @@ type SubscriptionManager interface {
 	AddActor(ctx context.Context, actorKey string) (monitor.Item, error)
 	Update(ctx context.Context, id int, opts monitor.UpdateOptions) (monitor.Item, error)
 	Remove(ctx context.Context, id int) error
-	ActorFeed(ctx context.Context, actorID int, page int, limit int) ([]monitor.Item, error)
+	ActorFeedPage(ctx context.Context, actorID int, page int, limit int) (monitor.ItemPage, error)
 	Config(ctx context.Context) (monitor.Config, error)
 	UpdateConfig(ctx context.Context, cfg monitor.Config) (monitor.Config, error)
 }
@@ -121,8 +121,8 @@ func subscriptionActorFeedHandler(mgr SubscriptionManager) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		items, err := mgr.ActorFeed(c.Request.Context(), actorID, query.Page, query.Limit)
-		respond(c, items, err)
+		page, err := mgr.ActorFeedPage(c.Request.Context(), actorID, query.Page, query.Limit)
+		respond(c, page, err)
 	}
 }
 

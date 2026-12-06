@@ -27,7 +27,7 @@ export function BrowseResults({
   if (movies.isPending) {
     return <MovieGridSkeleton count={DISCOVER_PAGE_SIZE} />
   }
-  const items = movies.data
+  const items = movies.data?.movies ?? []
   return (
     <div className="flex flex-col gap-6">
       {items.length === 0 && params.page === 1 ? (
@@ -37,7 +37,7 @@ export function BrowseResults({
           <MovieGrid movies={items} />
           <ListPagination
             page={params.page}
-            hasMore={items.length === DISCOVER_PAGE_SIZE}
+            hasMore={movies.data?.has_more ?? false}
             disabled={movies.isFetching}
             onPageChange={onPageChange}
           />

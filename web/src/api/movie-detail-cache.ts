@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 
-import type { DiscoverMovie, DiscoverMovieDetail } from './discover'
+import type { DiscoverMovie, DiscoverMovieDetail, DiscoverMoviePage } from './discover'
 import { discoverKeys } from './keys'
 
 export { discoverKeys }
@@ -15,9 +15,9 @@ function containsMovieCards(key: readonly unknown[], id: string) {
 }
 
 function cachedCard(key: readonly unknown[], data: unknown, id: string) {
-  return key[1] === 'movie'
-    ? (data as DiscoverMovieDetail | undefined)
-    : (data as DiscoverMovie[] | undefined)?.find(item => item.id === id)
+  if (key[1] === 'movie') return data as DiscoverMovieDetail | undefined
+  if (Array.isArray(data)) return (data as DiscoverMovie[]).find(item => item.id === id)
+  return (data as DiscoverMoviePage | undefined)?.movies.find(item => item.id === id)
 }
 
 // Detail responses resolve without JavDB, so the newest card may lack the id

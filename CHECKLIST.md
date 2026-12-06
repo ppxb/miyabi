@@ -102,12 +102,11 @@
 - 现状/影响：基础类含 `flex-col`，`inlineActions` 追加 `flex-row`；`cn` 合并后 `flex-col` 被移除，移动端也被强制成横向。长标题/描述 + 进度环或“清空历史”按钮在窄屏容易挤压。
 - 建议：删除布尔值，改 `layout="stacked|inline"`；移动端统一纵向，`sm` 以上再横向。
 
-### UI-13｜P2｜分页 `hasMore` 判定在页面之间不一致
+### UI-13｜P2｜分页 `hasMore` 判定已统一为服务端值
 
-- [ ] 未处理
-- 位置：[web/src/features/discover/browse-results.tsx](web/src/features/discover/browse-results.tsx#L38-L43)、[web/src/features/subscriptions/page.tsx](web/src/features/subscriptions/page.tsx#L83-L88)、[web/src/features/movies/page.tsx](web/src/features/movies/page.tsx#L71-L77)、[web/src/features/history/page.tsx](web/src/features/history/page.tsx#L67-L73)
-- 现状/影响：影片/历史/演员使用服务端 `has_more`；探索/关注用 `items.length === PAGE_SIZE` 推断。最后一页刚好满页时会显示“下一页”，进入后得到空网格。
-- 建议：API 统一返回 `has_more`；前端 `ListPagination` 只接收服务端值，禁止用条数推断。
+- [x] 已处理（2026-12-06）：`/api/discover/movies` 返回 `{ movies, has_more }`；`/api/subscriptions/actors/feed` 与 `/api/subscriptions/actors/:id/feed` 返回 `{ items, has_more }`。后端由 catalogue/monitor 服务判断 `has_more`（关注流用 `limit+1` 裁剪，探索在满页时检查下一页）；关注流恢复传递 `SUBSCRIPTION_PAGE_SIZE`（20 条/页）；探索页和关注页的 `ListPagination` 只读服务端 `has_more`，不再用 `items.length === PAGE_SIZE` 推断。
+- 位置：[internal/api/discover.go](internal/api/discover.go#L75-L100)、[internal/catalogue/service.go](internal/catalogue/service.go#L183-L202)、[internal/catalogue/types.go](internal/catalogue/types.go#L33-L36)、[internal/api/subscription.go](internal/api/subscription.go#L110-L126)、[internal/monitor/service.go](internal/monitor/service.go#L66-L233)、[web/src/api/discover.ts](web/src/api/discover.ts#L82-L123)、[web/src/api/subscriptions.ts](web/src/api/subscriptions.ts#L36-L122)、[web/src/features/discover/browse-results.tsx](web/src/features/discover/browse-results.tsx#L30-L40)、[web/src/features/subscriptions/page.tsx](web/src/features/subscriptions/page.tsx#L32-L92)、[web/src/api/movie-detail-cache.ts](web/src/api/movie-detail-cache.ts#L17-L20)
+- 备注：同步更新 `internal/api/testdata/golden/discover_browse.json` 契约与 `subscription_test.go` 的 `has_more` 裁剪用例。
 
 ### UI-14｜P2｜媒体库横向 shelf 的宽度计算与实际 gap 不一致
 

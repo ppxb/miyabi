@@ -191,6 +191,70 @@ func TestMovieStatesUsesSourceIDBeforeCatalogueSpelling(t *testing.T) {
 	}
 }
 
+type pagedBrowseProvider struct {
+	pages map[int][]domain.Movie
+	calls []domain.BrowseOptions
+}
+
+func (p *pagedBrowseProvider) Close() {}
+
+func (p *pagedBrowseProvider) Browse(_ context.Context, options domain.BrowseOptions) ([]domain.Movie, error) {
+	p.calls = append(p.calls, options)
+	return p.pages[options.Page], nil
+}
+
+func (p *pagedBrowseProvider) MovieDetail(context.Context, string) (domain.MovieDetail, error) {
+	return domain.MovieDetail{}, nil
+}
+
+func (p *pagedBrowseProvider) FetchMedia(context.Context, string) (domain.Media, error) {
+	return domain.Media{}, nil
+}
+
+func TestServiceBrowsePageKeepsPageOffsetAndReportsHasMore(t *testing.T) {
+	provider := &pagedBrowseProvider{pages: map[int][]domain.Movie{
+		1: {{ID: "movie-1", Code: "ABP-001"}, {ID: "movie-2", Code: "ABP-002"}},
+		2: {{ID: "movie-3", Code: "ABP-003"}, {ID: "movie-4", Code: "ABP-004"}},
+		3: {},
+	}}
+	service := newService(nil, provider, nil, nil, nil)
+
+	first, err := service.BrowsePage(t.Context(), domain.BrowseOptions{Page: 1, Limit: 2, Sort: "hit", Order: "desc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Movies) != 2 || !first.HasMore {
+		t.Fatalf("first page = %#v, want two movies and has_more", first)
+	}
+	if len(provider.calls) != 2 || provider.calls[0].Page != 1 || provider.calls[0].Limit != 2 ||
+		provider.calls[1].Page != 2 || provider.calls[1].Limit != 2 {
+		t.Fatalf("unexpected browse calls: %#v", provider.calls)
+	}
+
+	second, err := service.BrowsePage(t.Context(), domain.BrowseOptions{Page: 2, Limit: 2, Sort: "hit", Order: "desc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Movies) != 2 || second.HasMore {
+		t.Fatalf("second page = %#v, want two movies and no more", second)
+	}
+	if len(provider.calls) != 3 || provider.calls[2].Page != 3 || provider.calls[2].Limit != 2 {
+		t.Fatalf("unexpected page-2 calls: %#v", provider.calls)
+	}
+
+	partialProvider := &pagedBrowseProvider{pages: map[int][]domain.Movie{
+		1: {{ID: "movie-1", Code: "ABP-001"}},
+	}}
+	partialService := newService(nil, partialProvider, nil, nil, nil)
+	partial, err := partialService.BrowsePage(t.Context(), domain.BrowseOptions{Page: 1, Limit: 2, Sort: "hit", Order: "desc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(partial.Movies) != 1 || partial.HasMore || len(partialProvider.calls) != 1 {
+		t.Fatalf("partial page = %#v, calls = %#v", partial, partialProvider.calls)
+	}
+}
+
 type stubProviderWithMagnets struct {
 	magnets []domain.Magnet
 	movies  []domain.Movie

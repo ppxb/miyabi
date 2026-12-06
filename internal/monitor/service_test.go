@@ -260,6 +260,39 @@ func TestSubscriptionTargetsAndPagination(t *testing.T) {
 	_ = m2
 }
 
+func TestActorFeedPageReportsHasMoreWithoutOverlappingPages(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.actorMovies["act1"] = []domain.Movie{
+		{ID: "m-one", Code: "ONE-001", Title: "One", ReleaseDate: "2099-11-02"},
+		{ID: "m-two", Code: "TWO-001", Title: "Two", ReleaseDate: "2099-11-01"},
+	}
+	actor, err := f.service.AddActor(ctx, "act1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	first, err := f.service.ActorFeedPage(ctx, actor.ID, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.service.ActorFeedPage(ctx, actor.ID, 2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Items) != 1 || !first.HasMore {
+		t.Fatalf("first page = %#v, want one item and has_more", first)
+	}
+	if len(second.Items) != 1 || second.HasMore {
+		t.Fatalf("second page = %#v, want one item and no more", second)
+	}
+	if first.Items[0].TargetID == second.Items[0].TargetID {
+		t.Fatalf("pages overlap at %q", first.Items[0].TargetID)
+	}
+}
+
 func TestMovieSubscription_ConstraintErrorRecoversWithoutRecursion(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	var wg sync.WaitGroup

@@ -66,6 +66,11 @@ func (goldenDiscover) Browse(context.Context, domain.BrowseOptions) ([]catalogue
 	}, nil
 }
 
+func (goldenDiscover) BrowsePage(ctx context.Context, options domain.BrowseOptions) (catalogue.MoviePage, error) {
+	movies, err := goldenDiscover{}.Browse(ctx, options)
+	return catalogue.MoviePage{Movies: movies, HasMore: false}, err
+}
+
 func (stub goldenDiscover) Search(context.Context, string, domain.SearchOptions) ([]catalogue.Movie, error) {
 	return stub.Browse(context.Background(), domain.BrowseOptions{})
 }

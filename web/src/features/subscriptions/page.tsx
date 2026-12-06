@@ -29,6 +29,7 @@ export function SubscriptionsPage({
   const page = search.page ?? 1
   const actors = useSubscriptions('actor', 1, ACTOR_LIMIT)
   const feed = useActorFeed(selectedID, page)
+  const feedItems = feed.data?.items ?? []
 
   return (
     <AppPage>
@@ -65,13 +66,13 @@ export function SubscriptionsPage({
             <InlineError onRetry={() => void feed.refetch()} retrying={feed.isFetching}>
               演员新作加载失败
             </InlineError>
-          ) : page === 1 && feed.data.length === 0 ? (
+          ) : page === 1 && feedItems.length === 0 ? (
             <EmptyState
               title={selectedID === null ? '关注的演员暂时没有新作' : '这位演员暂时没有新作'}
             />
           ) : (
             <MovieGridLayout>
-              {feed.data.map(item => (
+              {feedItems.map(item => (
                 <DiscoverMovieCard
                   key={item.id}
                   movie={{
@@ -88,7 +89,7 @@ export function SubscriptionsPage({
           )}
           <ListPagination
             page={page}
-            hasMore={feed.isPlaceholderData || (feed.data?.length ?? 0) === SUBSCRIPTION_PAGE_SIZE}
+            hasMore={feed.data?.has_more ?? false}
             disabled={feed.isFetching}
             onPageChange={next => onSearchChange({ ...search, page: next > 1 ? next : undefined })}
           />

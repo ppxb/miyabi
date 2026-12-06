@@ -29,6 +29,12 @@ type Movie struct {
 	ReleaseStatus ReleaseStatus `json:"release_status"`
 }
 
+// MoviePage is one browse page plus whether another page exists.
+type MoviePage struct {
+	Movies  []Movie `json:"movies"`
+	HasMore bool    `json:"has_more"`
+}
+
 // MovieDetail represents a full movie page including recommendations and zone.
 type MovieDetail struct {
 	Movie

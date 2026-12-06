@@ -79,6 +79,11 @@ export type DiscoverMovieDetail = DiscoverMovie & {
   related_movies: MovieReference[]
 }
 
+export type DiscoverMoviePage = {
+  movies: DiscoverMovie[]
+  has_more: boolean
+}
+
 export type DiscoverMagnet = {
   hash: string
   name: string
@@ -115,7 +120,7 @@ export function discoverMoviesOptions(params: BrowseMoviesParams) {
     // reuses the response instead of asking again.
     staleTime: 60_000,
     queryFn: ({ signal }) =>
-      apiGet<DiscoverMovie[]>(
+      apiGet<DiscoverMoviePage>(
         '/api/discover/movies',
         {
           zone: params.zone,

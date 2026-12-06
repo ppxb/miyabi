@@ -62,6 +62,12 @@ func (c Config) validate() error {
 	return c.Preferences.Validate()
 }
 
+// ItemPage is one page of subscription items plus whether another page exists.
+type ItemPage struct {
+	Items   []Item `json:"items"`
+	HasMore bool   `json:"has_more"`
+}
+
 // Item is the API projection of one subscription.
 type Item struct {
 	ID            int                 `json:"id"`
@@ -202,6 +208,13 @@ func (service *Service) List(ctx context.Context, kind string, page, limit int) 
 
 // ActorFeed lists the movie subscriptions spawned by one actor subscription (or all actors if actorSubscriptionID <= 0).
 func (service *Service) ActorFeed(ctx context.Context, actorSubscriptionID, page, limit int) ([]Item, error) {
+	result, err := service.ActorFeedPage(ctx, actorSubscriptionID, page, limit)
+	return result.Items, err
+}
+
+// ActorFeedPage lists one actor feed page and fetches one extra row so has_more
+// reflects the store instead of a page that happens to be full.
+func (service *Service) ActorFeedPage(ctx context.Context, actorSubscriptionID, page, limit int) (ItemPage, error) {
 	query := service.database.Subscription.Query().
 		Where(subscription.KindEQ(subscription.KindMovie)).
 		Order(ent.Desc(subscription.FieldReleaseDate), ent.Desc(subscription.FieldID))
@@ -210,11 +223,15 @@ func (service *Service) ActorFeed(ctx context.Context, actorSubscriptionID, page
 	} else {
 		query = query.Where(subscription.OriginIDNotNil())
 	}
-	records, err := query.Offset((page - 1) * limit).Limit(limit).All(ctx)
+	records, err := query.Offset((page - 1) * limit).Limit(limit + 1).All(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list actor feed: %w", err)
+		return ItemPage{}, fmt.Errorf("list actor feed: %w", err)
 	}
-	return items(records), nil
+	hasMore := len(records) > limit
+	if hasMore {
+		records = records[:limit]
+	}
+	return ItemPage{Items: items(records), HasMore: hasMore}, nil
 }
 
 func items(records []*ent.Subscription) []Item {

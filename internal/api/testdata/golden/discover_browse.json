@@ -1,52 +1,55 @@
-[
-  {
-    "id": "movie-exact",
-    "code": "ABP-123",
-    "title": "Localized title",
-    "origin_title": "Original title",
-    "release_date": "2026-08-01",
-    "duration": 120,
-    "rating": 4.5,
-    "thumbnail": "https://media.example/thumb.jpg",
-    "cover": "https://media.example/cover.jpg",
-    "preview_images": [],
-    "preview_video": "",
-    "magnets_count": 0,
-    "has_subtitle": true,
-    "has_preview": false,
-    "actors": [],
-    "tags": [],
-    "series": {
-      "id": "series-1",
-      "name": "Series"
+{
+  "movies": [
+    {
+      "id": "movie-exact",
+      "code": "ABP-123",
+      "title": "Localized title",
+      "origin_title": "Original title",
+      "release_date": "2026-08-01",
+      "duration": 120,
+      "rating": 4.5,
+      "thumbnail": "https://media.example/thumb.jpg",
+      "cover": "https://media.example/cover.jpg",
+      "preview_images": [],
+      "preview_video": "",
+      "magnets_count": 0,
+      "has_subtitle": true,
+      "has_preview": false,
+      "actors": [],
+      "tags": [],
+      "series": {
+        "id": "series-1",
+        "name": "Series"
+      },
+      "maker": {
+        "id": "maker-1",
+        "name": "Maker"
+      },
+      "director": {
+        "id": "director-1",
+        "name": "Director"
+      },
+      "release_status": "released"
     },
-    "maker": {
-      "id": "maker-1",
-      "name": "Maker"
-    },
-    "director": {
-      "id": "director-1",
-      "name": "Director"
-    },
-    "release_status": "released"
-  },
-  {
-    "id": "movie-near",
-    "code": "ABP-124",
-    "title": "Similar result",
-    "origin_title": "",
-    "release_date": "2027-01-01",
-    "duration": 0,
-    "rating": 0,
-    "thumbnail": "https://media.example/thumb-near.jpg",
-    "cover": "https://media.example/cover-near.jpg",
-    "preview_images": [],
-    "preview_video": "",
-    "magnets_count": 0,
-    "has_subtitle": false,
-    "has_preview": false,
-    "actors": [],
-    "tags": [],
-    "release_status": "upcoming"
-  }
-]
+    {
+      "id": "movie-near",
+      "code": "ABP-124",
+      "title": "Similar result",
+      "origin_title": "",
+      "release_date": "2027-01-01",
+      "duration": 0,
+      "rating": 0,
+      "thumbnail": "https://media.example/thumb-near.jpg",
+      "cover": "https://media.example/cover-near.jpg",
+      "preview_images": [],
+      "preview_video": "",
+      "magnets_count": 0,
+      "has_subtitle": false,
+      "has_preview": false,
+      "actors": [],
+      "tags": [],
+      "release_status": "upcoming"
+    }
+  ],
+  "has_more": false
+}

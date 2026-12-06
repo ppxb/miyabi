@@ -13,6 +13,7 @@ import (
 
 type CatalogueManager interface {
 	Browse(context.Context, domain.BrowseOptions) ([]catalogue.Movie, error)
+	BrowsePage(context.Context, domain.BrowseOptions) (catalogue.MoviePage, error)
 	MovieDetail(context.Context, string) (catalogue.MovieDetail, error)
 	MovieStates(context.Context, []catalogue.MovieIdentity) ([]catalogue.MovieStateItem, error)
 	MagnetsByCode(ctx context.Context, code, javdbID string) ([]catalogue.Magnet, error)
@@ -77,7 +78,7 @@ func discoverBrowseHandler(discover CatalogueManager) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		movies, err := discover.Browse(c.Request.Context(), domain.BrowseOptions{
+		page, err := discover.BrowsePage(c.Request.Context(), domain.BrowseOptions{
 			Zone:       domain.Zone(query.Zone),
 			EntityType: domain.EntityType(query.EntityType),
 			EntityID:   query.EntityID,
@@ -90,10 +91,12 @@ func discoverBrowseHandler(discover CatalogueManager) gin.HandlerFunc {
 			Page:       query.Page,
 			Limit:      query.Limit,
 		})
-		if err == nil {
-			trimBrowseMovies(movies)
+		if err != nil {
+			respond(c, nil, err)
+			return
 		}
-		respond(c, movies, err)
+		trimBrowseMovies(page.Movies)
+		respond(c, page, nil)
 	}
 }
 

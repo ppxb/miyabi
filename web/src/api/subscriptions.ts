@@ -33,6 +33,11 @@ export type SubscriptionItem = {
   updated_at: string
 }
 
+export type ActorFeedPage = {
+  items: SubscriptionItem[]
+  has_more: boolean
+}
+
 export type SubscriptionTarget = {
   id: number
   kind: SubscriptionKind
@@ -98,19 +103,23 @@ export function useSubscription(kind: SubscriptionKind, targetID: string) {
   }
 }
 
-export function actorFeedOptions(actorID: number | null, page = 1) {
+export function actorFeedOptions(
+  actorID: number | null,
+  page = 1,
+  limit = SUBSCRIPTION_PAGE_SIZE
+) {
   const url = actorID
     ? `/api/subscriptions/actors/${actorID}/feed`
     : '/api/subscriptions/actors/feed'
   return queryOptions({
     ...listOptions,
-    queryKey: subscriptionKeys.feed(actorID, page),
-    queryFn: ({ signal }) => apiGet<SubscriptionItem[]>(url, { page }, signal)
+    queryKey: subscriptionKeys.feed(actorID, page, limit),
+    queryFn: ({ signal }) => apiGet<ActorFeedPage>(url, { page, limit }, signal)
   })
 }
 
-export function useActorFeed(actorID: number | null, page = 1) {
-  return useQuery(actorFeedOptions(actorID, page))
+export function useActorFeed(actorID: number | null, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) {
+  return useQuery(actorFeedOptions(actorID, page, limit))
 }
 
 function restoreTargets(queryClient: QueryClient, previous: SubscriptionTarget[] | undefined) {

@@ -22,6 +22,8 @@ type subscriptionStub struct {
 	actorFeedPage     int
 	actorFeedLimit    int
 	actorFeedCalls    int
+	actorFeedItems    []monitor.Item
+	actorFeedHasMore  bool
 	addedActor        string
 }
 
@@ -33,14 +35,16 @@ func (s *subscriptionStub) Targets(_ context.Context, kind string) ([]monitor.Ta
 	}, nil
 }
 
-func (s *subscriptionStub) ActorFeed(_ context.Context, actorID, page, limit int) ([]monitor.Item, error) {
+func (s *subscriptionStub) ActorFeedPage(_ context.Context, actorID, page, limit int) (monitor.ItemPage, error) {
 	s.actorFeedCalls++
 	s.actorFeedID = actorID
 	s.actorFeedPage = page
 	s.actorFeedLimit = limit
-	return []monitor.Item{
-		{ID: 3, Kind: "movie", TargetID: "m-spawned", Title: "Spawned"},
-	}, nil
+	items := s.actorFeedItems
+	if items == nil {
+		items = []monitor.Item{{ID: 3, Kind: "movie", TargetID: "m-spawned", Title: "Spawned"}}
+	}
+	return monitor.ItemPage{Items: items, HasMore: s.actorFeedHasMore}, nil
 }
 
 func (s *subscriptionStub) AddActor(_ context.Context, actorKey string) (monitor.Item, error) {
@@ -146,11 +150,47 @@ func TestSubscriptionActorFeedEndpoint(t *testing.T) {
 			if stub.actorFeedCalls != 1 || stub.actorFeedID != tc.id || stub.actorFeedPage != tc.page || stub.actorFeedLimit != tc.limit {
 				t.Fatalf("unexpected feed call: %+v", stub)
 			}
-			var items []monitor.Item
-			if err := json.Unmarshal(response.Body.Bytes(), &items); err != nil || len(items) != 1 || items[0].ID != 3 {
+			var page struct {
+				Items   []monitor.Item `json:"items"`
+				HasMore bool           `json:"has_more"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil || len(page.Items) != 1 || page.Items[0].ID != 3 || page.HasMore {
 				t.Fatalf("unexpected feed response: %s (%v)", response.Body, err)
 			}
 		})
+	}
+}
+
+func TestSubscriptionActorFeedReportsServerHasMore(t *testing.T) {
+	stub := &subscriptionStub{
+		actorFeedItems: []monitor.Item{
+			{ID: 1, Kind: "movie", TargetID: "m-1", Title: "One"},
+			{ID: 2, Kind: "movie", TargetID: "m-2", Title: "Two"},
+		},
+		actorFeedHasMore: true,
+	}
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Monitor: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/subscriptions/actors/feed?limit=2", nil))
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status=%d: %s", response.Code, response.Body)
+	}
+	var page struct {
+		Items   []monitor.Item `json:"items"`
+		HasMore bool           `json:"has_more"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 2 || page.Items[0].ID != 1 || page.Items[1].ID != 2 {
+		t.Fatalf("unexpected items: %s", response.Body)
+	}
+	if !page.HasMore {
+		t.Fatalf("expected has_more=true: %s", response.Body)
+	}
+	if stub.actorFeedLimit != 2 {
+		t.Fatalf("handler requested limit %d, want 2", stub.actorFeedLimit)
 	}
 }
 

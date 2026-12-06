@@ -180,6 +180,27 @@ func (service *Service) Browse(
 	return projectMovies(ctx, movies), nil
 }
 
+// BrowsePage returns one browse page and checks the next page only when the
+// current page is full, keeping the requested page size as the page offset.
+func (service *Service) BrowsePage(ctx context.Context, options domain.BrowseOptions) (MoviePage, error) {
+	movies, err := service.Browse(ctx, options)
+	if err != nil {
+		return MoviePage{}, err
+	}
+	page := MoviePage{Movies: movies}
+	if len(movies) < options.Limit {
+		return page, nil
+	}
+	nextOptions := options
+	nextOptions.Page++
+	next, err := service.Browse(ctx, nextOptions)
+	if err != nil {
+		return MoviePage{}, err
+	}
+	page.HasMore = len(next) > 0
+	return page, nil
+}
+
 func (service *Service) CatalogueDetail(ctx context.Context, movieID string) (domain.MovieDetail, error) {
 	return service.details.get(ctx, movieID, func(ctx context.Context) (domain.MovieDetail, time.Duration, error) {
 		detail, err := service.javdb.MovieDetail(ctx, movieID)
