@@ -348,12 +348,10 @@
 - 现状/影响：每个请求都走 slog-gin；`Writer.Write` 互斥锁 + 同步 `file.Write`。详情页 10 张预览 + 20 张封面 + 头像可产生 30–50 条 access log，慢盘上增加请求尾延迟。
 - 建议：对 `/api/image`、`/api/library/artwork`、`/api/actors/*/avatar` 关闭成功访问日志或采样；日志改异步缓冲。
 
-### BE-15｜P2｜`/api/play` 整个分组 `noStore()`，HLS 分片无法浏览器缓存
+### BE-15｜P2｜播放控制接口与 HLS 分片已分别设置缓存策略
 
-- [ ] 未处理
-- 位置：[internal/api/router.go](internal/api/router.go#L151)、[internal/playback/proxy.go](internal/playback/proxy.go#L96-L121)
-- 现状/影响：`playAPI := protected.Group("/play", noStore())`，分片也继承 no-store；HLS 分片每次 seek/重连可能重新回源。
-- 建议：只对 start/qualities/playlist 设置 `no-store`；分片透传上游 `Cache-Control`/ETag，或设置 `private, max-age=60`。
+- [x] 已处理（2026-12-06）：`/play` 组不再统一 `noStore()`；`/play/start`、`/play/qualities`、`/play/:id` DELETE、`/play/progress` 单独保留 `no-store`。`playStreamHandler` 对播放列表和直链 302 使用 `no-store`，对 HLS 分片使用 `private, max-age=60`，并透传 `ETag`/`Last-Modified`。
+- 位置：[internal/api/router.go](internal/api/router.go#L151-L157)、[internal/api/playback.go](internal/api/playback.go#L92-L127)
 
 ### BE-16｜P2｜`/api/library/pending` 计数已加服务端缓存
 

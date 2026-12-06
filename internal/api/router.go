@@ -148,13 +148,13 @@ func NewRouter(deps Dependencies) *gin.Engine {
 		actorsAPI.GET("/:key/image/:index", actorImageHandler(deps.Actors))
 	}
 
-	playAPI := protected.Group("/play", noStore())
-	playAPI.GET("/start", playStartMovieHandler(deps.Play))
-	playAPI.GET("/qualities", playQualitiesHandler(deps.Play))
-	playAPI.DELETE("/:id", playReleaseHandler(deps.Play))
+	playAPI := protected.Group("/play")
+	playAPI.GET("/start", noStore(), playStartMovieHandler(deps.Play))
+	playAPI.GET("/qualities", noStore(), playQualitiesHandler(deps.Play))
+	playAPI.DELETE("/:id", noStore(), playReleaseHandler(deps.Play))
 	playAPI.GET("/:id/stream/:resource", playStreamHandler(deps.Play))
 	playAPI.HEAD("/:id/stream/:resource", playStreamHandler(deps.Play))
-	playAPI.POST("/progress", playProgressHandler(deps.Play))
+	playAPI.POST("/progress", noStore(), playProgressHandler(deps.Play))
 
 	// Builds the miyabi-mpv:// deep link used by the movie card context menu.
 	protected.GET("/mpv-link", noStore(), mpvLinkHandler(deps.Play, deps.STRM, deps.Subtitles, deps.STRMToken))

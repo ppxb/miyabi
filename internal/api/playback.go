@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -86,6 +87,17 @@ func playStartMovieHandler(play PlayManager) gin.HandlerFunc {
 	}
 }
 
+// streamCacheControl keeps rewritten playlists and non-media responses
+// uncacheable while allowing repeat HLS segment requests to use the browser cache.
+func streamCacheControl(response *http.Response) string {
+	if response.StatusCode == http.StatusOK || response.StatusCode == http.StatusPartialContent {
+		if !strings.Contains(strings.ToLower(response.Header.Get("Content-Type")), "mpegurl") {
+			return "private, max-age=60"
+		}
+	}
+	return "no-store"
+}
+
 func playStreamHandler(play PlayManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[struct {
@@ -106,6 +118,7 @@ func playStreamHandler(play PlayManager) gin.HandlerFunc {
 				c.Header(name, value)
 			}
 		}
+		c.Header("Cache-Control", streamCacheControl(response))
 		c.Status(response.StatusCode)
 		if c.Request.Method != http.MethodHead {
 			if _, err := io.Copy(c.Writer, response.Body); err != nil {
