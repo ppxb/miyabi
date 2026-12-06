@@ -108,12 +108,10 @@
 - 位置：[internal/api/discover.go](internal/api/discover.go#L75-L100)、[internal/api/actors.go](internal/api/actors.go#L54-L61)、[internal/catalogue/service.go](internal/catalogue/service.go#L183-L202)、[internal/catalogue/types.go](internal/catalogue/types.go#L33-L36)、[internal/api/subscription.go](internal/api/subscription.go#L27-L30)、[internal/monitor/service.go](internal/monitor/service.go#L66-L233)、[web/src/api/discover.ts](web/src/api/discover.ts#L82-L123)、[web/src/api/library.ts](web/src/api/library.ts#L68-L150)、[web/src/api/actors.ts](web/src/api/actors.ts#L78-L96)、[web/src/api/subscriptions.ts](web/src/api/subscriptions.ts#L36-L122)、[web/src/api/keys.ts](web/src/api/keys.ts#L103-L109)、[web/src/routes/movies.tsx](web/src/routes/movies.tsx#L7-L14)、[web/src/features/discover/browse-params.ts](web/src/features/discover/browse-params.ts#L5-L13)、[web/src/features/discover/browse-results.tsx](web/src/features/discover/browse-results.tsx#L30-L40)、[web/src/features/subscriptions/page.tsx](web/src/features/subscriptions/page.tsx#L32-L92)、[web/src/api/movie-detail-cache.ts](web/src/api/movie-detail-cache.ts#L17-L20)
 - 备注：同步更新 `internal/api/testdata/golden/discover_browse.json` 契约与 `subscription_test.go` 的 `has_more` 裁剪用例。
 
-### UI-14｜P2｜媒体库横向 shelf 的宽度计算与实际 gap 不一致
+### UI-14｜P2｜媒体库横向 shelf 的宽度计算已与实际 gap 对齐
 
-- [ ] 未处理
+- [x] 已处理（2026-12-06）：滚动容器补充 `lg:gap-6`，使 `lg` 三等分与 `xl` 四等分的 calc（按 24px gap）与实际间距一致；`sm:gap-4`（16px）继续对应 `sm` 两列 calc。
 - 位置：[web/src/features/library/movie-shelf-section.tsx](web/src/features/library/movie-shelf-section.tsx#L14)、[web/src/features/library/movie-shelf.tsx](web/src/features/library/movie-shelf.tsx#L115)
-- 现状/影响：卡片宽度在 lg/xl 按 24px gap 计算（`calc((100%-3rem)/3)`、`calc((100%-4.5rem)/4)`），但滚动容器只有 `sm:gap-4`（16px），没有 `lg:gap-6`，最后一张卡无法与右侧对齐。
-- 建议：gap 与 calc 共用 `--shelf-gap` 变量，或补 `lg:gap-6`。
 
 ### UI-15｜P2｜演员详情加载/错误态丢失页内返回入口
 
