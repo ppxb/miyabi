@@ -7,6 +7,14 @@ import { useTasks } from '@/api/tasks'
 import { LibraryPage } from '@/features/library/page'
 import { LibraryScanButton } from '@/features/library/scan-button'
 
+vi.mock('@tanstack/react-router', async () => {
+  const { createElement } = await import('react')
+  return {
+    Link: ({ to, children }: { to?: string; children?: ReactNode }) =>
+      createElement('a', { href: to }, children)
+  }
+})
+
 vi.mock('@/api/library', () => ({
   LIBRARY_PAGE_SIZE: 20,
   useLibraryMovies: vi.fn(),
