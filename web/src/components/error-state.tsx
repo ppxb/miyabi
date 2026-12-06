@@ -27,16 +27,24 @@ function RetryAction({
 export function ErrorState({
   message,
   className,
+  actions,
   onRetry,
   ...retry
-}: RetryProps & { message: string; className?: string }) {
+}: RetryProps & { message: string; className?: string; actions?: ReactNode }) {
   return (
     <EmptyState
       variant="page"
       emoji="(･o･;)"
       title={message}
       className={className}
-      actions={onRetry ? <RetryAction onRetry={onRetry} {...retry} /> : undefined}
+      actions={
+        onRetry || actions ? (
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {onRetry ? <RetryAction onRetry={onRetry} {...retry} /> : null}
+            {actions}
+          </div>
+        ) : undefined
+      }
     />
   )
 }

@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import {
   CakeIcon,
@@ -52,6 +53,7 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
   if (detail.isPending) {
     return (
       <AppPage>
+        <PageBackButton fallback="/actors" />
         <Skeleton className="h-4 w-24" />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <Skeleton className="size-32 rounded-full" />
@@ -79,10 +81,16 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
   if (detail.isError || !detail.data) {
     return (
       <AppPage>
+        <PageBackButton fallback="/actors" />
         <ErrorState
           message="无法读取演员，请检查后端服务后重试"
           onRetry={() => void detail.refetch()}
           retrying={detail.isFetching}
+          actions={
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link to="/actors" />}>
+              返回演员列表
+            </Button>
+          }
         />
       </AppPage>
     )

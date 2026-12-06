@@ -113,12 +113,10 @@
 - [x] 已处理（2026-12-06）：滚动容器补充 `lg:gap-6`，使 `lg` 三等分与 `xl` 四等分的 calc（按 24px gap）与实际间距一致；`sm:gap-4`（16px）继续对应 `sm` 两列 calc。
 - 位置：[web/src/features/library/movie-shelf-section.tsx](web/src/features/library/movie-shelf-section.tsx#L14)、[web/src/features/library/movie-shelf.tsx](web/src/features/library/movie-shelf.tsx#L115)
 
-### UI-15｜P2｜演员详情加载/错误态丢失页内返回入口
+### UI-15｜P2｜演员详情加载/错误态恢复页内返回入口
 
-- [ ] 未处理
-- 位置：[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L52-L88)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L100-L101)
-- 现状/影响：成功态有 `PageBackButton`，加载态和错误态直接返回 `AppPage`，没有返回按钮；详情请求失败时用户只能依赖侧边栏返回。
-- 建议：把 `PageBackButton` 提到三个分支之前；错误态在 `ErrorState.actions` 增加“返回演员列表”。
+- [x] 已处理（2026-12-06）：加载态和错误态均渲染 `PageBackButton fallback="/actors"`；`ErrorState` 增加可选 `actions`，错误态在重试按钮旁增加“返回演员列表”入口。
+- 位置：[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L50-L98)、[web/src/components/error-state.tsx](web/src/components/error-state.tsx#L27-L49)
 
 ### UI-16｜P2｜暗色主题下 Dialog/Sheet 遮罩过淡
 
