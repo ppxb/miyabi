@@ -77,8 +77,8 @@ type App struct {
 
 // New initializes all services, database connections, and registers task handlers.
 // cfg must be initialized by config.Load or supplied with explicit configuration.
-// ctx covers startup work such as migrations and the actor backfills, so
-// cancelling it aborts a slow startup instead of blocking process exit.
+// ctx covers startup work such as database migrations, so cancelling it aborts
+// a slow startup instead of blocking process exit.
 func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 	var cleanup []func()
 	defer func() {
@@ -207,21 +207,6 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		actors.NewAVLeague(networkSvc.ProxyManager()),
 		actors.NewMinNano(networkSvc.ProxyManager()),
 	)
-	// Re-fetch provider aliases once for profiles enriched before aliases were
-	// captured; their next detail view then merges any profile they identify.
-	// Run this before reconciliation, which adds aliases of its own.
-	if reset, err := actorsSvc.BackfillActorAliases(ctx); err != nil {
-		logger.Warn("queue actor alias backfill failed", "error", err)
-	} else if reset > 0 {
-		logger.Info("queued actor alias backfill", "profiles", reset)
-	}
-	// Split compound provider names and merge profiles whose spellings overlap
-	// before any scrape can link new actors to a stale duplicate.
-	if merged, err := actorsSvc.ReconcileIdentities(ctx); err != nil {
-		logger.Warn("reconcile actor identities failed", "error", err)
-	} else if merged > 0 {
-		logger.Info("merged duplicate actor profiles", "count", merged)
-	}
 	monitorSvc := monitor.New(store.Client, catalogueSvc, fanza, followedActor(actorsSvc), taskSvc)
 	embySvc, err := emby.NewService(ctx, store.Client, emby.Config{
 		LocalDir:  cfg.EmbyDir,
@@ -325,6 +310,33 @@ func (a *App) start(ctx context.Context) {
 	}
 }
 
+// runActorIdentityMaintenance performs the one-time actor alias backfill and
+// full identity reconciliation after the HTTP server starts. Both passes can
+// scan the whole actor catalog, so keeping them off the startup path avoids
+// delaying the listener and first paint.
+func (a *App) runActorIdentityMaintenance(ctx context.Context) {
+	started := time.Now()
+	a.logger.Info("actor identity maintenance started")
+	reset, err := a.actorsSvc.BackfillActorAliases(ctx)
+	if err != nil {
+		a.logger.WarnContext(ctx, "actor alias backfill failed", "error", err)
+	} else if reset > 0 {
+		a.logger.InfoContext(ctx, "queued actor alias backfill", "profiles", reset)
+	}
+	if ctx.Err() != nil {
+		a.logger.InfoContext(ctx, "actor identity maintenance stopped", "duration", time.Since(started))
+		return
+	}
+	merged, err := a.actorsSvc.ReconcileIdentities(ctx)
+	if err != nil {
+		a.logger.WarnContext(ctx, "reconcile actor identities failed", "error", err)
+	} else if merged > 0 {
+		a.logger.InfoContext(ctx, "merged duplicate actor profiles", "count", merged)
+	}
+	a.logger.InfoContext(ctx, "actor identity maintenance finished",
+		"duration", time.Since(started), "aliases_reset", reset, "profiles_merged", merged)
+}
+
 // Run binds the listening socket first, then runs the startup side effects,
 // starts the task pools, the periodic workers and the HTTP server, and blocks
 // until ctx is cancelled or one of them fails. Binding before the side effects
@@ -384,6 +396,10 @@ func (a *App) Run(ctx context.Context) error {
 		a.logger.Info("HTTP server started", "address", a.cfg.Listen)
 		serverError <- a.server.Serve(listener)
 	}()
+
+	workers.Go(func() {
+		a.runActorIdentityMaintenance(ctx)
+	})
 
 	var runError error
 	select {

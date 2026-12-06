@@ -362,12 +362,10 @@
 - 现状/影响：`PendingCount` 用 `movie.HasFilesWith(scope) + scrape_status` 做 `Count`；前端 `staleTime: 15_000`，任务徽标会周期性触发；影片量大后每 15 秒一次全表/索引扫描。
 - 建议：30–60 秒缓存，任务版本变更时失效；或从任务快照读取增量计数。
 
-### BE-17｜P2｜启动时同步执行演员别名回填与身份合并
+### BE-17｜P2｜演员别名回填与身份合并已移至启动后后台任务
 
-- [ ] 未处理
-- 位置：[internal/app/app.go](internal/app/app.go#L213-L224)、[internal/database/sqlite.go](internal/database/sqlite.go#L58-L73)
-- 现状/影响：`New` 返回前同步调用 `BackfillActorAliases` 和 `ReconcileIdentities`，同期还有 schema 迁移、冲突清理、索引初始化；演员/别名表大时会延迟端口监听和首屏可用。
-- 建议：改为启动后的低优先级后台任务，或加一次性设置标记；启动步骤增加耗时日志。
+- [x] 已处理（2026-12-06）：`app.New` 不再同步调用 `BackfillActorAliases`/`ReconcileIdentities`；`Run` 在 HTTP server 启动后通过 `workers` 启动 `runActorIdentityMaintenance`，依次执行回填与合并，并用 `duration` 记录耗时。`BackfillActorAliases` 原有一次性设置标记保留。
+- 位置：[internal/app/app.go](internal/app/app.go#L300-L405)、[internal/database/sqlite.go](internal/database/sqlite.go#L58-L73)
 
 ### BE-18｜P2｜`/api/image` 接受任意 HTTPS URL，缓存 key 含完整 URL
 
