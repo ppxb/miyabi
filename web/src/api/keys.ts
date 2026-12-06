@@ -42,7 +42,7 @@ export const libraryKeys = {
   detail: (id: number) => ['library', 'detail', id] as const,
   movies: (page: number) => ['library', 'movies', page] as const,
   browse: (params: unknown) => ['library', 'browse', params] as const,
-  topRated: (limit: number) => ['library', 'top-rated', limit] as const,
+  topRated: () => ['library', 'top-rated'] as const,
   filterOptions: ['library', 'filter-options'] as const,
   scrapeFailed: ['library', 'scrape-failed'] as const,
   pending: ['library', 'pending'] as const,
@@ -105,8 +105,8 @@ export const subscriptionKeys = {
   targets: (kind?: SubscriptionKind) => ['subscriptions', 'targets', kind ?? 'all'] as const,
   list: (kind: SubscriptionKind, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) =>
     ['subscriptions', 'list', kind, { page, limit }] as const,
-  feed: (actorID: number | null, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) =>
-    ['subscriptions', 'feed', actorID ?? 'all', { page, limit }] as const
+  feed: (actorID: number | null, page = 1) =>
+    ['subscriptions', 'feed', actorID ?? 'all', page] as const
 }
 
 export const subtitleKeys = {

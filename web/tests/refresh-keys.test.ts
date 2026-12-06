@@ -8,7 +8,7 @@ test('card refresh keys match library card lists only', () => {
   const client = new QueryClient()
   client.setQueryData(libraryKeys.movies(2), {})
   client.setQueryData(libraryKeys.browse({ page: 1 }), {})
-  client.setQueryData(libraryKeys.topRated(12), {})
+  client.setQueryData(libraryKeys.topRated(), {})
   client.setQueryData(libraryKeys.detail(7), {})
   client.setQueryData(libraryKeys.filterOptions, {})
   client.setQueryData(['library', 'pending'], {})

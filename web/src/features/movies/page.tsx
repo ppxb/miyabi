@@ -29,7 +29,7 @@ export function MoviesPage({
   const options = useLibraryFilterOptions()
   const filters = useMemo(() => moviesFilterFromSearch(search), [search])
   const page = search.page ?? 1
-  const movies = useBrowseLibraryMovies({ ...filters, page, limit: LIBRARY_PAGE_SIZE })
+  const movies = useBrowseLibraryMovies({ ...filters, page })
   const items = movies.data?.movies ?? []
   const totalPages = Math.max(1, Math.ceil((movies.data?.total ?? 0) / LIBRARY_PAGE_SIZE))
 

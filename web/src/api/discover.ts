@@ -109,7 +109,6 @@ export type BrowseMoviesParams = {
   sort?: string
   order?: 'asc' | 'desc'
   page?: number
-  limit?: number
 }
 
 export function discoverMoviesOptions(params: BrowseMoviesParams) {
@@ -132,8 +131,7 @@ export function discoverMoviesOptions(params: BrowseMoviesParams) {
           month: params.month,
           sort: params.sort,
           order: params.order,
-          page: params.page,
-          limit: params.limit
+          page: params.page
         },
         signal
       )

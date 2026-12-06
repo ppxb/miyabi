@@ -56,7 +56,7 @@ func actorListHandler(manager ActorManager) gin.HandlerFunc {
 		query, ok := bindQuery[struct {
 			Query  string `form:"q"`
 			Page   int    `form:"page,default=1" binding:"min=1"`
-			Limit  int    `form:"limit,default=24" binding:"min=1,max=100"`
+			Limit  int    `form:"limit,default=40" binding:"min=1,max=100"`
 			Follow string `form:"follow" binding:"omitempty,oneof=followed unfollowed"`
 		}](c)
 		if !ok {

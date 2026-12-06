@@ -21,12 +21,12 @@ type SubscriptionManager interface {
 type subscriptionListQuery struct {
 	Kind  string `form:"kind" binding:"omitempty,oneof=movie actor"`
 	Page  int    `form:"page,default=1" binding:"min=1"`
-	Limit int    `form:"limit,default=50" binding:"min=1,max=100"`
+	Limit int    `form:"limit,default=20" binding:"min=1,max=100"`
 }
 
 type subscriptionFeedQuery struct {
 	Page  int `form:"page,default=1" binding:"min=1"`
-	Limit int `form:"limit,default=50" binding:"min=1,max=100"`
+	Limit int `form:"limit,default=20" binding:"min=1,max=100"`
 }
 
 type subscriptionTargetsQuery struct {

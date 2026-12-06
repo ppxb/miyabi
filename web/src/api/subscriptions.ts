@@ -103,23 +103,19 @@ export function useSubscription(kind: SubscriptionKind, targetID: string) {
   }
 }
 
-export function actorFeedOptions(
-  actorID: number | null,
-  page = 1,
-  limit = SUBSCRIPTION_PAGE_SIZE
-) {
+export function actorFeedOptions(actorID: number | null, page = 1) {
   const url = actorID
     ? `/api/subscriptions/actors/${actorID}/feed`
     : '/api/subscriptions/actors/feed'
   return queryOptions({
     ...listOptions,
-    queryKey: subscriptionKeys.feed(actorID, page, limit),
-    queryFn: ({ signal }) => apiGet<ActorFeedPage>(url, { page, limit }, signal)
+    queryKey: subscriptionKeys.feed(actorID, page),
+    queryFn: ({ signal }) => apiGet<ActorFeedPage>(url, { page }, signal)
   })
 }
 
-export function useActorFeed(actorID: number | null, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) {
-  return useQuery(actorFeedOptions(actorID, page, limit))
+export function useActorFeed(actorID: number | null, page = 1) {
+  return useQuery(actorFeedOptions(actorID, page))
 }
 
 function restoreTargets(queryClient: QueryClient, previous: SubscriptionTarget[] | undefined) {

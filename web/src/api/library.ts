@@ -74,7 +74,6 @@ export type BrowseLibraryParams = {
   makerNames?: string[]
   seriesNames?: string[]
   page?: number
-  limit?: number
 }
 
 export { libraryKeys }
@@ -99,7 +98,7 @@ export function libraryMoviesOptions(page: number) {
   return queryOptions({
     queryKey: libraryKeys.movies(page),
     queryFn: ({ signal }) =>
-      apiGet<LibraryPage>('/api/library/movies', { page, limit: LIBRARY_PAGE_SIZE }, signal)
+      apiGet<LibraryPage>('/api/library/movies', { page }, signal)
   })
 }
 
@@ -107,10 +106,10 @@ export function useLibraryMovies(page: number) {
   return useQuery(libraryMoviesOptions(page))
 }
 
-export function useTopRatedMovies(limit = 12) {
+export function useTopRatedMovies() {
   return useQuery({
-    queryKey: libraryKeys.topRated(limit),
-    queryFn: ({ signal }) => apiGet<LibraryMovie[]>('/api/library/top-rated', { limit }, signal)
+    queryKey: libraryKeys.topRated(),
+    queryFn: ({ signal }) => apiGet<LibraryMovie[]>('/api/library/top-rated', undefined, signal)
   })
 }
 
@@ -143,8 +142,7 @@ export function browseLibraryMoviesOptions(params: BrowseLibraryParams) {
           actor: params.actorNames,
           maker: params.makerNames,
           series: params.seriesNames,
-          page: params.page,
-          limit: params.limit
+          page: params.page
         },
         signal
       )

@@ -112,12 +112,12 @@ func TestSubscriptionActorFeedEndpoint(t *testing.T) {
 		status          int
 		id, page, limit int
 	}{
-		{"/feed", http.StatusOK, 0, 1, 50},
+		{"/feed", http.StatusOK, 0, 1, 20},
 		{"/feed?page=2&limit=20", http.StatusOK, 0, 2, 20},
-		{"/42/feed", http.StatusOK, 42, 1, 50},
+		{"/42/feed", http.StatusOK, 42, 1, 20},
 		{"/42/feed?page=3&limit=100", http.StatusOK, 42, 3, 100},
-		{"/feed?kind=unused", http.StatusOK, 0, 1, 50},
-		{"/42/feed?kind=unused", http.StatusOK, 42, 1, 50},
+		{"/feed?kind=unused", http.StatusOK, 0, 1, 20},
+		{"/42/feed?kind=unused", http.StatusOK, 42, 1, 20},
 		{"/abc/feed", http.StatusBadRequest, 0, 0, 0},
 		{"/0/feed", http.StatusBadRequest, 0, 0, 0},
 		{"/-1/feed", http.StatusBadRequest, 0, 0, 0},

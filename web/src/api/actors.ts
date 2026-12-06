@@ -89,8 +89,7 @@ export function actorCatalogOptions(params: {
         {
           q: params.q,
           follow: params.follow,
-          page: params.page,
-          limit: ACTOR_PAGE_SIZE
+          page: params.page
         },
         signal
       )

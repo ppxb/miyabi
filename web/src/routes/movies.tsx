@@ -1,6 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 
-import { browseLibraryMoviesOptions, LIBRARY_PAGE_SIZE } from '@/api/library'
+import { browseLibraryMoviesOptions } from '@/api/library'
 import { MoviesPage } from '@/features/movies/page'
 import { moviesFilterFromSearch, validateMoviesSearch } from '@/features/movies/search'
 
@@ -8,8 +8,7 @@ export const Route = createFileRoute('/movies')({
   validateSearch: validateMoviesSearch,
   loaderDeps: ({ search }) => ({
     ...moviesFilterFromSearch(search),
-    page: search.page ?? 1,
-    limit: LIBRARY_PAGE_SIZE
+    page: search.page ?? 1
   }),
   loader: ({ context, deps }) => {
     void context.queryClient.prefetchQuery(browseLibraryMoviesOptions(deps)).catch(() => undefined)

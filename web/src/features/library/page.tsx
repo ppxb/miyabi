@@ -18,7 +18,7 @@ import { useActiveScan } from '@/features/tasks/use-active-scan'
 export function LibraryPage() {
   const library = useLibraryMovies(1)
   const recent = useRecentMovies()
-  const topRated = useTopRatedMovies(12)
+  const topRated = useTopRatedMovies()
   const [playingId, setPlayingId] = useState<number | null>(null)
 
   return (

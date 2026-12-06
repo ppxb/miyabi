@@ -31,7 +31,7 @@ export function useDataInfo() {
 export function useLogs() {
   return useQuery({
     queryKey: settingsKeys.logs,
-    queryFn: ({ signal }) => apiGet<LogInfo>('/api/settings/logs', { limit: 500 }, signal),
+    queryFn: ({ signal }) => apiGet<LogInfo>('/api/settings/logs', undefined, signal),
     refetchInterval: 5000
   })
 }
