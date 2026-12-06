@@ -201,7 +201,7 @@ export function useLibraryPending() {
   return useQuery({
     queryKey: libraryKeys.pending,
     queryFn: ({ signal }) => apiGet<{ count: number }>('/api/library/pending', undefined, signal),
-    staleTime: 15_000
+    staleTime: 30_000
   })
 }
 

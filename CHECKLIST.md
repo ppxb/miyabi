@@ -355,12 +355,10 @@
 - 现状/影响：`playAPI := protected.Group("/play", noStore())`，分片也继承 no-store；HLS 分片每次 seek/重连可能重新回源。
 - 建议：只对 start/qualities/playlist 设置 `no-store`；分片透传上游 `Cache-Control`/ETag，或设置 `private, max-age=60`。
 
-### BE-16｜P2｜`/api/library/pending` 计数每次全表扫描
+### BE-16｜P2｜`/api/library/pending` 计数已加服务端缓存
 
-- [ ] 未处理
-- 位置：[internal/library/library.go](internal/library/library.go#L383-L391)、[web/src/api/library.ts](web/src/api/library.ts#L202-L207)
-- 现状/影响：`PendingCount` 用 `movie.HasFilesWith(scope) + scrape_status` 做 `Count`；前端 `staleTime: 15_000`，任务徽标会周期性触发；影片量大后每 15 秒一次全表/索引扫描。
-- 建议：30–60 秒缓存，任务版本变更时失效；或从任务快照读取增量计数。
+- [x] 已处理（2026-12-06）：`PendingCount` 复用 `cachedListingCount`，缓存 key 包含来源范围，TTL 30 秒；`tasks.Version()` 变化时立即失效。前端 `useLibraryPending` 的 `staleTime` 同步改为 30 秒。
+- 位置：[internal/library/library.go](internal/library/library.go#L42-L48)、[internal/library/library.go](internal/library/library.go#L382-L397)、[internal/library/library.go](internal/library/library.go#L536-L558)、[web/src/api/library.ts](web/src/api/library.ts#L200-L205)
 
 ### BE-17｜P2｜演员别名回填与身份合并已移至启动后后台任务
 

@@ -44,6 +44,7 @@ const (
 	// listingCountTTL bounds staleness for changes outside the task system;
 	// task activity (such as scan completion) invalidates entries sooner.
 	listingCountTTL        = 10 * time.Second
+	pendingCountTTL        = 30 * time.Second
 	listingCountCacheLimit = 64
 )
 
@@ -381,13 +382,16 @@ func (s *Service) StartIncrementalSync(ctx context.Context) (int, error) {
 
 // PendingCount reports movies across the aggregated sources still awaiting metadata.
 func (s *Service) PendingCount(ctx context.Context) (int, error) {
-	scope, err := s.scope(ctx)
+	sources, err := s.cloudSources(ctx)
 	if err != nil {
 		return 0, err
 	}
-	return s.database.Movie.Query().
-		Where(movie.HasFilesWith(scope), movie.ScrapeStatusEQ(movie.ScrapeStatusPending)).
-		Count(ctx)
+	scope := fileScope(sources)
+	return s.cachedListingCount("pending\x1d"+listingScopeKey(sources), pendingCountTTL, func() (int, error) {
+		return s.database.Movie.Query().
+			Where(movie.HasFilesWith(scope), movie.ScrapeStatusEQ(movie.ScrapeStatusPending)).
+			Count(ctx)
+	})
 }
 
 // scope aggregates files across the primary mount, configured cloud sources and
@@ -533,7 +537,7 @@ func (s *Service) listingVersion() uint64 {
 // cachedListingCount reuses a recently computed listing total. The short TTL
 // covers changes outside the task system while the task version invalidates
 // entries as soon as a scan or other task commits.
-func (s *Service) cachedListingCount(key string, count func() (int, error)) (int, error) {
+func (s *Service) cachedListingCount(key string, ttl time.Duration, count func() (int, error)) (int, error) {
 	version := s.listingVersion()
 	s.countMu.Lock()
 	if entry, ok := s.counts[key]; ok && entry.version == version && time.Now().Before(entry.expires) {
@@ -549,7 +553,7 @@ func (s *Service) cachedListingCount(key string, count func() (int, error)) (int
 	if s.counts == nil || len(s.counts) >= listingCountCacheLimit {
 		s.counts = make(map[string]listingCountEntry)
 	}
-	s.counts[key] = listingCountEntry{total: total, version: version, expires: time.Now().Add(listingCountTTL)}
+	s.counts[key] = listingCountEntry{total: total, version: version, expires: time.Now().Add(ttl)}
 	s.countMu.Unlock()
 	return total, nil
 }
@@ -833,7 +837,7 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 		preds = append(preds, movie.Rating10GTE(highRatedThreshold))
 	}
 
-	total, err := s.cachedListingCount(browseCountKey(filter, sources), func() (int, error) {
+	total, err := s.cachedListingCount(browseCountKey(filter, sources), listingCountTTL, func() (int, error) {
 		return s.database.Movie.Query().Where(preds...).Count(ctx)
 	})
 	if err != nil {

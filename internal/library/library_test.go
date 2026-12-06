@@ -563,6 +563,42 @@ func TestLibraryMatchingMovies(t *testing.T) {
 	}
 }
 
+func TestPendingCountCachesByTaskVersion(t *testing.T) {
+	lib, _, payload := libraryFixture(t)
+	ctx := t.Context()
+	createPendingMovie := func(code, fileID string) {
+		film := lib.database.Movie.Create().SetCode(code).SaveX(ctx)
+		lib.database.File.Create().
+			SetFileID(fileID).
+			SetName(code + ".mp4").
+			SetSize(1024).
+			SetAccountID(payload.Source.AccountID).
+			SetRootID(payload.Source.Directory.ID).
+			SetMovie(film).
+			ExecX(ctx)
+	}
+
+	createPendingMovie("ABP-101", "pending-1")
+	first, err := lib.PendingCount(ctx)
+	if err != nil || first != 1 {
+		t.Fatalf("first pending count = %d, %v; want 1", first, err)
+	}
+
+	// A database change outside the task system stays cached until the TTL;
+	// task activity must invalidate it immediately.
+	createPendingMovie("ABP-102", "pending-2")
+	cached, err := lib.PendingCount(ctx)
+	if err != nil || cached != 1 {
+		t.Fatalf("cached pending count = %d, %v; want 1", cached, err)
+	}
+
+	lib.tasks.NotifyLibraryChanged()
+	refreshed, err := lib.PendingCount(ctx)
+	if err != nil || refreshed != 2 {
+		t.Fatalf("refreshed pending count = %d, %v; want 2", refreshed, err)
+	}
+}
+
 func TestLibraryReadsSurfaceSourceLookupErrors(t *testing.T) {
 	lib, _, _ := libraryFixture(t)
 	sourceErr := errors.New("sources unavailable")
