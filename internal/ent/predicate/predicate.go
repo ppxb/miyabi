@@ -36,6 +36,9 @@ type OfflineDownload func(*sql.Selector)
 // PanAccount is the predicate function for panaccount builders.
 type PanAccount func(*sql.Selector)
 
+// ScanCheckpoint is the predicate function for scancheckpoint builders.
+type ScanCheckpoint func(*sql.Selector)
+
 // Setting is the predicate function for setting builders.
 type Setting func(*sql.Selector)
 

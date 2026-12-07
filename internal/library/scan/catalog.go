@@ -26,7 +26,11 @@ import (
 func (r *scanRun) catalog(ctx context.Context) error {
 	r.seen = map[string]bool{r.payload.Source.Directory.ID: true}
 	r.codes = make(map[string]bool)
-	r.directories = resumeDirectories(ctx, r.payload.Checkpoint)
+	directories, err := LoadScanCheckpoint(ctx, r.scanner.db, r.taskID)
+	if err != nil {
+		return err
+	}
+	r.directories = directories
 	if len(r.directories) == 0 {
 		r.directories = []Directory{{ID: r.payload.Source.Directory.ID, Path: r.payload.Source.Directory.Path}}
 	}
@@ -69,10 +73,9 @@ func (r *scanRun) catalog(ctx context.Context) error {
 		return err
 	}
 
-	r.payload.Checkpoint = ""
 	r.payload.Scan.Stage = "reconciling"
 	r.payload.Scan.CurrentPath = r.payload.Source.Directory.Path
-	if err := ReportScan(ctx, r.scanner.db.Task, r.taskID, *r.payload, r.scanner.tasksSvc); err != nil {
+	if err := FinishScanTraversal(ctx, r.scanner.db, r.taskID, *r.payload, r.scanner.tasksSvc); err != nil {
 		return err
 	}
 	if err := tasks.Checkpoint(ctx, r.scanner.db); err != nil {

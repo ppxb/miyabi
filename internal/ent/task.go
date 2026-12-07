@@ -11,6 +11,7 @@ import (
 
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
+	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
 	"github.com/ppxb/miyabi/internal/ent/task"
 )
 
@@ -38,8 +39,31 @@ type Task struct {
 	// ResourceKey holds the value of the "resource_key" field.
 	ResourceKey string `json:"resource_key,omitempty"`
 	// Error holds the value of the "error" field.
-	Error        *string `json:"error,omitempty"`
+	Error *string `json:"error,omitempty"`
+	// Edges holds the relations/edges for other nodes in the graph.
+	// The values are being populated by the TaskQuery when eager-loading is set.
+	Edges        TaskEdges `json:"edges"`
 	selectValues sql.SelectValues
+}
+
+// TaskEdges holds the relations/edges for other nodes in the graph.
+type TaskEdges struct {
+	// ScanCheckpoint holds the value of the scan_checkpoint edge.
+	ScanCheckpoint *ScanCheckpoint `json:"scan_checkpoint,omitempty"`
+	// loadedTypes holds the information for reporting if a
+	// type was loaded (or requested) in eager-loading or not.
+	loadedTypes [1]bool
+}
+
+// ScanCheckpointOrErr returns the ScanCheckpoint value or an error if the edge
+// was not loaded in eager-loading, or loaded but was not found.
+func (e TaskEdges) ScanCheckpointOrErr() (*ScanCheckpoint, error) {
+	if e.ScanCheckpoint != nil {
+		return e.ScanCheckpoint, nil
+	} else if e.loadedTypes[0] {
+		return nil, &NotFoundError{label: scancheckpoint.Label}
+	}
+	return nil, &NotLoadedError{edge: "scan_checkpoint"}
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -151,6 +175,11 @@ func (_m *Task) assignValues(columns []string, values []any) error {
 // This includes values selected through modifiers, order, etc.
 func (_m *Task) Value(name string) (ent.Value, error) {
 	return _m.selectValues.Get(name)
+}
+
+// QueryScanCheckpoint queries the "scan_checkpoint" edge of the Task entity.
+func (_m *Task) QueryScanCheckpoint() *ScanCheckpointQuery {
+	return NewTaskClient(_m.config).QueryScanCheckpoint(_m)
 }
 
 // Update returns a builder for updating this Task.

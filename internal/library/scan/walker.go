@@ -2,10 +2,8 @@ package scan
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/rand/v2"
 	"path"
 	"slices"
@@ -98,7 +96,9 @@ func (s *Scanner) Run(ctx context.Context, job tasks.Job) error {
 	isResume := payload.ScanID != ""
 	if !isResume {
 		payload.ScanID = uuid.NewString()
-		payload.Checkpoint = ""
+		if err := DeleteScanCheckpoint(ctx, s.db, job.ID); err != nil {
+			return err
+		}
 		payload.Scan = domain.ScanProgress{
 			Stage:                 "scanning",
 			CurrentPath:           source.Directory.Path,
@@ -253,21 +253,6 @@ func (r *scanRun) runTarget(ctx context.Context, isResume bool) error {
 	return r.walk(ctx, Directory{ID: info.ID, Path: r.payload.TargetPath}, isResume)
 }
 
-// resumeDirectories decodes the directories left by an interrupted scan. An
-// unreadable checkpoint restarts the walk from the source root instead of
-// resuming a partially decoded list that would skip directories.
-func resumeDirectories(ctx context.Context, checkpoint string) []Directory {
-	if checkpoint == "" {
-		return nil
-	}
-	var directories []Directory
-	if err := json.Unmarshal([]byte(checkpoint), &directories); err != nil {
-		slog.WarnContext(ctx, "restarting scan from an unreadable checkpoint", "error", err)
-		return nil
-	}
-	return directories
-}
-
 // checkpointEvery bounds how often a walk persists its resume point. A restart
 // re-indexes at most this many directories, and indexing the same directory
 // twice is already handled by the scan marker.
@@ -278,14 +263,15 @@ const checkpointEvery = 25
 // here too: chunk commits keep rewriting the payload while later directories
 // are indexed, and their counters must match the checkpoint they carry.
 func (r *scanRun) saveCheckpoint(ctx context.Context, next int) error {
-	data, err := json.Marshal(r.directories[next:])
-	if err != nil {
-		return fmt.Errorf("encode scan checkpoint: %w", err)
-	}
-	r.payload.Checkpoint = string(data)
 	progress := r.payload.Scan
 	r.checkpointProgress = &progress
-	return ReportScan(ctx, r.scanner.db.Task, r.taskID, *r.payload, r.scanner.tasksSvc)
+	if err := SaveScanCheckpoint(ctx, r.scanner.db, r.taskID, *r.payload, r.directories[next:]); err != nil {
+		return err
+	}
+	if r.scanner.tasksSvc != nil {
+		r.scanner.tasksSvc.NotifyUI()
+	}
+	return nil
 }
 
 // indexedParentSet returns the parent IDs that already have indexed files for
@@ -351,7 +337,11 @@ func (r *scanRun) checkpoint(ctx context.Context) error {
 
 func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) error {
 	r.seen = make(map[string]bool)
-	r.directories = resumeDirectories(ctx, r.payload.Checkpoint)
+	directories, err := LoadScanCheckpoint(ctx, r.scanner.db, r.taskID)
+	if err != nil {
+		return err
+	}
+	r.directories = directories
 	for _, d := range r.directories {
 		r.seen[d.ID] = true
 	}
@@ -380,8 +370,8 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 	for next := 0; next < len(r.directories); next++ {
 		directory := r.directories[next]
 		r.payload.Scan.CurrentPath = directory.Path
-		// Pause checks are cheap and run for every directory; progress writes
-		// are throttled because the payload grows with the remaining list.
+		// Pause checks are cheap and run for every directory; progress and
+		// checkpoint writes are throttled because the queue grows with the source.
 		if err := r.checkpoint(ctx); err != nil {
 			// Retain files skipped before this resume point, then persist the
 			// exact resume point before yielding to the pause.
@@ -417,10 +407,9 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 		return err
 	}
 
-	r.payload.Checkpoint = ""
 	r.payload.Scan.Stage = "reconciling"
 	r.payload.Scan.CurrentPath = r.payload.Source.Directory.Path
-	if err := ReportScan(ctx, r.scanner.db.Task, r.taskID, *r.payload, r.scanner.tasksSvc); err != nil {
+	if err := FinishScanTraversal(ctx, r.scanner.db, r.taskID, *r.payload, r.scanner.tasksSvc); err != nil {
 		return err
 	}
 	if err := tasks.Checkpoint(ctx, r.scanner.db); err != nil {

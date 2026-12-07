@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"entgo.io/ent/schema/field"
+	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
 	"github.com/ppxb/miyabi/internal/ent/task"
 )
 
@@ -145,6 +146,25 @@ func (_c *TaskCreate) SetNillableError(v *string) *TaskCreate {
 		_c.SetError(*v)
 	}
 	return _c
+}
+
+// SetScanCheckpointID sets the "scan_checkpoint" edge to the ScanCheckpoint entity by ID.
+func (_c *TaskCreate) SetScanCheckpointID(id int) *TaskCreate {
+	_c.mutation.SetScanCheckpointID(id)
+	return _c
+}
+
+// SetNillableScanCheckpointID sets the "scan_checkpoint" edge to the ScanCheckpoint entity by ID if the given value is not nil.
+func (_c *TaskCreate) SetNillableScanCheckpointID(id *int) *TaskCreate {
+	if id != nil {
+		_c = _c.SetScanCheckpointID(*id)
+	}
+	return _c
+}
+
+// SetScanCheckpoint sets the "scan_checkpoint" edge to the ScanCheckpoint entity.
+func (_c *TaskCreate) SetScanCheckpoint(v *ScanCheckpoint) *TaskCreate {
+	return _c.SetScanCheckpointID(v.ID)
 }
 
 // Mutation returns the TaskMutation object of the builder.
@@ -324,6 +344,22 @@ func (_c *TaskCreate) createSpec() (*Task, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Error(); ok {
 		_spec.SetField(task.FieldError, field.TypeString, value)
 		_node.Error = &value
+	}
+	if nodes := _c.mutation.ScanCheckpointIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   task.ScanCheckpointTable,
+			Columns: []string{task.ScanCheckpointColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(scancheckpoint.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
 	}
 	return _node, _spec
 }

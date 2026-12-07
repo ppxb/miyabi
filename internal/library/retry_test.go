@@ -8,15 +8,27 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/task"
+	"github.com/ppxb/miyabi/internal/library/scan"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
 
 func TestRetryScanPreservesCheckpointAndSource(t *testing.T) {
 	lib, parent, _ := libraryFixture(t)
 	ctx := t.Context()
+	input := domain.ScanPayload{
+		ScanID: "resume-marker",
+		Source: domain.LibrarySource{AccountID: "100", Directory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"}},
+		Scan:   domain.ScanProgress{Stage: "scanning", FilesScanned: 7},
+	}
+	checkpoint, err := tasks.EncodePayload(input)
+	if err != nil {
+		t.Fatal(err)
+	}
 	record := lib.database.Task.GetX(ctx, parent.ID)
-	checkpoint := json.RawMessage(`{"scan_id":"resume-marker","checkpoint":"[{\"id\":\"20\"}]","scan":{"stage":"scanning","files_scanned":7},"source":{"account_id":"100","directory":{"id":"10","path":"/Movies"}}}`)
 	record.Update().SetPayload(checkpoint).SetStatus(task.StatusFailed).SetRetryCount(3).SetError("fixture failure").ExecX(ctx)
+	if err := scan.SaveScanCheckpoint(ctx, lib.database, record.ID, input, []scan.Directory{{ID: "20", Path: "/Movies/20"}}); err != nil {
+		t.Fatal(err)
+	}
 	info, err := lib.RetryTask(ctx, record.ID)
 	if err != nil || info.ID != record.ID || info.Status != "queued" {
 		t.Fatalf("retry = %+v, %v", info, err)
@@ -24,6 +36,10 @@ func TestRetryScanPreservesCheckpointAndSource(t *testing.T) {
 	saved := lib.database.Task.GetX(ctx, record.ID)
 	if string(saved.Payload) != string(checkpoint) || saved.Error != nil || saved.Progress != 0 || saved.RetryCount != 0 || saved.RetryAt != nil {
 		t.Fatalf("checkpoint changed: %+v", saved)
+	}
+	remaining, err := scan.LoadScanCheckpoint(ctx, lib.database, record.ID)
+	if err != nil || len(remaining) != 1 || remaining[0].ID != "20" {
+		t.Fatalf("retry dropped the scan checkpoint: %+v, %v", remaining, err)
 	}
 	if _, err := lib.RetryTask(ctx, record.ID); !domain.IsKind(err, domain.KindConflict) {
 		t.Fatalf("active scan was retried: %v", err)

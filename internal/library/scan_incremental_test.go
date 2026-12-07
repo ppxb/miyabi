@@ -98,15 +98,12 @@ func TestIncrementalScanSkipsIndexedDirectoriesAndFindsNewOnes(t *testing.T) {
 func TestFullScanResetsIncrementalCheckpointWhenReusingQueuedTask(t *testing.T) {
 	lib, queued, payload := libraryFixture(t)
 	ctx := t.Context()
+	lib.scanner = scan.New(lib.drive, lib.database, lib.images, lib.tasks, export.NewManager(export.Config{}), func(context.Context) error { return nil })
 	old := domain.ScanPayload{
-		Source: payload.Source, Incremental: true, ScanID: "old-scan", Checkpoint: `[{"id":"old"}]`,
+		Source: payload.Source, Incremental: true, ScanID: "old-scan",
 		Scan: domain.ScanProgress{Stage: "scanning", DirectoriesScanned: 3},
 	}
-	body, err := tasks.EncodePayload(old)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := lib.database.Task.UpdateOneID(queued.ID).SetPayload(body).Exec(ctx); err != nil {
+	if err := scan.SaveScanCheckpoint(ctx, lib.database, queued.ID, old, []scan.Directory{{ID: "old", Path: "/Movies/old"}}); err != nil {
 		t.Fatal(err)
 	}
 	full, err := lib.EnqueueScan(ctx, payload.Source)
@@ -121,9 +118,27 @@ func TestFullScanResetsIncrementalCheckpointWhenReusingQueuedTask(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Incremental || updated.ScanID != "" || updated.Checkpoint != "" ||
+	if updated.Incremental || updated.ScanID != "" ||
 		updated.Scan.Stage != "queued" || updated.Scan.DirectoriesScanned != 0 {
 		t.Fatalf("full scan reused stale incremental progress: %+v", updated)
+	}
+	var listed []string
+	stubOf(t, lib.drive).list = func(_ context.Context, _, directoryID string, offset, _ int) (pan.FilePage, error) {
+		if offset != 0 {
+			return pan.FilePage{}, nil
+		}
+		listed = append(listed, directoryID)
+		return pan.FilePage{Path: []pan.Directory{{ID: payload.Source.Directory.ID}}}, nil
+	}
+	if err := lib.Scan(ctx, tasks.Job{ID: record.ID, Payload: record.Payload}); err != nil {
+		t.Fatal(err)
+	}
+	remaining, err := scan.LoadScanCheckpoint(ctx, lib.database, queued.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(listed) != 1 || listed[0] != payload.Source.Directory.ID || len(remaining) != 0 {
+		t.Fatalf("full scan resumed stale checkpoint: listed=%v remaining=%+v", listed, remaining)
 	}
 }
 

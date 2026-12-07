@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
 )
 
 const (
@@ -35,8 +36,17 @@ const (
 	FieldResourceKey = "resource_key"
 	// FieldError holds the string denoting the error field in the database.
 	FieldError = "error"
+	// EdgeScanCheckpoint holds the string denoting the scan_checkpoint edge name in mutations.
+	EdgeScanCheckpoint = "scan_checkpoint"
 	// Table holds the table name of the task in the database.
 	Table = "tasks"
+	// ScanCheckpointTable is the table that holds the scan_checkpoint relation/edge.
+	ScanCheckpointTable = "scan_checkpoints"
+	// ScanCheckpointInverseTable is the table name for the ScanCheckpoint entity.
+	// It exists in this package in order to avoid circular dependency with the "scancheckpoint" package.
+	ScanCheckpointInverseTable = "scan_checkpoints"
+	// ScanCheckpointColumn is the table column denoting the scan_checkpoint relation/edge.
+	ScanCheckpointColumn = "task_id"
 )
 
 // Columns holds all SQL columns for task fields.
@@ -166,4 +176,18 @@ func ByResourceKey(opts ...sql.OrderTermOption) OrderOption {
 // ByError orders the results by the error field.
 func ByError(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldError, opts...).ToFunc()
+}
+
+// ByScanCheckpointField orders the results by scan_checkpoint field.
+func ByScanCheckpointField(field string, opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newScanCheckpointStep(), sql.OrderByField(field, opts...))
+	}
+}
+func newScanCheckpointStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(ScanCheckpointInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2O, false, ScanCheckpointTable, ScanCheckpointColumn),
+	)
 }

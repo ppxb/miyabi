@@ -366,7 +366,6 @@ func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source doma
 			// full scan must restart from the root instead of resuming an
 			// incompatible checkpoint.
 			existing.ScanID = ""
-			existing.Checkpoint = ""
 			existing.Scan = domain.ScanProgress{Stage: "queued", CurrentPath: source.Directory.Path}
 			existing.ReusedTasks = nil
 			existing.ObsoleteCodes = nil

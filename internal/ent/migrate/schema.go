@@ -362,6 +362,26 @@ var (
 		Columns:    PanAccountsColumns,
 		PrimaryKey: []*schema.Column{PanAccountsColumns[0]},
 	}
+	// ScanCheckpointsColumns holds the columns for the "scan_checkpoints" table.
+	ScanCheckpointsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "directories", Type: field.TypeBytes},
+		{Name: "task_id", Type: field.TypeInt, Unique: true},
+	}
+	// ScanCheckpointsTable holds the schema information for the "scan_checkpoints" table.
+	ScanCheckpointsTable = &schema.Table{
+		Name:       "scan_checkpoints",
+		Columns:    ScanCheckpointsColumns,
+		PrimaryKey: []*schema.Column{ScanCheckpointsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "scan_checkpoints_tasks_scan_checkpoint",
+				Columns:    []*schema.Column{ScanCheckpointsColumns[2]},
+				RefColumns: []*schema.Column{TasksColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+	}
 	// SettingsColumns holds the columns for the "settings" table.
 	SettingsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -654,6 +674,7 @@ var (
 		MoviesTable,
 		OfflineDownloadsTable,
 		PanAccountsTable,
+		ScanCheckpointsTable,
 		SettingsTable,
 		StorageSourcesTable,
 		SubscriptionsTable,
@@ -672,6 +693,7 @@ func init() {
 	ActorAliasTable.ForeignKeys[0].RefTable = ActorProfilesTable
 	ActorImagesTable.ForeignKeys[0].RefTable = ActorProfilesTable
 	FilesTable.ForeignKeys[0].RefTable = MoviesTable
+	ScanCheckpointsTable.ForeignKeys[0].RefTable = TasksTable
 	SubtitlesTable.ForeignKeys[0].RefTable = MoviesTable
 	WatchHistoriesTable.ForeignKeys[0].RefTable = MoviesTable
 	MovieActorsTable.ForeignKeys[0].RefTable = MoviesTable

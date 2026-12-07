@@ -313,10 +313,9 @@
 
 ### BE-10｜P2｜扫描 checkpoint 每 25 个目录重写完整 JSON payload
 
-- [ ] 未处理
-- 位置：[internal/library/scan/walker.go](internal/library/scan/walker.go#L274-L288)、[internal/library/scan/persist.go](internal/library/scan/persist.go#L251-L260)、[internal/library/workflow.go](internal/library/workflow.go#L85-L92)
-- 现状/影响：每 25 个目录把剩余目录数组写入 `ScanPayload.Checkpoint`，整行 JSON 重写；任务列表每次也解码 checkpoint。1 万目录的 checkpoint 可达数百 KB，扫描过程反复大字段写入，WAL/磁盘写放大。
-- 建议：checkpoint 拆独立表/列；任务列表只返回进度字段；按时间或大小压缩写入。
+- [x] 已处理（2026-12-07）：checkpoint 从 `ScanPayload` 拆到独立 `scan_checkpoints` 表（`task_id` 唯一、随 Task 级联删除），目录队列 gzip 压缩；`SaveScanCheckpoint` 在同一事务写入进度 payload 与 checkpoint，`FinishScanTraversal` 在同一事务切到 reconciling 并删除 checkpoint；全新扫描、模式切换或遍历完成后清理旧行；`ScanPayload.Checkpoint` 字段移除，任务列表不再解码大字段。
+- 位置：[internal/library/scan/checkpoint.go](internal/library/scan/checkpoint.go#L20-L145)、[internal/library/scan/walker.go](internal/library/scan/walker.go#L99)、[internal/library/scan/walker.go](internal/library/scan/walker.go#L268)、[internal/library/scan/walker.go](internal/library/scan/walker.go#L412)、[internal/library/scan/catalog.go](internal/library/scan/catalog.go#L29-L82)、[internal/ent/schema/scancheckpoint.go](internal/ent/schema/scancheckpoint.go#L1-L31)、[internal/ent/schema/task.go](internal/ent/schema/task.go#L43-L48)、[internal/domain/scan.go](internal/domain/scan.go#L1-L36)
+- 备注：`go test ./...`、`go vet ./internal/library/... ./internal/database ./internal/domain ./internal/ent/...`、`go build ./...` 通过；新增/更新测试覆盖 gzip 损坏回退、暂停/恢复计数器一致、chunk 中断不重复计数、全量扫描丢弃旧 checkpoint、`RetryTask` 保留 checkpoint 行、Task 删除级联。遗留：升级前已中断任务的旧 payload 内 `checkpoint` 字段会被忽略并从根目录重扫（不丢数据，仅多扫一次）；checkpoint 仍每 25 个目录写一次（已压缩并独立于任务行）。
 
 ### BE-11｜P2｜历史接口每次全表 `Count` + `OFFSET`
 

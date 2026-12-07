@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqljson"
 	"entgo.io/ent/schema/field"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
+	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
 	"github.com/ppxb/miyabi/internal/ent/task"
 )
 
@@ -172,9 +173,34 @@ func (_u *TaskUpdate) ClearError() *TaskUpdate {
 	return _u
 }
 
+// SetScanCheckpointID sets the "scan_checkpoint" edge to the ScanCheckpoint entity by ID.
+func (_u *TaskUpdate) SetScanCheckpointID(id int) *TaskUpdate {
+	_u.mutation.SetScanCheckpointID(id)
+	return _u
+}
+
+// SetNillableScanCheckpointID sets the "scan_checkpoint" edge to the ScanCheckpoint entity by ID if the given value is not nil.
+func (_u *TaskUpdate) SetNillableScanCheckpointID(id *int) *TaskUpdate {
+	if id != nil {
+		_u = _u.SetScanCheckpointID(*id)
+	}
+	return _u
+}
+
+// SetScanCheckpoint sets the "scan_checkpoint" edge to the ScanCheckpoint entity.
+func (_u *TaskUpdate) SetScanCheckpoint(v *ScanCheckpoint) *TaskUpdate {
+	return _u.SetScanCheckpointID(v.ID)
+}
+
 // Mutation returns the TaskMutation object of the builder.
 func (_u *TaskUpdate) Mutation() *TaskMutation {
 	return _u.mutation
+}
+
+// ClearScanCheckpoint clears the "scan_checkpoint" edge to the ScanCheckpoint entity.
+func (_u *TaskUpdate) ClearScanCheckpoint() *TaskUpdate {
+	_u.mutation.ClearScanCheckpoint()
+	return _u
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -293,6 +319,35 @@ func (_u *TaskUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.ErrorCleared() {
 		_spec.ClearField(task.FieldError, field.TypeString)
+	}
+	if _u.mutation.ScanCheckpointCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   task.ScanCheckpointTable,
+			Columns: []string{task.ScanCheckpointColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(scancheckpoint.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ScanCheckpointIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   task.ScanCheckpointTable,
+			Columns: []string{task.ScanCheckpointColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(scancheckpoint.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -456,9 +511,34 @@ func (_u *TaskUpdateOne) ClearError() *TaskUpdateOne {
 	return _u
 }
 
+// SetScanCheckpointID sets the "scan_checkpoint" edge to the ScanCheckpoint entity by ID.
+func (_u *TaskUpdateOne) SetScanCheckpointID(id int) *TaskUpdateOne {
+	_u.mutation.SetScanCheckpointID(id)
+	return _u
+}
+
+// SetNillableScanCheckpointID sets the "scan_checkpoint" edge to the ScanCheckpoint entity by ID if the given value is not nil.
+func (_u *TaskUpdateOne) SetNillableScanCheckpointID(id *int) *TaskUpdateOne {
+	if id != nil {
+		_u = _u.SetScanCheckpointID(*id)
+	}
+	return _u
+}
+
+// SetScanCheckpoint sets the "scan_checkpoint" edge to the ScanCheckpoint entity.
+func (_u *TaskUpdateOne) SetScanCheckpoint(v *ScanCheckpoint) *TaskUpdateOne {
+	return _u.SetScanCheckpointID(v.ID)
+}
+
 // Mutation returns the TaskMutation object of the builder.
 func (_u *TaskUpdateOne) Mutation() *TaskMutation {
 	return _u.mutation
+}
+
+// ClearScanCheckpoint clears the "scan_checkpoint" edge to the ScanCheckpoint entity.
+func (_u *TaskUpdateOne) ClearScanCheckpoint() *TaskUpdateOne {
+	_u.mutation.ClearScanCheckpoint()
+	return _u
 }
 
 // Where appends a list predicates to the TaskUpdate builder.
@@ -607,6 +687,35 @@ func (_u *TaskUpdateOne) sqlSave(ctx context.Context) (_node *Task, err error) {
 	}
 	if _u.mutation.ErrorCleared() {
 		_spec.ClearField(task.FieldError, field.TypeString)
+	}
+	if _u.mutation.ScanCheckpointCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   task.ScanCheckpointTable,
+			Columns: []string{task.ScanCheckpointColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(scancheckpoint.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.ScanCheckpointIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2O,
+			Inverse: false,
+			Table:   task.ScanCheckpointTable,
+			Columns: []string{task.ScanCheckpointColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(scancheckpoint.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
 	}
 	_node = &Task{config: _u.config}
 	_spec.Assign = _node.assignValues

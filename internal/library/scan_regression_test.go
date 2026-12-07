@@ -2,7 +2,6 @@ package library
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -43,9 +42,10 @@ func TestScanPausesAtDirectoryCheckpointAndResumesRemainingWork(t *testing.T) {
 		t.Fatalf("pause ignored: %v calls=%d/%d", err, rootCalls, childCalls)
 	}
 	saved := lib.database.Task.GetX(ctx, job.ID)
-	checkpoint, err := tasks.DecodePayload[domain.ScanPayload](saved.Payload)
-	if err != nil || checkpoint.Scan.DirectoriesScanned != 1 || checkpoint.Checkpoint == "" {
-		t.Fatalf("lost scan checkpoint: %+v %v", checkpoint, err)
+	progress, decodeErr := tasks.DecodePayload[domain.ScanPayload](saved.Payload)
+	pending, loadErr := scan.LoadScanCheckpoint(ctx, lib.database, job.ID)
+	if decodeErr != nil || loadErr != nil || progress.Scan.DirectoriesScanned != 1 || len(pending) != 1 {
+		t.Fatalf("lost scan checkpoint: %+v pending=%+v err=%v/%v", progress, pending, decodeErr, loadErr)
 	}
 	if err := lib.tasks.SetLibraryPaused(ctx, false); err != nil {
 		t.Fatal(err)
@@ -85,13 +85,22 @@ func TestScanThrottlesCheckpointWrites(t *testing.T) {
 			return next.Mutate(ctx, mutation)
 		})
 	})
+	checkpointSaves := 0
+	lib.database.ScanCheckpoint.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
+			if m, ok := mutation.(*ent.ScanCheckpointMutation); ok && m.Op() == ent.OpCreate {
+				checkpointSaves++
+			}
+			return next.Mutate(ctx, mutation)
+		})
+	})
 	queued := lib.database.Task.Query().Where(task.TypeEQ("scan")).OnlyX(ctx)
 	if err := lib.Scan(ctx, tasks.Job{ID: queued.ID, Payload: queued.Payload}); err != nil {
 		t.Fatal(err)
 	}
 	// 30 empty directories only checkpoint at indices 0 and 25.
-	if saves != 2 {
-		t.Fatalf("walk saved progress %d times for %d directories", saves, len(children)+1)
+	if saves != 2 || checkpointSaves != 2 {
+		t.Fatalf("walk saved progress %d times and checkpoints %d times for %d directories", saves, checkpointSaves, len(children)+1)
 	}
 }
 
@@ -122,40 +131,33 @@ func TestScanCheckpointCountersMatchResumePoint(t *testing.T) {
 	interrupted, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stopped := false
-	chunks := 0
-	lib.database.Task.Use(func(next ent.Mutator) ent.Mutator {
+	commits := 0
+	committed := make(map[*ent.Tx]bool)
+	lib.database.File.Use(func(next ent.Mutator) ent.Mutator {
 		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
 			result, err := next.Mutate(ctx, mutation)
 			if err != nil || stopped {
 				return result, err
 			}
-			m, ok := mutation.(*ent.TaskMutation)
-			if !ok {
-				return result, err
-			}
-			raw, ok := m.Payload()
-			if !ok {
-				return result, err
-			}
-			payload, err := tasks.DecodePayload[domain.ScanPayload](raw)
-			if err != nil || payload.Scan.Stage != "scanning" || payload.Checkpoint == "" {
-				return result, err
-			}
-			tx, txErr := m.Tx()
+			tx, txErr := mutation.(*ent.FileMutation).Tx()
 			if txErr != nil {
 				return result, err
 			}
-			// Abort right after the third chunk commits, as a crash in the
-			// throttle window would: only the checkpoint's counters may persist.
+			// Abort right after the first file chunk following the second
+			// checkpoint, as a crash in the throttle window would: only the
+			// checkpoint's counters may persist.
 			tx.OnCommit(func(next ent.Committer) ent.Committer {
 				return ent.CommitFunc(func(ctx context.Context, tx *ent.Tx) error {
 					if commitErr := next.Commit(ctx, tx); commitErr != nil {
 						return commitErr
 					}
-					chunks++
-					if chunks == 3 {
-						stopped = true
-						cancel()
+					if !committed[tx] {
+						committed[tx] = true
+						commits++
+						if commits == 1 {
+							stopped = true
+							cancel()
+						}
 					}
 					return nil
 				})
@@ -169,8 +171,9 @@ func TestScanCheckpointCountersMatchResumePoint(t *testing.T) {
 	}
 	saved := lib.database.Task.GetX(ctx, queued.ID)
 	before, err := tasks.DecodePayload[domain.ScanPayload](saved.Payload)
-	if err != nil || before.Checkpoint == "" {
-		t.Fatalf("restart context missing: %+v %v", before, err)
+	pending, loadErr := scan.LoadScanCheckpoint(ctx, lib.database, queued.ID)
+	if err != nil || loadErr != nil || len(pending) != 5 {
+		t.Fatalf("restart context missing: %+v pending=%+v err=%v/%v", before, pending, err, loadErr)
 	}
 	// The persisted counters must belong to the checkpoint, not to the
 	// directories whose chunks already committed.
@@ -187,6 +190,10 @@ func TestScanCheckpointCountersMatchResumePoint(t *testing.T) {
 	if after.Scan.Stage != "done" || after.Scan.DirectoriesScanned != 30 || after.Scan.DirectoriesDiscovered != 30 ||
 		after.Scan.FilesScanned != 3 || after.Scan.VideoFiles != 3 || after.Scan.MatchedFiles != 3 || after.Scan.Movies != 3 {
 		t.Fatalf("resume double-counted the checkpoint window: %+v", after)
+	}
+	remaining, loadErr := scan.LoadScanCheckpoint(ctx, lib.database, queued.ID)
+	if loadErr != nil || len(remaining) != 0 {
+		t.Fatalf("checkpoint survived completed scan: %+v err=%v", remaining, loadErr)
 	}
 }
 
@@ -232,8 +239,9 @@ func TestScanResumesCanceledDirectoryAndPersistsAllChunks(t *testing.T) {
 	}
 	queued = lib.database.Task.GetX(ctx, queued.ID)
 	before, err := tasks.DecodePayload[domain.ScanPayload](queued.Payload)
-	if err != nil || before.ScanID == "" || before.Checkpoint == "" {
-		t.Fatalf("restart context missing: %+v %v", before, err)
+	pending, loadErr := scan.LoadScanCheckpoint(ctx, lib.database, queued.ID)
+	if err != nil || loadErr != nil || before.ScanID == "" || len(pending) == 0 {
+		t.Fatalf("restart context missing: %+v pending=%+v err=%v/%v", before, pending, err, loadErr)
 	}
 	if err := lib.Scan(ctx, tasks.Job{ID: queued.ID, Payload: queued.Payload}); err != nil {
 		t.Fatal(err)
@@ -242,9 +250,10 @@ func TestScanResumesCanceledDirectoryAndPersistsAllChunks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.ScanID != before.ScanID || after.Checkpoint != "" || after.Scan.Stage != "done" ||
+	remaining, loadErr := scan.LoadScanCheckpoint(ctx, lib.database, queued.ID)
+	if after.ScanID != before.ScanID || loadErr != nil || len(remaining) != 0 || after.Scan.Stage != "done" ||
 		after.Scan.FilesScanned != 205 || after.Scan.MatchedFiles != 205 || after.Scan.Movies != 205 || after.Scan.DirectoriesScanned != 1 {
-		t.Fatalf("unexpected resumed progress: %+v", after)
+		t.Fatalf("unexpected resumed progress: %+v checkpoint=%+v err=%v", after, remaining, loadErr)
 	}
 	if count := lib.database.File.Query().Where(file.ScanIDEQ(before.ScanID)).CountX(ctx); count != 205 {
 		t.Fatalf("expected 205 files across all commit chunks, got %d", count)
@@ -279,19 +288,25 @@ func TestScanResumesAfterCommittedChunkWithoutDoubleCounting(t *testing.T) {
 			interrupted, cancel := context.WithCancel(ctx)
 			defer cancel()
 			commits := 0
-			lib.database.Task.Use(func(next ent.Mutator) ent.Mutator {
+			committed := make(map[*ent.Tx]bool)
+			// Count committed file pages, not the checkpoint writes that share the
+			// task payload transaction.
+			lib.database.File.Use(func(next ent.Mutator) ent.Mutator {
 				return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
 					result, err := next.Mutate(ctx, mutation)
 					if err == nil {
-						if tx, txErr := mutation.(*ent.TaskMutation).Tx(); txErr == nil {
+						if tx, txErr := mutation.(*ent.FileMutation).Tx(); txErr == nil {
 							tx.OnCommit(func(next ent.Committer) ent.Committer {
 								return ent.CommitFunc(func(ctx context.Context, tx *ent.Tx) error {
 									if err := next.Commit(ctx, tx); err != nil {
 										return err
 									}
-									commits++
-									if commits == stopAfter {
-										cancel()
+									if !committed[tx] {
+										committed[tx] = true
+										commits++
+										if commits == stopAfter {
+											cancel()
+										}
 									}
 									return nil
 								})
@@ -320,11 +335,12 @@ func TestScanResumesAfterCommittedChunkWithoutDoubleCounting(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if after.ScanID != before.ScanID || after.Checkpoint != "" || after.Scan.Stage != "done" ||
+			remaining, loadErr := scan.LoadScanCheckpoint(ctx, lib.database, queued.ID)
+			if after.ScanID != before.ScanID || loadErr != nil || len(remaining) != 0 || after.Scan.Stage != "done" ||
 				after.Scan.FilesScanned != 205 || after.Scan.VideoFiles != 205 || after.Scan.MatchedFiles != 204 ||
 				after.Scan.UnmatchedFiles != 1 || after.Scan.RemovedMovies != 1 || after.Scan.Movies != 204 ||
 				after.Scan.DirectoriesScanned != 2 || after.Scan.DirectoriesDiscovered != 2 {
-				t.Fatalf("unexpected resumed progress: %+v", after)
+				t.Fatalf("unexpected resumed progress: %+v checkpoint=%+v err=%v", after, remaining, loadErr)
 			}
 			if count := lib.database.File.Query().Where(file.ScanIDEQ(before.ScanID)).CountX(ctx); count != 205 {
 				t.Fatalf("indexed files = %d, want 205", count)
@@ -498,12 +514,8 @@ func TestScanCheckpointResumePreservesPreviousScannedFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cp, err := json.Marshal([]scan.Directory{{ID: "dir-2", Path: "/Movies/Dir2"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload.Checkpoint = string(cp)
-	if err := scan.SaveScanProgress(ctx, lib.database.Task, queued.ID, payload); err != nil {
+	cp := []scan.Directory{{ID: "dir-2", Path: "/Movies/Dir2"}}
+	if err := scan.SaveScanCheckpoint(ctx, lib.database, queued.ID, payload, cp); err != nil {
 		t.Fatal(err)
 	}
 
@@ -542,8 +554,12 @@ func TestScanCheckpointResumePreservesPreviousScannedFiles(t *testing.T) {
 	if resumedPayload.Scan.Stage != "done" {
 		t.Fatalf("expected stage 'done', got %q", resumedPayload.Scan.Stage)
 	}
-	if resumedPayload.Checkpoint != "" {
-		t.Fatalf("expected empty checkpoint, got %q", resumedPayload.Checkpoint)
+	remaining, err := scan.LoadScanCheckpoint(ctx, lib.database, queued.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remaining) != 0 {
+		t.Fatalf("expected empty checkpoint, got %+v", remaining)
 	}
 	if resumedPayload.Scan.Movies != 2 {
 		t.Fatalf("expected 2 movies in scan progress, got %d", resumedPayload.Scan.Movies)

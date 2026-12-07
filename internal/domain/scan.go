@@ -21,8 +21,7 @@ type ScanPayload struct {
 	// metadata work to still-pending movies.
 	Incremental bool `json:"incremental,omitempty"`
 	// BulkRescrape marks the parent workflow created by the bulk failed-movie retry.
-	BulkRescrape bool   `json:"bulk_rescrape,omitempty"`
-	Checkpoint   string `json:"checkpoint,omitempty"`
+	BulkRescrape bool `json:"bulk_rescrape,omitempty"`
 	// ReusedTasks links this scan to work already owned by another scan.
 	ReusedTasks []int `json:"reused_tasks,omitempty"`
 	// ObsoleteCodes survives chunk commits until reassigned exports are cleaned.

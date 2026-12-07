@@ -16,6 +16,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
 	"github.com/ppxb/miyabi/internal/ent/schema"
 	"github.com/ppxb/miyabi/internal/ent/setting"
 	"github.com/ppxb/miyabi/internal/ent/storagesource"
@@ -396,6 +397,12 @@ func init() {
 	panaccountDescDirectoryPath := panaccountFields[7].Descriptor()
 	// panaccount.DefaultDirectoryPath holds the default value on creation for the directory_path field.
 	panaccount.DefaultDirectoryPath = panaccountDescDirectoryPath.Default.(string)
+	scancheckpointFields := schema.ScanCheckpoint{}.Fields()
+	_ = scancheckpointFields
+	// scancheckpointDescTaskID is the schema descriptor for task_id field.
+	scancheckpointDescTaskID := scancheckpointFields[0].Descriptor()
+	// scancheckpoint.TaskIDValidator is a validator for the "task_id" field. It is called by the builders before save.
+	scancheckpoint.TaskIDValidator = scancheckpointDescTaskID.Validators[0].(func(int) error)
 	settingMixin := schema.Setting{}.Mixin()
 	settingMixinFields0 := settingMixin[0].Fields()
 	_ = settingMixinFields0

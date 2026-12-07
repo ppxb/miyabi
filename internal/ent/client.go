@@ -25,6 +25,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
 	"github.com/ppxb/miyabi/internal/ent/setting"
 	"github.com/ppxb/miyabi/internal/ent/storagesource"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
@@ -62,6 +63,8 @@ type Client struct {
 	OfflineDownload *OfflineDownloadClient
 	// PanAccount is the client for interacting with the PanAccount builders.
 	PanAccount *PanAccountClient
+	// ScanCheckpoint is the client for interacting with the ScanCheckpoint builders.
+	ScanCheckpoint *ScanCheckpointClient
 	// Setting is the client for interacting with the Setting builders.
 	Setting *SettingClient
 	// StorageSource is the client for interacting with the StorageSource builders.
@@ -99,6 +102,7 @@ func (c *Client) init() {
 	c.Movie = NewMovieClient(c.config)
 	c.OfflineDownload = NewOfflineDownloadClient(c.config)
 	c.PanAccount = NewPanAccountClient(c.config)
+	c.ScanCheckpoint = NewScanCheckpointClient(c.config)
 	c.Setting = NewSettingClient(c.config)
 	c.StorageSource = NewStorageSourceClient(c.config)
 	c.Subscription = NewSubscriptionClient(c.config)
@@ -209,6 +213,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Movie:            NewMovieClient(cfg),
 		OfflineDownload:  NewOfflineDownloadClient(cfg),
 		PanAccount:       NewPanAccountClient(cfg),
+		ScanCheckpoint:   NewScanCheckpointClient(cfg),
 		Setting:          NewSettingClient(cfg),
 		StorageSource:    NewStorageSourceClient(cfg),
 		Subscription:     NewSubscriptionClient(cfg),
@@ -246,6 +251,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Movie:            NewMovieClient(cfg),
 		OfflineDownload:  NewOfflineDownloadClient(cfg),
 		PanAccount:       NewPanAccountClient(cfg),
+		ScanCheckpoint:   NewScanCheckpointClient(cfg),
 		Setting:          NewSettingClient(cfg),
 		StorageSource:    NewStorageSourceClient(cfg),
 		Subscription:     NewSubscriptionClient(cfg),
@@ -284,9 +290,9 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.Actor, c.ActorAlias, c.ActorImage, c.ActorProfile, c.EmbyNotification, c.File,
-		c.MetadataCache, c.Movie, c.OfflineDownload, c.PanAccount, c.Setting,
-		c.StorageSource, c.Subscription, c.Subtitle, c.Tag, c.Task, c.ViewedMovie,
-		c.WatchHistory,
+		c.MetadataCache, c.Movie, c.OfflineDownload, c.PanAccount, c.ScanCheckpoint,
+		c.Setting, c.StorageSource, c.Subscription, c.Subtitle, c.Tag, c.Task,
+		c.ViewedMovie, c.WatchHistory,
 	} {
 		n.Use(hooks...)
 	}
@@ -297,9 +303,9 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.Actor, c.ActorAlias, c.ActorImage, c.ActorProfile, c.EmbyNotification, c.File,
-		c.MetadataCache, c.Movie, c.OfflineDownload, c.PanAccount, c.Setting,
-		c.StorageSource, c.Subscription, c.Subtitle, c.Tag, c.Task, c.ViewedMovie,
-		c.WatchHistory,
+		c.MetadataCache, c.Movie, c.OfflineDownload, c.PanAccount, c.ScanCheckpoint,
+		c.Setting, c.StorageSource, c.Subscription, c.Subtitle, c.Tag, c.Task,
+		c.ViewedMovie, c.WatchHistory,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -328,6 +334,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.OfflineDownload.mutate(ctx, m)
 	case *PanAccountMutation:
 		return c.PanAccount.mutate(ctx, m)
+	case *ScanCheckpointMutation:
+		return c.ScanCheckpoint.mutate(ctx, m)
 	case *SettingMutation:
 		return c.Setting.mutate(ctx, m)
 	case *StorageSourceMutation:
@@ -1888,6 +1896,155 @@ func (c *PanAccountClient) mutate(ctx context.Context, m *PanAccountMutation) (V
 	}
 }
 
+// ScanCheckpointClient is a client for the ScanCheckpoint schema.
+type ScanCheckpointClient struct {
+	config
+}
+
+// NewScanCheckpointClient returns a client for the ScanCheckpoint from the given config.
+func NewScanCheckpointClient(c config) *ScanCheckpointClient {
+	return &ScanCheckpointClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `scancheckpoint.Hooks(f(g(h())))`.
+func (c *ScanCheckpointClient) Use(hooks ...Hook) {
+	c.hooks.ScanCheckpoint = append(c.hooks.ScanCheckpoint, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `scancheckpoint.Intercept(f(g(h())))`.
+func (c *ScanCheckpointClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ScanCheckpoint = append(c.inters.ScanCheckpoint, interceptors...)
+}
+
+// Create returns a builder for creating a ScanCheckpoint entity.
+func (c *ScanCheckpointClient) Create() *ScanCheckpointCreate {
+	mutation := newScanCheckpointMutation(c.config, OpCreate)
+	return &ScanCheckpointCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ScanCheckpoint entities.
+func (c *ScanCheckpointClient) CreateBulk(builders ...*ScanCheckpointCreate) *ScanCheckpointCreateBulk {
+	return &ScanCheckpointCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ScanCheckpointClient) MapCreateBulk(slice any, setFunc func(*ScanCheckpointCreate, int)) *ScanCheckpointCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ScanCheckpointCreateBulk{err: fmt.Errorf("calling to ScanCheckpointClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ScanCheckpointCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ScanCheckpointCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ScanCheckpoint.
+func (c *ScanCheckpointClient) Update() *ScanCheckpointUpdate {
+	mutation := newScanCheckpointMutation(c.config, OpUpdate)
+	return &ScanCheckpointUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ScanCheckpointClient) UpdateOne(_m *ScanCheckpoint) *ScanCheckpointUpdateOne {
+	mutation := newScanCheckpointMutation(c.config, OpUpdateOne, withScanCheckpoint(_m))
+	return &ScanCheckpointUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ScanCheckpointClient) UpdateOneID(id int) *ScanCheckpointUpdateOne {
+	mutation := newScanCheckpointMutation(c.config, OpUpdateOne, withScanCheckpointID(id))
+	return &ScanCheckpointUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ScanCheckpoint.
+func (c *ScanCheckpointClient) Delete() *ScanCheckpointDelete {
+	mutation := newScanCheckpointMutation(c.config, OpDelete)
+	return &ScanCheckpointDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ScanCheckpointClient) DeleteOne(_m *ScanCheckpoint) *ScanCheckpointDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ScanCheckpointClient) DeleteOneID(id int) *ScanCheckpointDeleteOne {
+	builder := c.Delete().Where(scancheckpoint.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ScanCheckpointDeleteOne{builder}
+}
+
+// Query returns a query builder for ScanCheckpoint.
+func (c *ScanCheckpointClient) Query() *ScanCheckpointQuery {
+	return &ScanCheckpointQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeScanCheckpoint},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ScanCheckpoint entity by its id.
+func (c *ScanCheckpointClient) Get(ctx context.Context, id int) (*ScanCheckpoint, error) {
+	return c.Query().Where(scancheckpoint.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ScanCheckpointClient) GetX(ctx context.Context, id int) *ScanCheckpoint {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryTask queries the task edge of a ScanCheckpoint.
+func (c *ScanCheckpointClient) QueryTask(_m *ScanCheckpoint) *TaskQuery {
+	query := (&TaskClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(scancheckpoint.Table, scancheckpoint.FieldID, id),
+			sqlgraph.To(task.Table, task.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, true, scancheckpoint.TaskTable, scancheckpoint.TaskColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *ScanCheckpointClient) Hooks() []Hook {
+	return c.hooks.ScanCheckpoint
+}
+
+// Interceptors returns the client interceptors.
+func (c *ScanCheckpointClient) Interceptors() []Interceptor {
+	return c.inters.ScanCheckpoint
+}
+
+func (c *ScanCheckpointClient) mutate(ctx context.Context, m *ScanCheckpointMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ScanCheckpointCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ScanCheckpointUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ScanCheckpointUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ScanCheckpointDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ScanCheckpoint mutation op: %q", m.Op())
+	}
+}
+
 // SettingClient is a client for the Setting schema.
 type SettingClient struct {
 	config
@@ -2693,6 +2850,22 @@ func (c *TaskClient) GetX(ctx context.Context, id int) *Task {
 	return obj
 }
 
+// QueryScanCheckpoint queries the scan_checkpoint edge of a Task.
+func (c *TaskClient) QueryScanCheckpoint(_m *Task) *ScanCheckpointQuery {
+	query := (&ScanCheckpointClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(task.Table, task.FieldID, id),
+			sqlgraph.To(scancheckpoint.Table, scancheckpoint.FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, task.ScanCheckpointTable, task.ScanCheckpointColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
 // Hooks returns the client hooks.
 func (c *TaskClient) Hooks() []Hook {
 	return c.hooks.Task
@@ -3004,13 +3177,15 @@ func (c *WatchHistoryClient) mutate(ctx context.Context, m *WatchHistoryMutation
 type (
 	hooks struct {
 		Actor, ActorAlias, ActorImage, ActorProfile, EmbyNotification, File,
-		MetadataCache, Movie, OfflineDownload, PanAccount, Setting, StorageSource,
-		Subscription, Subtitle, Tag, Task, ViewedMovie, WatchHistory []ent.Hook
+		MetadataCache, Movie, OfflineDownload, PanAccount, ScanCheckpoint, Setting,
+		StorageSource, Subscription, Subtitle, Tag, Task, ViewedMovie,
+		WatchHistory []ent.Hook
 	}
 	inters struct {
 		Actor, ActorAlias, ActorImage, ActorProfile, EmbyNotification, File,
-		MetadataCache, Movie, OfflineDownload, PanAccount, Setting, StorageSource,
-		Subscription, Subtitle, Tag, Task, ViewedMovie, WatchHistory []ent.Interceptor
+		MetadataCache, Movie, OfflineDownload, PanAccount, ScanCheckpoint, Setting,
+		StorageSource, Subscription, Subtitle, Tag, Task, ViewedMovie,
+		WatchHistory []ent.Interceptor
 	}
 )
 

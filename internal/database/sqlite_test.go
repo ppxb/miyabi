@@ -133,6 +133,22 @@ func TestWatchHistoryCascadesWithMovieDeletion(t *testing.T) {
 	}
 }
 
+func TestScanCheckpointCascadesWithTaskDeletion(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	scanTask := store.Client.Task.Create().SetType("scan").SaveX(t.Context())
+	store.Client.ScanCheckpoint.Create().SetTaskID(scanTask.ID).SetDirectories([]byte("checkpoint")).SaveX(t.Context())
+	if err := store.Client.Task.DeleteOne(scanTask).Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if count := store.Client.ScanCheckpoint.Query().CountX(t.Context()); count != 0 {
+		t.Fatalf("scan checkpoints survived the task delete: %d", count)
+	}
+}
+
 func TestActorAliasesEnforceUniqueAndCascade(t *testing.T) {
 	store, err := Open(t.Context(), t.TempDir())
 	if err != nil {

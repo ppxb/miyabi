@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 )
 
@@ -527,6 +528,29 @@ func ErrorEqualFold(v string) predicate.Task {
 // ErrorContainsFold applies the ContainsFold predicate on the "error" field.
 func ErrorContainsFold(v string) predicate.Task {
 	return predicate.Task(sql.FieldContainsFold(FieldError, v))
+}
+
+// HasScanCheckpoint applies the HasEdge predicate on the "scan_checkpoint" edge.
+func HasScanCheckpoint() predicate.Task {
+	return predicate.Task(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2O, false, ScanCheckpointTable, ScanCheckpointColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasScanCheckpointWith applies the HasEdge predicate on the "scan_checkpoint" edge with a given conditions (other predicates).
+func HasScanCheckpointWith(preds ...predicate.ScanCheckpoint) predicate.Task {
+	return predicate.Task(func(s *sql.Selector) {
+		step := newScanCheckpointStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
 }
 
 // And groups predicates with the AND operator between them.
