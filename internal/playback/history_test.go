@@ -2,7 +2,9 @@ package playback
 
 import (
 	"context"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -85,7 +87,7 @@ func TestWatchHistorySaveResumeAndClear(t *testing.T) {
 	}
 
 	page, err := service.History(ctx, 1)
-	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].MovieID != film.ID {
+	if err != nil || len(page.Items) != 1 || page.Items[0].MovieID != film.ID {
 		t.Fatalf("history = %+v, %v", page, err)
 	}
 	if page.Items[0].Title != "Title" || page.Items[0].Code != "ABP-001" || page.Items[0].Rating != 9 {
@@ -96,7 +98,44 @@ func TestWatchHistorySaveResumeAndClear(t *testing.T) {
 	if err != nil || removed != 1 {
 		t.Fatalf("clear = %d, %v", removed, err)
 	}
-	if page, _ := service.History(ctx, 1); page.Total != 0 {
+	if page, _ := service.History(ctx, 1); len(page.Items) != 0 || page.HasMore {
 		t.Fatalf("history not cleared: %+v", page)
+	}
+}
+
+func TestWatchHistoryPaginationUsesHasMore(t *testing.T) {
+	ctx := context.Background()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	var newestID int
+	for i := range HistoryPageSize + 1 {
+		film := store.Client.Movie.Create().SetCode(fmt.Sprintf("ABP-%03d", i)).SetTitle("Title").SaveX(ctx)
+		newestID = film.ID
+		store.Client.WatchHistory.Create().
+			SetMovieID(film.ID).
+			SetWatchedAt(base.Add(time.Duration(i) * time.Second)).
+			SaveX(ctx)
+	}
+
+	service := &Service{database: store.Client}
+	first, err := service.History(ctx, 1)
+	if err != nil || len(first.Items) != HistoryPageSize || !first.HasMore {
+		t.Fatalf("first page = %d items, has_more=%v, %v", len(first.Items), first.HasMore, err)
+	}
+	second, err := service.History(ctx, 2)
+	if err != nil || len(second.Items) != 1 || second.HasMore {
+		t.Fatalf("second page = %d items, has_more=%v, %v", len(second.Items), second.HasMore, err)
+	}
+
+	// A full page that ends the list must not advertise another page.
+	store.Client.Movie.DeleteOneID(newestID).ExecX(ctx)
+	exact, err := service.History(ctx, 1)
+	if err != nil || len(exact.Items) != HistoryPageSize || exact.HasMore {
+		t.Fatalf("exact page = %d items, has_more=%v, %v", len(exact.Items), exact.HasMore, err)
 	}
 }

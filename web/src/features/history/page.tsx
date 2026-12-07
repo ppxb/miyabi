@@ -26,12 +26,11 @@ export function HistoryPage({
   const clear = useClearHistory()
   const [confirming, setConfirming] = useState(false)
   const [playingId, setPlayingId] = useState<number | null>(null)
-  const totalPages = Math.max(1, Math.ceil((history.data?.total ?? 0) / HISTORY_PAGE_SIZE))
 
   return (
     <AppPage>
       <PageHeader title="观看历史" description="继续观看与最近播放" inlineActions>
-        {history.data && history.data.total > 0 && (
+        {history.data && history.data.items.length > 0 && (
           <Button type="button" variant="destructive" onClick={() => setConfirming(true)}>
             <TrashIcon data-icon="inline-start" />
             清空历史
@@ -66,7 +65,6 @@ export function HistoryPage({
           </MovieGridLayout>
           <ListPagination
             page={page}
-            totalPages={totalPages}
             hasMore={history.data.has_more}
             disabled={history.isFetching}
             onPageChange={onPageChange}

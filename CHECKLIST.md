@@ -322,10 +322,9 @@
 
 ### BE-11｜P2｜历史接口每次全表 `Count` + `OFFSET`
 
-- [ ] 未处理
-- 位置：[internal/playback/history.go](internal/playback/history.go#L137-L149)
-- 现状/影响：每次 `Count()` 后 `Offset((page-1)*20).Limit(20)`，无缓存；当前 1 条历史下 1.9–2.4ms，数据量增大后深页和全表 Count 线性增长。
-- 建议：`limit+1` 判断 `has_more`；或加 30 秒计数缓存。
+- [x] 已处理（2026-12-07，has_more 方案）：`History` 改为 `Limit(HistoryPageSize+1)` 多取一行判断 `HasMore`，删除每次请求的 `Count()` 和响应 `total`；前端类型、清空按钮条件、分页参数改为依赖 `items`/`has_more`，历史路由对第 2 页起的空页重定向到第 1 页。
+- 位置：[internal/playback/history.go](internal/playback/history.go#L137-L207)、[internal/domain/playback.go](internal/domain/playback.go#L53-L57)、[internal/playback/history_test.go](internal/playback/history_test.go#L106-L134)、[web/src/api/history.ts](web/src/api/history.ts#L33-L37)、[web/src/features/history/page.tsx](web/src/features/history/page.tsx#L25-L70)、[web/src/routes/history.tsx](web/src/routes/history.tsx#L20-L26)
+- 备注：`go test ./internal/playback ./internal/api ./internal/app`、`go vet ./internal/playback`、`go build ./...` 通过；新增分页测试覆盖 21 条历史（第 1 页 20 条 + has_more，第 2 页 1 条 + 无更多）和恰好 20 条的末页（has_more=false）。`pnpm --dir web typecheck`、`pnpm --dir web lint`、`pnpm --dir web test`（33 文件 193 测试）通过；`fmt:check` 仅报 6 个与本改动无关的既有文件。遗留：深页 `OFFSET` 未改 keyset 分页；越界页统一回退到第 1 页，分页组件不再显示页码列表（与 discover 一致）。
 
 ### BE-12｜P2｜订阅 feed 缺 `(kind, release_date, id)` 索引，演员搜索/排序无索引
 
