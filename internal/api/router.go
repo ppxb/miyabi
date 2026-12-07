@@ -33,6 +33,7 @@ type Dependencies struct {
 	Logs           LogReader
 	Network        NetworkManager
 	Emby           EmbyManager
+	JavDB          JavDBManager
 	Sources        SourceManager
 	Actors         ActorManager
 	Subtitles      SubtitleManager
@@ -109,6 +110,9 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.GET("/emby", embyConfigHandler(deps.Emby))
 	settingsAPI.PUT("/emby", embyUpdateHandler(deps.Emby))
 	settingsAPI.POST("/emby/test", embyTestHandler(deps.Emby))
+	settingsAPI.GET("/javdb", javdbConfigHandler(deps.JavDB))
+	settingsAPI.GET("/javdb/status", javdbStatusHandler(deps.JavDB))
+	settingsAPI.PUT("/javdb", javdbUpdateHandler(deps.JavDB))
 	settingsAPI.GET("/subscription", subscriptionSettingsGetHandler(deps.Monitor))
 	settingsAPI.PUT("/subscription", subscriptionSettingsUpdateHandler(deps.Monitor))
 	settingsAPI.GET("/sources", sourceListHandler(deps.Sources))
@@ -180,6 +184,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	subscriptionsAPI.GET("/actors/:id/feed", subscriptionActorFeedHandler(deps.Monitor))
 
 	protected.GET("/discover/movies", discoverBrowseHandler(deps.Catalogue))
+	protected.GET("/discover/tags", discoverTagsHandler(deps.Catalogue))
 	protected.POST("/discover/movie-states", noStore(), discoverMovieStatesHandler(deps.Catalogue))
 	protected.GET("/discover/viewed", noStore(), discoverViewedHandler(deps.Library))
 	protected.POST("/discover/viewed", discoverAddViewedHandler(deps.Library))

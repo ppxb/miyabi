@@ -58,6 +58,9 @@ type SearchOptions struct {
 
 // BrowseOptions controls a category browse request.
 type BrowseOptions struct {
+	// UseAccount allows the JavDB account token for category browsing only.
+	// Entity listings and the latest/upcoming views must stay anonymous.
+	UseAccount bool
 	// Zone filters category/tag browsing. Empty leaves the zone unspecified;
 	// entity movies always omit it.
 	Zone       Zone

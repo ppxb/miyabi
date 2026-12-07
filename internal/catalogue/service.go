@@ -17,7 +17,10 @@ import (
 	"github.com/ppxb/miyabi/internal/netx"
 )
 
-const javdbDeviceSetting = "javdb.device_uuid"
+const (
+	javdbDeviceSetting  = "javdb.device_uuid"
+	javdbAccountSetting = javdb.AccountSettingKey
+)
 
 // Service combines JavDB catalogue data with Miyabi's local library and workflow state.
 type Service struct {
@@ -39,6 +42,12 @@ type Service struct {
 	lists   *responseCache[[]domain.Movie]
 	details *responseCache[domain.MovieDetail]
 	magnets *responseCache[[]domain.Magnet]
+	tags    *responseCache[[]domain.TagCategory]
+
+	// The concrete client backs the optional account settings; nil for test stubs.
+	accountMu    sync.RWMutex
+	javdbAccount *javdb.Client
+	javdbConfig  javdb.Config
 }
 
 // New creates the lazy JavDB client and restores/persists its device UUID.
@@ -66,6 +75,10 @@ func New(
 		}
 	}
 
+	account, _, err := database.LoadSetting[javdb.Config](ctx, db, javdbAccountSetting)
+	if err != nil {
+		return nil, err
+	}
 	client, err := javdb.New(javdb.Options{
 		DeviceUUID: deviceUUID,
 		Proxy:      proxy,
@@ -73,6 +86,7 @@ func New(
 	if err != nil {
 		return nil, err
 	}
+	client.SetCredentials(account.Username, account.Password)
 
 	// Wire the real JavDB client as an opportunistic magnet source. It only
 	// queries when a movie's JavDB id is known and skips silently otherwise.
@@ -80,6 +94,8 @@ func New(
 	magnetSources = append(magnetSources, extraMagnets...)
 	magnetSources = append(magnetSources, javdb.NewMagnetSource(client))
 	service := newService(db, client, supplement, local, sukebei, magnetSources...)
+	service.javdbAccount = client
+	service.javdbConfig = account
 	if err := service.restoreMagnetSettings(ctx); err != nil {
 		return nil, err
 	}
@@ -99,6 +115,15 @@ func NewWithClients(
 	extraMagnets ...magnet.Source,
 ) (*Service, error) {
 	service := newService(db, primary, supplement, local, sukebei, extraMagnets...)
+	account, _, err := database.LoadSetting[javdb.Config](ctx, db, javdbAccountSetting)
+	if err != nil {
+		return nil, err
+	}
+	service.javdbConfig = account
+	if accountClient, ok := primary.(*javdb.Client); ok {
+		accountClient.SetCredentials(account.Username, account.Password)
+		service.javdbAccount = accountClient
+	}
 	if err := service.restoreMagnetSettings(ctx); err != nil {
 		return nil, err
 	}
@@ -113,6 +138,7 @@ const (
 	listCacheSize, listCacheTTL       = 128, time.Minute
 	detailCacheSize, detailCacheTTL   = 256, 5 * time.Minute
 	magnetsCacheSize, magnetsCacheTTL = 512, 6 * time.Hour
+	tagCacheSize, tagCacheTTL         = 8, 24 * time.Hour
 	magnetsEmptyTTL                   = 5 * time.Minute
 )
 
@@ -144,6 +170,7 @@ func newService(database *ent.Client, primary JavDBClient, supplement JavBusSour
 		lists:          newResponseCache[[]domain.Movie](listCacheSize, listCacheTTL),
 		details:        newResponseCache[domain.MovieDetail](detailCacheSize, detailCacheTTL),
 		magnets:        newResponseCache[[]domain.Magnet](magnetsCacheSize, magnetsCacheTTL),
+		tags:           newResponseCache[[]domain.TagCategory](tagCacheSize, tagCacheTTL),
 		local:          local,
 	}
 }

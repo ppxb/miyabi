@@ -22,7 +22,8 @@ const (
 // It is a variable so tests can point the fixed-host client at a local server.
 var apiBaseURL = "https://javdb.com"
 
-// Options configures the anonymous JavDB App API client.
+// Options configures the JavDB App API client. Account credentials are
+// optional and only used for category browsing.
 type Options struct {
 	DeviceUUID string
 	Proxy      *netx.ProxyManager

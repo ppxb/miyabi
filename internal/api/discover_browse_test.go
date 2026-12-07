@@ -15,14 +15,16 @@ import (
 
 type browseStub struct {
 	CatalogueManager
-	pages map[int][]catalogue.Movie
-	limit int
-	page  int
+	pages      map[int][]catalogue.Movie
+	limit      int
+	page       int
+	useAccount bool
 }
 
 func (s *browseStub) BrowsePage(_ context.Context, options domain.BrowseOptions) (catalogue.MoviePage, error) {
 	s.limit = options.Limit
 	s.page = options.Page
+	s.useAccount = options.UseAccount
 	_, hasMore := s.pages[options.Page+1]
 	return catalogue.MoviePage{Movies: s.pages[options.Page], HasMore: hasMore}, nil
 }
@@ -50,6 +52,7 @@ func TestDiscoverBrowseReturnsServerPage(t *testing.T) {
 	} {
 		t.Run(tc.path, func(t *testing.T) {
 			stub.page = 0
+			stub.useAccount = false
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tc.path, nil))
 
@@ -66,9 +69,33 @@ func TestDiscoverBrowseReturnsServerPage(t *testing.T) {
 			if len(page.Movies) != tc.items || page.HasMore != tc.hasMore {
 				t.Fatalf("unexpected page: %s", response.Body)
 			}
-			if stub.limit != 2 || stub.page != tc.page {
-				t.Fatalf("handler requested page=%d limit=%d, want page=%d limit=2", stub.page, stub.limit, tc.page)
+			if stub.limit != 2 || stub.page != tc.page || stub.useAccount {
+				t.Fatalf("handler requested page=%d limit=%d useAccount=%t, want page=%d limit=2 anonymous", stub.page, stub.limit, stub.useAccount, tc.page)
 			}
 		})
+	}
+}
+
+func TestDiscoverBrowseUsesAccountOnlyForCategory(t *testing.T) {
+	stub := &browseStub{pages: map[int][]catalogue.Movie{1: {{Movie: domain.Movie{ID: "movie-1"}}}}}
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Catalogue: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+
+	for _, tc := range []struct {
+		path    string
+		wantUse bool
+	}{
+		{"/api/discover/movies?zone=censored&tag_id=42", true},
+		{"/api/discover/movies?main=m&sort=update", false},
+		{"/api/discover/movies?entity_type=actor&entity_id=actor-1", false},
+	} {
+		stub.useAccount = false
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s: status=%d: %s", tc.path, response.Code, response.Body)
+		}
+		if stub.useAccount != tc.wantUse {
+			t.Fatalf("%s: useAccount=%t, want %t", tc.path, stub.useAccount, tc.wantUse)
+		}
 	}
 }

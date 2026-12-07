@@ -95,7 +95,7 @@ func movieFromWire(ctx context.Context, source wireMovie) (domain.Movie, error) 
 	for index, tag := range source.Tags {
 		movie.Tags[index] = domain.Tag{Provider: "javdb",
 			ID:         tag.ID,
-			Name:       tag.Name,
+			Name:       tagDisplayName(tag),
 			CategoryID: tag.CategoryID,
 		}
 	}

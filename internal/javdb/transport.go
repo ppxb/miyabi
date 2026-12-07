@@ -106,6 +106,9 @@ func (t *transport) newRequest(
 	request.Header.Set("connection", "keep-alive")
 	request.Header.Set("jdsignature", signature(timestamp))
 	request.Header.Set("user-agent", userAgent)
+	if token, _ := ctx.Value(authTokenKey{}).(string); token != "" {
+		request.Header.Set("authorization", "Bearer "+token)
+	}
 	return request, nil
 }
 

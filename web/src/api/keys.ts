@@ -22,6 +22,7 @@ export const browseHistoryKeys = {
 export const discoverKeys = {
   all: ['discover'] as const,
   movies: (params?: unknown) => ['discover', 'movies', params] as const,
+  tags: (zone: string) => ['discover', 'tags', zone] as const,
   movie: (id: string, javdbID?: string) => ['discover', 'movie', id, javdbID ?? ''] as const,
   magnets: (id: string, code?: string, javdbID?: string) =>
     ['discover', 'movie', id, 'magnets', code ?? '', javdbID ?? ''] as const
@@ -93,7 +94,9 @@ export const settingsKeys = {
   magnetSources: ['settings', 'magnet-sources'] as const,
   emby: ['settings', 'emby'] as const,
   network: ['settings', 'network'] as const,
-  subscription: ['settings', 'subscription'] as const
+  subscription: ['settings', 'subscription'] as const,
+  javdb: ['settings', 'javdb'] as const,
+  javdbStatus: ['settings', 'javdb', 'status'] as const
 }
 
 export const SUBSCRIPTION_PAGE_SIZE = 20

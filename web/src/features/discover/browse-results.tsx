@@ -1,5 +1,6 @@
 import type { BrowseMoviesParams } from '@/api/discover'
 import { useDiscoverMovies } from '@/api/discover'
+import { describeApiError } from '@/api/client'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
 import { ListPagination } from '@/components/list-pagination'
@@ -18,7 +19,7 @@ export function BrowseResults({
   if (movies.isError) {
     return (
       <ErrorState
-        message="数据加载失败，请检查网络或代理设置"
+        message={describeApiError(movies.error)}
         onRetry={() => movies.refetch()}
         retrying={movies.isFetching}
       />

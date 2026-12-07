@@ -113,5 +113,33 @@ type wireActor struct {
 type wireTag struct {
 	ID         string `json:"id"`
 	Name       string `json:"name"`
+	NameZHT    string `json:"name_zht"`
 	CategoryID string `json:"category_id"`
+}
+
+type wireTagsData struct {
+	Tags []wireTagCategory `json:"tags"`
+}
+
+type wireTagCategory struct {
+	ID          string    `json:"category_id"`
+	Name        string    `json:"category"`
+	CategoryZHT string    `json:"category_zht"`
+	Tags        []wireTag `json:"tags"`
+}
+
+// tagCategoryDisplayName prefers the localized category name when present.
+func tagCategoryDisplayName(category wireTagCategory) string {
+	if category.CategoryZHT != "" {
+		return category.CategoryZHT
+	}
+	return category.Name
+}
+
+// tagDisplayName prefers JavDB's Traditional Chinese tag name.
+func tagDisplayName(tag wireTag) string {
+	if tag.NameZHT != "" {
+		return tag.NameZHT
+	}
+	return tag.Name
 }

@@ -24,7 +24,8 @@ type jsonTransport interface {
 	closeIdleConnections()
 }
 
-// Client is the anonymous JavDB App API client for the single public host.
+// Client is the JavDB App API client for the single public host. It uses the
+// web pages for detail and the optional account token only for category APIs.
 type Client struct {
 	limiter       *rate.Limiter
 	cooldownMu    sync.Mutex
@@ -35,6 +36,14 @@ type Client struct {
 	transport     jsonTransport
 	fingerprint   *netx.ProxiedFingerprintClient
 	stopProxy     context.CancelFunc
+	deviceUUID    string
+
+	authMu         sync.RWMutex
+	loginMu        sync.Mutex
+	username       string
+	password       string
+	token          string
+	tokenExpiresAt time.Time
 }
 
 func New(options Options) (*Client, error) {
@@ -60,6 +69,7 @@ func New(options Options) (*Client, error) {
 		media:       newMediaClient(options),
 		webDetails:  ttlcache.New[string, domain.MovieDetail](5*time.Minute, 128),
 		fingerprint: fingerprint,
+		deviceUUID:  options.DeviceUUID,
 	}
 	transport, err := newTransport(apiBaseURL, fingerprint, options)
 	if err != nil {

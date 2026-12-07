@@ -98,6 +98,12 @@ export type DiscoverMagnet = {
   inferred?: boolean
 }
 
+export type TagCategory = {
+  id: string
+  name: string
+  tags: NamedEntity[]
+}
+
 export type BrowseMoviesParams = {
   zone?: Zone
   entityType?: EntityType
@@ -109,6 +115,7 @@ export type BrowseMoviesParams = {
   sort?: string
   order?: 'asc' | 'desc'
   page?: number
+  limit?: number
 }
 
 export function discoverMoviesOptions(params: BrowseMoviesParams) {
@@ -131,7 +138,8 @@ export function discoverMoviesOptions(params: BrowseMoviesParams) {
           month: params.month,
           sort: params.sort,
           order: params.order,
-          page: params.page
+          page: params.page,
+          limit: params.limit
         },
         signal
       )
@@ -140,6 +148,14 @@ export function discoverMoviesOptions(params: BrowseMoviesParams) {
 
 export function useDiscoverMovies(params: BrowseMoviesParams) {
   return useQuery(discoverMoviesOptions(params))
+}
+
+export function useDiscoverTags(zone: Zone) {
+  return useQuery({
+    queryKey: discoverKeys.tags(zone),
+    queryFn: ({ signal }) => apiGet<TagCategory[]>('/api/discover/tags', { zone }, signal),
+    staleTime: 24 * 60 * 60_000
+  })
 }
 
 export function useDiscoverMovie(id: string, code?: string, javdbId?: string) {

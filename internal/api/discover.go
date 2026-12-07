@@ -50,6 +50,10 @@ type discoverBrowseQuery struct {
 	Limit      int      `form:"limit,default=20" binding:"min=1,max=100"`
 }
 
+type discoverTagsQuery struct {
+	Zone string `form:"zone,default=censored" binding:"oneof=censored uncensored western fc2 anime"`
+}
+
 type movieURI struct {
 	ID string `uri:"id" binding:"required"`
 }
@@ -74,6 +78,24 @@ type imageQuery struct {
 	Width int    `form:"w" binding:"omitempty,min=1,max=1600"`
 }
 
+func discoverTagsHandler(discover CatalogueManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		query, ok := bindQuery[discoverTagsQuery](c)
+		if !ok {
+			return
+		}
+		tagger, ok := discover.(interface {
+			Tags(context.Context, domain.Zone) ([]domain.TagCategory, error)
+		})
+		if !ok {
+			respond(c, nil, domain.E(domain.KindUnexpected, "JavDB 分类不可用", nil))
+			return
+		}
+		categories, err := tagger.Tags(c.Request.Context(), domain.Zone(query.Zone))
+		respond(c, categories, err)
+	}
+}
+
 func discoverBrowseHandler(discover CatalogueManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query, ok := bindQuery[discoverBrowseQuery](c)
@@ -81,6 +103,9 @@ func discoverBrowseHandler(discover CatalogueManager) gin.HandlerFunc {
 			return
 		}
 		page, err := discover.BrowsePage(c.Request.Context(), domain.BrowseOptions{
+			// Only category browse (zone/tag/year/month) may use the account
+			// token; latest/upcoming and entity listings stay anonymous.
+			UseAccount: query.EntityType == "" && (query.Zone != "" || len(query.TagIDs) > 0 || query.Year != "" || query.Month != ""),
 			Zone:       domain.Zone(query.Zone),
 			EntityType: domain.EntityType(query.EntityType),
 			EntityID:   query.EntityID,

@@ -6,8 +6,8 @@
         "category_id": "category-1",
         "category": "身材",
         "tags": [
-          {"id": "tag-1", "name": "高挑"},
-          {"id": "tag-2", "name": "纖細"}
+          {"id": "tag-1", "name": "Tall", "name_zht": "高挑"},
+          {"id": "tag-2", "name": "Slim", "name_zht": "纖細"}
         ]
       }
     ]

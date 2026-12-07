@@ -12,6 +12,9 @@ export const Route = createFileRoute('/discover')({
     return { view, page: search[`${view}Page`] ?? 1 }
   },
   loader: ({ context, deps }) => {
+    // Category browsing depends on taxonomy filters, so only prefetch the
+    // fixed latest/upcoming views.
+    if (deps.view === 'category') return
     void context.queryClient
       .prefetchQuery(discoverMoviesOptions(viewBrowseParams(deps.view, deps.page)))
       .catch(() => undefined)

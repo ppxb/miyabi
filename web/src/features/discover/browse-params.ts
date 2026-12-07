@@ -5,6 +5,9 @@ export function viewBrowseParams(
   view: DiscoverView,
   page: number
 ): BrowseMoviesParams & { page: number } {
+  if (view === 'category') {
+    return { page, order: 'desc', sort: 'release' }
+  }
   return {
     page,
     order: 'desc',
