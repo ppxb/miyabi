@@ -100,16 +100,19 @@ export function useActorCatalog(params: { q?: string; follow?: ActorFollowFilter
   return useQuery(actorCatalogOptions(params))
 }
 
-export function actorDetailOptions(key: string) {
+export function actorDetailOptions(key: string, page = 1) {
   return queryOptions({
-    queryKey: actorKeys.detail(key),
-    queryFn: ({ signal }) => apiGet<ActorDetail>(`/api/actors/${key}`, undefined, signal),
+    queryKey: actorKeys.detail(key, page),
+    // Keep the previous page for the same actor; never show another actor's data.
+    placeholderData: (previousData: ActorDetail | undefined, previousQuery) =>
+      previousQuery?.queryKey[2] === key ? previousData : undefined,
+    queryFn: ({ signal }) => apiGet<ActorDetail>(`/api/actors/${key}`, { page }, signal),
     // A background worker enriches the profile; poll until it finishes (the
     // backend then stops setting enriching).
     refetchInterval: query => (query.state.data?.enriching ? 10000 : false)
   })
 }
 
-export function useActorDetail(key: string) {
-  return useQuery(actorDetailOptions(key))
+export function useActorDetail(key: string, page = 1) {
+  return useQuery(actorDetailOptions(key, page))
 }

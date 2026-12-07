@@ -156,7 +156,11 @@ export function SearchDialog({
     image: actor.avatar,
     kind: 'actor',
     run: () => {
-      void navigate({ to: '/actors/$key', params: { key: actor.key } })
+      void navigate({
+        to: '/actors/$key',
+        params: { key: actor.key },
+        search: { page: undefined }
+      })
     }
   })
 

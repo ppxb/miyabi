@@ -97,6 +97,13 @@ func actorDetailHandler(manager ActorManager, library LibraryManager) gin.Handle
 		if !ok {
 			return
 		}
+		query, ok := bindQuery[struct {
+			Page  int `form:"page,default=1" binding:"min=1"`
+			Limit int `form:"limit,default=20" binding:"min=1,max=100"`
+		}](c)
+		if !ok {
+			return
+		}
 		detail, err := manager.Detail(c.Request.Context(), uri.ID)
 		if err != nil {
 			c.Error(err)
@@ -105,8 +112,8 @@ func actorDetailHandler(manager ActorManager, library LibraryManager) gin.Handle
 		films, err := library.BrowseMovies(c.Request.Context(), lib.BrowseFilter{
 			ActorNames: detail.Names,
 			Sort:       "release",
-			Page:       1,
-			Limit:      100,
+			Page:       query.Page,
+			Limit:      query.Limit,
 		})
 		if err != nil {
 			c.Error(err)

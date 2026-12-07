@@ -28,6 +28,7 @@ export function ActorCard({ actor }: { actor: ActorSummary }) {
       <Link
         to="/actors/$key"
         params={{ key: actor.key }}
+        search={{ page: undefined }}
         aria-label={actor.name}
         className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-hidden"
       />

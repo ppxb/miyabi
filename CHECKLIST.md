@@ -172,10 +172,12 @@
 
 ### FE-06｜P1｜演员详情一次渲染 100 张影片卡
 
-- [ ] 未处理
-- 位置：[internal/api/actors.go](internal/api/actors.go#L101-L106)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L168-L172)、[web/src/features/library/movie-card.tsx](web/src/features/library/movie-card.tsx#L43-L85)
+- [x] 已处理（2026-12-07）：`GET /api/actors/:key` 新增 `page`（默认 1）与 `limit`（默认 20，上限 100），`films` 返回 `total/page/limit`；前端演员详情路由增加 `page` search，复用 `ListPagination` 按 `films.limit` 计算总页数，并用后端钳制后的 `films.page` 回正越界 URL。同演员翻页保留上一页数据，跨演员不复用；演员卡与全局搜索入口显式清空 page。
+- 位置：[internal/api/actors.go](internal/api/actors.go#L94-L124)、[internal/api/actors_test.go](internal/api/actors_test.go#L175-L235)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L51-L220)、[web/src/routes/actors.$key.tsx](web/src/routes/actors.$key.tsx#L7-L38)、[web/src/api/actors.ts](web/src/api/actors.ts#L103-L118)、[web/src/api/keys.ts](web/src/api/keys.ts#L8)
 - 现状/影响：后端演员详情固定 `Limit: 100`，前端 `films.movies.map` 全部渲染；每张卡都带 ContextMenu、Actions 和两个 Dialog 状态。约 3,000–4,000 个 DOM 节点、100 个右键菜单、400 层 blur。
 - 建议：后端限制 20–40 并分页；或前端使用 `@tanstack/react-virtual` 窗口化；右键操作 Dialog 打开后再 lazy 挂载。
+- 验证：`go test ./...` 通过；`pnpm --dir web typecheck`、`lint`、`test`（34 files/195 tests）通过。
+- 备注：演员资料与作品仍由同一接口返回，翻页会重新读取资料；未做浏览器级 UI 测试，分页沿用 `ListPagination` 默认回顶。
 
 ### FE-07｜P1｜关注页最多 100 个演员头像全量请求原图、无 lazy
 

@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   CakeIcon,
   CalendarDaysIcon,
@@ -17,6 +17,7 @@ import { ActorAvatar } from '@/components/actor-avatar'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
+import { ListPagination } from '@/components/list-pagination'
 import { MediaImage } from '@/components/media-image'
 import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
@@ -47,9 +48,30 @@ function ActorStats({ actor }: { actor: ReturnType<typeof useActorDetail>['data'
   return <StatList stats={stats} />
 }
 
-export function ActorDetailPage({ actorKey }: { actorKey: string }) {
-  const detail = useActorDetail(actorKey)
+export function ActorDetailPage({
+  actorKey,
+  page,
+  onPageChange
+}: {
+  actorKey: string
+  page: number
+  onPageChange: (page: number) => void
+}) {
+  const detail = useActorDetail(actorKey, page)
   const [playingId, setPlayingId] = useState<number | null>(null)
+  const currentPage = detail.data
+    ? detail.data.films.total > 0
+      ? detail.data.films.page
+      : 1
+    : page
+
+  // BrowseMovies clamps to the last page; bring the URL back in sync once the
+  // server response arrives (placeholder data still describes the old page).
+  useEffect(() => {
+    if (!detail.data || detail.isPlaceholderData || detail.isFetching) return
+    if (currentPage !== page) onPageChange(currentPage)
+  }, [currentPage, detail.data, detail.isFetching, detail.isPlaceholderData, onPageChange, page])
+
   if (detail.isPending) {
     return (
       <AppPage>
@@ -98,6 +120,7 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
 
   const actor = detail.data
   const films = actor.films.movies
+  const totalPages = Math.max(1, Math.ceil(actor.films.total / Math.max(1, actor.films.limit)))
   const sourceLinks = actor.source_links?.length
     ? actor.source_links
     : actor.source_url
@@ -179,6 +202,12 @@ export function ActorDetailPage({ actorKey }: { actorKey: string }) {
           ))}
         </MovieGridLayout>
       )}
+      <ListPagination
+        page={currentPage}
+        totalPages={totalPages}
+        disabled={detail.isFetching}
+        onPageChange={onPageChange}
+      />
 
       <LazyLibraryPlayerDialog movieId={playingId} onClose={() => setPlayingId(null)} />
     </AppPage>

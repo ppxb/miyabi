@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/actors"
 	"github.com/ppxb/miyabi/internal/domain"
+	lib "github.com/ppxb/miyabi/internal/library"
 )
 
 type actorRebuildStub struct {
@@ -29,6 +31,29 @@ type actorAvatarStub struct {
 func (stub *actorAvatarStub) FetchAvatar(_ context.Context, _ int, width int) ([]byte, error) {
 	stub.width = width
 	return stub.data, stub.err
+}
+
+type actorDetailStub struct {
+	ActorManager
+	detail actors.Detail
+	calls  int
+}
+
+func (stub *actorDetailStub) Detail(context.Context, int) (actors.Detail, error) {
+	stub.calls++
+	return stub.detail, nil
+}
+
+type actorFilmsStub struct {
+	LibraryManager
+	filter lib.BrowseFilter
+	calls  int
+}
+
+func (stub *actorFilmsStub) BrowseMovies(_ context.Context, filter lib.BrowseFilter) (lib.Page, error) {
+	stub.calls++
+	stub.filter = filter
+	return lib.Page{Movies: []lib.Movie{}, Total: 41, Page: filter.Page, Limit: filter.Limit}, nil
 }
 
 func TestActorAvatarCacheHeaders(t *testing.T) {
@@ -150,5 +175,61 @@ func TestActorRebuildIdentityEndpoint(t *testing.T) {
 		if test.err == nil && !strings.Contains(response.Body.String(), `"profiles":3`) {
 			t.Fatalf("%s: body=%s", test.name, response.Body)
 		}
+	}
+}
+
+func TestActorDetailFilmsPagination(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		query string
+		page  int
+		limit int
+		code  int
+	}{
+		{"defaults", "", 1, 20, http.StatusOK},
+		{"explicit", "?page=2&limit=24", 2, 24, http.StatusOK},
+		{"invalid page", "?page=0", 0, 0, http.StatusBadRequest},
+		{"limit too large", "?limit=101", 0, 0, http.StatusBadRequest},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			detail := &actorDetailStub{detail: actors.Detail{Names: []string{"name"}}}
+			films := &actorFilmsStub{}
+			router := NewRouter(Dependencies{
+				Access:  NewAccessGateService("", ""),
+				Actors:  detail,
+				Library: films,
+				Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+			})
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/actors/7"+test.query, nil))
+			if response.Code != test.code {
+				t.Fatalf("status = %d body = %s", response.Code, response.Body)
+			}
+			if test.code != http.StatusOK {
+				if detail.calls != 0 || films.calls != 0 {
+					t.Fatalf("invalid query called Detail=%d BrowseMovies=%d", detail.calls, films.calls)
+				}
+				return
+			}
+			if detail.calls != 1 || films.calls != 1 {
+				t.Fatalf("calls = Detail=%d BrowseMovies=%d, want 1/1", detail.calls, films.calls)
+			}
+			if films.filter.Page != test.page || films.filter.Limit != test.limit {
+				t.Fatalf("page/limit = %d/%d, want %d/%d", films.filter.Page, films.filter.Limit, test.page, test.limit)
+			}
+			var body struct {
+				Films struct {
+					Total int `json:"total"`
+					Page  int `json:"page"`
+					Limit int `json:"limit"`
+				} `json:"films"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode body: %v (%s)", err, response.Body)
+			}
+			if body.Films.Total != 41 || body.Films.Page != test.page || body.Films.Limit != test.limit {
+				t.Fatalf("films = %+v, want total=41 page=%d limit=%d", body.Films, test.page, test.limit)
+			}
+		})
 	}
 }

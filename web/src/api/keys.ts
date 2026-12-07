@@ -5,7 +5,7 @@ export const actorKeys = {
   all: ['actors'] as const,
   catalog: (q: string, follow: string, page: number) =>
     ['actors', 'catalog', q, follow, page] as const,
-  detail: (key: string) => ['actors', 'detail', key] as const,
+  detail: (key: string, page = 1) => ['actors', 'detail', key, page] as const,
   // Actor pages embed library cards, so playback and subtitle changes refresh them.
   details: ['actors', 'detail'] as const
 }
