@@ -3,6 +3,8 @@ package catalogue
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -46,6 +48,97 @@ func TestResponseCacheSharesLoadsWithoutSharingCallerCancellation(t *testing.T) 
 		close(finish)
 		if got := <-secondResult; got != 42 || calls.Load() != 1 {
 			t.Fatalf("second caller = %d, upstream calls = %d", got, calls.Load())
+		}
+	})
+}
+
+func TestResponseCacheServesStaleWhileRefreshing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := newResponseCache[string](2, time.Minute)
+		var calls atomic.Int32
+		release := make(chan struct{})
+		load := func(context.Context) (string, time.Duration, error) {
+			if calls.Add(1) == 1 {
+				return "old", time.Minute, nil
+			}
+			<-release
+			return "fresh", time.Minute, nil
+		}
+		if got, err := cache.get(t.Context(), "key", load); err != nil || got != "old" {
+			t.Fatalf("seed = %q, %v", got, err)
+		}
+		time.Sleep(time.Minute + time.Second)
+		var wg sync.WaitGroup
+		for i := 0; i < 4; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if got, err := cache.get(t.Context(), "key", load); err != nil || got != "old" {
+					t.Errorf("stale read = %q, %v", got, err)
+				}
+			}()
+		}
+		wg.Wait()
+		synctest.Wait()
+		if calls.Load() != 2 {
+			t.Fatalf("refresh calls = %d, want 2", calls.Load())
+		}
+		close(release)
+		synctest.Wait()
+		if got, err := cache.get(t.Context(), "key", load); err != nil || got != "fresh" {
+			t.Fatalf("refreshed read = %q, %v", got, err)
+		}
+		if calls.Load() != 2 {
+			t.Fatalf("fresh read reloaded, calls = %d", calls.Load())
+		}
+		if len(cache.entries) != 1 || cache.recent.Len() != 1 {
+			t.Fatalf("refresh duplicated entry: entries=%d lru=%d", len(cache.entries), cache.recent.Len())
+		}
+	})
+}
+
+func TestResponseCacheRefreshFailureKeepsStale(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := newResponseCache[string](2, time.Minute)
+		var calls atomic.Int32
+		load := func(context.Context) (string, time.Duration, error) {
+			switch calls.Add(1) {
+			case 1:
+				return "old", time.Minute, nil
+			case 2:
+				return "", 0, errors.New("upstream down")
+			default:
+				return "new", time.Minute, nil
+			}
+		}
+		if got, err := cache.get(t.Context(), "key", load); err != nil || got != "old" {
+			t.Fatalf("seed = %q, %v", got, err)
+		}
+		time.Sleep(time.Minute + time.Second)
+		if got, err := cache.get(t.Context(), "key", load); err != nil || got != "old" {
+			t.Fatalf("stale after failure = %q, %v", got, err)
+		}
+		synctest.Wait()
+		if calls.Load() != 2 {
+			t.Fatalf("failed refresh calls = %d, want 2", calls.Load())
+		}
+		if got, err := cache.get(t.Context(), "key", load); err != nil || got != "old" {
+			t.Fatalf("stale after failed refresh = %q, %v", got, err)
+		}
+		synctest.Wait()
+		if calls.Load() != 2 {
+			t.Fatalf("refresh retried during backoff, calls = %d", calls.Load())
+		}
+		time.Sleep(failedRefreshBackoff + time.Second)
+		if got, err := cache.get(t.Context(), "key", load); err != nil || got != "old" {
+			t.Fatalf("stale after backoff = %q, %v", got, err)
+		}
+		synctest.Wait()
+		if calls.Load() != 3 {
+			t.Fatalf("retry calls = %d, want 3", calls.Load())
+		}
+		if got, err := cache.get(t.Context(), "key", load); err != nil || got != "new" {
+			t.Fatalf("retried refresh = %q, %v", got, err)
 		}
 	})
 }
@@ -167,7 +260,7 @@ func TestResponseCachePerValueTTLExpiresSooner(t *testing.T) {
 		var shortCalls, defaultCalls int
 		short := func(context.Context) (string, time.Duration, error) {
 			shortCalls++
-			return "short", 5 * time.Minute, nil
+			return fmt.Sprintf("short-%d", shortCalls), 5 * time.Minute, nil
 		}
 		defaultTTL := func(context.Context) (string, time.Duration, error) {
 			defaultCalls++
@@ -185,14 +278,18 @@ func TestResponseCachePerValueTTLExpiresSooner(t *testing.T) {
 			t.Fatalf("values were not cached within their TTLs, loads = %d/%d", shortCalls, defaultCalls)
 		}
 		time.Sleep(5*time.Minute + time.Second)
-		if _, err := cache.get(t.Context(), "short", short); err != nil {
-			t.Fatal(err)
+		if got, err := cache.get(t.Context(), "short", short); err != nil || got != "short-1" {
+			t.Fatalf("expired read = %q, %v; want stale short-1", got, err)
 		}
-		if _, err := cache.get(t.Context(), "default", defaultTTL); err != nil {
-			t.Fatal(err)
+		if got, err := cache.get(t.Context(), "default", defaultTTL); err != nil || got != "default" {
+			t.Fatalf("default read = %q, %v", got, err)
 		}
+		synctest.Wait()
 		if shortCalls != 2 {
 			t.Fatalf("value outlived its per-value TTL, loads = %d", shortCalls)
+		}
+		if got, err := cache.get(t.Context(), "short", short); err != nil || got != "short-2" {
+			t.Fatalf("refreshed read = %q, %v; want short-2", got, err)
 		}
 		if defaultCalls != 1 {
 			t.Fatalf("default-TTL entry expired with the shorter one, loads = %d", defaultCalls)

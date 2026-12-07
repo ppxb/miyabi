@@ -12,8 +12,13 @@ import (
 // but not stored in the cache (e.g. on partial upstream failure).
 var ErrDoNotCache = errors.New("do not cache")
 
+// failedRefreshBackoff keeps a stale value usable briefly after a background
+// refresh fails, so an unhealthy upstream is not retried on every read.
+const failedRefreshBackoff = 5 * time.Second
+
 // responseCache holds immutable upstream models, never projected library/task state.
-// Pending loads are shared; the last departing caller cancels the upstream request.
+// Expired entries are served stale while a single background load refreshes them.
+// Pending cold loads are shared; the last departing caller cancels the upstream request.
 type responseCache[T any] struct {
 	mu       sync.Mutex
 	capacity int
@@ -46,8 +51,9 @@ func newResponseCache[T any](capacity int, ttl time.Duration) *responseCache[T] 
 	}
 }
 
-// get returns the cached value for key, loading it on a miss. A load may
-// return a positive TTL to expire this value sooner than the cache default.
+// get returns the cached value for key, loading it on a miss. An expired entry
+// is returned immediately while a single background load refreshes it. A load
+// may return a positive TTL to expire this value sooner than the cache default.
 func (cache *responseCache[T]) get(ctx context.Context, key string, load func(context.Context) (T, time.Duration, error)) (T, error) {
 	var zero T
 	if err := ctx.Err(); err != nil {
@@ -56,19 +62,20 @@ func (cache *responseCache[T]) get(ctx context.Context, key string, load func(co
 	cache.mu.Lock()
 	if element, ok := cache.entries[key]; ok {
 		entry := element.Value.(cacheEntry[T])
+		cache.recent.MoveToFront(element)
 		if time.Now().Before(entry.expires) {
-			cache.recent.MoveToFront(element)
 			cache.mu.Unlock()
 			return entry.value, nil
 		}
-		cache.remove(element)
+		if _, pending := cache.pending[key]; !pending {
+			cache.startLoadLocked(key, ctx, load)
+		}
+		cache.mu.Unlock()
+		return entry.value, nil
 	}
 	call, exists := cache.pending[key]
 	if !exists {
-		shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
-		call = &cacheLoad[T]{ctx: shared, cancel: cancel, done: make(chan struct{})}
-		cache.pending[key] = call
-		go cache.load(key, call, load)
+		call = cache.startLoadLocked(key, ctx, load)
 	}
 	call.waiters++
 	cache.mu.Unlock()
@@ -82,6 +89,15 @@ func (cache *responseCache[T]) get(ctx context.Context, key string, load func(co
 	}
 }
 
+// startLoadLocked starts a detached shared load. The caller must hold cache.mu.
+func (cache *responseCache[T]) startLoadLocked(key string, ctx context.Context, load func(context.Context) (T, time.Duration, error)) *cacheLoad[T] {
+	shared, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	call := &cacheLoad[T]{ctx: shared, cancel: cancel, done: make(chan struct{})}
+	cache.pending[key] = call
+	go cache.load(key, call, load)
+	return call
+}
+
 func (cache *responseCache[T]) load(key string, call *cacheLoad[T], load func(context.Context) (T, time.Duration, error)) {
 	value, ttl, err := load(call.ctx)
 	cache.mu.Lock()
@@ -89,16 +105,30 @@ func (cache *responseCache[T]) load(key string, call *cacheLoad[T], load func(co
 	call.value, call.err = value, err
 	if cache.pending[key] == call {
 		delete(cache.pending, key)
-		if err == nil {
-			if len(cache.entries) == cache.capacity {
-				cache.remove(cache.recent.Back())
-			}
+		switch {
+		case err == nil:
 			if ttl <= 0 {
 				ttl = cache.ttl
 			}
-			cache.entries[key] = cache.recent.PushFront(cacheEntry[T]{
-				key: key, value: value, expires: time.Now().Add(ttl),
-			})
+			entry := cacheEntry[T]{key: key, value: value, expires: time.Now().Add(ttl)}
+			if element, ok := cache.entries[key]; ok {
+				element.Value = entry
+				cache.recent.MoveToFront(element)
+			} else {
+				if len(cache.entries) == cache.capacity {
+					cache.remove(cache.recent.Back())
+				}
+				cache.entries[key] = cache.recent.PushFront(entry)
+			}
+		default:
+			// Keep serving the stale value and postpone the next attempt.
+			if element, ok := cache.entries[key]; ok {
+				entry := element.Value.(cacheEntry[T])
+				if retryAt := time.Now().Add(failedRefreshBackoff); entry.expires.Before(retryAt) {
+					entry.expires = retryAt
+					element.Value = entry
+				}
+			}
 		}
 	}
 	if errors.Is(call.err, ErrDoNotCache) {

@@ -336,10 +336,9 @@
 
 ### BE-13｜P2｜发现页缓存过期同步阻塞，无 stale-while-revalidate
 
-- [ ] 未处理
-- 位置：[internal/catalogue/service.go](internal/catalogue/service.go#L108-L115)、[internal/catalogue/cache.go](internal/catalogue/cache.go#L49-L84)
-- 现状/影响：列表 TTL 1 分钟、详情 5 分钟，未命中同步加载。实测 `/api/discover/movies` 冷 811ms → 热 11ms；详情冷 1.586s → 热 4ms。
-- 建议：过期后先返回 stale，后台刷新；热门列表启动预取。
+- [x] 已处理（2026-12-07）：`responseCache.get` 对过期条目改为 stale-while-revalidate：保留旧值并立即返回，同一 key 只启动一次后台刷新；刷新成功时原地更新 LRU 条目，失败后继续返回 stale 并对该 key 退避 5 秒再重试。冷未命中仍同步加载，`RefreshCatalogueDetail` 依旧先 invalidate 再强制刷新。
+- 位置：[internal/catalogue/cache.go](internal/catalogue/cache.go#L15-L139)、[internal/catalogue/cache_test.go](internal/catalogue/cache_test.go)、[internal/catalogue/magnets_cache_test.go](internal/catalogue/magnets_cache_test.go)
+- 备注：`go test ./internal/catalogue ./internal/api ./internal/app`、`go vet ./internal/catalogue`、`go build ./...` 通过；只读 review 未发现竞争、错值或 waiter/pending 计数问题。未做“热门列表启动预取”：会增加每次启动的 JavDB 请求，且不解决过期阻塞；遗留：invalidate/reset 不取消在途 load（原有语义，旧结果不会写回），上游持续失败时 stale 无最大陈旧上限（每 5 秒最多重试一次）。
 
 ### BE-14｜P2｜图片密集页面访问日志同步写同一文件
 

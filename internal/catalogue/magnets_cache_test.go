@@ -36,8 +36,15 @@ func TestMagnetsEmptyResultsExpireAfterEmptyTTL(t *testing.T) {
 		if _, err := service.magnetsByCode(t.Context(), "SSIS-001", "javdb-1"); err != nil {
 			t.Fatal(err)
 		}
+		synctest.Wait()
 		if calls := source.calls.Load(); calls != 2 {
 			t.Fatalf("empty result outlived magnetsEmptyTTL, calls = %d", calls)
+		}
+		if _, err := service.magnetsByCode(t.Context(), "SSIS-001", "javdb-1"); err != nil {
+			t.Fatal(err)
+		}
+		if calls := source.calls.Load(); calls != 2 {
+			t.Fatalf("refreshed empty result was reloaded, calls = %d", calls)
 		}
 	})
 }
