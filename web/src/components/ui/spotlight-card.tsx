@@ -71,6 +71,190 @@ type SpotlightSettings = {
   grain: number
 }
 
+type PointerState = { x: number; y: number; active: boolean }
+
+type SpotlightController = {
+  root: HTMLElement
+  markWake: () => void
+  measure: () => DOMRect
+  step: (now: number, pointer: PointerState) => boolean
+  wantsPointer: (target: EventTarget | null, pointer: PointerState) => boolean
+  setVisible: (visible: boolean) => void
+  pointerDown: (event: PointerEvent) => void
+  pointerUp: (event: PointerEvent) => boolean
+  focusIn: (target: Element) => void
+  focusOut: (related: EventTarget | null) => boolean
+  hasPresence: () => boolean
+}
+
+const pointerGap = (x: number, y: number, box: DOMRect) =>
+  Math.hypot(Math.max(box.left - x, 0, x - box.right), Math.max(box.top - y, 0, y - box.bottom))
+
+// One pointer/scroll listener set and one IntersectionObserver serve every
+// mounted card. A single RAF drives only the cards near the pointer; rects are
+// cached and refreshed on scroll, resize and registration.
+class SpotlightManager {
+  private readonly controllers = new Set<SpotlightController>()
+  private readonly byRoot = new Map<Element, SpotlightController>()
+  private readonly active = new Set<SpotlightController>()
+  private readonly pointer: PointerState = { x: 0, y: 0, active: false }
+  private cleanups: Array<() => void> = []
+  private observer: IntersectionObserver | null = null
+  private rectsDirty = true
+  private raf = 0
+
+  register(controller: SpotlightController) {
+    this.controllers.add(controller)
+    this.byRoot.set(controller.root, controller)
+    this.observer ??= new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        const target = this.byRoot.get(entry.target)
+        if (!target) continue
+        target.setVisible(entry.isIntersecting)
+        if (entry.isIntersecting) this.wake(target)
+      }
+    })
+    this.observer.observe(controller.root)
+    this.listen()
+    this.rectsDirty = true
+    this.wake(controller)
+    return () => {
+      this.controllers.delete(controller)
+      this.byRoot.delete(controller.root)
+      this.active.delete(controller)
+      this.observer?.unobserve(controller.root)
+      this.rectsDirty = true
+      if (this.controllers.size === 0) this.stop()
+    }
+  }
+
+  wake(controller: SpotlightController) {
+    if (this.active.has(controller)) return
+    if (!this.rectsDirty) controller.measure()
+    controller.markWake()
+    this.active.add(controller)
+    this.schedule()
+  }
+
+  private listen() {
+    if (this.cleanups.length > 0) return
+    const onMove = (event: PointerEvent) => {
+      this.pointer.x = event.clientX
+      this.pointer.y = event.clientY
+      this.pointer.active = true
+      const dirty = this.rectsDirty
+      for (const controller of this.controllers) {
+        if (dirty || controller.wantsPointer(event.target, this.pointer)) {
+          this.wake(controller)
+        }
+      }
+    }
+    const onOut = (event: PointerEvent) => {
+      if (event.relatedTarget) return
+      this.pointer.active = false
+      for (const controller of this.controllers) this.wake(controller)
+    }
+    const onDown = (event: PointerEvent) => {
+      this.pointer.x = event.clientX
+      this.pointer.y = event.clientY
+      this.pointer.active = true
+      const controller = this.controllerFor(event.target)
+      if (!controller) return
+      controller.pointerDown(event)
+      this.wake(controller)
+    }
+    const onUp = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') this.pointer.active = false
+      for (const controller of this.controllers) {
+        if (controller.pointerUp(event)) this.wake(controller)
+      }
+    }
+    const onFocusIn = (event: FocusEvent) => {
+      const controller = this.controllerFor(event.target)
+      if (!controller) return
+      if (!(event.target instanceof Element) || !event.target.matches(':focus-visible')) return
+      controller.focusIn(event.target)
+      this.wake(controller)
+    }
+    const onFocusOut = (event: FocusEvent) => {
+      const controller = this.controllerFor(event.target)
+      if (!controller) return
+      if (controller.focusOut(event.relatedTarget)) this.wake(controller)
+    }
+    const onScroll = () => {
+      this.rectsDirty = true
+      for (const controller of this.controllers) {
+        if (this.pointer.active || controller.hasPresence()) this.wake(controller)
+      }
+    }
+    const onResize = () => {
+      this.rectsDirty = true
+      if (this.active.size > 0) this.schedule()
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    window.addEventListener('resize', onResize)
+    document.addEventListener('pointerout', onOut)
+    document.addEventListener('pointerdown', onDown)
+    document.addEventListener('focusin', onFocusIn)
+    document.addEventListener('focusout', onFocusOut)
+    this.cleanups = [
+      () => window.removeEventListener('pointermove', onMove),
+      () => window.removeEventListener('pointerup', onUp),
+      () => window.removeEventListener('pointercancel', onUp),
+      () => window.removeEventListener('scroll', onScroll, { capture: true }),
+      () => window.removeEventListener('resize', onResize),
+      () => document.removeEventListener('pointerout', onOut),
+      () => document.removeEventListener('pointerdown', onDown),
+      () => document.removeEventListener('focusin', onFocusIn),
+      () => document.removeEventListener('focusout', onFocusOut)
+    ]
+  }
+
+  private controllerFor(target: EventTarget | null) {
+    if (!(target instanceof Element)) return null
+    const root = target.closest('.spotlight-card')
+    return root ? (this.byRoot.get(root) ?? null) : null
+  }
+
+  private schedule() {
+    if (this.raf) return
+    this.raf = requestAnimationFrame(this.tick)
+  }
+
+  private tick = (now: number) => {
+    this.raf = 0
+    if (this.active.size === 0) return
+    if (this.rectsDirty) {
+      for (const controller of this.controllers) controller.measure()
+      this.rectsDirty = false
+    }
+    const next: SpotlightController[] = []
+    for (const controller of this.active) {
+      if (controller.step(now, this.pointer)) next.push(controller)
+    }
+    this.active.clear()
+    for (const controller of next) this.active.add(controller)
+    if (this.active.size > 0) this.schedule()
+  }
+
+  private stop() {
+    for (const cleanup of this.cleanups) cleanup()
+    this.cleanups = []
+    this.observer?.disconnect()
+    this.observer = null
+    if (this.raf) cancelAnimationFrame(this.raf)
+    this.raf = 0
+    this.active.clear()
+    this.pointer.active = false
+    this.rectsDirty = true
+  }
+}
+
+const spotlightManager = new SpotlightManager()
+
 export type SpotlightCardProps = Omit<ComponentPropsWithoutRef<'div'>, 'children'> & {
   children?: ReactNode
   spotlightColor?: string
@@ -132,9 +316,23 @@ export function SpotlightCard({
     settingsRef.current = settings
   })
 
+  // Wake only when a visual setting changes, not after every render.
   useEffect(() => {
     wakeRef.current?.()
-  })
+  }, [
+    form,
+    color,
+    intensity,
+    spotlightSize,
+    softness,
+    borderGlow,
+    proximity,
+    smoothing,
+    ambient,
+    flare,
+    grain,
+    theme
+  ])
 
   useEffect(() => {
     const root = rootRef.current
@@ -153,12 +351,10 @@ export function SpotlightCard({
       pressed: false,
       visible: true
     }
-    const pointer = { x: 0, y: 0, active: false }
     const drawn = { light: '', edge: '', noise: '' }
     let focus: Element | null = null
-    let raf = 0
+    let rect: DOMRect | null = null
     let last = 0
-    let alive = true
 
     const gradient = (s: SpotlightSettings, size: number, x: number, y: number, stops: string) => {
       if (s.shape === 'beam') {
@@ -193,36 +389,37 @@ export function SpotlightCard({
       noise.style.opacity = String(state.presence * s.grain)
     }
 
-    const tick = (now: number) => {
-      raf = 0
-      if (!alive) return
+    const measure = () => {
+      rect = root.getBoundingClientRect()
+      return rect
+    }
+
+    const step = (now: number, pointer: PointerState) => {
+      const box = rect ?? measure()
       const s = settingsRef.current
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000))
       last = now
-      const rect = root.getBoundingClientRect()
       let tx = state.x
       let ty = state.y
       let target = 0
       if (focus && root.contains(focus)) {
-        const box = focus.getBoundingClientRect()
-        tx = box.left + box.width / 2 - rect.left
-        ty = box.top + box.height / 2 - rect.top
+        const focusBox = focus.getBoundingClientRect()
+        tx = focusBox.left + focusBox.width / 2 - box.left
+        ty = focusBox.top + focusBox.height / 2 - box.top
         target = 1
       } else if (pointer.active) {
-        tx = pointer.x - rect.left
-        ty = pointer.y - rect.top
-        const gap = Math.hypot(
-          Math.max(0, -tx, tx - rect.width),
-          Math.max(0, -ty, ty - rect.height)
-        )
-        if (gap === 0) target = 1
-        else if (s.proximity > 0) target = Math.max(0, 1 - gap / s.proximity) ** 2
+        tx = pointer.x - box.left
+        ty = pointer.y - box.top
+        if (pointerGap(pointer.x, pointer.y, box) === 0) target = 1
+        else if (s.proximity > 0) {
+          target = Math.max(0, 1 - pointerGap(pointer.x, pointer.y, box) / s.proximity) ** 2
+        }
       }
       if (target < 0.6 && s.ambient && state.visible) {
         if (!reduce) state.time += dt
         const drift = 0.6 - target
-        tx += (rect.width * (0.5 + 0.34 * Math.sin(state.time * 0.43)) - tx) * (drift / 0.6)
-        ty += (rect.height * (0.5 + 0.3 * Math.sin(state.time * 0.61 + 1.3)) - ty) * (drift / 0.6)
+        tx += (box.width * (0.5 + 0.34 * Math.sin(state.time * 0.43)) - tx) * (drift / 0.6)
+        ty += (box.height * (0.5 + 0.3 * Math.sin(state.time * 0.61 + 1.3)) - ty) * (drift / 0.6)
         target = 0.6
       }
       if (state.presence < 0.02 && target > 0 && !s.ambient) {
@@ -240,89 +437,55 @@ export function SpotlightCard({
       state.flare += (press - state.flare) * (1 - Math.exp(-dt / (press ? 0.05 : 0.28)))
       if (Math.abs(press - state.flare) < 0.002) state.flare = press
       paint(s)
+      if (!s.ambient && state.presence === 0 && state.flare === 0 && !focus) return false
       const moving = Math.abs(tx - state.x) > 0.1 || Math.abs(ty - state.y) > 0.1
       const settled = !moving && state.presence === target && state.flare === press
-      if (!settled || (s.ambient && state.visible && !reduce)) raf = requestAnimationFrame(tick)
+      return !settled || (s.ambient && state.visible && !reduce)
     }
 
-    const wake = () => {
-      if (raf || !alive) return
-      last = performance.now()
-      raf = requestAnimationFrame(tick)
-    }
-    wakeRef.current = wake
-
-    const onMove = (event: PointerEvent) => {
-      pointer.x = event.clientX
-      pointer.y = event.clientY
-      pointer.active = true
-      if (
-        state.presence > 0 ||
-        settingsRef.current.proximity > 0 ||
-        (event.target instanceof Node && root.contains(event.target))
-      ) {
-        wake()
+    const controller: SpotlightController = {
+      root,
+      markWake() {
+        last = performance.now()
+      },
+      measure,
+      step,
+      wantsPointer(target, pointer) {
+        if (state.presence > 0) return true
+        if (target instanceof Node && root.contains(target)) return true
+        const proximity = settingsRef.current.proximity
+        if (proximity <= 0) return false
+        if (!rect) return true
+        return pointerGap(pointer.x, pointer.y, rect) <= proximity
+      },
+      setVisible(visible) {
+        state.visible = visible
+      },
+      pointerDown() {
+        state.pressed = true
+      },
+      pointerUp(event) {
+        if (!state.pressed && event.pointerType === 'mouse') return false
+        state.pressed = false
+        return true
+      },
+      focusIn(target) {
+        focus = target
+      },
+      focusOut(related) {
+        if (root.contains(related as Node)) return false
+        focus = null
+        return true
+      },
+      hasPresence() {
+        return state.presence > 0
       }
     }
-    const onOut = (event: PointerEvent) => {
-      if (event.relatedTarget) return
-      pointer.active = false
-      wake()
-    }
-    const onDown = (event: PointerEvent) => {
-      pointer.x = event.clientX
-      pointer.y = event.clientY
-      pointer.active = true
-      state.pressed = true
-      wake()
-    }
-    const onUp = (event: PointerEvent) => {
-      if (event.pointerType !== 'mouse') pointer.active = false
-      if (!state.pressed && event.pointerType === 'mouse') return
-      state.pressed = false
-      wake()
-    }
-    const onFocusIn = (event: FocusEvent) => {
-      if (!(event.target instanceof Element) || !event.target.matches(':focus-visible')) return
-      focus = event.target
-      wake()
-    }
-    const onFocusOut = (event: FocusEvent) => {
-      if (root.contains(event.relatedTarget as Node)) return
-      focus = null
-      wake()
-    }
-    const onScroll = () => {
-      if (pointer.active || state.presence > 0) wake()
-    }
 
-    const observer = new IntersectionObserver(entries => {
-      state.visible = entries.some(entry => entry.isIntersecting)
-      if (state.visible) wake()
-    })
-    observer.observe(root)
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-    window.addEventListener('scroll', onScroll, { capture: true, passive: true })
-    document.addEventListener('pointerout', onOut)
-    root.addEventListener('pointerdown', onDown)
-    root.addEventListener('focusin', onFocusIn)
-    root.addEventListener('focusout', onFocusOut)
-    wake()
-
+    const unregister = spotlightManager.register(controller)
+    wakeRef.current = () => spotlightManager.wake(controller)
     return () => {
-      alive = false
-      cancelAnimationFrame(raf)
-      observer.disconnect()
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-      window.removeEventListener('scroll', onScroll, { capture: true })
-      document.removeEventListener('pointerout', onOut)
-      root.removeEventListener('pointerdown', onDown)
-      root.removeEventListener('focusin', onFocusIn)
-      root.removeEventListener('focusout', onFocusOut)
+      unregister()
       wakeRef.current = null
     }
   }, [])

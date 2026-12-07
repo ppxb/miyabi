@@ -165,10 +165,10 @@
 
 ### FE-05｜P1｜演员目录每卡注册全局监听/RAF
 
-- [ ] 未处理
-- 位置：[web/src/components/ui/spotlight-card.tsx](web/src/components/ui/spotlight-card.tsx#L202-L245)、[web/src/components/ui/spotlight-card.tsx](web/src/components/ui/spotlight-card.tsx#L299-L312)、[web/src/features/actors/catalog-page.tsx](web/src/features/actors/catalog-page.tsx#L92)、[web/src/api/actors.ts](web/src/api/actors.ts#L35)
-- 现状/影响：演员页每页 40 张 `SpotlightCard`；每张卡创建 IntersectionObserver，并注册 window `pointermove`、`pointerup`、`pointercancel`、`scroll`，document `pointerout`，以及 root 的 `pointerdown/focusin/focusout`；每帧还要执行 `getBoundingClientRect` 并重绘渐变。40 张卡约 300+ 个事件监听和 40 个 observer。
-- 建议：保留 SpotlightCard 的视觉语义，改为父容器共享一个 pointermove/scroll 监听并用 CSS 变量传递光斑位置；删除组件每次 render 都调用 `wake()` 的 effect。
+- [x] 已处理（2026-12-07）：改为模块级共享 `SpotlightManager`：全局 window 5 + document 4 个委托监听、1 个共享 IntersectionObserver、单 RAF 且只调度指针附近或仍在衰减的卡片；卡片矩形在注册/滚动/resize 后批量刷新，指针移动帧不再逐卡 `getBoundingClientRect`。保留聚光外观、press/focus/ambient/reduced-motion 行为与组件 API；“每次 render 都 wake”的 effect 改为仅在视觉参数变化时唤醒。
+- 位置：[web/src/components/ui/spotlight-card.tsx](web/src/components/ui/spotlight-card.tsx#L96-L255)、[web/src/components/ui/spotlight-card.tsx](web/src/components/ui/spotlight-card.tsx#L320-L336)
+- 验证：`pnpm --dir web typecheck`、`lint`、`test`（34 files/195 tests）通过。headless Edge 158 基准（40 卡、90 次 pointermove、3 次有效运行中位数；生产调用点 `proximity=0`）：监听 320→9（同口径不含新增 resize 为 320→8），IntersectionObserver 40→1，RAF 回调 1524→128（-91.6%），RAF 耗时 69.2ms→33.2ms（-52.0%），扫描期 `getBoundingClientRect` 1524→18（-98.8%）。默认 `proximity=80` 的最坏路径：RAF 回调 5157→129（-97.5%），耗时 173.7ms→40.5ms（-76.7%），矩形读取 5157→27（-99.5%）。
+- 备注：`proximity=0`（生产调用点）时只有指针进入卡片才唤醒；缓存矩形在每次唤醒及注册/注销/滚动/resize 后刷新，过滤等非滚动/resize 布局位移会在下一次悬停/聚焦或指针移动时纠正。未做截图级视觉回归。前后基准脚本与 baseline 副本已归档到 backups/2026-12-07-fe05/（bench-src/、bench-prod-src/、bench-prod/），数据在 bench/results/。
 
 ### FE-06｜P1｜演员详情一次渲染 100 张影片卡
 
