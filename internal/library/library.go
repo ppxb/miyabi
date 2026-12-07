@@ -95,11 +95,11 @@ type Movie struct {
 }
 
 type Page struct {
-	Source  *domain.LibrarySource `json:"source,omitempty"`
-	Movies  []Movie               `json:"movies"`
-	Total   int                   `json:"total"`
-	Page    int                   `json:"page"`
-	HasMore bool                  `json:"has_more"`
+	Source *domain.LibrarySource `json:"source,omitempty"`
+	Movies []Movie               `json:"movies"`
+	Total  int                   `json:"total"`
+	Page   int                   `json:"page"`
+	Limit  int                   `json:"limit"`
 }
 
 // BrowseFilter controls a filtered, paginated library browse.
@@ -842,7 +842,7 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 	if err != nil {
 		return Page{}, err
 	}
-	result := Page{Movies: []Movie{}, Page: filter.Page, Source: firstSource(mounts)}
+	result := Page{Movies: []Movie{}, Page: filter.Page, Limit: filter.Limit, Source: firstSource(mounts)}
 	scope := fileScope(sources)
 
 	preds := []predicate.Movie{movie.HasFilesWith(scope)}
@@ -943,7 +943,6 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 	if err := s.markWatchState(ctx, result.Movies); err != nil {
 		return result, err
 	}
-	result.HasMore = start+len(items) < total
 	return result, nil
 }
 

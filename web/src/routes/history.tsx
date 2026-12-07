@@ -19,9 +19,9 @@ export const Route = createFileRoute('/history')({
     // redirect so a flaky request never bounces the user to another page.
     const data = await context.queryClient.ensureQueryData(options).catch(() => undefined)
     if (!data) return
-    // Without a total count, an empty page past the first one can only be out of
-    // range; page 1 is always valid.
-    if (data.items.length === 0) {
+    // The total lets an out-of-range page redirect before rendering an empty page.
+    const totalPages = Math.max(1, Math.ceil(data.total / Math.max(1, data.limit)))
+    if (deps.page > totalPages) {
       throw redirect({ search: {}, replace: true })
     }
   },

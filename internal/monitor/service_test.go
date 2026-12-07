@@ -260,7 +260,7 @@ func TestSubscriptionTargetsAndPagination(t *testing.T) {
 	_ = m2
 }
 
-func TestActorFeedPageReportsHasMoreWithoutOverlappingPages(t *testing.T) {
+func TestActorFeedPageReportsTotalWithoutOverlappingPages(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	f.discover.actorMovies["act1"] = []domain.Movie{
 		{ID: "m-one", Code: "ONE-001", Title: "One", ReleaseDate: "2099-11-02"},
@@ -282,11 +282,11 @@ func TestActorFeedPageReportsHasMoreWithoutOverlappingPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(first.Items) != 1 || !first.HasMore {
-		t.Fatalf("first page = %#v, want one item and has_more", first)
+	if len(first.Items) != 1 || first.Total != 2 || first.Limit != 1 {
+		t.Fatalf("first page = %#v, want one item and total 2", first)
 	}
-	if len(second.Items) != 1 || second.HasMore {
-		t.Fatalf("second page = %#v, want one item and no more", second)
+	if len(second.Items) != 1 || second.Total != 2 || second.Limit != 1 {
+		t.Fatalf("second page = %#v, want one item and total 2", second)
 	}
 	if first.Items[0].TargetID == second.Items[0].TargetID {
 		t.Fatalf("pages overlap at %q", first.Items[0].TargetID)

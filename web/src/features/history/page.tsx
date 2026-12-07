@@ -23,6 +23,10 @@ export function HistoryPage({
   onPageChange: (page: number, options?: { replace?: boolean }) => void
 }) {
   const history = useHistory(page)
+  const totalPages = Math.max(
+    1,
+    Math.ceil((history.data?.total ?? 0) / (history.data?.limit ?? HISTORY_PAGE_SIZE))
+  )
   const clear = useClearHistory()
   const [confirming, setConfirming] = useState(false)
   const [playingId, setPlayingId] = useState<number | null>(null)
@@ -65,7 +69,7 @@ export function HistoryPage({
           </MovieGridLayout>
           <ListPagination
             page={page}
-            hasMore={history.data.has_more}
+            totalPages={totalPages}
             disabled={history.isFetching}
             onPageChange={onPageChange}
           />

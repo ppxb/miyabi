@@ -98,12 +98,12 @@ func TestWatchHistorySaveResumeAndClear(t *testing.T) {
 	if err != nil || removed != 1 {
 		t.Fatalf("clear = %d, %v", removed, err)
 	}
-	if page, _ := service.History(ctx, 1); len(page.Items) != 0 || page.HasMore {
+	if page, _ := service.History(ctx, 1); len(page.Items) != 0 || page.Total != 0 {
 		t.Fatalf("history not cleared: %+v", page)
 	}
 }
 
-func TestWatchHistoryPaginationUsesHasMore(t *testing.T) {
+func TestWatchHistoryPaginationReportsTotal(t *testing.T) {
 	ctx := context.Background()
 	store, err := database.Open(ctx, t.TempDir())
 	if err != nil {
@@ -124,18 +124,18 @@ func TestWatchHistoryPaginationUsesHasMore(t *testing.T) {
 
 	service := &Service{database: store.Client}
 	first, err := service.History(ctx, 1)
-	if err != nil || len(first.Items) != HistoryPageSize || !first.HasMore {
-		t.Fatalf("first page = %d items, has_more=%v, %v", len(first.Items), first.HasMore, err)
+	if err != nil || len(first.Items) != HistoryPageSize || first.Total != HistoryPageSize+1 || first.Limit != HistoryPageSize {
+		t.Fatalf("first page = %d items, total=%d, limit=%d, %v", len(first.Items), first.Total, first.Limit, err)
 	}
 	second, err := service.History(ctx, 2)
-	if err != nil || len(second.Items) != 1 || second.HasMore {
-		t.Fatalf("second page = %d items, has_more=%v, %v", len(second.Items), second.HasMore, err)
+	if err != nil || len(second.Items) != 1 || second.Total != HistoryPageSize+1 || second.Limit != HistoryPageSize {
+		t.Fatalf("second page = %d items, total=%d, limit=%d, %v", len(second.Items), second.Total, second.Limit, err)
 	}
 
-	// A full page that ends the list must not advertise another page.
+	// Deleting the newest movie must shrink the total with the list.
 	store.Client.Movie.DeleteOneID(newestID).ExecX(ctx)
 	exact, err := service.History(ctx, 1)
-	if err != nil || len(exact.Items) != HistoryPageSize || exact.HasMore {
-		t.Fatalf("exact page = %d items, has_more=%v, %v", len(exact.Items), exact.HasMore, err)
+	if err != nil || len(exact.Items) != HistoryPageSize || exact.Total != HistoryPageSize || exact.Limit != HistoryPageSize {
+		t.Fatalf("exact page = %d items, total=%d, limit=%d, %v", len(exact.Items), exact.Total, exact.Limit, err)
 	}
 }

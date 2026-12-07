@@ -29,7 +29,7 @@ export type ActorPage = {
   actors: ActorSummary[]
   total: number
   page: number
-  has_more: boolean
+  limit: number
 }
 
 export const ACTOR_PAGE_SIZE = 40

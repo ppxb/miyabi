@@ -279,7 +279,7 @@ func TestLibraryPreviewHonorsIfNoneMatch(t *testing.T) {
 
 func (stub *libraryPageStub) Movies(_ context.Context, page, limit int) (library.Page, error) {
 	stub.page, stub.limit = page, limit
-	return library.Page{Page: page, Movies: []library.Movie{}}, nil
+	return library.Page{Page: page, Limit: limit, Movies: []library.Movie{}}, nil
 }
 
 type browseFilterStub struct {

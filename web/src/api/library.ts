@@ -54,7 +54,7 @@ export type LibraryPage = {
   movies: LibraryMovie[]
   total: number
   page: number
-  has_more: boolean
+  limit: number
 }
 
 export type LibraryFilterOption = { id: string; name: string }

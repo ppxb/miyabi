@@ -30,6 +30,10 @@ export function SubscriptionsPage({
   const actors = useSubscriptions('actor', 1, ACTOR_LIMIT)
   const feed = useActorFeed(selectedID, page)
   const feedItems = feed.data?.items ?? []
+  const totalPages = Math.max(
+    1,
+    Math.ceil((feed.data?.total ?? 0) / (feed.data?.limit ?? SUBSCRIPTION_PAGE_SIZE))
+  )
 
   return (
     <AppPage>
@@ -89,7 +93,7 @@ export function SubscriptionsPage({
           )}
           <ListPagination
             page={page}
-            hasMore={feed.data?.has_more ?? false}
+            totalPages={totalPages}
             disabled={feed.isFetching}
             onPageChange={next => onSearchChange({ ...search, page: next > 1 ? next : undefined })}
           />

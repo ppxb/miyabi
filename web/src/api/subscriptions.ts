@@ -35,7 +35,9 @@ export type SubscriptionItem = {
 
 export type ActorFeedPage = {
   items: SubscriptionItem[]
-  has_more: boolean
+  total: number
+  page: number
+  limit: number
 }
 
 export type SubscriptionTarget = {

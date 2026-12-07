@@ -67,10 +67,10 @@ type SourceLink struct {
 
 // Page is one page of the actor catalog.
 type Page struct {
-	Actors  []Summary `json:"actors"`
-	Total   int       `json:"total"`
-	Page    int       `json:"page"`
-	HasMore bool      `json:"has_more"`
+	Actors []Summary `json:"actors"`
+	Total  int       `json:"total"`
+	Page   int       `json:"page"`
+	Limit  int       `json:"limit"`
 }
 
 // Service builds canonical actor views from the ent actor rows and gfriends.

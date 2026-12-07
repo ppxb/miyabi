@@ -19,7 +19,7 @@ export function ListPagination({
 }: {
   page: number
   totalPages?: number
-  hasMore: boolean
+  hasMore?: boolean
   disabled: boolean
   scrollToTop?: boolean
   onPageChange: (page: number) => void
@@ -44,7 +44,9 @@ export function ListPagination({
     )
   }
 
-  const singlePage = page <= 1 && !hasMore && (totalPages === undefined || totalPages <= 1)
+  const totalBased = totalPages !== undefined
+  const lastPage = totalBased ? page >= totalPages : !hasMore
+  const singlePage = page <= 1 && (totalBased ? totalPages <= 1 : !hasMore)
   if (singlePage) return null
 
   const items = totalPages === undefined ? [page] : getPageNumbers(page, totalPages)
@@ -73,7 +75,7 @@ export function ListPagination({
         <PaginationItem>
           <PaginationNext
             text="下一页"
-            disabled={disabled || !hasMore}
+            disabled={disabled || lastPage}
             onClick={() => changePage(page + 1)}
           />
         </PaginationItem>

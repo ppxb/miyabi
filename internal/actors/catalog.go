@@ -51,7 +51,7 @@ func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, erro
 		}
 		switch {
 		case *filter.Following && len(ids) == 0:
-			return Page{Actors: []Summary{}, Page: page}, nil
+			return Page{Actors: []Summary{}, Page: page, Limit: limit}, nil
 		case *filter.Following:
 			where = append(where, actorprofile.IDIn(ids...))
 		case len(ids) > 0:
@@ -82,7 +82,7 @@ func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, erro
 	for _, p := range profiles {
 		items = append(items, summaryOf(p, counts[p.ID]))
 	}
-	return Page{Actors: items, Total: total, Page: page, HasMore: page*limit < total}, nil
+	return Page{Actors: items, Total: total, Page: page, Limit: limit}, nil
 }
 
 // followingActorIDs resolves actor subscriptions to ActorProfile ids. Actor

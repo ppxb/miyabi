@@ -33,7 +33,10 @@ export function ActorsCatalogPage({
 
   const catalog = useActorCatalog({ q: q ?? '', follow, page })
   const items = catalog.data?.actors ?? []
-  const totalPages = Math.max(1, Math.ceil((catalog.data?.total ?? 0) / ACTOR_PAGE_SIZE))
+  const totalPages = Math.max(
+    1,
+    Math.ceil((catalog.data?.total ?? 0) / (catalog.data?.limit ?? ACTOR_PAGE_SIZE))
+  )
 
   return (
     <AppPage>
@@ -97,7 +100,6 @@ export function ActorsCatalogPage({
           <ListPagination
             page={page}
             totalPages={totalPages}
-            hasMore={catalog.data?.has_more ?? false}
             disabled={catalog.isFetching}
             onPageChange={next =>
               onSearchChange({

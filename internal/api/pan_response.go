@@ -69,14 +69,15 @@ type panDirectoryResponse struct {
 }
 
 type panFilePageResponse struct {
-	Files   []panFileResponse      `json:"files"`
-	Path    []panDirectoryResponse `json:"path"`
-	Total   int                    `json:"total"`
-	HasMore bool                   `json:"has_more"`
+	Files []panFileResponse      `json:"files"`
+	Path  []panDirectoryResponse `json:"path"`
+	Total int                    `json:"total"`
+	Page  int                    `json:"page"`
+	Limit int                    `json:"limit"`
 }
 
-func filesResponse(page pan.FilePage) panFilePageResponse {
-	response := panFilePageResponse{Total: page.Total, HasMore: page.HasMore}
+func filesResponse(page pan.FilePage, pageNumber int) panFilePageResponse {
+	response := panFilePageResponse{Total: page.Total, Page: pageNumber, Limit: drive.FilesPageSize}
 	if page.Files != nil {
 		response.Files = make([]panFileResponse, len(page.Files))
 	}

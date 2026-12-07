@@ -46,7 +46,8 @@ type PanFilePage = {
   files: { id: string; name: string; is_directory: boolean }[]
   path: { id: string; name: string }[]
   total: number
-  has_more: boolean
+  page: number
+  limit: number
 }
 
 export type LoginProvider = 'pan' | 'guangya' | 'pikpak'

@@ -32,8 +32,9 @@ export type WatchHistoryItem = {
 
 export type WatchHistoryPage = {
   items: WatchHistoryItem[]
+  total: number
   page: number
-  has_more: boolean
+  limit: number
 }
 
 export { historyKeys }

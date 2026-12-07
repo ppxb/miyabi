@@ -51,7 +51,8 @@ type WatchHistoryItem struct {
 }
 
 type WatchHistoryPage struct {
-	Items   []WatchHistoryItem `json:"items"`
-	Page    int                `json:"page"`
-	HasMore bool               `json:"has_more"`
+	Items []WatchHistoryItem `json:"items"`
+	Total int                `json:"total"`
+	Page  int                `json:"page"`
+	Limit int                `json:"limit"`
 }

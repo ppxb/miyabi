@@ -62,10 +62,12 @@ func (c Config) validate() error {
 	return c.Preferences.Validate()
 }
 
-// ItemPage is one page of subscription items plus whether another page exists.
+// ItemPage is one page of subscription items plus the total over the same filter.
 type ItemPage struct {
-	Items   []Item `json:"items"`
-	HasMore bool   `json:"has_more"`
+	Items []Item `json:"items"`
+	Total int    `json:"total"`
+	Page  int    `json:"page"`
+	Limit int    `json:"limit"`
 }
 
 // Item is the API projection of one subscription.
@@ -212,8 +214,7 @@ func (service *Service) ActorFeed(ctx context.Context, actorSubscriptionID, page
 	return result.Items, err
 }
 
-// ActorFeedPage lists one actor feed page and fetches one extra row so has_more
-// reflects the store instead of a page that happens to be full.
+// ActorFeedPage lists one actor feed page with a total over the same filter.
 func (service *Service) ActorFeedPage(ctx context.Context, actorSubscriptionID, page, limit int) (ItemPage, error) {
 	query := service.database.Subscription.Query().
 		Where(subscription.KindEQ(subscription.KindMovie)).
@@ -223,15 +224,15 @@ func (service *Service) ActorFeedPage(ctx context.Context, actorSubscriptionID, 
 	} else {
 		query = query.Where(subscription.OriginIDNotNil())
 	}
-	records, err := query.Offset((page - 1) * limit).Limit(limit + 1).All(ctx)
+	total, err := query.Clone().Count(ctx)
+	if err != nil {
+		return ItemPage{}, fmt.Errorf("count actor feed: %w", err)
+	}
+	records, err := query.Offset((page - 1) * limit).Limit(limit).All(ctx)
 	if err != nil {
 		return ItemPage{}, fmt.Errorf("list actor feed: %w", err)
 	}
-	hasMore := len(records) > limit
-	if hasMore {
-		records = records[:limit]
-	}
-	return ItemPage{Items: items(records), HasMore: hasMore}, nil
+	return ItemPage{Items: items(records), Total: total, Page: page, Limit: limit}, nil
 }
 
 func items(records []*ent.Subscription) []Item {

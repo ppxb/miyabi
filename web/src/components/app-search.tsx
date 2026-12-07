@@ -223,7 +223,8 @@ export function SearchDialog({
                   <ResultRow item={item} />
                 </CommandItem>
               ))}
-              {!movies.isPlaceholderData && movies.data?.has_more ? (
+              {!movies.isPlaceholderData &&
+              (movies.data?.total ?? 0) > (movies.data?.limit ?? SEARCH_LIMIT) ? (
                 <CommandItem
                   value="view-all:movies"
                   onSelect={viewAllMovies}
@@ -245,7 +246,8 @@ export function SearchDialog({
                   <ResultRow item={item} />
                 </CommandItem>
               ))}
-              {!actors.isPlaceholderData && actors.data?.has_more ? (
+              {!actors.isPlaceholderData &&
+              (actors.data?.total ?? 0) > (actors.data?.limit ?? SEARCH_LIMIT) ? (
                 <CommandItem
                   value="view-all:actors"
                   onSelect={viewAllActors}

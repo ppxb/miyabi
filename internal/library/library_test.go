@@ -110,7 +110,7 @@ func TestLibraryPageLoadsCardMetadataWithScopedCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.Source == nil || *page.Source != payload.Source || page.Total != 2 || page.HasMore || len(page.Movies) != 2 {
+	if page.Source == nil || *page.Source != payload.Source || page.Total != 2 || page.Limit != 20 || len(page.Movies) != 2 {
 		t.Fatalf("library statistics escaped the mounted source: %#v", page)
 	}
 	// One movie query counts the scoped movies and one lists the page; one file
@@ -160,14 +160,14 @@ func TestLibraryPageLoadsCardMetadataWithScopedCounts(t *testing.T) {
 		}
 	}
 	first, err := lib.Movies(ctx, 1, 1)
-	if err != nil || len(first.Movies) != 1 || !first.HasMore {
+	if err != nil || len(first.Movies) != 1 || first.Total != 2 || first.Limit != 1 {
 		t.Fatalf("first page: %#v, %v", first, err)
 	}
 	second, err := lib.Movies(ctx, 2, 1)
-	if err != nil || len(second.Movies) != 1 || second.HasMore || first.Movies[0].ID == second.Movies[0].ID {
+	if err != nil || len(second.Movies) != 1 || second.Total != 2 || second.Limit != 1 || first.Movies[0].ID == second.Movies[0].ID {
 		t.Fatalf("second page: %#v, %v", second, err)
 	}
-	if beyond, err := lib.Movies(ctx, 3, 1); err != nil || beyond.Page != 2 || len(beyond.Movies) != 1 || beyond.HasMore {
+	if beyond, err := lib.Movies(ctx, 3, 1); err != nil || beyond.Page != 2 || len(beyond.Movies) != 1 || beyond.Total != 2 || beyond.Limit != 1 {
 		t.Fatalf("out-of-range page was not clamped: %#v, %v", beyond, err)
 	}
 }
@@ -310,7 +310,7 @@ func TestLibraryPagesContainTwentyDistinctMoviesAndTheRemainder(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if page.Page != pageNumber+1 || page.Total != 21 || len(page.Movies) != count || page.HasMore != (pageNumber == 0) {
+		if page.Page != pageNumber+1 || page.Total != 21 || page.Limit != 20 || len(page.Movies) != count {
 			t.Fatalf("incorrect page %d: %#v", pageNumber+1, page)
 		}
 		for _, film := range page.Movies {
@@ -321,7 +321,7 @@ func TestLibraryPagesContainTwentyDistinctMoviesAndTheRemainder(t *testing.T) {
 		}
 	}
 	beyond, err := lib.Movies(ctx, 3, 20)
-	if err != nil || beyond.Page != 2 || len(beyond.Movies) != 1 || beyond.HasMore {
+	if err != nil || beyond.Page != 2 || len(beyond.Movies) != 1 || beyond.Limit != 20 {
 		t.Fatalf("out-of-range page was not clamped: %#v, %v", beyond, err)
 	}
 	if len(seen) != 21 {
@@ -337,7 +337,7 @@ func TestLibraryPageKeepsEmptyAndUnmatchedSourcesUsable(t *testing.T) {
 				SetAccountID("100").SetRootID("10").ExecX(t.Context())
 		}
 		page, err := lib.Movies(t.Context(), 1, 24)
-		if err != nil || page.Total != 0 || page.Movies == nil || len(page.Movies) != 0 || page.HasMore {
+		if err != nil || page.Total != 0 || page.Movies == nil || len(page.Movies) != 0 || page.Limit != 24 {
 			t.Fatalf("empty/unmatched source: %#v, %v", page, err)
 		}
 	}
@@ -516,11 +516,11 @@ func TestLibraryBrowseFiltersSortAndOptions(t *testing.T) {
 	}
 
 	second, err := lib.BrowseMovies(ctx, BrowseFilter{Page: 2, Limit: 2, Sort: "rating"})
-	if err != nil || second.Total != 4 || len(second.Movies) != 2 || second.HasMore {
+	if err != nil || second.Total != 4 || len(second.Movies) != 2 || second.Limit != 2 {
 		t.Fatalf("page 2: %+v err=%v", second, err)
 	}
 	clamped, err := lib.BrowseMovies(ctx, BrowseFilter{Page: 9, Limit: 2, Sort: "rating"})
-	if err != nil || clamped.Page != 2 || len(clamped.Movies) != 2 || clamped.HasMore {
+	if err != nil || clamped.Page != 2 || len(clamped.Movies) != 2 || clamped.Limit != 2 {
 		t.Fatalf("clamped page: %+v err=%v", clamped, err)
 	}
 	bogus, err := lib.BrowseMovies(ctx, BrowseFilter{Page: 1, Limit: 20, Sort: "nope", Source: "nope", ScrapeStatus: "nope"})

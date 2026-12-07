@@ -121,7 +121,7 @@ func goldenTime() time.Time { return time.Date(2026, 9, 19, 12, 0, 0, 0, time.UT
 func (goldenLibrary) Movies(context.Context, int, int) (library.Page, error) {
 	source := goldenSource()
 	cover, poster := "/api/library/artwork/aa.jpg", "/api/library/artwork/bb.jpg"
-	return library.Page{Source: &source, Total: 2, Page: 1, HasMore: false, Movies: []library.Movie{
+	return library.Page{Source: &source, Total: 2, Page: 1, Limit: 20, Movies: []library.Movie{
 		{ID: 7, Code: "ABP-123", Title: "Localized title", Cover: &cover, Poster: &poster, Fanart: "/api/library/artwork/cc.jpg",
 			ReleaseDate: "2026-08-01", Duration: 120, Rating: 4.5,
 			Director: &library.Entity{ID: "director-1", Name: "Director"}, Maker: &library.Entity{ID: "maker-1", Name: "Maker"},

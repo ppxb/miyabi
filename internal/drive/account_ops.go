@@ -117,6 +117,9 @@ func (d *Drive) invalidateAccountStatus(accountID string) {
 	d.statusMu.Unlock()
 }
 
+// FilesPageSize is the page size of a stored account's file listing.
+const FilesPageSize = 100
+
 // FilesFor lists a directory of a stored account.
 func (d *Drive) FilesFor(ctx context.Context, accountID, directoryID string, page int) (pan.FilePage, error) {
 	session, err := d.accountSessionFor(ctx, accountID)
@@ -124,7 +127,7 @@ func (d *Drive) FilesFor(ctx context.Context, accountID, directoryID string, pag
 		return pan.FilePage{}, err
 	}
 	return accountWithToken(ctx, session, func(token string) (pan.FilePage, error) {
-		return session.client.List(ctx, token, directoryID, (page-1)*100, 100)
+		return session.client.List(ctx, token, directoryID, (page-1)*FilesPageSize, FilesPageSize)
 	})
 }
 

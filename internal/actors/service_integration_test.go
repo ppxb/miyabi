@@ -135,11 +135,11 @@ func TestCatalogPagesInSQL(t *testing.T) {
 
 	svc := New(db, nil, "", nil)
 	first, err := svc.Catalog(ctx, CatalogFilter{Page: 1, Limit: 2})
-	if err != nil || first.Total != 3 || !first.HasMore || len(first.Actors) != 2 || first.Actors[0].Name != "a" || first.Actors[1].Name != "b" {
+	if err != nil || first.Total != 3 || first.Limit != 2 || len(first.Actors) != 2 || first.Actors[0].Name != "a" || first.Actors[1].Name != "b" {
 		t.Fatalf("page 1 = %+v, %v", first, err)
 	}
 	second, err := svc.Catalog(ctx, CatalogFilter{Page: 2, Limit: 2})
-	if err != nil || second.HasMore || len(second.Actors) != 1 || second.Actors[0].Name != "c" {
+	if err != nil || second.Limit != 2 || len(second.Actors) != 1 || second.Actors[0].Name != "c" {
 		t.Fatalf("page 2 = %+v, %v", second, err)
 	}
 }
@@ -182,7 +182,7 @@ func TestCatalogFollowingWithoutSubscriptions(t *testing.T) {
 
 	following := true
 	page, err := New(db, nil, "", nil).Catalog(ctx, CatalogFilter{Following: &following, Page: 1, Limit: 10})
-	if err != nil || page.Total != 0 || len(page.Actors) != 0 || page.HasMore {
+	if err != nil || page.Total != 0 || len(page.Actors) != 0 || page.Limit != 10 {
 		t.Fatalf("following catalog = %+v, %v", page, err)
 	}
 }

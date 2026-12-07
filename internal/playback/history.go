@@ -135,20 +135,21 @@ func mergePlaybackSettings(base, incoming *domain.PlaybackSettings) *domain.Play
 
 // History lists watched movies newest first.
 func (service *Service) History(ctx context.Context, page int) (domain.WatchHistoryPage, error) {
-	result := domain.WatchHistoryPage{Items: []domain.WatchHistoryItem{}, Page: page}
-	// One extra row tells whether another page exists without a separate count.
-	records, err := service.database.WatchHistory.Query().
+	result := domain.WatchHistoryPage{Items: []domain.WatchHistoryItem{}, Page: page, Limit: HistoryPageSize}
+	query := service.database.WatchHistory.Query().Where(watchhistory.HasMovie())
+	total, err := query.Clone().Count(ctx)
+	if err != nil {
+		return result, fmt.Errorf("count watch history: %w", err)
+	}
+	result.Total = total
+	records, err := query.
 		Order(ent.Desc(watchhistory.FieldWatchedAt), ent.Desc(watchhistory.FieldID)).
-		Offset((page - 1) * HistoryPageSize).Limit(HistoryPageSize + 1).All(ctx)
+		Offset((page - 1) * HistoryPageSize).Limit(HistoryPageSize).All(ctx)
 	if err != nil {
 		return result, fmt.Errorf("list watch history: %w", err)
 	}
 	if len(records) == 0 {
 		return result, nil
-	}
-	if len(records) > HistoryPageSize {
-		result.HasMore = true
-		records = records[:HistoryPageSize]
 	}
 	ids := make([]int, 0, len(records))
 	for _, record := range records {

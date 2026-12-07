@@ -31,7 +31,10 @@ export function MoviesPage({
   const page = search.page ?? 1
   const movies = useBrowseLibraryMovies({ ...filters, page })
   const items = movies.data?.movies ?? []
-  const totalPages = Math.max(1, Math.ceil((movies.data?.total ?? 0) / LIBRARY_PAGE_SIZE))
+  const totalPages = Math.max(
+    1,
+    Math.ceil((movies.data?.total ?? 0) / (movies.data?.limit ?? LIBRARY_PAGE_SIZE))
+  )
 
   function handleFiltersChange(next: MoviesFilter, options?: { replace?: boolean }) {
     onSearchChange({ ...moviesSearchFromFilter(next), page: undefined }, options)
@@ -71,7 +74,6 @@ export function MoviesPage({
           <ListPagination
             page={page}
             totalPages={totalPages}
-            hasMore={movies.data?.has_more ?? false}
             disabled={movies.isFetching}
             onPageChange={handlePageChange}
           />

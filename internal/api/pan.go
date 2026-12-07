@@ -78,7 +78,7 @@ func panAccountFilesHandler(pan DriveManager) gin.HandlerFunc {
 			return
 		}
 		files, err := pan.FilesFor(c.Request.Context(), uri.AccountID, query.DirectoryID, query.Page)
-		respond(c, filesResponse(files), err)
+		respond(c, filesResponse(files, query.Page), err)
 	}
 }
 
