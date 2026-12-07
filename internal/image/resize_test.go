@@ -20,8 +20,8 @@ func testPNG(t *testing.T, width, height int) []byte {
 }
 
 func TestThumbnailResizesWideImages(t *testing.T) {
-	body, resized := Thumbnail(testPNG(t, 200, 100), 80)
-	if !resized {
+	body, resized, decodable := Thumbnail(testPNG(t, 200, 100), 80)
+	if !resized || !decodable {
 		t.Fatal("expected a resized image")
 	}
 	decoded, err := imaging.Decode(bytes.NewReader(body))
@@ -38,8 +38,8 @@ func TestThumbnailResizesWideImages(t *testing.T) {
 
 func TestThumbnailKeepsNarrowImages(t *testing.T) {
 	original := testPNG(t, 80, 40)
-	body, resized := Thumbnail(original, 160)
-	if resized {
+	body, resized, decodable := Thumbnail(original, 160)
+	if resized || !decodable {
 		t.Fatal("narrow image must not be upscaled")
 	}
 	if !bytes.Equal(body, original) {
@@ -49,8 +49,8 @@ func TestThumbnailKeepsNarrowImages(t *testing.T) {
 
 func TestThumbnailKeepsUndecodableBodies(t *testing.T) {
 	original := []byte("not an image")
-	body, resized := Thumbnail(original, 80)
-	if resized || !bytes.Equal(body, original) {
+	body, resized, decodable := Thumbnail(original, 80)
+	if resized || decodable || !bytes.Equal(body, original) {
 		t.Fatal("undecodable body must be returned unchanged")
 	}
 }

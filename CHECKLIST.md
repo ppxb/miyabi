@@ -254,14 +254,13 @@
 
 - [x] 已处理（2026-12-07）：预览接口支持 `w=320|480`（其他值 400），`thumb=1` 先切换为上游缩略图；沿用 `image.Cache.Thumbnail` 的磁盘缓存（与 BE-09 的 7 天/512MiB 清理共用），singleflight 按 `provider+url+width` 合并并发，响应体 SHA-256 生成 ETag 并处理 `If-None-Match`/304；不传 `w` 仍返回原图以兼容旧调用。前端预览网格与查看器缩略图条请求 320px，全屏查看保持原图；`imageURL` 为预览 URL（含 `?v=...&thumb=1`）追加 `w`。涉及 [internal/api/movie.go](internal/api/movie.go#L154-L222)、[internal/api/router.go](internal/api/router.go)、[web/src/api/client.ts](web/src/api/client.ts#L60-L75)、[web/src/features/movie-detail/previews.tsx](web/src/features/movie-detail/previews.tsx#L34)、[web/src/features/movie-detail/preview-viewer.tsx](web/src/features/movie-detail/preview-viewer.tsx#L132)。
 - 测试：`go test ./internal/api/` 覆盖非法宽度 400、320 缩放与磁盘命中、`thumb=1&w=320` 取缩略图、320/480 缓存隔离、缩放与原图两条路径的 ETag/304；`go vet ./...`、`go test ./...`、`pnpm --dir web typecheck/lint/test`（195 项）全部通过。
-- 遗留：源图本身宽度 ≤ 请求宽度时 `image.Cache.Thumbnail` 不会落盘（BE-02 已知范围），这类小缩略图仍会每次上游取图并计算 ETag；singleflight 使用 `context.WithoutCancel` 防止首个请求取消连带其他等待者，但上游若长时间不返回会占用该次共享取图直到上游结束。
+- 遗留：singleflight 使用 `context.WithoutCancel` 防止首个请求取消连带其他等待者，但上游若长时间不返回会占用该次共享取图直到上游结束。
 
 ### BE-02｜P0｜`/api/image` 下载无 singleflight、无 ETag、部分路径永不缓存
 
-- [ ] 未处理
-- 位置：[internal/image/cache.go](internal/image/cache.go#L225-L246)、[internal/image/cache.go](internal/image/cache.go#L24-L25)、[internal/image/cache.go](internal/image/cache.go#L159-L165)、[internal/image/resize.go](internal/image/resize.go#L12-L22)、[internal/api/discover.go](internal/api/discover.go#L171-L184)
-- 现状/影响：缓存 miss 后直接 `fetch()`，没有按 `(source,width)` 的 singleflight；`width<=0` 直接返回原图不缓存；“原图宽度已小于请求宽度”也直接返回原图不缓存；`imageWrites` 只包住文件写入。实测同一封面 `w=960` 每次约 0.28–0.34 秒/192KB；带 `If-None-Match` 仍返回 200，无 ETag/Last-Modified；不存在图片连续 3 次 502，失败不缓存。
-- 建议：按 `(url,width)` 做取图 singleflight；所有路径统一缓存，包括 `width<=0` 和未缩放原图；404/5xx 加 30–60 秒负缓存；响应体哈希生成 ETag 并处理 304；认证接口用 `private`。
+- [x] 已处理（2026-12-07）：`image.Cache.Thumbnail` 统一缓存所有路径（`width<=0` 原图、源图窄于请求宽度的未缩放图），key 仍为 `thumbnail:v1:<width>:<source>`；按同一 key 做 singleflight 合并并发取图（`context.WithoutCancel` 防止首个调用取消连带其他等待者）；`KindNotFound`/`KindUpstream` 失败进入 30 秒内存负缓存（上限 256，插入前清理过期），其他错误立即重试；无法解码的上游响应（错误页、截断图）不落盘，避免污染 7 天磁盘缓存。`/api/image` 增加响应体 SHA-256 ETag 与 `If-None-Match`/304，`Cache-Control` 改为 `private, max-age=86400`。涉及 [internal/image/cache.go](internal/image/cache.go#L222-L335)、[internal/image/resize.go](internal/image/resize.go#L9-L27)、[internal/api/discover.go](internal/api/discover.go#L174-L194)。
+- 测试：`internal/image` 覆盖并发取图合并、窄图/无宽度原图落盘、不可解码响应跳过缓存、404/502 负缓存、未分类错误重试；`internal/api` 覆盖 ETag/304、原图缓存、404 负缓存；`go vet ./...`、`go test ./...` 全部通过。
+- 遗留：singleflight 与负缓存只按 `(url,width)` 共享，不区分调用入口（`/api/image` 与预览使用不同 fetch 实现），同一 URL 经两个入口请求时一方的 404/502 会在 30 秒内影响另一方；原图与缩略图共用 512MiB/7 天的清理预算，原图落盘较多时可能加速淘汰缩略图。
 
 ### BE-03｜P1｜`/api/pan/accounts` 每次实时调用上游，未复用已有 6 小时缓存
 

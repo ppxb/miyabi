@@ -8,6 +8,7 @@ import (
 	"fmt"
 	stdimage "image"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,14 +24,27 @@ import (
 
 const URLPrefix = "/api/library/artwork/"
 
+const (
+	negativeCacheTTL   = 30 * time.Second
+	negativeCacheLimit = 256
+)
+
 // Cache instances sharing a destination also share its in-flight write.
 var imageWrites singleflight.Group
 
 type Cache struct {
-	directory string
-	artwork   syncx.ContextLock
-	sweepMu   sync.Mutex
-	sweptAt   time.Time
+	directory  string
+	artwork    syncx.ContextLock
+	sweepMu    sync.Mutex
+	sweptAt    time.Time
+	fetches    singleflight.Group
+	negativeMu sync.Mutex
+	negative   map[string]negativeEntry
+}
+
+type negativeEntry struct {
+	err     error
+	expires time.Time
 }
 
 // Hold the artwork lock from cache writes through the commit of their database
@@ -226,31 +240,100 @@ func (cache *Cache) Read(key string) ([]byte, error) {
 type FetchMedia func(context.Context, string) (domain.Media, error)
 
 // Thumbnail serves source resized to width, reading and writing the thumbnail
-// cache around the fetch. A cache write failure is logged and does not fail the
-// response. A non-positive width returns the fetched original unchanged.
+// cache around the fetch. Concurrent requests for the same source and width
+// share one fetch. Cache write failures are logged and do not fail the
+// response. Originals are cached too when no resize is needed.
 func (cache *Cache) Thumbnail(ctx context.Context, source string, width int, fetch FetchMedia) (domain.Media, error) {
-	if width <= 0 {
-		return fetch(ctx, source)
-	}
 	key := ThumbnailKey(source, width)
 	if body, err := cache.readThumbnail(key); err == nil {
-		return domain.Media{Body: body, ContentType: "image/jpeg"}, nil
+		return cachedMedia(body), nil
 	}
-	media, err := fetch(ctx, source)
+	if err := cache.negativeHit(key); err != nil {
+		return domain.Media{}, err
+	}
+	value, err, _ := cache.fetches.Do(key, func() (any, error) {
+		// Another request may have filled the cache between the lookup and Do.
+		if body, err := cache.readThumbnail(key); err == nil {
+			return cachedMedia(body), nil
+		}
+		// A caller that leaves must not cancel the fetch shared by other callers.
+		media, err := fetch(context.WithoutCancel(ctx), source)
+		if err != nil {
+			cache.rememberFailure(key, err)
+			return domain.Media{}, err
+		}
+		return cache.storeThumbnail(ctx, width, key, media), nil
+	})
 	if err != nil {
 		return domain.Media{}, err
 	}
-	body, resized := Thumbnail(media.Body, width)
-	if !resized {
-		return media, nil
+	return value.(domain.Media), nil
+}
+
+func (cache *Cache) storeThumbnail(ctx context.Context, width int, key string, media domain.Media) domain.Media {
+	decodable := true
+	if width > 0 {
+		body, resized, ok := Thumbnail(media.Body, width)
+		decodable = ok
+		if resized {
+			media.Body, media.ContentType = body, "image/jpeg"
+		}
+	} else {
+		_, err := imaging.Decode(bytes.NewReader(media.Body), imaging.AutoOrientation(true))
+		decodable = err == nil
 	}
-	media.Body, media.ContentType = body, "image/jpeg"
-	if err := cache.writeThumbnail(key, body); err != nil {
+	// Never pin an upstream error page or truncated image for the cache TTL.
+	if !decodable {
+		return media
+	}
+	if err := cache.writeThumbnail(key, media.Body); err != nil {
 		slog.WarnContext(ctx, "write thumbnail cache", "error", err)
 	} else {
 		cache.sweepThumbnails(time.Now())
 	}
-	return media, nil
+	return media
+}
+
+func cachedMedia(body []byte) domain.Media {
+	return domain.Media{Body: body, ContentType: http.DetectContentType(body)}
+}
+
+func (cache *Cache) negativeHit(key string) error {
+	cache.negativeMu.Lock()
+	defer cache.negativeMu.Unlock()
+	entry, ok := cache.negative[key]
+	if !ok {
+		return nil
+	}
+	if time.Now().Before(entry.expires) {
+		return entry.err
+	}
+	delete(cache.negative, key)
+	return nil
+}
+
+// rememberFailure keeps short-lived 404/502 responses from repeatedly reaching
+// the provider. Other errors may be transient and are retried immediately.
+func (cache *Cache) rememberFailure(key string, err error) {
+	kind := domain.KindOf(err)
+	if kind != domain.KindNotFound && kind != domain.KindUpstream {
+		return
+	}
+	now := time.Now()
+	cache.negativeMu.Lock()
+	defer cache.negativeMu.Unlock()
+	if cache.negative == nil {
+		cache.negative = make(map[string]negativeEntry, negativeCacheLimit)
+	}
+	for existing, entry := range cache.negative {
+		if !now.Before(entry.expires) {
+			delete(cache.negative, existing)
+		}
+	}
+	if len(cache.negative) >= negativeCacheLimit {
+		return
+	}
+	cache.negative[key] = negativeEntry{err: err, expires: now.Add(negativeCacheTTL)}
 }
 
 // ThumbnailKey derives the cache key of a proxied image thumbnail. The version

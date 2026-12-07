@@ -18,6 +18,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/domain"
+	mediaimage "github.com/ppxb/miyabi/internal/image"
 )
 
 func readLogRecords(t *testing.T, data []byte) []map[string]any {
@@ -132,8 +133,12 @@ func TestImageLoggingPreservesSourceAndRedactsErrorURLs(t *testing.T) {
 				catalogue.err = domain.E(domain.KindUpstream, "图片下载失败", fmt.Errorf("Get %q: TLS handshake timeout", source))
 				wantStatus, wantBody = http.StatusBadGateway, `{"error":"图片下载失败"}`
 			}
+			images, err := mediaimage.NewCache(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
 			router := NewRouter(Dependencies{Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
-				Access: NewAccessGateService("", ""), Catalogue: catalogue})
+				Access: NewAccessGateService("", ""), Catalogue: catalogue, Images: images})
 			query := "url=" + url.QueryEscape(source)
 			req := httptest.NewRequest(http.MethodGet, "/api/image?"+query, nil)
 			response := httptest.NewRecorder()
