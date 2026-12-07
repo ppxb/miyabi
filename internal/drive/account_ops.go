@@ -3,6 +3,7 @@ package drive
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -57,13 +58,41 @@ func (d *Drive) AccountStatusFor(ctx context.Context, accountID string) (Account
 }
 
 func (d *Drive) cachedAccountStatus(accountID string) (AccountStatus, bool) {
+	status, fresh, ok := d.accountStatusSnapshot(accountID)
+	return status, ok && fresh
+}
+
+// accountStatusSnapshot returns a cached profile even after its TTL, so list
+// requests can serve it while a refresh runs in the background.
+func (d *Drive) accountStatusSnapshot(accountID string) (AccountStatus, bool, bool) {
 	d.statusMu.Lock()
 	defer d.statusMu.Unlock()
 	entry, ok := d.accountStatuses[accountID]
-	if !ok || d.now().Sub(entry.cachedAt) >= accountStatusTTL {
-		return AccountStatus{}, false
+	if !ok {
+		return AccountStatus{}, false, false
 	}
-	return entry.status, true
+	return entry.status, d.now().Sub(entry.cachedAt) < accountStatusTTL, true
+}
+
+// refreshAccountStatus reloads an expired cached profile without blocking the
+// list request that served the stale copy. Concurrent refreshes share one call.
+func (d *Drive) refreshAccountStatus(accountID string) {
+	done, ok := d.StartWork()
+	if !ok {
+		return
+	}
+	go func() {
+		defer done()
+		_, err, _ := d.accountRefresh.Do("status:"+accountID, func() (any, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), upstreamTimeout)
+			defer cancel()
+			_, err := d.AccountStatusFor(ctx, accountID)
+			return nil, err
+		})
+		if err != nil {
+			slog.Warn("refresh pan account status", "account", accountID, "error", err)
+		}
+	}()
 }
 
 func (d *Drive) accountStatusCacheGeneration() uint64 {

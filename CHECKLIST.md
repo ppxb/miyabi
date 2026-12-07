@@ -264,10 +264,9 @@
 
 ### BE-03｜P1｜`/api/pan/accounts` 每次实时调用上游，未复用已有 6 小时缓存
 
-- [ ] 未处理
-- 位置：[internal/drive/accounts.go](internal/drive/accounts.go#L273-L309)、[internal/drive/account_ops.go](internal/drive/account_ops.go#L12-L14)、[internal/drive/account_ops.go](internal/drive/account_ops.go#L34-L56)
-- 现状/影响：`Accounts` 对每个账号直接 `client.Account()`；`AccountStatusFor` 有 6 小时缓存但列表接口没有使用。实测连续请求 0.29–0.37 秒/次，响应仅 447B。
-- 建议：`Accounts` 复用 `cachedAccountStatus`，先返回缓存再后台刷新；账号变更时主动失效。
+- [x] 已处理（2026-12-07）：`Accounts` 在读取账号列表前捕获缓存 generation；命中 6 小时 `accountStatusTTL` 缓存时直接返回，不再调用上游；过期条目先返回旧状态并触发后台刷新（复用 `accountRefresh` singleflight，key 为 `status:<accountID>`，`StartWork` 纳入 `Drive.Close` 等待，45 秒超时）；冷启动或无缓存时保留原有同步 token 刷新与 `client.Account` 路径，成功后写回缓存。挂载变更与账号删除仍通过 `invalidateAccountStatus` 主动失效，列表读取前捕获 generation 可防止旧行快照覆盖并发失效。涉及 [internal/drive/accounts.go](internal/drive/accounts.go#L272-L322)、[internal/drive/account_ops.go](internal/drive/account_ops.go#L59-L118)。
+- 测试：新增 `TestAccountsReusesCachedStatus`（6 小时内仅一次 provider 调用）、`TestAccountsServesStaleStatusWhileRefreshing`（过期先返回 v1，后台刷新后返回 v2）；`go vet ./...`、`go test ./...` 通过，drive 相关测试重复 5 次通过。
+- 遗留：后台刷新失败时，后续每个列表请求仍会各自触发一次重试（仅并发请求被 singleflight 合并），没有失败退避；缓存 TTL 内 provider 侧的非挂载状态变化只能等 6 小时后刷新。
 
 ### BE-04｜P1｜SQLite 未设置 `MaxOpenConns`，连接数无上限
 

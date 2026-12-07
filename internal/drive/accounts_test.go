@@ -125,6 +125,75 @@ func TestAccountsRefreshesExpiredTokens(t *testing.T) {
 	}
 }
 
+func TestAccountsReusesCachedStatus(t *testing.T) {
+	ctx := t.Context()
+	d, client := mountedTestDrive(t)
+	var mu sync.Mutex
+	calls := 0
+	client.account = func(context.Context, string) (pan.Account, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return pan.Account{ID: testSource.AccountID, Name: "cached"}, nil
+	}
+
+	first, err := d.Accounts(ctx)
+	if err != nil || len(first) != 1 || first[0].Account == nil || first[0].Account.Name != "cached" {
+		t.Fatalf("first accounts = %+v err=%v", first, err)
+	}
+	second, err := d.Accounts(ctx)
+	if err != nil || len(second) != 1 || second[0].Account == nil || second[0].Account.Name != "cached" {
+		t.Fatalf("cached accounts = %+v err=%v", second, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("account calls = %d, want 1", calls)
+	}
+}
+
+func TestAccountsServesStaleStatusWhileRefreshing(t *testing.T) {
+	ctx := t.Context()
+	d, client := mountedTestDrive(t)
+	var mu sync.Mutex
+	calls := 0
+	client.account = func(context.Context, string) (pan.Account, error) {
+		mu.Lock()
+		calls++
+		version := calls
+		mu.Unlock()
+		return pan.Account{ID: testSource.AccountID, Name: fmt.Sprintf("v%d", version)}, nil
+	}
+	base := time.Now()
+	d.now = func() time.Time { return base }
+
+	if _, err := d.Accounts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if status, fresh, cached := d.accountStatusSnapshot(testSource.AccountID); !cached || !fresh || status.Account == nil || status.Account.Name != "v1" {
+		t.Fatalf("cached status = %+v fresh=%t cached=%t", status, fresh, cached)
+	}
+
+	d.now = func() time.Time { return base.Add(accountStatusTTL + time.Second) }
+	accounts, err := d.Accounts(ctx)
+	if err != nil || len(accounts) != 1 || accounts[0].Account == nil || accounts[0].Account.Name != "v1" {
+		t.Fatalf("stale accounts = %+v err=%v", accounts, err)
+	}
+	awaitCondition(t, func() bool {
+		status, _, cached := d.accountStatusSnapshot(testSource.AccountID)
+		return cached && status.Account != nil && status.Account.Name == "v2"
+	})
+	accounts, err = d.Accounts(ctx)
+	if err != nil || len(accounts) != 1 || accounts[0].Account == nil || accounts[0].Account.Name != "v2" {
+		t.Fatalf("refreshed accounts = %+v err=%v", accounts, err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("account calls = %d, want 2", calls)
+	}
+}
+
 func TestRefreshExpiringAccountsSkipsFreshTokens(t *testing.T) {
 	ctx := t.Context()
 	called := false

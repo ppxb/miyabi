@@ -271,6 +271,9 @@ func (d *Drive) Mounts(ctx context.Context) ([]domain.LibrarySource, error) {
 
 // Accounts lists every stored account and its mounted directory.
 func (d *Drive) Accounts(ctx context.Context) ([]AccountStatus, error) {
+	// Capture before reading rows, like AccountStatusFor: a mount or account
+	// change during the fetch must keep the stale row snapshot out of the cache.
+	generation := d.accountStatusCacheGeneration()
 	rows, err := d.listAccounts(ctx)
 	if err != nil {
 		return nil, err
@@ -278,6 +281,13 @@ func (d *Drive) Accounts(ctx context.Context) ([]AccountStatus, error) {
 	result := make([]AccountStatus, 0, len(rows))
 	for _, row := range rows {
 		id := row.AccountID
+		if status, fresh, cached := d.accountStatusSnapshot(id); cached {
+			result = append(result, status)
+			if !fresh {
+				d.refreshAccountStatus(id)
+			}
+			continue
+		}
 		record := recordOf(row)
 		if tokensNeedRefresh(record.Tokens) {
 			if err := d.refreshAccountTokens(ctx, id); err != nil {
@@ -304,6 +314,7 @@ func (d *Drive) Accounts(ctx context.Context) ([]AccountStatus, error) {
 			directory := record.Directory.LibraryDirectory
 			status.Directory = &directory
 		}
+		d.storeAccountStatus(id, status, generation)
 		result = append(result, status)
 	}
 	return result, nil
