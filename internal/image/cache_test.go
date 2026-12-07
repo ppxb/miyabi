@@ -209,7 +209,7 @@ func TestCacheThumbnailCachesResizedImages(t *testing.T) {
 	if fetches != 1 || media.ContentType != "image/jpeg" {
 		t.Fatalf("fetches = %d content type = %q", fetches, media.ContentType)
 	}
-	cached, err := cache.Read(ThumbnailKey(source, 80))
+	cached, err := cache.readThumbnail(ThumbnailKey(source, 80))
 	if err != nil || !bytes.Equal(cached, media.Body) {
 		t.Fatalf("thumbnail not cached: %v", err)
 	}
@@ -237,7 +237,7 @@ func TestCacheThumbnailKeepsNarrowImagesUncached(t *testing.T) {
 	if err != nil || media.ContentType != "image/png" || !bytes.Equal(media.Body, original) {
 		t.Fatalf("media = %+v, error = %v", media, err)
 	}
-	if _, err := cache.Read(ThumbnailKey(source, 160)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := cache.readThumbnail(ThumbnailKey(source, 160)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("narrow image was cached: %v", err)
 	}
 }
@@ -269,7 +269,7 @@ func TestCacheThumbnailWithoutWidthFetchesOriginal(t *testing.T) {
 	if err != nil || media.ContentType != "image/png" || !bytes.Equal(media.Body, original) {
 		t.Fatalf("media = %+v, error = %v", media, err)
 	}
-	if _, err := cache.Read(ThumbnailKey(source, 0)); !errors.Is(err, os.ErrNotExist) {
+	if _, err := cache.readThumbnail(ThumbnailKey(source, 0)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("width-0 image was cached: %v", err)
 	}
 
@@ -294,8 +294,10 @@ func TestWriteCleansTemporaryFileOnPublishFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 0 {
-		t.Fatalf("failed publication left temporary files: %v", entries)
+	for _, entry := range entries {
+		if entry.Type().IsRegular() {
+			t.Fatalf("failed publication left temporary files: %v", entries)
+		}
 	}
 }
 

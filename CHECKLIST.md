@@ -308,10 +308,9 @@
 
 ### BE-09｜P1｜图片缓存无 TTL/容量上限，清理未使用缓存会删掉 `/api/image` 缩略图
 
-- [ ] 未处理
-- 位置：[internal/image/cache.go](internal/image/cache.go#L44-L50)、[internal/image/maintenance.go](internal/image/maintenance.go#L44-L60)、[internal/image/cache.go](internal/image/cache.go#L255-L266)
-- 现状/影响：缓存目录没有容量/TTL；`Prune` 只保留 artwork 引用，URL 派生 key 会被当 unused 删除。实测 8 部影片产生 26 个文件/8.21MB（约 315KB/部）；1 万部约 3GB 且无上限。
-- 建议：LRU/最大容量（如 2GB）+ TTL；`/api/image` 缩略图独立 namespace，Prune 不碰；定时低优先级清理。
+- [x] 已处理（2026-12-07）：缩略图移入 `data/images/thumbnails/` 独立 namespace，artwork 的 `Stats`/`Prune` 只扫描顶层目录，不再删除缩略图；缩略图写入后惰性清理（最多每小时一次），删除超过 7 天的条目，并在总大小超过 512 MiB 时从最旧开始淘汰。artwork 仍只按引用保留。
+- 位置：[internal/image/cache.go](internal/image/cache.go#L27-L53)、[internal/image/cache.go](internal/image/cache.go#L264-L300)、[internal/image/maintenance.go](internal/image/maintenance.go#L15-L20)、[internal/image/maintenance.go](internal/image/maintenance.go#L79-L153)、[internal/image/cache_test.go](internal/image/cache_test.go#L191-L282)、[internal/image/maintenance_test.go](internal/image/maintenance_test.go#L105-L222)
+- 备注：`go test ./...`、`go vet ./internal/image`、`go build ./...` 通过；新增测试覆盖 Prune 不删缩略图、Stats 不计缩略图、TTL 过期淘汰、容量超限淘汰顺序、sweep 触发节流。遗留：artwork 目录仍无硬容量上限（引用型用户数据，硬删会破坏封面）；维护页缓存统计只反映 artwork，不含缩略图；缩略图清理在写入请求路径上同步执行（每小时最多一次）。
 
 ### BE-10｜P2｜扫描 checkpoint 每 25 个目录重写完整 JSON payload
 

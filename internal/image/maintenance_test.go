@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestCachePruneOnlyRemovesUnreferencedManagedImages(t *testing.T) {
@@ -98,5 +99,130 @@ func TestCachePruneDoesNotFollowSymbolicLinks(t *testing.T) {
 	}
 	if body, err := os.ReadFile(target); err != nil || string(body) != "outside" {
 		t.Fatalf("cache cleanup changed a file outside the cache: %q %v", body, err)
+	}
+}
+
+func TestCachePruneLeavesThumbnailsUntouched(t *testing.T) {
+	cache, err := NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := ThumbnailKey("https://cdn.example/cover.png", 80)
+	if err := cache.writeThumbnail(key, []byte("thumbnail")); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.Prune(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if body, err := cache.readThumbnail(key); err != nil || string(body) != "thumbnail" {
+		t.Fatalf("prune removed thumbnail: %q %v", body, err)
+	}
+	stats, err := cache.Stats(t.Context(), nil)
+	if err != nil || stats != (CacheStats{}) {
+		t.Fatalf("stats counted thumbnails: %+v %v", stats, err)
+	}
+}
+
+func TestCacheThumbnailSweepExpiresOldEntries(t *testing.T) {
+	cache, err := NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldKey, freshKey := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, key := range []string{oldKey, freshKey} {
+		if err := cache.writeThumbnail(key, []byte("thumb")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	oldName, err := cache.thumbnailPath(oldKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	if err := os.Chtimes(oldName, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.pruneThumbnails(time.Now(), time.Hour, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.readThumbnail(oldKey); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired thumbnail retained: %v", err)
+	}
+	if _, err := cache.readThumbnail(freshKey); err != nil {
+		t.Fatalf("fresh thumbnail removed: %v", err)
+	}
+}
+
+func TestCacheThumbnailSweepIsThrottled(t *testing.T) {
+	cache, err := NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := strings.Repeat("a", 64)
+	old := time.Now().Add(-8 * 24 * time.Hour)
+	if err := cache.writeThumbnail(key, []byte("thumb")); err != nil {
+		t.Fatal(err)
+	}
+	name, err := cache.thumbnailPath(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(name, old, old); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	cache.sweepThumbnails(now)
+	if _, err := cache.readThumbnail(key); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("first sweep kept expired thumbnail: %v", err)
+	}
+
+	if err := cache.writeThumbnail(key, []byte("thumb")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(name, old, old); err != nil {
+		t.Fatal(err)
+	}
+	cache.sweepThumbnails(now.Add(30 * time.Minute))
+	if _, err := cache.readThumbnail(key); err != nil {
+		t.Fatalf("throttled sweep removed thumbnail: %v", err)
+	}
+	cache.sweepThumbnails(now.Add(2 * time.Hour))
+	if _, err := cache.readThumbnail(key); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("due sweep kept expired thumbnail: %v", err)
+	}
+}
+
+func TestCacheThumbnailSweepEnforcesSizeCap(t *testing.T) {
+	cache, err := NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{strings.Repeat("a", 64), strings.Repeat("b", 64), strings.Repeat("c", 64)}
+	for _, key := range keys {
+		if err := cache.writeThumbnail(key, []byte("0123456789")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	for i, key := range keys {
+		name, err := cache.thumbnailPath(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		modTime := now.Add(time.Duration(i-len(keys)) * time.Hour)
+		if err := os.Chtimes(name, modTime, modTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := cache.pruneThumbnails(now, 24*time.Hour, 25); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.readThumbnail(keys[0]); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("oldest thumbnail retained: %v", err)
+	}
+	for _, key := range keys[1:] {
+		if _, err := cache.readThumbnail(key); err != nil {
+			t.Fatalf("newer thumbnail removed: %v", err)
+		}
 	}
 }

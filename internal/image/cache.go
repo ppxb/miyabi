@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/disintegration/imaging"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -27,6 +29,8 @@ var imageWrites singleflight.Group
 type Cache struct {
 	directory string
 	artwork   syncx.ContextLock
+	sweepMu   sync.Mutex
+	sweptAt   time.Time
 }
 
 // Hold the artwork lock from cache writes through the commit of their database
@@ -43,7 +47,9 @@ type Artwork struct {
 
 func NewCache(dataDir string) (*Cache, error) {
 	directory := filepath.Join(dataDir, "images")
-	if err := os.MkdirAll(directory, 0o755); err != nil {
+	// Thumbnails are URL-derived and disposable, so they live in their own
+	// namespace that the artwork reference prune never scans.
+	if err := os.MkdirAll(filepath.Join(directory, thumbnailDirectoryName), 0o755); err != nil {
 		return nil, fmt.Errorf("create image cache: %w", err)
 	}
 	return &Cache{directory: directory}, nil
@@ -227,7 +233,7 @@ func (cache *Cache) Thumbnail(ctx context.Context, source string, width int, fet
 		return fetch(ctx, source)
 	}
 	key := ThumbnailKey(source, width)
-	if body, err := cache.Read(key); err == nil {
+	if body, err := cache.readThumbnail(key); err == nil {
 		return domain.Media{Body: body, ContentType: "image/jpeg"}, nil
 	}
 	media, err := fetch(ctx, source)
@@ -239,8 +245,10 @@ func (cache *Cache) Thumbnail(ctx context.Context, source string, width int, fet
 		return media, nil
 	}
 	media.Body, media.ContentType = body, "image/jpeg"
-	if err := cache.Write(key, body); err != nil {
+	if err := cache.writeThumbnail(key, body); err != nil {
 		slog.WarnContext(ctx, "write thumbnail cache", "error", err)
+	} else {
+		cache.sweepThumbnails(time.Now())
 	}
 	return media, nil
 }
@@ -252,10 +260,20 @@ func ThumbnailKey(source string, width int) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Write stores an encoded image under a caller-derived key. URL-derived keys
-// are not artwork references, so a later Prune drops them like any unused entry.
-func (cache *Cache) Write(key string, body []byte) error {
-	destination, err := cache.filePath(key)
+// readThumbnail loads a resized image from the thumbnail namespace.
+func (cache *Cache) readThumbnail(key string) ([]byte, error) {
+	name, err := cache.thumbnailPath(key)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(name)
+}
+
+// writeThumbnail stores a resized image in the thumbnail namespace. Thumbnail
+// keys are URL-derived, so TTL/capacity reclaims them instead of artwork
+// reference pruning.
+func (cache *Cache) writeThumbnail(key string, body []byte) error {
+	destination, err := cache.thumbnailPath(key)
 	if err != nil {
 		return err
 	}
@@ -265,14 +283,30 @@ func (cache *Cache) Write(key string, body []byte) error {
 	return err
 }
 
-func (cache *Cache) filePath(key string) (string, error) {
-	if len(key) != 64 {
-		return "", fmt.Errorf("invalid artwork key")
+func (cache *Cache) thumbnailDir() string {
+	return filepath.Join(cache.directory, thumbnailDirectoryName)
+}
+
+func (cache *Cache) thumbnailPath(key string) (string, error) {
+	if err := validateImageKey(key); err != nil {
+		return "", err
 	}
-	if _, err := hex.DecodeString(key); err != nil {
+	return filepath.Join(cache.thumbnailDir(), key+".jpg"), nil
+}
+
+func (cache *Cache) filePath(key string) (string, error) {
+	if err := validateImageKey(key); err != nil {
 		return "", err
 	}
 	return filepath.Join(cache.directory, key+".jpg"), nil
+}
+
+func validateImageKey(key string) error {
+	if len(key) != 64 {
+		return fmt.Errorf("invalid artwork key")
+	}
+	_, err := hex.DecodeString(key)
+	return err
 }
 
 func (cache *Cache) ReadURL(url string) ([]byte, error) {
