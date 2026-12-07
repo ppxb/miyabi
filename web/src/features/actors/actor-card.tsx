@@ -29,6 +29,7 @@ export function ActorCard({ actor }: { actor: ActorSummary }) {
         to="/actors/$key"
         params={{ key: actor.key }}
         search={{ page: undefined }}
+        preload={false}
         aria-label={actor.name}
         className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-hidden"
       />

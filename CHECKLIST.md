@@ -201,12 +201,11 @@
 - 现状/影响：`useLogs` 每 5 秒请求 `/api/settings/logs?limit=500`；实测约 175KB、164ms。访问日志会把本次请求本身写入同一 `miyabi.log`，导致 ETag 每次不同，条件请求永远命中不了。页面打开约 2.1MB/分钟、约 126MB/小时，5MB 轮转持续被触发。
 - 建议：轮询改为 15–30 秒且仅页面可见时执行；把 `/api/settings/logs` 从访问日志中排除；或提供增量日志接口/只返回元信息。
 
-### FE-10｜P1｜`defaultPreload: 'intent'` 下演员卡 hover 预取 100 部作品详情
+### FE-10｜P1｜`defaultPreload: 'intent'` 下演员卡 hover 预取演员详情第一页
 
-- [ ] 未处理
-- 位置：[web/src/router.tsx](web/src/router.tsx#L8-L12)、[web/src/features/actors/actor-card.tsx](web/src/features/actors/actor-card.tsx#L28-L33)、[web/src/routes/actors.$key.tsx](web/src/routes/actors.$key.tsx#L8-L10)、[internal/api/actors.go](internal/api/actors.go#L101-L106)
-- 现状/影响：演员卡每张都是 Link；全局 intent 预加载会在 hover 时执行 `actorDetailOptions`，而详情固定返回 100 部 films。鼠标扫过 5–10 张演员卡会触发 5–10 个大响应。
-- 建议：演员卡 `preload={false}`；设置 `defaultPreloadDelay: 250`；actor loader 只预取摘要。
+- [x] 已处理（2026-12-07）：给 `ActorCard` 的整卡 `Link` 增加 `preload={false}`，hover/focus 不再触发 `/actors/$key` 的 loader 预取，只在点击进入详情时请求。演员详情当前已分页（`ListPagination`，后端 `limit` 默认 20），原条目“100 部作品详情”的描述与现状不符，实际预取的是第一页。
+- 位置：[web/src/features/actors/actor-card.tsx](web/src/features/actors/actor-card.tsx#L28-L35)、[web/src/routes/actors.$key.tsx](web/src/routes/actors.$key.tsx#L7-L15)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L206-L211)、[internal/api/actors.go](internal/api/actors.go#L100-L103)
+- 验证：`web` 下 `npm run typecheck`、`npm run lint`、`npm test` 通过。
 
 ### FE-11｜P2｜影片筛选器一次性渲染全库演员/制片商/系列
 
