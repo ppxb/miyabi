@@ -58,6 +58,8 @@ export function notifyUnauthorized(): void {
 }
 
 // JavDB CDN hosts are not reachable from every browser network, so images go through the backend.
+const PREVIEW_PATH = /^\/api\/library\/movies\/\d+\/previews\/\d+(?:\?v=\d+(?:&thumb=1)?)?$/
+
 export function imageURL(source: string, width?: number) {
   if (source.startsWith('/api/library/artwork/')) return source
   if (source.startsWith('/api/actors/')) {
@@ -66,7 +68,10 @@ export function imageURL(source: string, width?: number) {
     }
     return source
   }
-  if (/^\/api\/library\/movies\/\d+\/previews\/\d+(?:\?v=\d+)?$/.test(source)) return source
+  if (PREVIEW_PATH.test(source)) {
+    if (!width) return source
+    return `${source}${source.includes('?') ? '&' : '?'}w=${width}`
+  }
   // Invalidate the encoded image responses cached before the backend decoded them.
   return `/api/image?v=3&url=${encodeURIComponent(source)}${width ? `&w=${width}` : ''}`
 }

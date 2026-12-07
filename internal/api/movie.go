@@ -2,10 +2,16 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/sync/singleflight"
+
 	"github.com/ppxb/miyabi/internal/domain"
+	mediaimage "github.com/ppxb/miyabi/internal/image"
 	lib "github.com/ppxb/miyabi/internal/library"
 )
 
@@ -145,13 +151,36 @@ func libraryMovieHandler(library LibraryManager, discover CatalogueManager) gin.
 	}
 }
 
-func libraryPreviewHandler(library LibraryManager, metadata MetadataManager) gin.HandlerFunc {
+var errPreviewWidth = errors.New("preview width must be 320 or 480")
+
+// previewWidth maps the requested preview variant to a width; zero means the
+// original image.
+func previewWidth(raw string) (int, bool) {
+	switch raw {
+	case "":
+		return 0, true
+	case "320":
+		return 320, true
+	case "480":
+		return 480, true
+	default:
+		return 0, false
+	}
+}
+
+func libraryPreviewHandler(library LibraryManager, metadata MetadataManager, images *mediaimage.Cache) gin.HandlerFunc {
+	var requests singleflight.Group
 	return func(c *gin.Context) {
 		uri, ok := bindURI[struct {
 			ID    int `uri:"id" binding:"min=1"`
 			Index int `uri:"index" binding:"min=0"`
 		}](c)
 		if !ok {
+			return
+		}
+		width, ok := previewWidth(c.Query("w"))
+		if !ok {
+			c.Error(badRequest(errPreviewWidth))
 			return
 		}
 		candidate, err := library.Preview(c.Request.Context(), uri.ID, uri.Index)
@@ -162,12 +191,33 @@ func libraryPreviewHandler(library LibraryManager, metadata MetadataManager) gin
 		if c.Query("thumb") == "1" && candidate.Thumbnail != "" {
 			candidate.URL = candidate.Thumbnail
 		}
-		media, err := metadata.Image(c.Request.Context(), candidate)
+		// Concurrent requesters share one provider fetch, and resized variants are
+		// cached on disk. A caller that leaves must not cancel the shared work.
+		fetchCtx := context.WithoutCancel(c.Request.Context())
+		key := candidate.Provider + "\x00" + mediaimage.ThumbnailKey(candidate.URL, width)
+		value, err, _ := requests.Do(key, func() (any, error) {
+			if width <= 0 {
+				return metadata.Image(fetchCtx, candidate)
+			}
+			return images.Thumbnail(fetchCtx, candidate.URL, width, func(ctx context.Context, url string) (domain.Media, error) {
+				request := candidate
+				request.URL = url
+				return metadata.Image(ctx, request)
+			})
+		})
 		if err != nil {
 			c.Error(err)
 			return
 		}
+		media, _ := value.(domain.Media)
+		sum := sha256.Sum256(media.Body)
+		etag := `"` + hex.EncodeToString(sum[:]) + `"`
+		c.Header("ETag", etag)
 		c.Header("Cache-Control", "private, max-age=3600")
+		if etagMatches(c.Request.Header.Values("If-None-Match"), etag) {
+			c.Status(http.StatusNotModified)
+			return
+		}
 		c.Data(http.StatusOK, media.ContentType, media.Body)
 	}
 }

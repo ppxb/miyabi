@@ -1,7 +1,11 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/jpeg"
 	"io"
 	"log/slog"
 	"net/http"
@@ -10,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/library"
 )
 
@@ -57,11 +62,18 @@ func (stub *libraryPreviewStub) Preview(_ context.Context, id, index int) (domai
 type metadataImageStub struct {
 	MetadataManager
 	received domain.ImageCandidate
+	body     []byte
+	calls    int
 }
 
 func (stub *metadataImageStub) Image(_ context.Context, candidate domain.ImageCandidate) (domain.Media, error) {
 	stub.received = candidate
-	return domain.Media{ContentType: "image/jpeg", Body: []byte("preview bytes")}, nil
+	stub.calls++
+	body := stub.body
+	if body == nil {
+		body = []byte("preview bytes")
+	}
+	return domain.Media{ContentType: "image/jpeg", Body: body}, nil
 }
 
 func TestLibraryPreviewRoutesSavedSourceAndRejectsInvalidTargets(t *testing.T) {
@@ -118,6 +130,150 @@ func TestLibraryPreviewServesRequestedThumbnail(t *testing.T) {
 	want.URL = candidate.Thumbnail
 	if response.Code != http.StatusOK || metadata.received != want {
 		t.Fatalf("status=%d received=%+v want=%+v", response.Code, metadata.received, want)
+	}
+}
+
+func previewJPEG(t *testing.T) []byte {
+	t.Helper()
+	source := image.NewRGBA(image.Rect(0, 0, 640, 360))
+	for x := 0; x < 640; x++ {
+		for y := 0; y < 360; y++ {
+			source.Set(x, y, color.RGBA{R: uint8(x % 256), G: uint8(y % 256), B: 128, A: 255})
+		}
+	}
+	var buffer bytes.Buffer
+	if err := jpeg.Encode(&buffer, source, nil); err != nil {
+		t.Fatalf("encode preview: %v", err)
+	}
+	return buffer.Bytes()
+}
+
+func newPreviewRouter(t *testing.T, metadata *metadataImageStub, images *mediaimage.Cache) http.Handler {
+	t.Helper()
+	candidate := domain.ImageCandidate{Provider: "fanza", URL: "https://image.example/preview.jpg", Role: "preview"}
+	return NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""), Library: &libraryPreviewStub{candidate: candidate}, Metadata: metadata, Images: images,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+}
+
+func TestLibraryPreviewRejectsUnsupportedWidth(t *testing.T) {
+	metadata := &metadataImageStub{}
+	router := newPreviewRouter(t, metadata, nil)
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/library/movies/42/previews/0?w=640", nil))
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400: %s", response.Code, response.Body)
+	}
+	if metadata.calls != 0 {
+		t.Fatalf("unsupported width fetched an image: %+v", metadata.received)
+	}
+}
+
+func TestLibraryPreviewResizesAndCachesWidth(t *testing.T) {
+	images, err := mediaimage.NewCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("new image cache: %v", err)
+	}
+	source := previewJPEG(t)
+	metadata := &metadataImageStub{body: source}
+	router := newPreviewRouter(t, metadata, images)
+
+	first := httptest.NewRecorder()
+	router.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/library/movies/42/previews/0?w=320", nil))
+	if first.Code != http.StatusOK || metadata.calls != 1 {
+		t.Fatalf("first request status=%d calls=%d", first.Code, metadata.calls)
+	}
+	if first.Header().Get("ETag") == "" {
+		t.Fatal("first response missing ETag")
+	}
+	resized := first.Body.Bytes()
+	if bytes.Equal(resized, source) {
+		t.Fatal("width variant served the original image")
+	}
+
+	second := httptest.NewRecorder()
+	router.ServeHTTP(second, httptest.NewRequest(http.MethodGet, "/api/library/movies/42/previews/0?w=320", nil))
+	if second.Code != http.StatusOK || metadata.calls != 1 {
+		t.Fatalf("cached request status=%d calls=%d", second.Code, metadata.calls)
+	}
+	if !bytes.Equal(second.Body.Bytes(), resized) {
+		t.Fatal("cached response differs from resized image")
+	}
+}
+
+func TestLibraryPreviewResizesRequestedThumbnailByWidth(t *testing.T) {
+	images, err := mediaimage.NewCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("new image cache: %v", err)
+	}
+	candidate := domain.ImageCandidate{
+		Provider: "avmoo", URL: "https://jp.netcdn.space/sample.jpg",
+		Thumbnail: "https://file.netcdn.space/sample.jpg", Role: "preview",
+	}
+	metadata := &metadataImageStub{body: previewJPEG(t)}
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""), Library: &libraryPreviewStub{candidate: candidate}, Metadata: metadata, Images: images,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	get := func(query string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/library/movies/42/previews/0"+query, nil))
+		return response
+	}
+
+	if got := get("?thumb=1&w=320"); got.Code != http.StatusOK || metadata.received.URL != candidate.Thumbnail || metadata.calls != 1 {
+		t.Fatalf("thumbnail preview status=%d received=%+v calls=%d", got.Code, metadata.received, metadata.calls)
+	}
+	if got := get("?thumb=1&w=320"); got.Code != http.StatusOK || metadata.calls != 1 {
+		t.Fatalf("cached thumbnail status=%d calls=%d", got.Code, metadata.calls)
+	}
+	if got := get("?thumb=1&w=480"); got.Code != http.StatusOK || metadata.calls != 2 {
+		t.Fatalf("second width status=%d calls=%d", got.Code, metadata.calls)
+	}
+}
+
+func TestLibraryPreviewRevalidatesOriginal(t *testing.T) {
+	metadata := &metadataImageStub{}
+	router := newPreviewRouter(t, metadata, nil)
+
+	first := httptest.NewRecorder()
+	router.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/library/movies/42/previews/0", nil))
+	etag := first.Header().Get("ETag")
+
+	request := httptest.NewRequest(http.MethodGet, "/api/library/movies/42/previews/0", nil)
+	request.Header.Set("If-None-Match", etag)
+	second := httptest.NewRecorder()
+	router.ServeHTTP(second, request)
+	if first.Code != http.StatusOK || etag == "" || second.Code != http.StatusNotModified || second.Body.Len() != 0 {
+		t.Fatalf("original revalidation first=%d etag=%q second=%d body=%s", first.Code, etag, second.Code, second.Body)
+	}
+}
+
+func TestLibraryPreviewHonorsIfNoneMatch(t *testing.T) {
+	images, err := mediaimage.NewCache(t.TempDir())
+	if err != nil {
+		t.Fatalf("new image cache: %v", err)
+	}
+	metadata := &metadataImageStub{body: previewJPEG(t)}
+	router := newPreviewRouter(t, metadata, images)
+
+	first := httptest.NewRecorder()
+	router.ServeHTTP(first, httptest.NewRequest(http.MethodGet, "/api/library/movies/42/previews/0?w=320", nil))
+	etag := first.Header().Get("ETag")
+	if first.Code != http.StatusOK || etag == "" {
+		t.Fatalf("first request status=%d etag=%q", first.Code, etag)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/library/movies/42/previews/0?w=320", nil)
+	request.Header.Set("If-None-Match", etag)
+	second := httptest.NewRecorder()
+	router.ServeHTTP(second, request)
+	if second.Code != http.StatusNotModified || second.Body.Len() != 0 {
+		t.Fatalf("revalidated request status=%d body=%s", second.Code, second.Body)
+	}
+	if second.Header().Get("ETag") != etag || metadata.calls != 1 {
+		t.Fatalf("revalidated request etag=%q calls=%d", second.Header().Get("ETag"), metadata.calls)
 	}
 }
 

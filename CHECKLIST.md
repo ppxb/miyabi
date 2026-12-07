@@ -252,10 +252,9 @@
 
 ### BE-01｜P0｜影片详情预览图无服务端缓存/缩放，10 张串行约 6.5 秒
 
-- [ ] 未处理
-- 位置：[internal/api/movie.go](internal/api/movie.go#L157-L171)、[internal/metadata/service.go](internal/metadata/service.go#L488-L500)、[internal/library/detail.go](internal/library/detail.go#L80-L88)
-- 现状/影响：`libraryPreviewHandler` 每次直接 `metadata.Image()` 后 `c.Data`；只有 `Cache-Control: private, max-age=3600`，没有服务端缓存、缩放、singleflight 或 ETag。10 张预览按顺序加载，实测单张 0.45–1.16 秒、41–79KB，合计约 6.5 秒；同一 URL 重复请求仍慢。
-- 建议：新增 preview 缩略图缓存，key=`source+width`；默认 320/480px 服务端缩放；singleflight 合并并发；响应 ETag/304；前端列表只请求缩略图。
+- [x] 已处理（2026-12-07）：预览接口支持 `w=320|480`（其他值 400），`thumb=1` 先切换为上游缩略图；沿用 `image.Cache.Thumbnail` 的磁盘缓存（与 BE-09 的 7 天/512MiB 清理共用），singleflight 按 `provider+url+width` 合并并发，响应体 SHA-256 生成 ETag 并处理 `If-None-Match`/304；不传 `w` 仍返回原图以兼容旧调用。前端预览网格与查看器缩略图条请求 320px，全屏查看保持原图；`imageURL` 为预览 URL（含 `?v=...&thumb=1`）追加 `w`。涉及 [internal/api/movie.go](internal/api/movie.go#L154-L222)、[internal/api/router.go](internal/api/router.go)、[web/src/api/client.ts](web/src/api/client.ts#L60-L75)、[web/src/features/movie-detail/previews.tsx](web/src/features/movie-detail/previews.tsx#L34)、[web/src/features/movie-detail/preview-viewer.tsx](web/src/features/movie-detail/preview-viewer.tsx#L132)。
+- 测试：`go test ./internal/api/` 覆盖非法宽度 400、320 缩放与磁盘命中、`thumb=1&w=320` 取缩略图、320/480 缓存隔离、缩放与原图两条路径的 ETag/304；`go vet ./...`、`go test ./...`、`pnpm --dir web typecheck/lint/test`（195 项）全部通过。
+- 遗留：源图本身宽度 ≤ 请求宽度时 `image.Cache.Thumbnail` 不会落盘（BE-02 已知范围），这类小缩略图仍会每次上游取图并计算 ETag；singleflight 使用 `context.WithoutCancel` 防止首个请求取消连带其他等待者，但上游若长时间不返回会占用该次共享取图直到上游结束。
 
 ### BE-02｜P0｜`/api/image` 下载无 singleflight、无 ETag、部分路径永不缓存
 

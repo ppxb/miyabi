@@ -9,3 +9,16 @@ test('actor avatars carry the requested variant width', () => {
   assert.equal(imageURL('/api/actors/1/avatar'), '/api/actors/1/avatar')
   assert.equal(imageURL('/api/actors/1/image/2', 128), '/api/actors/1/image/2')
 })
+
+test('preview images carry the requested variant width', () => {
+  assert.equal(
+    imageURL('/api/library/movies/42/previews/0?v=123', 320),
+    '/api/library/movies/42/previews/0?v=123&w=320'
+  )
+  assert.equal(
+    imageURL('/api/library/movies/42/previews/0?v=123&thumb=1', 320),
+    '/api/library/movies/42/previews/0?v=123&thumb=1&w=320'
+  )
+  assert.equal(imageURL('/api/library/movies/42/previews/0?v=123'), '/api/library/movies/42/previews/0?v=123')
+  assert.equal(imageURL('/api/library/movies/42/previews/0', 320), '/api/library/movies/42/previews/0?w=320')
+})

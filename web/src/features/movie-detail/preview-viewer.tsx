@@ -129,7 +129,7 @@ export function MoviePreviewViewer({
                     itemIndex === activeIndex ? 'opacity-100' : 'opacity-50 group-hover:opacity-100'
                   )}
                 >
-                  <MediaImage source={image.thumbnail || image.original} className="object-cover" />
+                  <MediaImage source={image.thumbnail || image.original} width={320} className="object-cover" />
                 </span>
               </button>
             ))}
