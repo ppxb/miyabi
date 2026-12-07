@@ -98,6 +98,46 @@ func TestSQLiteBoundsConnectionPool(t *testing.T) {
 	}
 }
 
+func TestMovieActorReverseIndex(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	movie := store.Client.Movie.Create().SetCode("BE05-001").SaveX(ctx)
+	profile := store.Client.ActorProfile.Create().SetMatchKey("be05").SetName("BE05 Actor").SaveX(ctx)
+	actor := store.Client.Actor.Create().SetProvider("fanza").SetSourceID("be05-1").SetName("BE05 Actor").
+		SetProfileID(profile.ID).SaveX(ctx)
+	movie.Update().AddActorIDs(actor.ID).ExecX(ctx)
+
+	rows, err := store.db.QueryContext(ctx, `EXPLAIN QUERY PLAN
+		SELECT actors.actor_profile, COUNT(DISTINCT movie_actors.movie_id)
+		FROM actors JOIN movie_actors ON movie_actors.actor_id = actors.id
+		WHERE actors.actor_profile IN (?)
+		GROUP BY actors.actor_profile`, profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var details []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		details = append(details, detail)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	plan := strings.Join(details, "\n")
+	if !strings.Contains(plan, "movie_actors_actor_id") || strings.Contains(plan, "SCAN movie_actors") {
+		t.Fatalf("movie_actors reverse index not used: %s", plan)
+	}
+}
+
 func TestSQLiteUsesWALSynchronousNormal(t *testing.T) {
 	store, err := Open(t.Context(), t.TempDir())
 	if err != nil {

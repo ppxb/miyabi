@@ -75,6 +75,10 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		client.Close()
 		return nil, fmt.Errorf("initialize database indexes: %w", err)
 	}
+	if err := createMovieActorIndex(ctx, db); err != nil {
+		client.Close()
+		return nil, fmt.Errorf("initialize join table indexes: %w", err)
+	}
 
 	return &Store{Client: client, db: db}, nil
 }

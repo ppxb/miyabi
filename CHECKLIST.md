@@ -276,10 +276,9 @@
 
 ### BE-05｜P1｜`movie_actors` 缺反向 `actor_id` 索引，演员列表全表扫描
 
-- [ ] 未处理
-- 位置：[internal/ent/migrate/schema.go](internal/ent/migrate/schema.go#L578-L602)、[internal/actors/catalog.go](internal/actors/catalog.go#L228-L232)
-- 现状/影响：只有 `PRIMARY KEY (movie_id, actor_id)`；`movieCounts` 按 `movie_actors.actor_id` JOIN。查询计划为 `SCAN movie_actors` + 临时 B-Tree GROUP BY + 临时 B-Tree count(DISTINCT)，数据量增大后线性恶化。
-- 建议：迁移增加 `movie_actors(actor_id, movie_id)` 复合索引；用 `EXPLAIN QUERY PLAN` 回归验证。
+- [x] 已处理（2026-12-07）：启动迁移新增 `movie_actors(actor_id, movie_id)` 反向复合索引（`CREATE INDEX IF NOT EXISTS movie_actors_actor_id`），覆盖演员侧 JOIN 与 `COUNT(DISTINCT movie_id)`，并加速按 actor 级联删除时的引用查找；ent 只为 M2M 联表生成 `(movie_id, actor_id)` 主键，edge 上无法声明索引，故沿用启动时原生 SQL 迁移模式。涉及 [internal/database/movie_actor_index.go](internal/database/movie_actor_index.go)、[internal/database/sqlite.go](internal/database/sqlite.go#L74-L82)。
+- 测试：新增 `TestMovieActorReverseIndex`，用实际 `movieCounts` 查询做 `EXPLAIN QUERY PLAN`，断言使用 `movie_actors_actor_id` 且不再全表 `SCAN movie_actors`；`go vet ./...`、`go test ./...` 通过。
+- 遗留：索引在首次升级启动时构建，大库会一次性占用启动时间；测试数据量小，未用生产规模数据做压测。
 
 ### BE-06｜P1｜媒体库每次全表 `Count` + `OFFSET` 分页，count 缓存仅 10 秒/64 个 key
 
