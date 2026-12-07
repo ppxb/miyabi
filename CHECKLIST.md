@@ -343,10 +343,9 @@
 
 ### BE-14｜P2｜图片密集页面访问日志同步写同一文件
 
-- [ ] 未处理
-- 位置：[internal/api/logging.go](internal/api/logging.go#L15-L26)、[internal/logging/file.go](internal/logging/file.go#L40-L52)
-- 现状/影响：每个请求都走 slog-gin；`Writer.Write` 互斥锁 + 同步 `file.Write`。详情页 10 张预览 + 20 张封面 + 头像可产生 30–50 条 access log，慢盘上增加请求尾延迟。
-- 建议：对 `/api/image`、`/api/library/artwork`、`/api/actors/*/avatar` 关闭成功访问日志或采样；日志改异步缓冲。
+- [x] 已处理（2026-12-07）：新增 `skipSuccessfulImageRequests`，对 `/api/image`、`/api/library/artwork/:key`、`/api/actors/:key/avatar` 的成功响应（<400 且无 `c.Errors`）跳过访问日志，失败仍照常记录；`logging.Writer` 改为 256 条有界队列 + 后台单协程写入，`Close` 先排空队列再关闭文件，请求路径不再同步等待磁盘 I/O。
+- 位置：[internal/api/logging.go](internal/api/logging.go#L15-L43)、[internal/logging/file.go](internal/logging/file.go#L13-L136)、[internal/logging/file_test.go](internal/logging/file_test.go)
+- 备注：新增测试覆盖关闭排空、关闭后写入、并发写入、rotate 与图片过滤；`go test ./internal/logging ./internal/api`、`go vet ./internal/logging ./internal/api`、`go build ./...` 通过；`-race` 因环境缺少 gcc 未执行。只读 review 未发现竞争/死锁；遗留风险：队列满时 `Write` 阻塞形成背压（上限 256 条），进程被强杀时队列内记录会丢失，rotate 在 Windows 上有读句柄时可能因共享冲突失败（原有风险，未扩大修复）。
 
 ### BE-15｜P2｜播放控制接口与 HLS 分片已分别设置缓存策略
 
