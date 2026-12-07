@@ -132,6 +132,13 @@ var (
 		Name:       "actor_profiles",
 		Columns:    ActorProfilesColumns,
 		PrimaryKey: []*schema.Column{ActorProfilesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "actorprofile_name_id",
+				Unique:  false,
+				Columns: []*schema.Column{ActorProfilesColumns[4], ActorProfilesColumns[0]},
+			},
+		},
 	}
 	// EmbyNotificationsColumns holds the columns for the "emby_notifications" table.
 	EmbyNotificationsColumns = []*schema.Column{
@@ -422,6 +429,16 @@ var (
 				Name:    "subscription_status_next_check_at",
 				Unique:  false,
 				Columns: []*schema.Column{SubscriptionsColumns[12], SubscriptionsColumns[14]},
+			},
+			{
+				Name:    "subscription_kind_release_date_id",
+				Unique:  false,
+				Columns: []*schema.Column{SubscriptionsColumns[3], SubscriptionsColumns[10], SubscriptionsColumns[0]},
+			},
+			{
+				Name:    "subscription_origin_id_release_date_id",
+				Unique:  false,
+				Columns: []*schema.Column{SubscriptionsColumns[11], SubscriptionsColumns[10], SubscriptionsColumns[0]},
 			},
 		},
 	}

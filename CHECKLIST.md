@@ -329,10 +329,10 @@
 
 ### BE-12｜P2｜订阅 feed 缺 `(kind, release_date, id)` 索引，演员搜索/排序无索引
 
-- [ ] 未处理
-- 位置：[internal/monitor/service.go](internal/monitor/service.go#L203-L217)、[internal/ent/schema/subscription.go](internal/ent/schema/subscription.go#L62-L66)、[internal/actors/catalog.go](internal/actors/catalog.go#L41-L69)、[internal/ent/migrate/schema.go](internal/ent/migrate/schema.go#L131-L135)
-- 现状/影响：订阅 feed 查询计划为 `SEARCH subscriptions USING INDEX subscription_kind_target_id` + 临时 B-Tree ORDER BY；演员搜索使用 `MatchKeyContains`/`NormalizedContains` 模糊匹配，`actor_profiles` 只有主键无 name 索引。
-- 建议：增加 `(kind, release_date, id)` 和 `(origin_id, release_date, id)`；增加 `actor_profiles(name,id)`；搜索改 FTS5/前缀索引。
+- [x] 已处理（2026-12-07，索引部分）：`Subscription` 增加 `(kind, release_date, id)` 与 `(origin_id, release_date, id)`；`ActorProfile` 增加 `(name, id)`。已重新生成 `internal/ent/migrate/schema.go`，启动时 `Schema.Create` 自动创建。
+- [ ] 未处理：演员模糊搜索仍使用 `MatchKeyContains`/`NormalizedContains` 的 `%q%` 匹配，B-Tree 索引无法生效，需 FTS5 或前缀索引。
+- 位置：[internal/ent/schema/subscription.go](internal/ent/schema/subscription.go#L62-L70)、[internal/ent/schema/actorprofile.go](internal/ent/schema/actorprofile.go#L63-L68)、[internal/ent/migrate/schema.go](internal/ent/migrate/schema.go#L133-L142)、[internal/monitor/service.go](internal/monitor/service.go#L217-L235)、[internal/actors/catalog.go](internal/actors/catalog.go#L40-L69)
+- 备注：`go test ./internal/monitor ./internal/actors ./internal/library ./internal/database ./internal/app`、`go vet ./internal/monitor ./internal/actors ./internal/ent/...`、`go build ./...` 通过；未新增查询计划测试；FTS5/前缀搜索保留为后续项。
 
 ### BE-13｜P2｜发现页缓存过期同步阻塞，无 stale-while-revalidate
 

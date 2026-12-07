@@ -63,5 +63,8 @@ func (Subscription) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("kind", "target_id").Unique(),
 		index.Fields("status", "next_check_at"),
+		// Actor feeds page by release date; id breaks ties and keeps the order stable.
+		index.Fields("kind", "release_date", "id"),
+		index.Fields("origin_id", "release_date", "id"),
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"entgo.io/ent/dialect/entsql"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
+	"entgo.io/ent/schema/index"
 )
 
 // ActorProfile is the project-canonical actor identity, decoupled from any single
@@ -56,6 +57,13 @@ func (ActorProfile) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Comment("Defers the profile while a provider is cooling down, so the other providers are not asked again."),
+	}
+}
+
+func (ActorProfile) Indexes() []ent.Index {
+	return []ent.Index{
+		// Catalog pages order by name; id keeps the order stable for equal names.
+		index.Fields("name", "id"),
 	}
 }
 
