@@ -270,10 +270,9 @@
 
 ### BE-04｜P1｜SQLite 未设置 `MaxOpenConns`，连接数无上限
 
-- [ ] 未处理
-- 位置：[internal/database/sqlite.go](internal/database/sqlite.go#L34-L45)
-- 现状/影响：只设置 `SetMaxIdleConns(8)`、`SetConnMaxIdleTime(0)`，没有 `SetMaxOpenConns`；`database/sql` 默认即无限连接。扫描任务与前端请求并发时连接数无界，单写者 + 5 秒 busy_timeout 容易产生等待和偶发卡顿。
-- 建议：设置 `SetMaxOpenConns(8–16)`、`SetConnMaxLifetime`；写任务单独连接/队列，读写连接分离。
+- [x] 已处理（2026-12-07）：连接池增加 `SetMaxOpenConns(8)`、`SetConnMaxLifetime(time.Hour)`，`SetMaxIdleConns(8)` 与 `SetConnMaxIdleTime(0)` 保持不变；WAL 下读并发、单写者，连接数有界后 busy_timeout 等待可控，同时保留热连接池。涉及 [internal/database/sqlite.go](internal/database/sqlite.go#L34-L46)。
+- 测试：新增 `TestSQLiteBoundsConnectionPool` 断言 `Stats().MaxOpenConnections == 8`；`go vet ./...`、`go test ./...` 通过。
+- 遗留：未实现“写任务单独连接/队列、读写连接分离”；当前仍为单一 ent client 共享池，写事务继续通过 `_txlock=immediate` + 5 秒 busy_timeout 串行，若后续扫描并发度提升再评估独立写连接或队列。
 
 ### BE-05｜P1｜`movie_actors` 缺反向 `actor_id` 索引，演员列表全表扫描
 

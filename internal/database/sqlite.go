@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -35,9 +36,12 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
 	}
-	// Every new connection replays the DSN pragmas, so keep a warm pool instead
-	// of reconnecting whenever more than two callers overlap.
+	// WAL allows concurrent readers with one writer. Bound the pool so scans and
+	// UI traffic cannot open an unbounded number of connections; recycle them
+	// periodically while keeping a warm idle set.
+	db.SetMaxOpenConns(8)
 	db.SetMaxIdleConns(8)
+	db.SetConnMaxLifetime(time.Hour)
 	db.SetConnMaxIdleTime(0)
 	if err := db.PingContext(ctx); err != nil {
 		db.Close()

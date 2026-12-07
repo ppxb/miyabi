@@ -87,6 +87,17 @@ func hasColumn(t *testing.T, store *Store, table, column string) bool {
 	return count > 0
 }
 
+func TestSQLiteBoundsConnectionPool(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if got := store.db.Stats().MaxOpenConnections; got != 8 {
+		t.Fatalf("MaxOpenConnections = %d, want 8", got)
+	}
+}
+
 func TestSQLiteUsesWALSynchronousNormal(t *testing.T) {
 	store, err := Open(t.Context(), t.TempDir())
 	if err != nil {
