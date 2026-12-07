@@ -62,7 +62,7 @@ export const MovieShelfSection = memo(function MovieShelfSection({
     <MovieShelf title={title} itemCount={movies.length} href={href}>
       {movies.map(movie => (
         <MovieShelfItem key={movie.id}>
-          <LibraryMovieCard movie={movie} onPlay={() => onPlay(movie.id)} />
+          <LibraryMovieCard movie={movie} onPlay={onPlay} />
         </MovieShelfItem>
       ))}
     </MovieShelf>

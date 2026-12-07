@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 
 import { useLibraryMovies, useRecentMovies, useTopRatedMovies } from '@/api/library'
 import { isTaskActive, useTasks, type LibrarySource } from '@/api/tasks'
@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { ContinueWatching } from '@/features/library/continue-watching'
 import { LibraryProgress } from '@/features/library/library-progress'
+import { EMPTY_MOVIES } from '@/features/library/movie-card'
 import { MovieShelfSection } from '@/features/library/movie-shelf-section'
 import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
 import { useTaskConnection } from '@/features/tasks/task-events'
@@ -20,6 +21,11 @@ export function LibraryPage() {
   const recent = useRecentMovies()
   const topRated = useTopRatedMovies()
   const [playingId, setPlayingId] = useState<number | null>(null)
+  const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
+  const { refetch: refetchRecent } = recent
+  const { refetch: refetchTopRated } = topRated
+  const retryRecent = useCallback(() => void refetchRecent(), [refetchRecent])
+  const retryTopRated = useCallback(() => void refetchTopRated(), [refetchTopRated])
 
   return (
     <AppPage>
@@ -37,24 +43,24 @@ export function LibraryPage() {
         />
       ) : (
         <>
-          <ContinueWatching onPlay={setPlayingId} />
+          <ContinueWatching onPlay={playMovie} />
           <MovieShelfSection
             title="最近加入"
-            movies={recent.data?.movies ?? []}
+            movies={recent.data?.movies ?? EMPTY_MOVIES}
             isPending={recent.isPending}
             isError={recent.isError}
-            onRetry={() => void recent.refetch()}
+            onRetry={retryRecent}
             retrying={recent.isFetching}
-            onPlay={setPlayingId}
+            onPlay={playMovie}
           />
           <MovieShelfSection
             title="高分影片"
-            movies={topRated.data ?? []}
+            movies={topRated.data ?? EMPTY_MOVIES}
             isPending={topRated.isPending}
             isError={topRated.isError}
-            onRetry={() => void topRated.refetch()}
+            onRetry={retryTopRated}
             retrying={topRated.isFetching}
-            onPlay={setPlayingId}
+            onPlay={playMovie}
           />
           {!library.isPending && library.data?.total === 0 ? (
             <LibraryEmptyState source={library.data?.source} />

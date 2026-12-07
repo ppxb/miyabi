@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   CakeIcon,
   CalendarDaysIcon,
@@ -59,6 +59,7 @@ export function ActorDetailPage({
 }) {
   const detail = useActorDetail(actorKey, page)
   const [playingId, setPlayingId] = useState<number | null>(null)
+  const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
   const currentPage = detail.data
     ? detail.data.films.total > 0
       ? detail.data.films.page
@@ -198,7 +199,7 @@ export function ActorDetailPage({
       ) : (
         <MovieGridLayout>
           {films.map(movie => (
-            <LibraryMovieCard key={movie.id} movie={movie} onPlay={() => setPlayingId(movie.id)} />
+            <LibraryMovieCard key={movie.id} movie={movie} onPlay={playMovie} />
           ))}
         </MovieGridLayout>
       )}

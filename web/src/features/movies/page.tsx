@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { LIBRARY_PAGE_SIZE, useBrowseLibraryMovies, useLibraryFilterOptions } from '@/api/library'
 import { AppPage } from '@/components/app-page'
@@ -26,6 +26,7 @@ export function MoviesPage({
   onSearchChange: (next: MoviesSearch, options?: { replace?: boolean }) => void
 }) {
   const [playingId, setPlayingId] = useState<number | null>(null)
+  const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
   const options = useLibraryFilterOptions()
   const filters = useMemo(() => moviesFilterFromSearch(search), [search])
   const page = search.page ?? 1
@@ -64,11 +65,7 @@ export function MoviesPage({
         <>
           <MovieGridLayout>
             {items.map(movie => (
-              <LibraryMovieCard
-                key={movie.id}
-                movie={movie}
-                onPlay={() => setPlayingId(movie.id)}
-              />
+              <LibraryMovieCard key={movie.id} movie={movie} onPlay={playMovie} />
             ))}
           </MovieGridLayout>
           <ListPagination

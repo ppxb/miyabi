@@ -217,10 +217,10 @@
 
 ### FE-12｜P2｜`MovieShelfSection` 的 memo 被内联空数组破坏，每卡内联回调导致整页重渲染
 
-- [ ] 未处理
-- 位置：[web/src/features/library/page.tsx](web/src/features/library/page.tsx#L41-L50)、[web/src/features/library/movie-shelf-section.tsx](web/src/features/library/movie-shelf-section.tsx#L21-L39)、[web/src/features/movies/page.tsx](web/src/features/movies/page.tsx#L63-L68)、[web/src/features/history/page.tsx](web/src/features/history/page.tsx#L55-L63)
-- 现状/影响：`recent.data?.movies ?? []` 每次父渲染生成新数组，`memo(MovieShelfSection)` 无法命中；`movies`/`history` 每次 `playingId` 变化都会重建 20 个 `onPlay` 闭包，导致全部卡片重渲染。
-- 建议：模块级 `EMPTY_MOVIES`；`memo(LibraryMovieCard)` + 稳定 `useCallback(id => setPlayingId(id))`。
+- [x] 已处理（2026-12-07）：`LibraryMovieCard` 拆出可直调的 `LibraryMovieCardView`，用 `memo` 导出为 `LibraryMovieCard`；`onPlay` 改为 `(movieID: number) => void`，卡片激活时传 `movie.id`。媒体库、影片、观看历史、演员详情统一传稳定 `useCallback` 的 `playMovie`，shelf 与“正在观看”直接透传，不再逐卡创建闭包。媒体库页改用模块级 `EMPTY_MOVIES` 和稳定的 `retryRecent`/`retryTopRated`，`memo(MovieShelfSection)` 可命中；观看历史页用 `useMemo` 缓存 `historyToCard` 结果，`playingId` 变化不再重建卡片对象。
+- 位置：[web/src/features/library/movie-card.tsx](web/src/features/library/movie-card.tsx#L28-L92)、[web/src/features/library/page.tsx](web/src/features/library/page.tsx#L24-L64)、[web/src/features/history/page.tsx](web/src/features/history/page.tsx#L33-L74)、[web/src/features/library/movie-shelf-section.tsx](web/src/features/library/movie-shelf-section.tsx#L65)、[web/src/features/library/continue-watching.tsx](web/src/features/library/continue-watching.tsx#L25)、[web/src/features/movies/page.tsx](web/src/features/movies/page.tsx#L28-L68)、[web/src/features/actors/detail-page.tsx](web/src/features/actors/detail-page.tsx#L61-L202)
+- 验证：`web` 下 `npm run typecheck`、`npm run lint`、`npm test`（34 files/195 tests）通过；[web/tests/movie-detail-trigger.test.tsx](web/tests/movie-detail-trigger.test.tsx#L9) 改为调用 `LibraryMovieCardView` 并断言 `onPlay(42)`。
+- 备注：未做浏览器级渲染计数基准；memo 命中依赖 TanStack Query 的 `data` 与 `refetch` 引用稳定，数据变化仍正常重渲染。`EMPTY_MOVIES` 仅作空态占位，消费方只读遍历。只读 review 未发现正确性缺陷；残余：`ContinueWatching` 在历史数据整体变化时仍会为 12 个条目重建 `movie` 对象，未变化的兄弟卡片无法跳过（非正确性问题）；`EMPTY_MOVIES` 类型仍是可变数组，当前无修改方。
 
 ### FE-13｜P2｜每张影片卡挂载两个 Dialog 和 SubtitleDialog
 

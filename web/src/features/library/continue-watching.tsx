@@ -22,11 +22,7 @@ export const ContinueWatching = memo(function ContinueWatching({
         const { movie, progress } = historyToCard(item)
         return (
           <MovieShelfItem key={item.movie_id}>
-            <LibraryMovieCard
-              movie={movie}
-              progress={progress}
-              onPlay={() => onPlay(item.movie_id)}
-            />
+            <LibraryMovieCard movie={movie} progress={progress} onPlay={onPlay} />
           </MovieShelfItem>
         )
       })}

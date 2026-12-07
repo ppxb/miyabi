@@ -6,7 +6,7 @@ import { test, vi } from 'vitest'
 import { ContextMenuTrigger } from '@/components/ui/context-menu'
 import { MovieDetailTrigger } from '@/features/movie-detail/detail-trigger'
 import { MovieDetailDialogContext } from '@/features/movie-detail/dialog-context'
-import { LibraryMovieCard } from '@/features/library/movie-card'
+import { LibraryMovieCardView } from '@/features/library/movie-card'
 
 function renderTrigger(overrides: Partial<ComponentProps<typeof MovieDetailTrigger>> = {}) {
   const openMovie = vi.fn()
@@ -118,7 +118,7 @@ test('recommendations prioritize their request before opening in the dialog', ()
 
 test('library cards play on activation instead of opening details', () => {
   const onPlay = vi.fn()
-  const card = LibraryMovieCard({
+  const card = LibraryMovieCardView({
     movie: {
       id: 42,
       code: 'ABP-123',
@@ -134,5 +134,5 @@ test('library cards play on activation instead of opening details', () => {
   assert.equal(trigger.type, 'div')
   assert.equal(trigger.props.role, 'button')
   trigger.props.onClick({ preventDefault() {} })
-  assert.equal(onPlay.mock.calls.length, 1)
+  assert.deepEqual(onPlay.mock.calls, [[42]])
 })

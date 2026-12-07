@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 
 import { HISTORY_PAGE_SIZE, useClearHistory, useHistory } from '@/api/history'
 import { AppPage } from '@/components/app-page'
@@ -30,6 +30,15 @@ export function HistoryPage({
   const clear = useClearHistory()
   const [confirming, setConfirming] = useState(false)
   const [playingId, setPlayingId] = useState<number | null>(null)
+  const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
+  const cards = useMemo(
+    () =>
+      (history.data?.items ?? []).map(item => ({
+        key: item.movie_id,
+        ...historyToCard(item)
+      })),
+    [history.data]
+  )
 
   return (
     <AppPage>
@@ -55,17 +64,14 @@ export function HistoryPage({
       ) : (
         <>
           <MovieGridLayout>
-            {history.data.items.map(item => {
-              const { movie, progress } = historyToCard(item)
-              return (
-                <LibraryMovieCard
-                  key={item.movie_id}
-                  movie={movie}
-                  progress={progress}
-                  onPlay={() => setPlayingId(item.movie_id)}
-                />
-              )
-            })}
+            {cards.map(card => (
+              <LibraryMovieCard
+                key={card.key}
+                movie={card.movie}
+                progress={card.progress}
+                onPlay={playMovie}
+              />
+            ))}
           </MovieGridLayout>
           <ListPagination
             page={page}

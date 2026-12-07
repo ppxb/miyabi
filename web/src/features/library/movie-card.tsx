@@ -1,4 +1,5 @@
 import { PlayIcon } from 'lucide-react'
+import { memo } from 'react'
 
 import { MovieCard, MovieCoverCaption, MovieRatingPill } from '@/components/movie'
 import { LibraryMovieBadges } from '@/components/movie/movie-badges'
@@ -24,13 +25,15 @@ export type LibraryMovieCardData = {
   finished?: boolean
 }
 
-export function LibraryMovieCard({
+export const EMPTY_MOVIES: LibraryMovieCardData[] = []
+
+export function LibraryMovieCardView({
   movie,
   onPlay,
   progress
 }: {
   movie: LibraryMovieCardData
-  onPlay?: () => void
+  onPlay?: (movieID: number) => void
   progress?: number
 }) {
   const title = movie.title || movie.code
@@ -47,7 +50,7 @@ export function LibraryMovieCard({
           tabIndex={0}
           className="group relative block h-full min-w-0 cursor-pointer rounded-2xl outline-ring"
           onFocus={preloadLibraryPlayer}
-          onClick={() => onPlay?.()}
+          onClick={() => onPlay?.(movie.id)}
           onKeyDown={activateOnKeyDown}
         >
           <MovieCard
@@ -85,3 +88,5 @@ export function LibraryMovieCard({
     </ContextMenu>
   )
 }
+
+export const LibraryMovieCard = memo(LibraryMovieCardView)
