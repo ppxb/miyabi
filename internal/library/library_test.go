@@ -599,6 +599,55 @@ func TestPendingCountCachesByTaskVersion(t *testing.T) {
 	}
 }
 
+func TestFilterOptionsCachesByTaskVersion(t *testing.T) {
+	lib, _, payload := libraryFixture(t)
+	ctx := t.Context()
+	create := func(code, maker, series, actorName string) {
+		film := lib.database.Movie.Create().
+			SetCode(code).SetMakerName(maker).SetSeriesName(series).SaveX(ctx)
+		lib.database.File.Create().
+			SetFileID("file-" + code).SetName(code + ".mp4").SetSize(1024).
+			SetAccountID(payload.Source.AccountID).SetRootID(payload.Source.Directory.ID).
+			SetMovie(film).ExecX(ctx)
+		lib.database.Actor.Create().
+			SetProvider("javdb").SetSourceID(code).SetName(actorName).
+			AddMovies(film).ExecX(ctx)
+	}
+	names := func(options []FilterOption) []string {
+		result := make([]string, len(options))
+		for i, option := range options {
+			result[i] = option.Name
+		}
+		return result
+	}
+
+	create("ABP-201", "Studio One", "Series One", "Actor One")
+	first, err := lib.FilterOptions(ctx)
+	if err != nil || !reflect.DeepEqual(names(first.Actors), []string{"Actor One"}) ||
+		!reflect.DeepEqual(names(first.Makers), []string{"Studio One"}) ||
+		!reflect.DeepEqual(names(first.Series), []string{"Series One"}) {
+		t.Fatalf("first filter options = %+v, %v", first, err)
+	}
+
+	// Changes outside the task system stay cached until the TTL; task activity
+	// must invalidate them immediately.
+	create("ABP-202", "Studio Two", "Series Two", "Actor Two")
+	cached, err := lib.FilterOptions(ctx)
+	if err != nil || !reflect.DeepEqual(names(cached.Actors), []string{"Actor One"}) ||
+		!reflect.DeepEqual(names(cached.Makers), []string{"Studio One"}) ||
+		!reflect.DeepEqual(names(cached.Series), []string{"Series One"}) {
+		t.Fatalf("cached filter options = %+v, %v", cached, err)
+	}
+
+	lib.tasks.NotifyLibraryChanged()
+	refreshed, err := lib.FilterOptions(ctx)
+	if err != nil || !reflect.DeepEqual(names(refreshed.Actors), []string{"Actor One", "Actor Two"}) ||
+		!reflect.DeepEqual(names(refreshed.Makers), []string{"Studio One", "Studio Two"}) ||
+		!reflect.DeepEqual(names(refreshed.Series), []string{"Series One", "Series Two"}) {
+		t.Fatalf("refreshed filter options = %+v, %v", refreshed, err)
+	}
+}
+
 func TestLibraryReadsSurfaceSourceLookupErrors(t *testing.T) {
 	lib, _, _ := libraryFixture(t)
 	sourceErr := errors.New("sources unavailable")

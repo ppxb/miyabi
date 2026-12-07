@@ -294,10 +294,9 @@
 
 ### BE-07｜P1｜`/api/library/filter-options` 每次 3 个 DISTINCT 全量查询且无缓存
 
-- [ ] 未处理
-- 位置：[internal/library/library.go](internal/library/library.go#L890-L921)、[internal/library/library.go](internal/library/library.go#L926-L937)
-- 现状/影响：先查演员 `HasMoviesWith`，再分别查 maker、series；没有缓存，查询计划含 `SCAN actor_profiles`、`SCAN actors`、临时 DISTINCT B-Tree。
-- 建议：结果按 5–10 分钟缓存，任务版本变更时失效；补 `actor_profiles(name,id)` 索引；极端规模用独立 filter 值表。
+- [x] 已处理（2026-12-07）：`FilterOptions` 增加单条内存缓存（TTL 10 分钟，按 sources scope 区分），复用 `tasks.Version()` 在任务活动（云扫描逐页索引、刮削发布、手动操作等）后立即失效；查询失败不缓存。查询逻辑抽到 `loadFilterOptions`，3 个 DISTINCT 查询原样保留。`actor_profiles(name,id)` 索引已由 BE-12 补上。
+- 位置：[internal/library/library.go](internal/library/library.go#L42-L64)、[internal/library/library.go](internal/library/library.go#L121-L143)、[internal/library/library.go](internal/library/library.go#L902-L965)、[internal/library/library_test.go](internal/library/library_test.go#L602-L649)、[internal/ent/schema/actorprofile.go](internal/ent/schema/actorprofile.go#L63-L68)
+- 备注：`go test ./...`、`go vet ./internal/library/...`、`go build ./...` 通过；新增测试先直接写库验证缓存命中，再 `NotifyLibraryChanged` 验证立即刷新。遗留：本地/Emby 扫描执行过程中不会逐批 bump version，过滤器选项最多滞后到扫描结束或 TTL（10 分钟）后自愈；单条缓存只保留最近一次 scope，source 频繁切换时会重查；未改 keyset 分页或独立 filter 值表。
 
 ### BE-08｜P1｜演员头像原图直出，无服务端缩放和 ETag
 

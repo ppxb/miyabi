@@ -45,6 +45,7 @@ const (
 	// task activity (such as scan completion) invalidates entries sooner.
 	listingCountTTL        = 10 * time.Second
 	pendingCountTTL        = 30 * time.Second
+	filterOptionsTTL       = 10 * time.Minute
 	listingCountCacheLimit = 64
 )
 
@@ -52,6 +53,13 @@ type listingCountEntry struct {
 	total   int
 	version uint64
 	expires time.Time
+}
+
+type filterOptionsEntry struct {
+	scope   string
+	version uint64
+	expires time.Time
+	options FilterOptions
 }
 
 type Movie struct {
@@ -129,6 +137,8 @@ type Service struct {
 	localSources func(context.Context) ([]domain.LocalScanTarget, error)
 	countMu      sync.Mutex
 	counts       map[string]listingCountEntry
+	filterMu     sync.Mutex
+	filterCache  filterOptionsEntry
 }
 
 type Options struct {
@@ -890,7 +900,8 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 }
 
 // FilterOptions lists the actors, makers and series present in the library
-// scope so the browse page can offer deduplicated filters.
+// scope so the browse page can offer deduplicated filters. The result is
+// cached and invalidated by task activity, which publishes library changes.
 func (s *Service) FilterOptions(ctx context.Context) (FilterOptions, error) {
 	result := FilterOptions{
 		Actors: []FilterOption{},
@@ -900,6 +911,33 @@ func (s *Service) FilterOptions(ctx context.Context) (FilterOptions, error) {
 	sources, err := s.cloudSources(ctx)
 	if err != nil {
 		return result, err
+	}
+	scope := listingScopeKey(sources)
+	version := s.listingVersion()
+	s.filterMu.Lock()
+	cached := s.filterCache
+	s.filterMu.Unlock()
+	if cached.scope == scope && cached.version == version && time.Now().Before(cached.expires) {
+		return cached.options, nil
+	}
+	result, err = s.loadFilterOptions(ctx, sources)
+	if err != nil {
+		return result, err
+	}
+	s.filterMu.Lock()
+	s.filterCache = filterOptionsEntry{
+		scope: scope, version: version,
+		expires: time.Now().Add(filterOptionsTTL), options: result,
+	}
+	s.filterMu.Unlock()
+	return result, nil
+}
+
+func (s *Service) loadFilterOptions(ctx context.Context, sources []domain.LibrarySource) (FilterOptions, error) {
+	result := FilterOptions{
+		Actors: []FilterOption{},
+		Makers: []FilterOption{},
+		Series: []FilterOption{},
 	}
 	movieInScope := movie.HasFilesWith(fileScope(sources))
 
