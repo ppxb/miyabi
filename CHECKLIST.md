@@ -282,10 +282,9 @@
 
 ### BE-06｜P1｜媒体库每次全表 `Count` + `OFFSET` 分页，count 缓存仅 10 秒/64 个 key
 
-- [ ] 未处理
-- 位置：[internal/library/library.go](internal/library/library.go#L836-L868)、[internal/library/library.go](internal/library/library.go#L536-L555)
-- 现状/影响：每次先 `Count()`，再 `Offset((page-1)*limit).Limit(limit)`；`cachedListingCount` 只有 10 秒、64 个 key，超过上限直接清空。当前 8 部影片下稳定 2.4ms，大库/深页会放大全表 Count 和 OFFSET 成本。
-- 建议：改 keyset 分页（`created_at,id`、`release_date,id`、`rating10,id` 已有索引）；`total` 独立短缓存或只返回 `has_more`；筛选缓存不要 64 个就全清。
+- [x] 已处理（2026-12-07）：按“仅缓存优化”范围保留页码翻页与 OFFSET。`listingCountTTL` 10 秒→1 分钟（任务版本变化仍立即失效）；`cachedListingCount` 按 `(key, version)` 用 singleflight 合并并发 Count，共享查询使用 `context.WithoutCancel`，避免首个请求取消连带其他等待者；缓存满 64 个 key 时先清理过期项，再逐个淘汰最早过期项，不再整表清空；写入前复核任务版本以减少旧版本计数写入。涉及 [internal/library/library.go](internal/library/library.go#L42-L50)、[internal/library/library.go](internal/library/library.go#L554-L617)、[internal/library/library_test.go](internal/library/library_test.go#L205-L292)。
+- 测试：新增 `TestLibraryListingCountCacheEvictsInsteadOfClearing`（满 64 个只淘汰最旧一条并保留其余）、`TestLibraryListingCountMergesConcurrentMisses`（并发 miss 只执行一次 Count）；`go vet ./...`、`go test ./...` 通过，相关测试重复 10 次通过。
+- 遗留：深页 OFFSET 与首次/过期时的全表 Count 未改（keyset 需改为游标/上下页并调整前端 URL 状态，已确认不在本次范围）；共享 Count 使用 `WithoutCancel` 且无独立超时，DB 查询卡住时同 key 的等待者需等其结束；版本复核与写入非原子，旧版本条目可能短暂占用一个缓存槽，但读取方按当前版本比对，不会返回错误 total。
 
 ### BE-07｜P1｜`/api/library/filter-options` 每次 3 个 DISTINCT 全量查询且无缓存
 

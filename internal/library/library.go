@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -43,7 +46,7 @@ const (
 	finishedProgressRatio = 0.95
 	// listingCountTTL bounds staleness for changes outside the task system;
 	// task activity (such as scan completion) invalidates entries sooner.
-	listingCountTTL        = 10 * time.Second
+	listingCountTTL        = time.Minute
 	pendingCountTTL        = 30 * time.Second
 	filterOptionsTTL       = 10 * time.Minute
 	listingCountCacheLimit = 64
@@ -137,6 +140,7 @@ type Service struct {
 	localSources func(context.Context) ([]domain.LocalScanTarget, error)
 	countMu      sync.Mutex
 	counts       map[string]listingCountEntry
+	countGroup   singleflight.Group
 	filterMu     sync.Mutex
 	filterCache  filterOptionsEntry
 }
@@ -397,7 +401,7 @@ func (s *Service) PendingCount(ctx context.Context) (int, error) {
 		return 0, err
 	}
 	scope := fileScope(sources)
-	return s.cachedListingCount("pending\x1d"+listingScopeKey(sources), pendingCountTTL, func() (int, error) {
+	return s.cachedListingCount(ctx, "pending\x1d"+listingScopeKey(sources), pendingCountTTL, func(ctx context.Context) (int, error) {
 		return s.database.Movie.Query().
 			Where(movie.HasFilesWith(scope), movie.ScrapeStatusEQ(movie.ScrapeStatusPending)).
 			Count(ctx)
@@ -544,28 +548,72 @@ func (s *Service) listingVersion() uint64 {
 	return s.tasks.Version()
 }
 
-// cachedListingCount reuses a recently computed listing total. The short TTL
-// covers changes outside the task system while the task version invalidates
-// entries as soon as a scan or other task commits.
-func (s *Service) cachedListingCount(key string, ttl time.Duration, count func() (int, error)) (int, error) {
+// cachedListingCount reuses a recently computed listing total. Task activity
+// invalidates entries immediately; the TTL bounds changes outside the task
+// system. Concurrent misses for the same filter share one count query.
+func (s *Service) cachedListingCount(ctx context.Context, key string, ttl time.Duration, count func(context.Context) (int, error)) (int, error) {
 	version := s.listingVersion()
-	s.countMu.Lock()
-	if entry, ok := s.counts[key]; ok && entry.version == version && time.Now().Before(entry.expires) {
-		s.countMu.Unlock()
-		return entry.total, nil
+	if total, ok := s.cachedListingTotal(key, version); ok {
+		return total, nil
 	}
-	s.countMu.Unlock()
-	total, err := count()
+	flightKey := key + "\x1d" + strconv.FormatUint(version, 10)
+	fetchCtx := context.WithoutCancel(ctx)
+	value, err, _ := s.countGroup.Do(flightKey, func() (any, error) {
+		// Another caller may have filled the cache while this one waited.
+		if total, ok := s.cachedListingTotal(key, version); ok {
+			return total, nil
+		}
+		total, err := count(fetchCtx)
+		if err != nil {
+			return 0, err
+		}
+		s.storeListingTotal(key, total, version, ttl)
+		return total, nil
+	})
 	if err != nil {
 		return 0, err
 	}
+	return value.(int), nil
+}
+
+func (s *Service) cachedListingTotal(key string, version uint64) (int, bool) {
 	s.countMu.Lock()
-	if s.counts == nil || len(s.counts) >= listingCountCacheLimit {
+	defer s.countMu.Unlock()
+	entry, ok := s.counts[key]
+	if !ok || entry.version != version || !time.Now().Before(entry.expires) {
+		return 0, false
+	}
+	return entry.total, true
+}
+
+func (s *Service) storeListingTotal(key string, total int, version uint64, ttl time.Duration) {
+	if s.listingVersion() != version {
+		return
+	}
+	now := time.Now()
+	s.countMu.Lock()
+	defer s.countMu.Unlock()
+	if _, exists := s.counts[key]; !exists && len(s.counts) >= listingCountCacheLimit {
+		for existing, entry := range s.counts {
+			if !now.Before(entry.expires) {
+				delete(s.counts, existing)
+			}
+		}
+		for len(s.counts) >= listingCountCacheLimit {
+			var oldestKey string
+			var oldest time.Time
+			for existing, entry := range s.counts {
+				if oldest.IsZero() || entry.expires.Before(oldest) {
+					oldestKey, oldest = existing, entry.expires
+				}
+			}
+			delete(s.counts, oldestKey)
+		}
+	}
+	if s.counts == nil {
 		s.counts = make(map[string]listingCountEntry)
 	}
-	s.counts[key] = listingCountEntry{total: total, version: version, expires: time.Now().Add(ttl)}
-	s.countMu.Unlock()
-	return total, nil
+	s.counts[key] = listingCountEntry{total: total, version: version, expires: now.Add(ttl)}
 }
 
 // Movies lists library movies in the default browse order (newest addition
@@ -847,7 +895,7 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 		preds = append(preds, movie.Rating10GTE(highRatedThreshold))
 	}
 
-	total, err := s.cachedListingCount(browseCountKey(filter, sources), listingCountTTL, func() (int, error) {
+	total, err := s.cachedListingCount(ctx, browseCountKey(filter, sources), listingCountTTL, func(ctx context.Context) (int, error) {
 		return s.database.Movie.Query().Where(preds...).Count(ctx)
 	})
 	if err != nil {

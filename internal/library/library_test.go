@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -198,6 +199,96 @@ func TestLibraryListingReusesTheRecentTotalCount(t *testing.T) {
 	// Both pages read the card files once; the second reuses the cached total.
 	if fileQueries != 2 {
 		t.Fatalf("expected 2 file queries across two pages, got %d", fileQueries)
+	}
+}
+
+func TestLibraryListingCountCacheEvictsInsteadOfClearing(t *testing.T) {
+	lib, _, _ := libraryFixture(t)
+	version := lib.listingVersion()
+	base := time.Now().Add(time.Minute)
+	lib.countMu.Lock()
+	lib.counts = make(map[string]listingCountEntry, listingCountCacheLimit)
+	for i := range listingCountCacheLimit {
+		lib.counts[fmt.Sprintf("filter-%d", i)] = listingCountEntry{
+			total: i, version: version, expires: base.Add(time.Duration(i) * time.Second),
+		}
+	}
+	lib.countMu.Unlock()
+
+	total, err := lib.cachedListingCount(t.Context(), "new-filter", time.Minute, func(context.Context) (int, error) {
+		return 99, nil
+	})
+	if err != nil || total != 99 {
+		t.Fatalf("total = %d, err = %v", total, err)
+	}
+	lib.countMu.Lock()
+	defer lib.countMu.Unlock()
+	if len(lib.counts) != listingCountCacheLimit {
+		t.Fatalf("cache size = %d, want %d", len(lib.counts), listingCountCacheLimit)
+	}
+	if _, ok := lib.counts["filter-0"]; ok {
+		t.Fatal("oldest entry was not evicted")
+	}
+	if entry, ok := lib.counts["new-filter"]; !ok || entry.total != 99 {
+		t.Fatalf("new entry = %+v, ok = %t", entry, ok)
+	}
+}
+
+func TestLibraryListingCountMergesConcurrentMisses(t *testing.T) {
+	lib, _, _ := libraryFixture(t)
+	failure := errors.New("count failed")
+	var mu sync.Mutex
+	calls := 0
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	count := func(context.Context) (int, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-release
+		return 0, failure
+	}
+
+	// The count fails without caching, so every caller that does not join the
+	// in-flight query must run the count itself.
+	const callers = 4
+	start := make(chan struct{})
+	var ready, wait sync.WaitGroup
+	ready.Add(callers)
+	errs := make(chan error, callers)
+	for range callers {
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			ready.Done()
+			<-start
+			_, err := lib.cachedListingCount(context.Background(), "merge-key", time.Minute, count)
+			errs <- err
+		}()
+	}
+	ready.Wait()
+	close(start)
+	<-entered
+	// Let the other callers reach the in-flight query before it can finish;
+	// the failed count is not cached, so missing singleflight would show up as
+	// extra count calls.
+	time.Sleep(100 * time.Millisecond)
+	close(release)
+	wait.Wait()
+	close(errs)
+	for err := range errs {
+		if !errors.Is(err, failure) {
+			t.Fatalf("error = %v", err)
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 1 {
+		t.Fatalf("count calls = %d, want 1", calls)
 	}
 }
 
