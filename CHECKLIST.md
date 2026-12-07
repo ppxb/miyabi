@@ -196,10 +196,9 @@
 
 ### FE-09｜P1｜设置→数据和任务页每 5 秒拉 500 行日志，且日志 ETag 永远失效
 
-- [ ] 未处理
-- 位置：[web/src/api/data.ts](web/src/api/data.ts#L31-L37)、[internal/api/data.go](internal/api/data.go#L23-L51)、[internal/api/logging.go](internal/api/logging.go#L15-L26)、[internal/logging/file.go](internal/logging/file.go#L40-L52)
-- 现状/影响：`useLogs` 每 5 秒请求 `/api/settings/logs?limit=500`；实测约 175KB、164ms。访问日志会把本次请求本身写入同一 `miyabi.log`，导致 ETag 每次不同，条件请求永远命中不了。页面打开约 2.1MB/分钟、约 126MB/小时，5MB 轮转持续被触发。
-- 建议：轮询改为 15–30 秒且仅页面可见时执行；把 `/api/settings/logs` 从访问日志中排除；或提供增量日志接口/只返回元信息。
+- [x] 已处理（2026-12-07）：`useLogs` 轮询由 5 秒改为 30 秒，并保持 React Query 默认 `refetchIntervalInBackground: false`，后台标签页不发起日志请求、恢复可见后继续；`/api/settings/logs` 加入成功访问日志的跳过名单，该接口自身不再写入 `miyabi.log`，未变化时 ETag 可正常返回 304 并跳过日志读取与响应体；失败请求仍会记录访问日志。
+- 位置：[web/src/api/data.ts](web/src/api/data.ts#L31-L40)、[internal/api/logging.go](internal/api/logging.go#L15-L43)、[internal/api/data.go](internal/api/data.go#L23-L51)、[internal/logging/file.go](internal/logging/file.go#L40-L52)
+- 验证：`go vet ./internal/... ./cmd/...`、`go test ./internal/... ./cmd/...` 通过；`web` 下 `npm run typecheck`、`npm run lint`、`npm test`（34 files/195 tests）通过。
 
 ### FE-10｜P1｜`defaultPreload: 'intent'` 下演员卡 hover 预取演员详情第一页
 

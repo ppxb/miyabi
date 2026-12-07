@@ -164,15 +164,17 @@ func TestImageLoggingPreservesSourceAndRedactsErrorURLs(t *testing.T) {
 	}
 }
 
-func TestImageAccessLogsSkipSuccessOnly(t *testing.T) {
+func TestHighFrequencyAccessLogsSkipSuccessOnly(t *testing.T) {
 	var logs bytes.Buffer
 	router := gin.New()
 	router.Use(requestLoggingMiddleware(slog.New(slog.NewJSONHandler(&logs, nil))))
-	for _, route := range []string{"/api/image", "/api/library/artwork/:key", "/api/actors/:key/avatar"} {
+	for _, route := range []string{"/api/image", "/api/library/artwork/:key", "/api/actors/:key/avatar", "/api/settings/logs"} {
 		router.GET(route, func(c *gin.Context) {
 			switch c.Query("mode") {
 			case "failure":
 				c.Status(http.StatusBadGateway)
+			case "notmodified":
+				c.Status(http.StatusNotModified)
 			case "error":
 				_ = c.Error(errors.New("late image error"))
 			default:
@@ -185,10 +187,11 @@ func TestImageAccessLogsSkipSuccessOnly(t *testing.T) {
 		want int
 	}{
 		{"success", 0},
+		{"notmodified", 0},
 		{"failure", 1},
 		{"error", 1},
 	} {
-		for _, path := range []string{"/api/image", "/api/library/artwork/cover", "/api/actors/abc/avatar"} {
+		for _, path := range []string{"/api/image", "/api/library/artwork/cover", "/api/actors/abc/avatar", "/api/settings/logs"} {
 			logs.Reset()
 			target := path
 			if tc.mode != "success" {

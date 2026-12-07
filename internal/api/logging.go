@@ -17,7 +17,7 @@ func requestLoggingMiddleware(logger *slog.Logger) gin.HandlerFunc {
 	config := sloggin.DefaultConfig()
 	config.Filters = []sloggin.Filter{
 		sloggin.IgnoreStatus(statusClientClosedRequest),
-		skipSuccessfulImageRequests,
+		skipSuccessfulHighFrequencyRequests,
 	}
 	config.WithCustomMessage = func(c *gin.Context) string {
 		if len(c.Errors) > 0 || c.Writer.Status() >= http.StatusBadRequest {
@@ -28,14 +28,15 @@ func requestLoggingMiddleware(logger *slog.Logger) gin.HandlerFunc {
 	return sloggin.NewWithConfig(filtered, config)
 }
 
-// Image-heavy endpoints are requested in bursts per page view; successful
-// responses are skipped so they do not each trigger a log file write.
-func skipSuccessfulImageRequests(c *gin.Context) bool {
+// Image-heavy endpoints and the log viewer poll are requested repeatedly;
+// successful responses are skipped so they do not each trigger a log file
+// write (which would also invalidate the log tail's ETag). Failures still log.
+func skipSuccessfulHighFrequencyRequests(c *gin.Context) bool {
 	if len(c.Errors) > 0 || c.Writer.Status() >= http.StatusBadRequest {
 		return true
 	}
 	switch c.FullPath() {
-	case "/api/image", "/api/library/artwork/:key", "/api/actors/:key/avatar":
+	case "/api/image", "/api/library/artwork/:key", "/api/actors/:key/avatar", "/api/settings/logs":
 		return false
 	default:
 		return true

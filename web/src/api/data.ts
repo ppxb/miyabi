@@ -32,7 +32,10 @@ export function useLogs() {
   return useQuery({
     queryKey: settingsKeys.logs,
     queryFn: ({ signal }) => apiGet<LogInfo>('/api/settings/logs', undefined, signal),
-    refetchInterval: 5000
+    // Diagnostic tail: poll every 30 seconds. With refetchIntervalInBackground
+    // false (the default, repeated here for intent), hidden tabs do not fetch.
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false
   })
 }
 
