@@ -301,10 +301,9 @@
 
 ### BE-08｜P1｜演员头像原图直出，无服务端缩放和 ETag
 
-- [ ] 未处理
-- 位置：[internal/actors/images.go](internal/actors/images.go#L266-L309)、[internal/api/actors.go](internal/api/actors.go#L140-L153)
-- 现状/影响：`loadImage` 读取完整字节直接返回；接口只设置 `Cache-Control: private, max-age=86400`，无 resize/ETag。实测 `/api/actors/1/avatar` 151,762B、`/api/actors/2/avatar` 39,241B、`/api/actors/6/avatar` 78,762B。64px 头像显示却下载原图。
-- 建议：生成 128/256px 缩略图并缓存变体；接口支持 `w`；增加 ETag；前端 `ActorAvatar` 传 `width={128}` + `loading="lazy"`。
+- [x] 已处理（2026-12-07）：头像接口支持 `?w=128|256`，服务端按比例缩放（透明底合成白色）并缓存为 `data/actors/<sha1>-w<width>-v1.jpg`；命中变体缓存时不再读取原图或回源。响应新增内容 sha256 `ETag`，支持 `If-None-Match`（弱比较、多值、`*`）返回 304。前端 `ActorAvatar` 请求 128px 变体并 `loading="lazy"`。
+- 位置：[internal/actors/images.go](internal/actors/images.go#L171-L287)、[internal/actors/images_variant_test.go](internal/actors/images_variant_test.go#L35-L120)、[internal/api/actors.go](internal/api/actors.go#L133-L197)、[internal/api/actors_test.go](internal/api/actors_test.go#L34-L126)、[web/src/api/client.ts](web/src/api/client.ts#L61-L70)、[web/src/components/actor-avatar.tsx](web/src/components/actor-avatar.tsx#L18-L30)、[web/tests/image-url.test.ts](web/tests/image-url.test.ts#L1-L10)
+- 备注：`go test ./internal/actors ./internal/api ./internal/emby -count=1`、`go vet ./internal/actors ./internal/api`、`go build ./...` 通过；`pnpm --dir web typecheck`、`lint`、`test`（34 文件 194 测试）通过。新增测试覆盖缩放比例、小图不放大、变体独立缓存（删除原图后仍命中）、`w` 只允许 128/256、ETag 弱比较/逗号多值/多行头/304、前端头像 URL 宽度拼接。遗留：变体文件无 TTL/容量清理（与原有原图缓存一致）；非法 `w` 返回 400。Emby 同步复用 256px 变体（Web 头像为 128px）。
 
 ### BE-09｜P1｜图片缓存无 TTL/容量上限，清理未使用缓存会删掉 `/api/image` 缩略图
 

@@ -20,8 +20,9 @@ export function ActorAvatar({
       <AvatarFallback>{fallback ?? name.slice(0, 1)}</AvatarFallback>
       <AvatarImage
         keepMounted
-        src={avatar ? imageURL(avatar) : undefined}
+        src={avatar ? imageURL(avatar, 128) : undefined}
         alt={name}
+        loading="lazy"
         className="absolute inset-0 data-error:invisible data-loading:invisible"
       />
     </Avatar>

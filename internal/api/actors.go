@@ -2,7 +2,11 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -16,7 +20,7 @@ type ActorManager interface {
 	Catalog(context.Context, actors.CatalogFilter) (actors.Page, error)
 	Detail(context.Context, int) (actors.Detail, error)
 	FetchImage(context.Context, int, int) ([]byte, error)
-	FetchAvatar(context.Context, int) ([]byte, error)
+	FetchAvatar(context.Context, int, int) ([]byte, error)
 	Settings(context.Context) ([]domain.SourceToggle, error)
 	UpdateSettings(context.Context, []domain.SourceToggle) error
 	RebuildIdentities(context.Context) (int, error)
@@ -126,14 +130,35 @@ func actorImageHandler(manager ActorManager) gin.HandlerFunc {
 	}
 }
 
+var errAvatarWidth = errors.New("avatar width must be 128 or 256")
+
 func actorAvatarHandler(manager ActorManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[actorURI](c)
 		if !ok {
 			return
 		}
-		data, err := manager.FetchAvatar(c.Request.Context(), uri.ID)
+		width, ok := avatarWidth(c.Query("w"))
+		if !ok {
+			c.Error(badRequest(errAvatarWidth))
+			return
+		}
+		data, err := manager.FetchAvatar(c.Request.Context(), uri.ID, width)
 		writeActorImage(c, data, err)
+	}
+}
+
+// avatarWidth maps the requested variant to a width; zero means the original.
+func avatarWidth(raw string) (int, bool) {
+	switch raw {
+	case "":
+		return 0, true
+	case "128":
+		return 128, true
+	case "256":
+		return 256, true
+	default:
+		return 0, false
 	}
 }
 
@@ -149,6 +174,26 @@ func writeActorImage(c *gin.Context, data []byte, err error) {
 		c.Error(err)
 		return
 	}
+	sum := sha256.Sum256(data)
+	etag := `"` + hex.EncodeToString(sum[:]) + `"`
+	c.Header("ETag", etag)
 	c.Header("Cache-Control", "private, max-age=86400")
+	if etagMatches(c.Request.Header.Values("If-None-Match"), etag) {
+		c.Status(http.StatusNotModified)
+		return
+	}
 	c.Data(http.StatusOK, http.DetectContentType(data), data)
+}
+
+// etagMatches applies the weak comparison If-None-Match requires.
+func etagMatches(headers []string, etag string) bool {
+	for _, header := range headers {
+		for _, candidate := range strings.Split(header, ",") {
+			candidate = strings.TrimSpace(candidate)
+			if candidate == "*" || candidate == etag || strings.TrimPrefix(candidate, "W/") == etag {
+				return true
+			}
+		}
+	}
+	return false
 }

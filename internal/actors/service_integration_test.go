@@ -77,7 +77,7 @@ func TestFetchAvatarIgnoresScrapedAndGalleryImages(t *testing.T) {
 	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: false}, {ID: "gfriends", Enabled: false}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.FetchAvatar(ctx, pid); !errors.Is(err, ErrNotFound) {
+	if _, err := svc.FetchAvatar(ctx, pid, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("FetchAvatar err = %v, want ErrNotFound", err)
 	}
 }
@@ -1160,7 +1160,7 @@ func TestFetchAvatarUsesProviderAvatarWithoutGFriends(t *testing.T) {
 		t.Fatal(err)
 	}
 	// av-league has only a gallery row, so the minnano avatar is used.
-	data, err := svc.FetchAvatar(ctx, pid)
+	data, err := svc.FetchAvatar(ctx, pid, 0)
 	if err != nil || string(data) != "/minnano-avatar.jpg" {
 		t.Fatalf("avatar = %q, err = %v", data, err)
 	}
@@ -1210,7 +1210,7 @@ func TestFetchAvatarPrefersGFriendsPortrait(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := svc.FetchAvatar(ctx, pid)
+	data, err := svc.FetchAvatar(ctx, pid, 0)
 	if err != nil || string(data) != "gfriends-avatar" {
 		t.Fatalf("avatar = %q, err = %v", data, err)
 	}
@@ -1260,7 +1260,7 @@ func TestFetchAvatarSkipsGFriendsPlaceholder(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := svc.FetchAvatar(ctx, pid)
+	data, err := svc.FetchAvatar(ctx, pid, 0)
 	if err != nil || string(data) != "provider-avatar" {
 		t.Fatalf("avatar = %q, err = %v", data, err)
 	}

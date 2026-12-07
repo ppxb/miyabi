@@ -1,11 +1,15 @@
 package actors
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	stdimage "image"
+	"image/color"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,12 +18,14 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/disintegration/imaging"
 	"github.com/ppxb/miyabi/internal/atomicfile"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	_ "golang.org/x/image/webp" // Register WebP decoding for provider avatars.
 )
 
 // imageItem is one actor image to append to a profile gallery.
@@ -159,18 +165,22 @@ func isPlaceholderAvatar(src imageSource, data []byte) bool {
 
 // FetchAvatar returns the round avatar: a usable gfriends portrait, else an
 // explicit provider avatar, else ErrNotFound so the frontend falls back to the
-// actor's initial. Gallery images are never used as an avatar. Placeholder
-// images count as missing.
-func (s *Service) FetchAvatar(ctx context.Context, pid int) ([]byte, error) {
+// actor's initial. A positive width returns a resized variant cached beside the
+// original. Gallery images are never used as an avatar. Placeholder images
+// count as missing.
+func (s *Service) FetchAvatar(ctx context.Context, pid, width int) ([]byte, error) {
 	names, err := s.profileNames(ctx, pid)
 	if err != nil {
 		return nil, err
 	}
 	if s.sourceEnabled(ctx, "gfriends") {
 		for _, src := range s.avatarSources(ctx, pid, names) {
+			if data, ok := s.cachedAvatarVariant(src, width); ok {
+				return data, nil
+			}
 			data, err := s.loadImage(ctx, src)
 			if err == nil && !isPlaceholderAvatar(src, data) {
-				return data, nil
+				return s.saveAvatarVariant(ctx, src, width, data), nil
 			}
 			if err != nil {
 				slog.WarnContext(ctx, "load gfriends actor avatar failed", "profile", pid, "error", err)
@@ -193,9 +203,12 @@ func (s *Service) FetchAvatar(ctx context.Context, pid int) ([]byte, error) {
 		}
 		for _, photo := range photos {
 			src := imageSource{provider: photo.Provider, ref: photo.URL}
+			if data, ok := s.cachedAvatarVariant(src, width); ok {
+				return data, nil
+			}
 			data, err := s.loadImage(ctx, src)
 			if err == nil && !isPlaceholderAvatar(src, data) {
-				return data, nil
+				return s.saveAvatarVariant(ctx, src, width, data), nil
 			}
 			if err != nil {
 				slog.WarnContext(ctx, "load provider actor avatar failed", "profile", pid, "provider", name, "error", err)
@@ -205,10 +218,81 @@ func (s *Service) FetchAvatar(ctx context.Context, pid int) ([]byte, error) {
 	return nil, ErrNotFound
 }
 
+const (
+	avatarVariantVersion = "v1"
+	// Media-server clients render actor photos larger than the web avatar.
+	mediaServerAvatarWidth = 256
+)
+
+// cachedAvatarVariant returns a previously resized avatar. Variants live beside
+// the original actor image cache and are keyed by source and width.
+func (s *Service) cachedAvatarVariant(src imageSource, width int) ([]byte, bool) {
+	if width <= 0 || s.dataDir == "" {
+		return nil, false
+	}
+	data, err := os.ReadFile(s.avatarVariantPath(src, width))
+	if err != nil || len(data) == 0 {
+		return nil, false
+	}
+	return data, true
+}
+
+// saveAvatarVariant resizes and caches the avatar, returning the original bytes
+// when the source cannot be decoded.
+func (s *Service) saveAvatarVariant(ctx context.Context, src imageSource, width int, data []byte) []byte {
+	if width <= 0 {
+		return data
+	}
+	variant, err := resizeAvatar(data, width)
+	if err != nil {
+		slog.WarnContext(ctx, "resize actor avatar failed", "width", width, "error", err)
+		variant = data
+	}
+	if s.dataDir != "" {
+		path := s.avatarVariantPath(src, width)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+			_ = atomicfile.WriteFile(path, variant, 0o644)
+		}
+	}
+	return variant
+}
+
+func (s *Service) avatarVariantPath(src imageSource, width int) string {
+	sum := sha1.Sum([]byte(src.provider + "|" + src.ref))
+	name := fmt.Sprintf("%s-w%d-%s.jpg", hex.EncodeToString(sum[:]), width, avatarVariantVersion)
+	return filepath.Join(s.dataDir, "actors", name)
+}
+
+func resizeAvatar(data []byte, width int) ([]byte, error) {
+	source, err := imaging.Decode(bytes.NewReader(data), imaging.AutoOrientation(true))
+	if err != nil {
+		return nil, err
+	}
+	if source.Bounds().Dx() <= width {
+		return data, nil
+	}
+	if !isOpaque(source) {
+		background := imaging.New(source.Bounds().Dx(), source.Bounds().Dy(), color.White)
+		source = imaging.Overlay(background, source, stdimage.Point{}, 1)
+	}
+	resized := imaging.Resize(source, width, 0, imaging.Lanczos)
+	var buffer bytes.Buffer
+	if err := imaging.Encode(&buffer, resized, imaging.JPEG, imaging.JPEGQuality(85)); err != nil {
+		return nil, err
+	}
+	return buffer.Bytes(), nil
+}
+
+func isOpaque(img stdimage.Image) bool {
+	opaque, ok := img.(interface{ Opaque() bool })
+	return ok && opaque.Opaque()
+}
+
 // Avatar resolves the avatar the app shows for a profile, for callers such as
-// the Emby sync that need the bytes instead of the HTTP endpoint.
+// the Emby sync that need the bytes instead of the HTTP endpoint. It reuses the
+// 256px variant cache so media servers do not store the original image.
 func (s *Service) Avatar(ctx context.Context, pid int) (domain.Media, bool, error) {
-	data, err := s.FetchAvatar(ctx, pid)
+	data, err := s.FetchAvatar(ctx, pid, mediaServerAvatarWidth)
 	if errors.Is(err, ErrNotFound) {
 		return domain.Media{}, false, nil
 	}
