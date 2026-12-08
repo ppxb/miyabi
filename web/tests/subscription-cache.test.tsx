@@ -13,7 +13,6 @@ import {
   subscriptionKeys,
   useAddSubscription,
   useRemoveSubscription,
-  useUpdateSubscription,
   type SubscriptionItem,
   type SubscriptionTarget
 } from '@/api/subscriptions'
@@ -105,22 +104,6 @@ test('following updates actor targets and refreshes only actor lists and filtere
   ])
   expect(calls[1]?.predicate?.({ queryKey: actorKeys.catalog('', '', 1) })).toBe(false)
   expect(calls[1]?.predicate?.({ queryKey: actorKeys.catalog('', 'followed', 1) })).toBe(true)
-})
-
-test('updating a subscription patches its target status without refetching targets', async () => {
-  const client = new QueryClient()
-  client.setQueryData<SubscriptionTarget[]>(subscriptionKeys.targets('actor'), [
-    { id: 7, kind: 'actor', target_id: 'actor-7', status: 'active' }
-  ])
-  const calls = trackInvalidations(client)
-  const options = captureOptions(client, useUpdateSubscription)
-
-  await options.onSuccess?.(makeItem({ id: 7, target_id: 'actor-7', status: 'paused' }))
-
-  expect(client.getQueryData(subscriptionKeys.targets('actor'))).toStrictEqual([
-    { id: 7, kind: 'actor', target_id: 'actor-7', origin_id: undefined, status: 'paused' }
-  ])
-  expect(calls.map(call => call.queryKey)).toStrictEqual([[...subscriptionKeys.lists, 'actor']])
 })
 
 test('unfollowing refreshes lists and feeds but not targets or all subscriptions', async () => {

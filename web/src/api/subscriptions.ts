@@ -9,7 +9,7 @@ import {
 import { toast } from 'sonner'
 
 import { actorKeys, SUBSCRIPTION_PAGE_SIZE, subscriptionKeys, type SubscriptionKind } from './keys'
-import { apiDelete, apiGet, apiPatch, apiPost } from './client'
+import { apiDelete, apiGet, apiPost } from './client'
 import { refreshQueries } from './query-refresh'
 
 export type { SubscriptionKind }
@@ -195,21 +195,6 @@ export function useAddSubscription() {
       })
     },
     meta: { errorTitle: '关注失败' }
-  })
-}
-
-export function useUpdateSubscription() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ id, ...patch }: { id: number; status?: 'active' | 'paused' }) =>
-      apiPatch<SubscriptionItem>(`/api/subscriptions/${id}`, patch),
-    onSuccess: async item => {
-      queryClient.setQueryData<SubscriptionTarget[]>(subscriptionKeys.targets('actor'), targets =>
-        targets?.map(target => (target.id === item.id ? toTarget(item) : target))
-      )
-      await refreshActorLists(queryClient)
-    },
-    meta: { errorTitle: '更新关注失败' }
   })
 }
 

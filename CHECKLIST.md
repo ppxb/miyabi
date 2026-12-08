@@ -325,7 +325,7 @@
   - 问题：`onSuccess` 已在 `setQueryData` 后仍 `await invalidateQueries(subscriptionKeys.all)`，再 `void invalidateQueries(actorKeys.all)`；两个前缀覆盖 targets/list/feed 与演员目录/详情。SSE `monitor` revision 变化时同样全量失效订阅与演员缓存。
   - 影响：每次关注/取关都重新请求刚写入的 targets、所有已挂载订阅列表/动态及当前演员详情/目录，出现二次加载与额外流量。
   - 建议：targets 由 mutation 返回更新，无需失效；仅按需失效 list/feed，演员侧只更新具体计数。
-  - 结论（2026-12-08）：关注/更新成功后用 mutation 返回的 `SubscriptionItem` 原地更新 `targets('actor')`；关注只失效演员订阅列表和带关注筛选的演员目录，更新只失效演员订阅列表；取关只失效订阅 list/feed 和带筛选演员目录（取关会迁移或删除该演员名下的影片订阅）。新增 `subscriptions` revision：服务端在用户订阅变更时于 `changes` 事件推送 `subscription_targets`（actor 关注状态快照），客户端直接 `setQueryData`，不再为 targets 发 HTTP；带关注筛选的演员目录只标记 stale，演员详情不再失效；后台检查仍使用 `monitor` revision，仅刷新 list/feed，不再触发快照查询；首次连接/服务端重启仍保留全量基线。新增 `web/tests/subscription-cache.test.tsx` 覆盖 mutation 缓存范围与取关回滚、`web/tests/task-events.test.tsx` 覆盖快照消费与无快照回退、`internal/api/sse_test.go` 覆盖事件载荷；`pnpm --dir web test` 38 个文件 / 209 个测试通过，typecheck/lint 通过；`go test ./internal/api ./internal/tasks ./internal/monitor` 通过。
+  - 结论（2026-12-08）：关注成功后用 mutation 返回的 `SubscriptionItem` 原地更新 `targets('actor')`；关注只失效演员订阅列表和带关注筛选的演员目录；取关只失效订阅 list/feed 和带筛选演员目录（取关会迁移或删除该演员名下的影片订阅）。新增 `subscriptions` revision：服务端在用户订阅变更时于 `changes` 事件推送 `subscription_targets`（actor 关注状态快照），客户端直接 `setQueryData`，不再为 targets 发 HTTP；带关注筛选的演员目录只标记 stale，演员详情不再失效；后台检查仍使用 `monitor` revision，仅刷新 list/feed，不再触发快照查询；首次连接/服务端重启仍保留全量基线。新增 `web/tests/subscription-cache.test.tsx` 覆盖 mutation 缓存范围与取关回滚、`web/tests/task-events.test.tsx` 覆盖快照消费与无快照回退、`internal/api/sse_test.go` 覆盖事件载荷；`pnpm --dir web test` 38 个文件 / 208 个测试通过，typecheck/lint 通过；`go test ./internal/api ./internal/tasks ./internal/monitor` 通过。
 
 - [x] **PERF-20｜P2｜magnet 查询键包含渲染期从缓存补出的 javdbID，详情到达后二次请求**
   - 位置：`web/src/api/discover.ts:193-206`、`web/src/api/movie-detail-cache.ts:25-34`
@@ -563,11 +563,12 @@
   - 影响：脏检查、保存、重置行为与其他设置区不一致，账户字段处理易遗漏。
   - 建议：统一改用 `useSettingsForm`。
 
-- [ ] **DUP-15｜P3｜未使用的导出 hook**
+- [x] **DUP-15｜P3｜未使用的导出 hook**
   - 位置：`web/src/api/pan.ts:190`（`useClearPanAccountDirectory`）、`web/src/api/subscriptions.ts:179`（`useUpdateSubscription`）
   - 问题：全仓无引用，仅出现在定义处。
   - 影响：死代码增加维护面，误导调用者认为功能已接入。
   - 建议：确认无用后移除（清理前需用户确认）。
+  - 结论（2026-12-08）：删除 `useClearPanAccountDirectory` 与 `useUpdateSubscription` 两个无生产引用的导出 hook；`useUpdateSubscription` 对应的测试用例与导入一并移除。`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 38 个文件 / 208 个测试通过。
 
 - [x] **DUP-16｜P3｜mediaCacheExpiry 仅测试使用**
   - 位置：`internal/drive/media.go:194`、`internal/drive/media_test.go:248, 253`
@@ -581,7 +582,7 @@
   - 问题：`'115' | 'guangya' | 'pikpak' | 'local'` 与刮削状态 `'done' | 'pending' | 'failed'` 多处重复；`SourceKind` 与 `PanProvider` 同域重复；中文标签另在 hero.tsx 维护。
   - 影响：新增来源/状态时类型漂移，URL 解析与 API 类型可能不一致。
   - 建议：以 `api/sources.ts` + `lib/source.ts` 为单一来源。
-  - 结论（2026-12-08）：`lib/source.ts` 统一导出 `PAN_PROVIDERS`、`PanProvider`、`SOURCE_KINDS`、`SourceKind`、`isPanProvider`、`isSourceKind`；`api/sources.ts` 再导出 `SourceKind`；`api/library.ts` 的 `BrowseLibraryParams` 与 `features/movies/search.ts` 统一使用 `SourceKind` / `ScrapeStatus`，搜索校验改用类型守卫；刮削状态类型、标签和守卫集中到 `lib/library.ts`，`hero.tsx` 使用共享的 `SCRAPE_STATUS_LABELS`；`sources-section.tsx` 的来源顺序和 `PanSourceCard` 使用共享类型。测试：`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 38 个文件 / 209 个测试通过。
+  - 结论（2026-12-08）：`lib/source.ts` 统一导出 `PAN_PROVIDERS`、`PanProvider`、`SOURCE_KINDS`、`SourceKind`、`isPanProvider`、`isSourceKind`；`api/sources.ts` 再导出 `SourceKind`；`api/library.ts` 的 `BrowseLibraryParams` 与 `features/movies/search.ts` 统一使用 `SourceKind` / `ScrapeStatus`，搜索校验改用类型守卫；刮削状态类型、标签和守卫集中到 `lib/library.ts`，`hero.tsx` 使用共享的 `SCRAPE_STATUS_LABELS`；`sources-section.tsx` 的来源顺序和 `PanSourceCard` 使用共享类型。测试：`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 38 个文件 / 208 个测试通过。
 
 - [x] **DUP-18｜P3｜provider 名称/描述在三处手工同步**
   - 位置：`web/src/api/metadata.ts:8-35`、`web/src/features/settings/scraping-section.tsx:14`、`internal/app/app.go:159-180`
