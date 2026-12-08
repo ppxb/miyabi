@@ -35,11 +35,14 @@
   - 测试：`go vet ./internal/offline/ ./internal/pikpak/` 通过；`go test ./internal/offline/ ./internal/pikpak/ -count=1` 通过；定向用例 `TestSwitchCompletesWhenUnfinishedTaskAlreadyHasVideo`（Failed/Running）、`TestSwitchReplacesTaskWhenRemoteVideoMissing`（ErrNotFound/小于 100MB）、`TestSwitchKeepsTaskWhenRemoteOutputUnconfirmed`（FileID 空/Info 报错/普通 KindNotFound）、`TestSwitchRetryCompletesWhenVideoLandedAfterFailedRemoval`、`TestSwitchChecksVideoSizeInsideRemoteDirectory`、PikPak `TestGetFileMapsMissingFileToPanNotFound`、`TestInfoParentLookupFailureIsNotMissingOutput` 通过；`TestRecoveryStopsSwitchingWhenMovieWasIndexed` 覆盖「已入库优先于 FileID 检查」。
   - 遗留风险：`FileID` 为空时不再自动删除，而是返回冲突并退避，需用户在网盘确认（不返回 `file_id` 的 provider/阶段可能无法自动换源）；升级前已持久化 `RemovalStarted=true` 且 `FileID` 为空的任务重试时会停在冲突，需手工处理；小于 100MB 的合法短片会被视为不可用，需人工处理；每次切换多一次 `Info`/目录列举调用；`remoteHasVideo` 返回「资源在媒体目录之外」时仍会阻止删除并提示用户。
 
-- [ ] **FLOW-03｜P2｜取消时远端任务未找到仍直接置为 Cancelled**
+- [x] **FLOW-03｜P2｜取消时远端任务未找到仍直接置为 Cancelled**
   - 位置：`internal/offline/control.go:218-224`
   - 问题：取消分支只在 `found` 时 `RemoveOffline`；`!found` 时跳过删除但事务仍写入取消状态，未依据 `SubmissionStarted` 判断远端是否真的没有任务。
   - 影响：远端列表延迟或分页截断时，远端继续下载而本地显示已取消并停止跟踪，形成幽灵任务。
-  - 建议：仅在 `SubmissionStarted=false` 或远端删除成功后才置 `Cancelled`；否则保持 cancelling 并重试，超时后再让用户强制取消。
+  - 改法（2026-12-08，review 后修订）：`removeCurrent` 的取消分支在远端列表未找到任务时，仅在 `SubmissionStarted=false`（提交结果已确认或从未开始）或 `RemovalStarted=true`（删除已发起，按响应丢失处理）时才置 `Cancelled`；`SubmissionStarted=true` 且未开始删除时返回 `KindConflict`，保持 Running + `action=cancel`，由 `deferAction` 退避重试。新增 `Recovery.CancellingAt` 记录取消发起时间；超过 `cancelForceAfter`（10 分钟）后，用户显式再次取消才允许强制置为 `Cancelled`，自动恢复重试（`requested` 为空）永不强制；旧记录若已处于 `action=cancel` 且无 `CancellingAt`，在首次观察到时补记时间。取消成功时清空 `RetryAt`/`CancellingAt`。
+  - 文件：`internal/offline/control.go`（`removeCurrent` 取消确认条件、`CancellingAt` 起点与清理）、`internal/offline/recovery.go`（`cancelForceAfter`）、`internal/domain/download/recovery.go`（`CancellingAt` 持久化字段）、`internal/offline/recovery_test.go`（新增用例与既有用例调整）
+  - 测试：`go vet ./internal/offline/ ./internal/domain/download/` 通过；`go test ./internal/offline/ ./internal/domain/download/ -count=1` 通过；定向用例 `TestCancelWaitsForUnconfirmedSubmission`、`TestExplicitCancelForcesAfterGracePeriod`、`TestAutomaticRecoveryNeverForcesCancel`、`TestLegacyPendingCancelStartsGraceClock`、`TestCancelTreatsMissingConfirmedTaskAsRemoved`、更新后的 `TestCancelBetweenSwitchAndSubmissionDoesNotStartNext` 通过；`-race` 因本机未启用 CGO 未执行。
+  - 遗留风险：已确认过的任务（`SubmissionStarted=false`）若恰因列表延迟/截断而不可见，仍会直接置为 `Cancelled`，可能残留远端任务（与 FLOW-08 的截断问题同源）；`RemovalStarted=true` 但 `RemoveOffline` 实际未到达上游且列表同时缺失时，仍按删除已生效处理；退避重试期间 UI 显示「等待重试」而非「正在取消」，且每次自动重试都会把冲突错误写入任务错误字段；必须显式再次取消且距首次取消满 10 分钟才能强制结束。
 
 - [ ] **FLOW-04｜P2｜切换候选在「未找到且未开始删除」时永久冲突**
   - 位置：`internal/offline/control.go:177-180`
@@ -587,11 +590,11 @@
   - 影响：类型错误时构建目录已被覆盖，CI/发布流程可能误用不完整产物；Dockerfile 中 `pnpm build` 同样如此。
   - 建议：改为 `tsc --noEmit && vite build`，或在 CI 中单独先跑 typecheck。
 
-- [ ] **BUILD-02｜P3｜CI 只有镜像发布，没有测试/lint/typecheck 工作流**
+- [x] **BUILD-02｜P3｜CI 只有镜像发布，没有测试/lint/typecheck 工作流**
   - 位置：`.github/workflows/docker-publish.yml`
   - 问题：仓库存在 `go test`、`vitest`、`oxlint`、`tsc` 能力，但 CI 未运行。
   - 影响：接口契约漂移、并发数据竞争、前端类型错误只能在发布镜像后暴露。
-  - 建议：增加 PR/push 工作流运行 `go vet`、`go test -race ./...`、`pnpm lint`、`pnpm typecheck`、`pnpm test`。
+  - 建议：增加 PR/push 工作流运行 `go vet`、`go test -race ./...`、`pnpm lint`、`pnpm typecheck`、`pnpm test`。（决策为不优化）
 
 ---
 

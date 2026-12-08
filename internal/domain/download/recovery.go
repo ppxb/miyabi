@@ -23,6 +23,7 @@ type Recovery struct {
 	Action            string             `json:"action,omitempty"`
 	NextHash          string             `json:"next_hash,omitempty"`
 	RetryAt           time.Time          `json:"retry_at,omitempty"`
+	CancellingAt      time.Time          `json:"cancelling_at,omitempty"`
 	ObservedAt        time.Time          `json:"observed_at,omitempty"`
 	ProgressAt        time.Time          `json:"progress_at,omitempty"`
 	Progress          float64            `json:"progress"`

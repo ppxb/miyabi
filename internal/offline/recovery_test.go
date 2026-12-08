@@ -574,12 +574,139 @@ func TestCancelBetweenSwitchAndSubmissionDoesNotStartNext(t *testing.T) {
 		t.Fatalf("expected submission failure, got %v", err)
 	}
 	r.client.addOffline = add
+	// The replacement submission outcome is unknown, so cancellation waits
+	// instead of assuming the remote task is absent.
+	if _, err := r.s.Cancel(t.Context(), record.ID); err == nil || !domain.IsKind(err, domain.KindConflict) {
+		t.Fatalf("cancel must wait for unconfirmed replacement: %v", err)
+	}
+	r.now = r.now.Add(cancelForceAfter)
 	if _, err := r.s.Cancel(t.Context(), record.ID); err != nil {
 		t.Fatal(err)
 	}
 	r.poll(time.Minute)
 	if len(r.remote) != 0 || !slices.Equal(r.events, []string{"add:" + offlineHashA, "remove:" + offlineHashA}) || r.s.database.OfflineDownload.GetX(t.Context(), record.ID).Status != offlinedownload.StatusCancelled {
 		t.Fatal("cancel started next candidate", r.events)
+	}
+}
+
+// A cancel must not abandon a submission whose remote outcome is still
+// unknown just because the task list has not caught up yet.
+func TestCancelWaitsForUnconfirmedSubmission(t *testing.T) {
+	r := newRecoveryRig(t)
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		return "", context.DeadlineExceeded
+	}
+	if _, err := r.s.AddForAccount(t.Context(), "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	record := r.s.database.OfflineDownload.Query().OnlyX(t.Context())
+	if !record.Recovery.SubmissionStarted {
+		t.Fatalf("submission intent lost: %+v", record)
+	}
+	if _, err := r.s.Cancel(t.Context(), record.ID); err == nil || !domain.IsKind(err, domain.KindConflict) {
+		t.Fatalf("cancel without remote confirmation: %v", err)
+	}
+	pending := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if pending.Status != offlinedownload.StatusRunning || pending.Recovery.Action != actionCancel || !pending.Recovery.CancellingAt.Equal(r.now) {
+		t.Fatalf("unconfirmed cancel changed state: %+v", pending)
+	}
+	// The next scheduled observation sees the task and removes it before
+	// marking the record cancelled.
+	r.remote[offlineHashA] = pan.OfflineTask{Hash: offlineHashA, Status: pan.OfflineStatusRunning, FileID: "download-a", DirectoryID: "10"}
+	r.now = pending.Recovery.RetryAt
+	r.poll(0)
+	current := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if current.Status != offlinedownload.StatusCancelled || len(r.remote) != 0 {
+		t.Fatalf("confirmed task was not cancelled: %+v, %v", current, r.remote)
+	}
+}
+
+func TestExplicitCancelForcesAfterGracePeriod(t *testing.T) {
+	r := newRecoveryRig(t)
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		return "", context.DeadlineExceeded
+	}
+	if _, err := r.s.AddForAccount(t.Context(), "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	record := r.s.database.OfflineDownload.Query().OnlyX(t.Context())
+	if _, err := r.s.Cancel(t.Context(), record.ID); err == nil || !domain.IsKind(err, domain.KindConflict) {
+		t.Fatalf("first cancel unexpectedly bypassed confirmation: %v", err)
+	}
+	r.now = r.now.Add(cancelForceAfter)
+	result, err := r.s.Cancel(t.Context(), record.ID)
+	if err != nil || result.Status != "cancelled" {
+		t.Fatalf("forced cancel: %+v, %v", result, err)
+	}
+	current := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if len(r.remote) != 0 || len(r.events) != 0 || !current.Recovery.CancellingAt.IsZero() || !current.Recovery.RetryAt.IsZero() {
+		t.Fatalf("forced cancel left state behind: %+v, %v, %v", current.Recovery, r.remote, r.events)
+	}
+}
+
+// Automatic recovery must keep an unconfirmed cancellation pending forever;
+// only an explicit user request may force it.
+func TestAutomaticRecoveryNeverForcesCancel(t *testing.T) {
+	r := newRecoveryRig(t)
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		return "", context.DeadlineExceeded
+	}
+	if _, err := r.s.AddForAccount(t.Context(), "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	record := r.s.database.OfflineDownload.Query().OnlyX(t.Context())
+	if _, err := r.s.Cancel(t.Context(), record.ID); err == nil {
+		t.Fatal("cancel unexpectedly bypassed confirmation")
+	}
+	pending := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	r.now = pending.Recovery.CancellingAt.Add(cancelForceAfter + time.Minute)
+	if err := r.s.Sync(t.Context()); err == nil {
+		t.Fatal("automatic recovery resolved an unconfirmed cancellation")
+	}
+	current := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if current.Status != offlinedownload.StatusRunning || current.Recovery.Action != actionCancel {
+		t.Fatalf("automatic recovery forced cancellation: %+v", current)
+	}
+}
+
+// Checkpoints written before CancellingAt existed must still get a grace
+// clock, even when only automatic recovery observes them.
+func TestLegacyPendingCancelStartsGraceClock(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+	delete(r.remote, offlineHashA)
+	state := *record.Recovery
+	state.Action, state.NextHash, state.SubmissionStarted = actionCancel, "", true
+	state.CancellingAt, state.RetryAt = time.Time{}, time.Time{}
+	if err := r.s.database.OfflineDownload.UpdateOneID(record.ID).SetRecovery(&state).Exec(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.Sync(t.Context()); err == nil {
+		t.Fatal("unconfirmed legacy cancellation was resolved")
+	}
+	current := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if current.Status != offlinedownload.StatusRunning || current.Recovery.Action != actionCancel || !current.Recovery.CancellingAt.Equal(r.now) {
+		t.Fatalf("legacy cancel clock not started: %+v", current.Recovery)
+	}
+	r.now = current.Recovery.CancellingAt.Add(cancelForceAfter)
+	result, err := r.s.Cancel(t.Context(), record.ID)
+	if err != nil || result.Status != "cancelled" {
+		t.Fatalf("forced legacy cancel: %+v, %v", result, err)
+	}
+}
+
+// A submission confirmed earlier is safe to cancel even when its task has
+// already disappeared from the provider list.
+func TestCancelTreatsMissingConfirmedTaskAsRemoved(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+	if record.Recovery.SubmissionStarted {
+		t.Fatalf("confirmed submission still pending: %+v", record)
+	}
+	delete(r.remote, offlineHashA)
+	result, err := r.s.Cancel(t.Context(), record.ID)
+	if err != nil || result.Status != "cancelled" || len(r.events) != 1 {
+		t.Fatalf("cancel confirmed task: %+v, %v, %v", result, err, r.events)
 	}
 }
 

@@ -30,6 +30,11 @@ const (
 	// recoverSource. It stays below observationGap so unchanged syncs can skip
 	// their writes without hiding a stalled task.
 	observationRefresh = observationGap / 2
+	// cancelForceAfter bounds how long an unconfirmed cancellation keeps
+	// retrying before an explicit user request may force it through. Automatic
+	// recovery never forces, so a late-listed remote task is never abandoned
+	// without a user decision.
+	cancelForceAfter = 10 * time.Minute
 )
 
 // Recovery thresholds are internal policy, independent of user preferences.
