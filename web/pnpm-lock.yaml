@@ -14,24 +14,21 @@ importers:
       '@fontsource-variable/geist':
         specifier: ^5.3.0
         version: 5.3.0
-      '@fontsource-variable/noto-sans-sc':
-        specifier: ^5.3.1
-        version: 5.3.1
       '@tanstack/react-query':
-        specifier: ^5.108.4
-        version: 5.108.4(@types/react@19.3.3)(react@19.3.1)
+        specifier: ^5.108.6
+        version: 5.108.6(@types/react@19.3.3)(react@19.3.1)
       '@tanstack/react-router':
         specifier: ^1.170.46
         version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@videojs/core':
-        specifier: 10.7.0
-        version: 10.7.0(react@19.3.1)
+        specifier: 10.8.0
+        version: 10.8.0(react@19.3.1)
       '@videojs/hlsjs-video':
-        specifier: ^10.7.0
-        version: 10.7.0
+        specifier: ^10.8.0
+        version: 10.8.0
       '@videojs/react':
-        specifier: 10.7.0
-        version: 10.7.0(@videojs/hlsjs-video@10.7.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 10.8.0
+        version: 10.8.0(@videojs/hlsjs-video@10.8.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -42,8 +39,8 @@ importers:
         specifier: ^0.5.2
         version: 0.5.2
       lucide-react:
-        specifier: ^1.84.0
-        version: 1.84.0(@types/react@19.3.3)(react@19.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
       qrcode.react:
         specifier: ^4.2.0
         version: 4.2.0(react@19.3.1)
@@ -67,8 +64,8 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))
       '@tanstack/router-plugin':
-        specifier: ^1.170.0
-        version: 1.170.0(@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rolldown@1.2.11)(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))
+        specifier: ^1.170.1
+        version: 1.170.1(@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rolldown@1.2.11)(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -79,8 +76,8 @@ importers:
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.3)
       '@vitejs/plugin-react':
-        specifier: ^6.3.0
-        version: 6.3.0(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))
+        specifier: ^6.3.1
+        version: 6.3.1(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))
       oxfmt:
         specifier: ^0.80.0
         version: 0.80.0
@@ -88,8 +85,8 @@ importers:
         specifier: ^1.95.0
         version: 1.95.0
       shadcn:
-        specifier: ^4.23.1
-        version: 4.23.1
+        specifier: ^4.24.1
+        version: 4.24.1
       tailwindcss:
         specifier: ^4.3.5
         version: 4.3.5
@@ -297,9 +294,6 @@ packages:
 
   '@fontsource-variable/geist@5.3.0':
     resolution: {integrity: sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA==}
-
-  '@fontsource-variable/noto-sans-sc@5.3.1':
-    resolution: {integrity: sha512-UB96JJ17HyD5ehEU7Em0hDdh7fvTMB4B4Hzmq5c4QaNwwSLqTrdM2S+coySeBqCkXwh0DxqXT0b0wMrmzorFpQ==}
 
   '@isaacs/nonrecursive-glob-match@1.1.0':
     resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
@@ -956,11 +950,14 @@ packages:
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
 
+  '@rolldown/pluginutils@1.1.1':
+    resolution: {integrity: sha512-glFIJDvLNDtJhT9qrMFWLPbvS+skxgt4L0K8Ei2YtnhPysAJnsI7nyxSJxKj4ADeKX0OLjC4ntRkwpLOoS3rwA==}
+
   '@sec-ant/readable-stream@0.4.1':
     resolution: {integrity: sha512-831qok9r2t8AlxLko40y2ebgSDhenenCatLVeW/uBtnHPyhHOvG0C7TvfgecV+wHzIm5KUICgzmVpWS+IMEAeg==}
 
-  '@shadcn/registry@0.2.2':
-    resolution: {integrity: sha512-7J5mSuvxtmuJ/UcZk6/Bt/i2K/7YZap/b19VBFdlmg7XbfKVRORkuMZxJCv2HYqowJ+PAdSHDDMLQIbcpoYTRA==}
+  '@shadcn/registry@0.3.1':
+    resolution: {integrity: sha512-qxnhhXyx96qmxOmfyTThT26Cpk9HbHZPwpwKDPKG5NFVXXyTKmr07xNT42UYl2oRQa6eLNIo0978zyjAAY36rw==}
     engines: {node: '>=20.18.1'}
 
   '@sindresorhus/merge-streams@4.0.0':
@@ -1074,11 +1071,11 @@ packages:
     resolution: {integrity: sha512-w1+YvwmTkwt5n8yUqEH3IWZ9DsmorCZW/EQ3KYHnqEgIkOZpH54NvW6/Epq3Dzb8H0ifIeYX8PExvrNLIH5FIA==}
     engines: {node: '>=20.19'}
 
-  '@tanstack/query-core@5.108.4':
-    resolution: {integrity: sha512-2Ks5dlLWz4eXJrthOyG0qW3SLt3xx0RrQmAmN0rnmogiaaOYuWiAe6HAm9KE2b2v8nig+vraNz8fsfZ6fF6zFg==}
+  '@tanstack/query-core@5.108.6':
+    resolution: {integrity: sha512-HvF8gQzWHTd3rSQcY/0wa11qeeCXSd5AOiqzJGiE6tSnA81Y61/aEgt9j94FcBPscMNof+ViDnWPBCOOrxW2fw==}
 
-  '@tanstack/react-query@5.108.4':
-    resolution: {integrity: sha512-GlTa94kfEKTVsbzXe58rFA3GZ0ZE7N1aFtbZAfOS3XxMv8YNn4C+8rsz40LorHLazdm5PsqCroWaYAR+ZkMXMQ==}
+  '@tanstack/react-query@5.108.6':
+    resolution: {integrity: sha512-kPEd8Vx2KoF80G7PhIdTJ3FHGGLtg9lUgIH4E92HlxCCIit8sa3GuKejEo4V2jezU7ebv3rmRuKMinAYXz+jPA==}
     peerDependencies:
       '@types/react': ^18 || ^19
       react: ^18 || ^19
@@ -1103,16 +1100,20 @@ packages:
     resolution: {integrity: sha512-qUhoJ0meuSUqGYQbHbcJYdASr06YtK+bulbj6vtrhKYFkLgkSsZ6tXmMyym7sFxiSJSPYgasgozrL01LyyR/6A==}
     engines: {node: '>=20.19'}
 
-  '@tanstack/router-generator@1.169.0':
-    resolution: {integrity: sha512-M/ihGpncR+lngaePkk3LNA4fJFPWyfOaz/apRC7Um9QoE6rTgVBq4Tnj0q1ePBzXLUQ53gvvU5rgeDd9R32e0w==}
+  '@tanstack/router-core@1.172.0':
+    resolution: {integrity: sha512-FtYbpkQYB3EK2TMe2gu/4vz5FM1YCSWmLj8f41+sx6I3RGk/KelZ2ZfmXrTtqkRvz5GG+/gQerAMe2CdzAD0Cg==}
+    engines: {node: '>=20.19'}
+
+  '@tanstack/router-generator@1.169.1':
+    resolution: {integrity: sha512-g7yGT4Ml7CkjQ08+Ve430xgTzwYJne1dZI/B7L1lXyrniGNeYP8XANebX1SYBh68P4uYEJH/FNPULPxwkURxQQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@tanstack/router-plugin@1.170.0':
-    resolution: {integrity: sha512-F5+NputdOEdh3hGGc8bUpBTROcIM9Gx17gS4yP9OVN3eP/nfed5R1ZH75Vusutg1i6JgD8l7Pe1X4Zf8eACoGg==}
+  '@tanstack/router-plugin@1.170.1':
+    resolution: {integrity: sha512-4NXfe8XVgpYaKf68nxDkTDZS0xP2/TkjwGdkA+Y9tb4n55JBi2P/aA2cNwFinmNiykH1Qt3PrP2WcJPDaSdbww==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@rsbuild/core': '>=1.0.2 || ^2.0.0'
-      '@tanstack/react-router': ^1.170.46
+      '@tanstack/react-router': ^1.171.0
       vite: '>=6.0.0'
       vite-plugin-solid: ^2.11.10 || ^3.0.0-0
       webpack: '>=5.92.0'
@@ -1288,41 +1289,41 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@videojs/core@10.7.0':
-    resolution: {integrity: sha512-B8lqQ0UN5HOiXRRBbGW6/Cl7iRat+XG7Ruq1anAHR0VDuWHOrgV7k1s3d5ViEru2QWVIaFeCCkork5jlIYE7Fg==}
+  '@videojs/core@10.8.0':
+    resolution: {integrity: sha512-vDl4XjxAffyvWvHoQrENUGSgbEJXGArS5DovFjnoGnwORnXmQ6L4XURWbL6DeBJ/nqEnIbxdV+6Ehafx7IeekA==}
 
-  '@videojs/hlsjs-video@10.7.0':
-    resolution: {integrity: sha512-GMjV99UMxWBESE+tX6BMqURpT0V7Q+lIbPg3LTOOaz49BekkVQ5id2uA+Ayyua6wbrVoN/yQA4qC1OsRgTvPyg==}
+  '@videojs/hlsjs-video@10.8.0':
+    resolution: {integrity: sha512-xHjl5H2WFp9GB+acK6HiSpKxecByBKKQEp5HDgmn8lekjcsa/sjy813NcM9WOt+TUQ+wd/LT+6t1MY9cwkhMdw==}
 
-  '@videojs/media@10.7.0':
-    resolution: {integrity: sha512-A2+Lg6KMIFAc7vU1Min2gS+tS5ChjYl3MOBrbmttfchBQgeVopVv9jll3lEMkO2zGo25TcmrbzoMaJRd+hvzFg==}
+  '@videojs/media@10.8.0':
+    resolution: {integrity: sha512-wyqpHdvEO69A9itq4+sZKZmjvtw5fTTPIFu8cQAHoENF+Oan/QaquzKMw6ss20vO/v6J6zoIKpypvlPWDs0xRA==}
 
-  '@videojs/native-hls-video@10.7.0':
-    resolution: {integrity: sha512-O2Q6KYd7H/MLm9NMB9ohavSTSfv583xLrVnSY6JtLWtvPR910Y5iPCXyMNp/58V0b0DU5e4QWtMiVNVCQDUrEg==}
+  '@videojs/native-hls-video@10.8.0':
+    resolution: {integrity: sha512-uuv23rEbP7ZJdNZqbp74XpLdWn51pK9U32epX1ZpJOaXPK2dksBAbivmFpPJy0GJJLXAYEd+8uSDx2NDVjVy9g==}
 
-  '@videojs/react@10.7.0':
-    resolution: {integrity: sha512-yoAkn3chnHeQx4FJBleLvXZtaJscBd/UAdorSNRIQ7se/GO4lv2QIylvHlGkVOurwgFpCX9dRdEI76MPmhC1Vg==}
+  '@videojs/react@10.8.0':
+    resolution: {integrity: sha512-smkIRaRVWk8Ro2e4I+30aqBjlbpaE1g4YHEMDNML+eel9Nr5lkxkffbjvnyVg8uXWRPnU7niBsQBCe+Jyf86dw==}
     peerDependencies:
-      '@videojs/cloudflare-video': 10.7.0
-      '@videojs/dailymotion-video': 10.7.0
-      '@videojs/dash-video': 10.7.0
-      '@videojs/google-analytics': 10.7.0
-      '@videojs/google-cast': 10.7.0
-      '@videojs/hlsjs-video': 10.7.0
-      '@videojs/hyperframes-video': 10.7.0
-      '@videojs/mixcloud-audio': 10.7.0
-      '@videojs/mux-audio': 10.7.0
-      '@videojs/mux-data': 10.7.0
-      '@videojs/mux-video': 10.7.0
-      '@videojs/playerjs-video': 10.7.0
-      '@videojs/shaka-video': 10.7.0
-      '@videojs/soundcloud-audio': 10.7.0
-      '@videojs/spotify-audio': 10.7.0
-      '@videojs/tiktok-video': 10.7.0
-      '@videojs/twitch-video': 10.7.0
-      '@videojs/vimeo-video': 10.7.0
-      '@videojs/wistia-video': 10.7.0
-      '@videojs/youtube-video': 10.7.0
+      '@videojs/cloudflare-video': 10.8.0
+      '@videojs/dailymotion-video': 10.8.0
+      '@videojs/dash-video': 10.8.0
+      '@videojs/google-analytics': 10.8.0
+      '@videojs/google-cast': 10.8.0
+      '@videojs/hlsjs-video': 10.8.0
+      '@videojs/hyperframes-video': 10.8.0
+      '@videojs/mixcloud-audio': 10.8.0
+      '@videojs/mux-audio': 10.8.0
+      '@videojs/mux-data': 10.8.0
+      '@videojs/mux-video': 10.8.0
+      '@videojs/playerjs-video': 10.8.0
+      '@videojs/shaka-video': 10.8.0
+      '@videojs/soundcloud-audio': 10.8.0
+      '@videojs/spotify-audio': 10.8.0
+      '@videojs/tiktok-video': 10.8.0
+      '@videojs/twitch-video': 10.8.0
+      '@videojs/vimeo-video': 10.8.0
+      '@videojs/wistia-video': 10.8.0
+      '@videojs/youtube-video': 10.8.0
       react: ^18.0.0 || ^19.0.0
       react-dom: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
@@ -1367,13 +1368,13 @@ packages:
       '@videojs/youtube-video':
         optional: true
 
-  '@videojs/spf@10.7.0':
-    resolution: {integrity: sha512-vN7cxIZ7OlV31mKZLSNhmpnmg/6DuTLkXZSbPjr38zC1nqMczU9+QM92dpJ5ikgJBvJ+dHHyx+pIhCcPm6LJcA==}
+  '@videojs/spf@10.8.0':
+    resolution: {integrity: sha512-p1ZD1a4bo+opxfogmRGzfATom0CnpY5kqQPCjT51z0OvIqW7zXzxagPmVOZwNLdqIDKYxJD/j0OIll4moe0Drg==}
 
-  '@videojs/store@10.7.0':
-    resolution: {integrity: sha512-q36pxYfLgZlKgl5RfMD3QilFLMJpzHlxN2+njAKV1mCBhaAuUhhFQAZhdIcdgiYDVxbJY/beHQNDifKn8fJU6A==}
+  '@videojs/store@10.8.0':
+    resolution: {integrity: sha512-QNn3hfTDnLUt7Yz3BspVYAASas4+f5YR/yjwhbXre3535X6vrnAEd8lhmz5n64bMPGq2iHyjzOsm5rHzDJBEoA==}
     peerDependencies:
-      '@videojs/element': 10.7.0
+      '@videojs/element': 10.8.0
       react: ^18.0.0 || ^19.0.0
     peerDependenciesMeta:
       '@videojs/element':
@@ -1381,11 +1382,11 @@ packages:
       react:
         optional: true
 
-  '@videojs/utils@10.7.0':
-    resolution: {integrity: sha512-jKO/wWaZzV5XmK7rgJW6qmubWMvZYax0CNdeRSRj+qEo565p5zWGBKIiGX0SXfSqOWG0ze419wHbkfntxo22Yw==}
+  '@videojs/utils@10.8.0':
+    resolution: {integrity: sha512-eacbF/cqgYYWSpXbn5oDcoDN5kkWPGpWQ1YjxSJzbPJlzI+OhiZX2rzeSE8Gm93LqEMqQfFah4Q8kqeMGRp9Pg==}
 
-  '@vitejs/plugin-react@6.3.0':
-    resolution: {integrity: sha512-H9E955aVvD2F4zNHCw4eIZbIfF6xKldlh7MNu+hSU7xwQzh65lI/N+CJWqmfhi0PEjDXIt/H7T7J/4wU63KJiw==}
+  '@vitejs/plugin-react@6.3.1':
+    resolution: {integrity: sha512-kYc/mQZ8hnpFXNJXdrbm6kUbLya+V+Q5o3V2j06tR+4lVSyY9Pgx0eBw+eYTVseNUiMY2hr/3PM/EHVOYNKuHw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
       '@rolldown/plugin-babel': ^0.1.7 || ^0.2.0 || ^0.3.0
@@ -1416,6 +1417,11 @@ packages:
 
   ajv-formats@2.1.1:
     resolution: {integrity: sha512-Wx0Kx52hxE7C18hkMEggYlEifqWZtYaRgouJor+WMdPnQyEK13vgEWyVNup7SoeeoLMsr4kf5h6dOW11I15MUA==}
+    peerDependencies:
+      ajv: ^8.0.0
+    peerDependenciesMeta:
+      ajv:
+        optional: true
 
   ajv@8.20.0:
     resolution: {integrity: sha512-Thbli+OlOj+iMPYFBVBfJ3OmCAnaSyNn4M1vz9T6Gka5Jt9ba/HIR56joy65tY6kx/FCF5VXNB819Y7/GUrBGA==}
@@ -1459,11 +1465,6 @@ packages:
     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
     engines: {node: 18 || 20 || >=22}
 
-  baseline-browser-mapping@2.11.20:
-    resolution: {integrity: sha512-H0ulySigv6icDJ1F7SjtdCD6PrhTpdYCmP0CactWy1+ekh0AFd0o1Wn5T8b+hnTmdBx19u9yhL6wvCylXMY7zw==}
-    engines: {node: '>=6.0.0'}
-    hasBin: true
-
   baseline-browser-mapping@2.11.40:
     resolution: {integrity: sha512-WJhaQ3kW5+5BpOduI64ewvykhCyK/IHHG5jCIzivmW2nkYPRowUjs0DbBXY4CAr1LLrN7QEzZGL9727aXH9sJA==}
     engines: {node: '>=6.0.0'}
@@ -1477,11 +1478,6 @@ packages:
     resolution: {integrity: sha512-yQbXgO/OSZVD2IsiLlro+7Hf6Q18EJrKSEsdoMzKePKXct3gvD8oLcOQdIzGupr5Fj+EDe8gO/lxc1BzfMpxvA==}
     engines: {node: '>=8'}
 
-  browserslist@4.28.8:
-    resolution: {integrity: sha512-V2NpofLblG64mfOtSgDhOJESZEGogzDMBv/q+W6oc4LXWP/q75eOXoOaaOu1EOadB9U4Bwx/e0yzbvwKH8zalA==}
-    engines: {node: ^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7}
-    hasBin: true
-
   browserslist@4.29.6:
     resolution: {integrity: sha512-CmVVIQ3RVc5HxYEc9X84GvxK/C8C1wH8TlKAiO7uTxF8PDwt7r8t9Qk3J9NkMOVzX5O/HbLv3yzxZg9HPrnI9w==}
     engines: {node: ^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7}
@@ -1490,9 +1486,6 @@ packages:
   bundle-name@4.1.0:
     resolution: {integrity: sha512-tjwM5exMg6BGRI+kNmTntNsvdZS1X8BFYS6tnJ2hdH0kVxM6/eVZ2xy+FqStSWvYmtfFMDLIxurorHwDKfDz5Q==}
     engines: {node: '>=18'}
-
-  caniuse-lite@1.0.30001810:
-    resolution: {integrity: sha512-TITQPUkaz+aVk5GL6NhOdwk1aEaNTSDPsGFWrTuhKGtjTF70jL/Oht2W4c6rXUe5fu7Ie19VIahAXHIIiWWNeg==}
 
   caniuse-lite@1.0.30001829:
     resolution: {integrity: sha512-FeVvlaVr3r+cdHIYXyZhtVkqroSYjYaoNxItxQNjusurUE+IqODawDsbzk02HJgi2RdKiaGGFm+EKbXku+yITg==}
@@ -1631,9 +1624,6 @@ packages:
   dotenv@17.4.2:
     resolution: {integrity: sha512-nI4U3TottKAcAD9LLud4Cb7b2QztQMUEfHbvhTH09bqXTxnSie8WnjPALV/WMCrJZ6UV/qHJ6L03OqO3LcdYZw==}
     engines: {node: '>=12'}
-
-  electron-to-chromium@1.5.420:
-    resolution: {integrity: sha512-2yD6XreGusOfNV+dUcvipJEXc3n/n7fgr7996aszTG+YY5E4mqM4tOq/3uhP129cazL9YHbVWSpc79ePotWtPA==}
 
   electron-to-chromium@1.5.495:
     resolution: {integrity: sha512-dZcmtNbDI5oeT9uP9Z+D7h/H5C1mvBewDTLgZgo9WgyPmqOXSt2cmoCK99evPygUOn9lyXZ4w0Eb8APrkBjqBA==}
@@ -1981,8 +1971,8 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lucide-react@1.84.0:
-    resolution: {integrity: sha512-kTIK/SVxMHW/d7hpjgleufRON3s6iWOvv7w9C8AeGQDYM4tDyWp58xltDHzlh7+x2uydNevrr7FgiAv0/dynLA==}
+  lucide-react@1.88.0:
+    resolution: {integrity: sha512-kXYtoW6WrOopqyMdqOogyUb1LgTQp2RkXtvq3OyQz2owX895fkxaVwQO/eS63ToBCqrUa/BXyd4XM47dzLVs5Q==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -2036,10 +2026,6 @@ packages:
     resolution: {integrity: sha512-DTg4MJbGMWkfi6VZFdNt2/caMbQy4Ou+Op/hJQvGEWcnVfoA1QA+xzRKAzw9jD6+GVOOeYr/mIcuDSdug6F6+w==}
     engines: {node: ^10 || ^12 || ^13.7 || ^14 || >=15.0.1}
     hasBin: true
-
-  node-releases@2.0.54:
-    resolution: {integrity: sha512-YHs7BmmcsdAI5Ozuf8JZo6PT0mv2GIWC9vMfvUC3dp65M8hn7Ux8CPL+2oBI7juNuj9d0ndhTcznq2ODBps9cQ==}
-    engines: {node: '>=18'}
 
   node-releases@2.0.66:
     resolution: {integrity: sha512-uSMWN9/XtWzxaE0d9ZNHe00Hda6028AXH3WRjTsK71neiPCSeL5nGSD9MXTQX/6Qx0k7Op1AyyinmIUw9fBzrg==}
@@ -2302,8 +2288,8 @@ packages:
     resolution: {integrity: sha512-HlSgSAkTk4EqHcje1ptJjfZi1YDv5KbhVJ/d3P7T/nAXua2VmDu+AKDX5VTdFfZf48nDkWB2TKYt0DrCSa+3wg==}
     engines: {node: '>=10'}
 
-  shadcn@4.23.1:
-    resolution: {integrity: sha512-ijHmN8Ji9ff2aTlI2dgOl2ZBrnmgNMv5B0wNAViWFgwCHnFAgsebHUN70fx06fe4poyqKQ6UUy5hJvj+fA986w==}
+  shadcn@4.24.1:
+    resolution: {integrity: sha512-5IRU24q2tnvgbdSq8ETiubSkOUci+HmcnRSWrOa1e1pXeiFdSbYbHNMF6/6/lgJeX6EK5matRuWUSv2LwqIFcA==}
     engines: {node: '>=20.18.1'}
     hasBin: true
 
@@ -2450,10 +2436,6 @@ packages:
   undici-types@8.9.0:
     resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
 
-  undici@7.29.0:
-    resolution: {integrity: sha512-IDxfleLmmbSskfWSUATiN1nfn2rDuvnMOqb5CWR92iIfojA0Ud+ulOAAEQ57LPr9rWmsreUyf5lwyao+7GNNVw==}
-    engines: {node: '>=20.18.1'}
-
   undici@7.30.2:
     resolution: {integrity: sha512-mLyPQnHwUxaM/rideoK/+KL8DaAJLRl4aBCfmX444aCSLnIaomqPLtNRe2jdCYcsk5wZzXrDIQC8ZeYNRAYyIA==}
     engines: {node: '>=20.18.1'}
@@ -2502,12 +2484,6 @@ packages:
       webpack:
         optional: true
 
-  update-browserslist-db@1.3.2:
-    resolution: {integrity: sha512-UQ+MSxlhRm1bzjhU+DcuXfjFO1FzNtqhK5+9Yvlp90ItDLk5vT932A0rFu619nf7RVS+Y/VeaUW1jaRDqZ8VJw==}
-    hasBin: true
-    peerDependencies:
-      browserslist: '>= 4.21.0'
-
   update-browserslist-db@1.4.0:
     resolution: {integrity: sha512-WPJuOnjI9FWDct4fB+ej4Mz8opLaw5CDcZ2t44tFZ0vIQVYWzBhWR3mkixuUj/A7+vY4V9+ApOZ2YYLwdgq46w==}
     hasBin: true
@@ -2546,8 +2522,8 @@ packages:
     resolution: {integrity: sha512-hVDIBwsRruT73PbK7uP5ebUt+ezEtCmzZz3F59BSr2F6OVFnJ/6h8liuvdLrQ88Xmnk6/+xGGuq+pG9WwTuy3A==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
-  video.js@10.7.0:
-    resolution: {integrity: sha512-iMHDKiuCWKMzcXCT33eq4ZLqpByT78uELogG3Lz0d775CEhmaAHtmGjPqH9Mje667iWQ52LnQO74AOeRNLH9Fg==}
+  video.js@10.8.0:
+    resolution: {integrity: sha512-5By/V+9yl3Km5YPLcb8qVZQWtEK77H7BfEYbc2D7y67mYB7EJ2bYhIiGyG/jiEXRviLVCOjzsH32T3uIkEJgeQ==}
 
   vite@8.0.5:
     resolution: {integrity: sha512-nmu43Qvq9UopTRfMx2jOYW5l16pb3iDC1JH6yMuPkpVbzK0k+L7dfsEDH4jRgYFmsg0sTAqkojoZgzLMlwHsCQ==}
@@ -2733,7 +2709,7 @@ snapshots:
     dependencies:
       '@babel/compat-data': 7.29.7
       '@babel/helper-validator-option': 7.29.7
-      browserslist: 4.28.8
+      browserslist: 4.29.6
       lru-cache: 5.1.1
       semver: 6.3.1
 
@@ -2915,7 +2891,7 @@ snapshots:
       open: 8.4.2
       picomatch: 4.0.7
       systeminformation: 5.33.8
-      undici: 7.29.0
+      undici: 7.30.2
       which: 4.0.0
       yocto-spinner: 1.2.2
 
@@ -2955,8 +2931,6 @@ snapshots:
   '@floating-ui/utils@0.2.12': {}
 
   '@fontsource-variable/geist@5.3.0': {}
-
-  '@fontsource-variable/noto-sans-sc@5.3.1': {}
 
   '@isaacs/nonrecursive-glob-match@1.1.0': {}
 
@@ -3362,9 +3336,11 @@ snapshots:
 
   '@rolldown/pluginutils@1.0.1': {}
 
+  '@rolldown/pluginutils@1.1.1': {}
+
   '@sec-ant/readable-stream@0.4.1': {}
 
-  '@shadcn/registry@0.2.2':
+  '@shadcn/registry@0.3.1':
     dependencies:
       '@babel/core': 7.29.7
       '@babel/parser': 7.29.8
@@ -3470,11 +3446,11 @@ snapshots:
 
   '@tanstack/history@1.162.5': {}
 
-  '@tanstack/query-core@5.108.4': {}
+  '@tanstack/query-core@5.108.6': {}
 
-  '@tanstack/react-query@5.108.4(@types/react@19.3.3)(react@19.3.1)':
+  '@tanstack/react-query@5.108.6(@types/react@19.3.3)(react@19.3.1)':
     dependencies:
-      '@tanstack/query-core': 5.108.4
+      '@tanstack/query-core': 5.108.6
       react: 19.3.1
     optionalDependencies:
       '@types/react': 19.3.3
@@ -3502,10 +3478,17 @@ snapshots:
       seroval: 1.6.8
       seroval-plugins: 1.6.8(seroval@1.6.8)
 
-  '@tanstack/router-generator@1.169.0':
+  '@tanstack/router-core@1.172.0':
+    dependencies:
+      '@tanstack/history': 1.162.5
+      cookie-es: 3.1.1
+      seroval: 1.6.8
+      seroval-plugins: 1.6.8(seroval@1.6.8)
+
+  '@tanstack/router-generator@1.169.1':
     dependencies:
       '@babel/types': 7.29.8
-      '@tanstack/router-core': 1.171.39
+      '@tanstack/router-core': 1.172.0
       '@tanstack/router-utils': 1.163.0
       '@tanstack/virtual-file-routes': 1.162.0
       jiti: 2.7.0
@@ -3515,13 +3498,13 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@tanstack/router-plugin@1.170.0(@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rolldown@1.2.11)(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))':
+  '@tanstack/router-plugin@1.170.1(@tanstack/react-router@1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(rolldown@1.2.11)(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))':
     dependencies:
       '@babel/core': 7.29.7
       '@babel/template': 7.29.7
       '@babel/types': 7.29.8
-      '@tanstack/router-core': 1.171.39
-      '@tanstack/router-generator': 1.169.0
+      '@tanstack/router-core': 1.172.0
+      '@tanstack/router-generator': 1.169.1
       '@tanstack/router-utils': 1.163.0
       chokidar: 5.0.0
       unplugin: 3.7.0(rolldown@1.2.11)(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))
@@ -3650,69 +3633,69 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@videojs/core@10.7.0(react@19.3.1)':
+  '@videojs/core@10.8.0(react@19.3.1)':
     dependencies:
-      '@videojs/media': 10.7.0
-      '@videojs/store': 10.7.0(react@19.3.1)
-      '@videojs/utils': 10.7.0
-      video.js: 10.7.0
+      '@videojs/media': 10.8.0
+      '@videojs/store': 10.8.0(react@19.3.1)
+      '@videojs/utils': 10.8.0
+      video.js: 10.8.0
     transitivePeerDependencies:
       - '@videojs/element'
       - react
 
-  '@videojs/hlsjs-video@10.7.0':
+  '@videojs/hlsjs-video@10.8.0':
     dependencies:
-      '@videojs/media': 10.7.0
-      '@videojs/native-hls-video': 10.7.0
-      '@videojs/spf': 10.7.0
-      '@videojs/utils': 10.7.0
+      '@videojs/media': 10.8.0
+      '@videojs/native-hls-video': 10.8.0
+      '@videojs/spf': 10.8.0
+      '@videojs/utils': 10.8.0
       hls.js: 1.7.4
 
-  '@videojs/media@10.7.0':
+  '@videojs/media@10.8.0':
     dependencies:
-      '@videojs/utils': 10.7.0
+      '@videojs/utils': 10.8.0
 
-  '@videojs/native-hls-video@10.7.0':
+  '@videojs/native-hls-video@10.8.0':
     dependencies:
-      '@videojs/media': 10.7.0
-      '@videojs/spf': 10.7.0
-      '@videojs/utils': 10.7.0
+      '@videojs/media': 10.8.0
+      '@videojs/spf': 10.8.0
+      '@videojs/utils': 10.8.0
 
-  '@videojs/react@10.7.0(@videojs/hlsjs-video@10.7.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@videojs/react@10.8.0(@videojs/hlsjs-video@10.8.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@videojs/core': 10.7.0(react@19.3.1)
-      '@videojs/media': 10.7.0
-      '@videojs/native-hls-video': 10.7.0
-      '@videojs/spf': 10.7.0
-      '@videojs/store': 10.7.0(react@19.3.1)
-      '@videojs/utils': 10.7.0
+      '@videojs/core': 10.8.0(react@19.3.1)
+      '@videojs/media': 10.8.0
+      '@videojs/native-hls-video': 10.8.0
+      '@videojs/spf': 10.8.0
+      '@videojs/store': 10.8.0(react@19.3.1)
+      '@videojs/utils': 10.8.0
       react: 19.3.1
       react-compiler-runtime: 1.0.0(react@19.3.1)
       react-dom: 19.3.1(react@19.3.1)
     optionalDependencies:
-      '@videojs/hlsjs-video': 10.7.0
+      '@videojs/hlsjs-video': 10.8.0
     transitivePeerDependencies:
       - '@videojs/element'
 
-  '@videojs/spf@10.7.0':
+  '@videojs/spf@10.8.0':
     dependencies:
       '@svta/cml-error-codes': 0.1.2(@svta/cml-utils@1.7.1)
       '@svta/cml-utils': 1.7.1
-      '@videojs/media': 10.7.0
-      '@videojs/utils': 10.7.0
+      '@videojs/media': 10.8.0
+      '@videojs/utils': 10.8.0
       signal-polyfill: 0.2.3
 
-  '@videojs/store@10.7.0(react@19.3.1)':
+  '@videojs/store@10.8.0(react@19.3.1)':
     dependencies:
-      '@videojs/utils': 10.7.0
+      '@videojs/utils': 10.8.0
     optionalDependencies:
       react: 19.3.1
 
-  '@videojs/utils@10.7.0': {}
+  '@videojs/utils@10.8.0': {}
 
-  '@vitejs/plugin-react@6.3.0(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))':
+  '@vitejs/plugin-react@6.3.1(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))':
     dependencies:
-      '@rolldown/pluginutils': 1.0.1
+      '@rolldown/pluginutils': 1.1.1
       vite: 8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0)
 
   '@vitest/mocker@5.1.2(vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0))':
@@ -3768,8 +3751,6 @@ snapshots:
 
   balanced-match@4.0.4: {}
 
-  baseline-browser-mapping@2.11.20: {}
-
   baseline-browser-mapping@2.11.40: {}
 
   brace-expansion@5.1.0:
@@ -3779,14 +3760,6 @@ snapshots:
   braces@3.0.3:
     dependencies:
       fill-range: 7.1.1
-
-  browserslist@4.28.8:
-    dependencies:
-      baseline-browser-mapping: 2.11.20
-      caniuse-lite: 1.0.30001810
-      electron-to-chromium: 1.5.420
-      node-releases: 2.0.54
-      update-browserslist-db: 1.3.2(browserslist@4.28.8)
 
   browserslist@4.29.6:
     dependencies:
@@ -3799,8 +3772,6 @@ snapshots:
   bundle-name@4.1.0:
     dependencies:
       run-applescript: 7.1.0
-
-  caniuse-lite@1.0.30001810: {}
 
   caniuse-lite@1.0.30001829: {}
 
@@ -3907,8 +3878,6 @@ snapshots:
       is-obj: 2.0.0
 
   dotenv@17.4.2: {}
-
-  electron-to-chromium@1.5.420: {}
 
   electron-to-chromium@1.5.495: {}
 
@@ -4174,7 +4143,7 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react@1.84.0(@types/react@19.3.3)(react@19.3.1):
+  lucide-react@1.88.0(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
@@ -4217,8 +4186,6 @@ snapshots:
   ms@2.1.3: {}
 
   nanoid@3.3.18: {}
-
-  node-releases@2.0.54: {}
 
   node-releases@2.0.66: {}
 
@@ -4502,7 +4469,7 @@ snapshots:
 
   seroval@1.6.8: {}
 
-  shadcn@4.23.1:
+  shadcn@4.24.1:
     dependencies:
       '@babel/core': 7.29.7
       '@babel/parser': 7.29.8
@@ -4510,7 +4477,7 @@ snapshots:
       '@babel/preset-typescript': 7.29.7(@babel/core@7.29.7)
       '@dotenvx/dotenvx': 1.75.1
       '@modelcontextprotocol/server': 2.4.0
-      '@shadcn/registry': 0.2.2
+      '@shadcn/registry': 0.3.1
       '@types/validate-npm-package-name': 4.0.2
       browserslist: 4.29.6
       cn: 0.2.5
@@ -4667,8 +4634,6 @@ snapshots:
 
   undici-types@8.9.0: {}
 
-  undici@7.29.0: {}
-
   undici@7.30.2: {}
 
   unicorn-magic@0.3.0: {}
@@ -4684,12 +4649,6 @@ snapshots:
     optionalDependencies:
       rolldown: 1.2.11
       vite: 8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0)
-
-  update-browserslist-db@1.3.2(browserslist@4.28.8):
-    dependencies:
-      browserslist: 4.28.8
-      escalade: 3.2.0
-      picocolors: 1.1.1
 
   update-browserslist-db@1.4.0(browserslist@4.29.6):
     dependencies:
@@ -4720,7 +4679,7 @@ snapshots:
 
   validate-npm-package-name@7.0.2: {}
 
-  video.js@10.7.0: {}
+  video.js@10.8.0: {}
 
   vite@8.0.5(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@types/node@26.6.11)(jiti@2.7.0):
     dependencies:

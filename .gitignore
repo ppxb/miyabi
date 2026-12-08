@@ -3,7 +3,6 @@
 /bin/
 *.test
 *.out
-coverage.*
 
 /data/
 *.db
@@ -16,20 +15,13 @@ config.local.*
 .env.*
 
 /web/node_modules/
-/web/dist/
 /web/.vite/
+/web/.vitest/
 /web/.tanstack/
-/web/*.tsbuildinfo
 /web/src/routeTree.gen.ts
-/.pnpm-store/
 
 /.tmp/
 
-.idea/
-.vscode/
-*.swp
-.DS_Store
-Thumbs.db
 .openidea/
 backups/
 
