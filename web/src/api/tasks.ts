@@ -20,9 +20,22 @@ export type TaskRevisions = {
   instance?: string
 }
 
+export const TASK_STATUSES = ['queued', 'running', 'done', 'failed'] as const
+export type TaskStatus = (typeof TASK_STATUSES)[number]
+
+export const TASK_STAGES = [
+  'queued',
+  'scanning',
+  'reconciling',
+  'scraping',
+  'artwork',
+  'done'
+] as const
+export type TaskStage = (typeof TASK_STAGES)[number]
+
 type TaskBase = {
   id: number
-  status: 'queued' | 'running' | 'done' | 'failed'
+  status: TaskStatus
   progress: number
   error?: string
   can_retry?: boolean
@@ -42,7 +55,7 @@ export type ScanTask = TaskBase & {
   offline_task_id?: number
   paused?: boolean
   scan: {
-    stage: 'queued' | 'scanning' | 'reconciling' | 'scraping' | 'artwork' | 'done'
+    stage: TaskStage
     current_path: string
     directories_discovered: number
     directories_scanned: number
@@ -75,7 +88,8 @@ export function useTasks() {
   const streamAvailable = useTaskStreamAvailable()
   return useQuery({
     queryKey: taskKeys.all,
-    queryFn: ({ signal }) => apiGet<Task[]>('/api/tasks', undefined, signal),
+    queryFn: async ({ signal }) =>
+      parseTasks(await apiGet<unknown>('/api/tasks', undefined, signal)),
     staleTime: Infinity,
     // The SSE stream sends an authoritative snapshot on connect; only fall
     // back to an extra HTTP fetch once the stream is known to be unavailable.
@@ -87,7 +101,7 @@ export function useRetryTask() {
   const queryClient = useQueryClient()
   const streamConnected = useTaskStreamConnected()
   return useMutation({
-    mutationFn: (id: number) => apiPost<Task>(`/api/tasks/${id}/retry`),
+    mutationFn: async (id: number) => parseTask(await apiPost<unknown>(`/api/tasks/${id}/retry`)),
     onSuccess: () =>
       refreshQueries(queryClient, ...taskRefreshKeys(streamConnected), offlineKeys.all),
     meta: { errorTitle: '重试失败' }
@@ -110,4 +124,33 @@ export function isScanTask(task: Task): task is ScanTask {
 
 export function isTaskActive(task: Task) {
   return task.status === 'queued' || task.status === 'running'
+}
+
+export function isTaskStatus(value: unknown): value is TaskStatus {
+  return typeof value === 'string' && (TASK_STATUSES as readonly string[]).includes(value)
+}
+
+function isTask(value: unknown): value is Task {
+  if (typeof value !== 'object' || value === null) return false
+  const candidate = value as { type?: unknown; status?: unknown; scan?: { stage?: unknown } }
+  // Stage values are free-form on the backend; unknown stages degrade to the
+  // "等待进度同步" UI instead of rejecting the whole task snapshot.
+  return (
+    candidate.type === 'scan' &&
+    isTaskStatus(candidate.status) &&
+    typeof candidate.scan?.stage === 'string'
+  )
+}
+
+/** Validates the task status contract at the API boundary. */
+export function parseTask(value: unknown): Task {
+  if (!isTask(value)) throw new Error('invalid task response')
+  return value
+}
+
+export function parseTasks(value: unknown): Task[] {
+  if (!Array.isArray(value) || !value.every(isTask)) {
+    throw new Error('invalid task response')
+  }
+  return value
 }

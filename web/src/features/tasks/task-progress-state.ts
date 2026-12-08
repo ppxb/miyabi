@@ -1,7 +1,7 @@
-import type { ScanTask } from '@/api/tasks'
+import type { TaskStage as ScanStage } from '@/api/tasks'
 import { clamp } from '@/lib/math'
 
-export type TaskStage = ScanTask['scan']['stage'] | 'downloading' | 'locating'
+export type TaskStage = ScanStage | 'downloading' | 'locating'
 
 // Stage order drives the bar; the caller always supplies its own status text.
 const stages: TaskStage[] = [

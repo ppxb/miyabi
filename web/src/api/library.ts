@@ -15,6 +15,7 @@ import { refreshQueries, updateIfCurrent } from '@/api/query-refresh'
 import { panKeys, type PanAccountStatus } from '@/api/pan'
 import { useTaskStreamConnected } from '@/api/task-stream'
 import {
+  parseTask,
   taskKeys,
   taskRefreshKeys,
   type LibrarySource,
@@ -169,8 +170,8 @@ export function useStartLibraryScan() {
   const queryClient = useQueryClient()
   const streamConnected = useTaskStreamConnected()
   return useMutation({
-    mutationFn: (rebuild: boolean) =>
-      apiPost<ScanTask>(rebuild ? '/api/library/rebuild' : '/api/library/scan'),
+    mutationFn: async (rebuild: boolean) =>
+      parseTask(await apiPost<unknown>(rebuild ? '/api/library/rebuild' : '/api/library/scan')),
     onMutate: () => queryClient.getQueryData<Task[]>(taskKeys.all),
     onSuccess: (task, _rebuild, previous) => {
       cacheScanTask(queryClient, task, previous)
@@ -212,7 +213,8 @@ export function useRescrapeLibraryMovie(id: number) {
   const queryClient = useQueryClient()
   const streamConnected = useTaskStreamConnected()
   return useMutation({
-    mutationFn: (code?: string) => apiPost<ScanTask>(`/api/library/movies/${id}/scrape`, { code }),
+    mutationFn: async (code?: string) =>
+      parseTask(await apiPost<unknown>(`/api/library/movies/${id}/scrape`, { code })),
     onMutate: () => queryClient.getQueryData<Task[]>(taskKeys.all),
     onSuccess: (task, _code, previous) => {
       cacheScanTask(queryClient, task, previous)

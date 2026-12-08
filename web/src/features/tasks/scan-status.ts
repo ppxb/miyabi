@@ -1,6 +1,6 @@
-import { isTaskActive, type ScanTask } from '@/api/tasks'
+import { isTaskActive, type ScanTask, type TaskStage, type TaskStatus } from '@/api/tasks'
 
-const statusLabels = {
+const statusLabels: Record<TaskStatus, string> = {
   queued: '等待扫描',
   running: '扫描中',
   done: '处理完成',
@@ -22,7 +22,7 @@ export function scanStatus(task: ScanTask) {
   return statusLabels[task.status]
 }
 
-export function scanStage(task: ScanTask): ScanTask['scan']['stage'] {
+export function scanStage(task: ScanTask): TaskStage {
   if (!isTaskActive(task)) return task.status === 'done' ? 'done' : task.scan.stage
   if (task.scan.metadata_total > 0) return task.scan.stage === 'artwork' ? 'artwork' : 'scraping'
   return task.scan.stage === 'done' ? 'reconciling' : task.scan.stage

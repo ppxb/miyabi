@@ -6,6 +6,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/task"
 	"github.com/ppxb/miyabi/internal/library"
 	"github.com/ppxb/miyabi/internal/syncx"
 	"github.com/ppxb/miyabi/internal/tasks"
@@ -53,18 +54,19 @@ func (v *taskViews) list(ctx context.Context) ([]domain.TaskInfo, error) {
 		return nil, err
 	}
 	slices.SortFunc(result, func(a, b domain.TaskInfo) int {
-		aActive := a.Status == "queued" || a.Status == "running"
-		bActive := b.Status == "queued" || b.Status == "running"
+		aStatus, bStatus := task.Status(a.Status), task.Status(b.Status)
+		aActive := aStatus == task.StatusQueued || aStatus == task.StatusRunning
+		bActive := bStatus == task.StatusQueued || bStatus == task.StatusRunning
 		if aActive != bActive {
 			if aActive {
 				return -1
 			}
 			return 1
 		}
-		if a.Status == "running" && b.Status == "queued" {
+		if aStatus == task.StatusRunning && bStatus == task.StatusQueued {
 			return -1
 		}
-		if a.Status == "queued" && b.Status == "running" {
+		if aStatus == task.StatusQueued && bStatus == task.StatusRunning {
 			return 1
 		}
 		return b.ID - a.ID

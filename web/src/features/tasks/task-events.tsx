@@ -9,7 +9,7 @@ import { libraryKeys } from '@/api/library'
 import { offlineKeys } from '@/api/offline'
 import { subscriptionKeys, type SubscriptionTarget } from '@/api/subscriptions'
 import { TaskConnectionContext, type ConnectionState } from '@/api/task-stream'
-import { taskKeys, type Task, type TaskRevisions } from '@/api/tasks'
+import { parseTasks, taskKeys, type Task, type TaskRevisions } from '@/api/tasks'
 
 export { useTaskConnection } from '@/api/task-stream'
 
@@ -136,7 +136,15 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
 
     events.addEventListener('tasks', async (event: MessageEvent<string>) => {
       if (disposed) return
-      const snapshot = JSON.parse(event.data) as Task[]
+      let snapshot: Task[]
+      try {
+        snapshot = parseTasks(JSON.parse(event.data))
+      } catch {
+        // A contract-incompatible snapshot cannot be trusted. Drop the stream,
+        // fall back to HTTP and retry instead of waiting forever in "connecting".
+        void restartConnection()
+        return
+      }
       await cancelQueryRefresh(queryClient, taskKeys.all)
       if (disposed || events.readyState !== EventSource.OPEN) return
       queryClient.setQueryData(taskKeys.all, snapshot)

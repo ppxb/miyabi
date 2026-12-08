@@ -527,11 +527,12 @@
   - 影响：新增 zone/main 漏改 binding 会被 400 拒绝，漏改前端则选项缺失。
   - 建议：后端由 domain 常量生成校验列表；前端常量与类型同源。
 
-- [ ] **DUP-09｜P2｜Task 状态契约在后端字符串、ent 常量、前端联合类型三处维护**
+- [x] **DUP-09｜P2｜Task 状态契约在后端字符串、ent 常量、前端联合类型三处维护**
   - 位置：`internal/app/task_views.go:56-67`、`internal/ent/task/task.go:108-109`、`web/src/api/tasks.ts:19, 39`
   - 问题：后端排序逻辑直接比较 `"queued"/"running"`，而 ent 已有状态常量；前端再独立声明 `status`/`stage` 联合。
   - 影响：状态新增/重命名时三处漂移，字符串拼写错误编译期不报。
   - 建议：后端引用 ent 常量；前端状态联合集中定义并在 API 层校验。
+  - 结论（2026-12-08）：后端 `task_views.go` 排序改用 ent 的 `task.StatusQueued`/`task.StatusRunning`；前端在 `api/tasks.ts` 集中导出 `TASK_STATUSES`/`TASK_STAGES` 与 `TaskStatus`/`TaskStage`，`useTasks`、`useRetryTask`、`useStartLibraryScan`、`useRescrapeLibraryMovie` 及任务 SSE snapshot 统一经 `parseTask`/`parseTasks` 校验状态契约（未知 stage 保留给 UI 降级展示），`scan-status.ts` 的状态标签声明为 `Record<TaskStatus, string>` 以在新增状态时编译期报错。`go test ./internal/... ./cmd/...` 通过；`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 39 个文件 / 213 个测试通过。
 
 - [x] **DUP-10｜P3｜三套 parseSize 实现，单位集合与大小写处理不同**
   - 位置：`internal/javbus/parser.go:189`、`internal/projectjav/parser.go:121`、`internal/sukebei/parser.go:79`

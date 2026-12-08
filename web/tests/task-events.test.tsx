@@ -173,6 +173,15 @@ test('manual reconnect accepts the SSE snapshot without an additional HTTP task 
   expect(f.client.getQueryData(taskKeys.all)).toEqual([done])
 })
 
+test('an invalid first SSE snapshot falls back to HTTP instead of hanging', async () => {
+  const f = fixture()
+  expect(f.taskReads()).toBe(0)
+  await f.events.send('tasks', { invalid: true })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(f.taskReads()).toBe(1)
+  expect(f.events.readyState).toBe(EventSourceStub.CLOSED)
+})
+
 test('a silent manual reconnect falls back to HTTP once at the connection timeout', async () => {
   const f = fixture()
   await f.events.send('tasks', [running])
