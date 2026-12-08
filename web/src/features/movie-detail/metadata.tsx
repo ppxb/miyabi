@@ -20,14 +20,14 @@ export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {
         {movie.maker ? (
           <EntityLink entity={movie.maker} />
         ) : (
-          <span className="text-muted-foreground">暂无</span>
+          <span className="text-muted-foreground">N/A</span>
         )}
       </EntityRow>
       <EntityRow label="系列">
         {movie.series ? (
           <EntityLink entity={movie.series} />
         ) : (
-          <span className="text-muted-foreground">暂无</span>
+          <span className="text-muted-foreground">N/A</span>
         )}
       </EntityRow>
       {movie.actors.length > 0 ? (
@@ -47,7 +47,7 @@ export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {
         {movie.director ? (
           <EntityLink entity={movie.director} />
         ) : (
-          <span className="text-muted-foreground">暂无</span>
+          <span className="text-muted-foreground">N/A</span>
         )}
       </EntityRow>
       {movie.tags.length > 0 ? (
