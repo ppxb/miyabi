@@ -584,11 +584,14 @@
 
 ## 五、构建与工程（补充）
 
-- [ ] **BUILD-01｜P3｜前端 `build` 先构建产物再类型检查**
+- [x] **BUILD-01｜P3｜前端 `build` 先构建产物再类型检查**
   - 位置：`web/package.json:8`
   - 问题：`"build": "vite build && tsc --noEmit"` 在类型检查前已写入 `dist/`。
   - 影响：类型错误时构建目录已被覆盖，CI/发布流程可能误用不完整产物；Dockerfile 中 `pnpm build` 同样如此。
-  - 建议：改为 `tsc --noEmit && vite build`，或在 CI 中单独先跑 typecheck。
+  - 改法（2026-12-08）：`build` 改为 `tsc --noEmit && vite build`，类型检查失败时不再写入 `dist/`；Dockerfile 仍调用 `pnpm build`，自动继承新顺序，无需改动。
+  - 文件：`web/package.json`（`build` 脚本）
+  - 测试：`pnpm --dir web build` 通过（先执行 `tsc --noEmit`，随后 vite 构建成功）。
+  - 遗留风险：仍可通过 `pnpm exec vite build` 直接调用 vite 绕过类型检查；本次只调整标准 `build` 脚本。
 
 - [x] **BUILD-02｜P3｜CI 只有镜像发布，没有测试/lint/typecheck 工作流**
   - 位置：`.github/workflows/docker-publish.yml`
