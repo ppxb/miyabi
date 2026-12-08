@@ -51,7 +51,7 @@ export const MovieShelfSection = memo(function MovieShelfSection({
   if (isError) {
     return (
       <section className="min-w-0 space-y-3">
-        <h2 className="text-lg font-semibold tracking-normal">{title}</h2>
+        <h2 className="text-xl font-semibold tracking-normal">{title}</h2>
         <InlineError onRetry={onRetry} retrying={retrying}>
           {title}加载失败，请检查后端服务
         </InlineError>

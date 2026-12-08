@@ -77,7 +77,7 @@ function MovieShelfContent({
   return (
     <section className="min-w-0 space-y-3">
       <div className="flex items-end justify-between gap-3">
-        <h2 className="text-lg font-semibold tracking-normal">{title}</h2>
+        <h2 className="text-xl font-semibold tracking-normal">{title}</h2>
         <div className="flex items-center gap-1">
           {overflow ? (
             <div className="hidden items-center gap-1 sm:flex">
@@ -104,7 +104,7 @@ function MovieShelfContent({
             </div>
           ) : null}
           {href ? (
-            <Button variant="default" size="sm" nativeButton={false} render={<Link to={href} />}>
+            <Button variant="default" nativeButton={false} render={<Link to={href} />}>
               查看全部
             </Button>
           ) : null}
