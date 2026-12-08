@@ -551,11 +551,12 @@
   - 影响：同名不同义易误用，HTML 解析修正需跨层同步。
   - 建议：两层直接复用 htmlx；tokyohot 改用 `htmlx.ElementByID`。
 
-- [ ] **DUP-13｜P3｜磁力来源标签三份映射**
+- [x] **DUP-13｜P3｜磁力来源标签三份映射**
   - 位置：`web/src/features/movie-detail/magnets.tsx:58`、`web/src/api/metadata.ts:8`、`web/src/api/magnet-sources.ts:6`
   - 问题：`sourceLabels`、`sourceNames`、`magnetSourceNames` 内容重叠，均覆盖 javdb/javbus/sukebei/projectjav/freejavbt 一类来源。
   - 影响：新增磁力源漏改一处时界面显示原始 ID。
   - 建议：合并为单一常量，其余引用。
+  - 结论（2026-12-08）：新增 `web/src/api/source-names.ts` 作为唯一来源名称表，合并原 `sourceNames`、`magnetSourceNames`、`sourceLabels`；`api/metadata.ts` 重新导出 `sourceNames`，磁力设置与详情页统一引用该常量，删除 `magnetSourceNames` 和详情页本地 `sourceLabels`。`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 38 个文件 / 208 个测试通过。
 
 - [ ] **DUP-14｜P3｜JavDB 设置区未复用已有 useSettingsForm**
   - 位置：`web/src/features/settings/javdb-section.tsx:28-35`、`web/src/features/settings/use-settings-form.ts:5`

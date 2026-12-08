@@ -18,6 +18,7 @@ import {
   type OfflineSubmission
 } from '@/api/offline'
 import { usePanAccounts } from '@/api/pan'
+import { sourceNames } from '@/api/source-names'
 import { useTaskStreamConnected } from '@/api/task-stream'
 import { InlineError } from '@/components/error-state'
 import { Badge } from '@/components/ui/badge'
@@ -53,14 +54,6 @@ function SubmitLabel({
       {label}
     </>
   )
-}
-
-const sourceLabels: Record<string, string> = {
-  javdb: 'JavDB',
-  javbus: 'JavBus',
-  sukebei: 'Sukebei',
-  projectjav: 'ProjectJav',
-  freejavbt: 'FreeJavBT'
 }
 
 const phaseLabels: Record<OfflineSubmission['phase'], string> = {
@@ -255,7 +248,7 @@ function MagnetCard({
               <span className="text-xs">{magnet.size > 0 ? formatSize(magnet.size) : '未知'}</span>
               {magnet.sources?.map(source => (
                 <Badge key={source} variant="outline">
-                  {sourceLabels[source] ?? source}
+                  {sourceNames[source] ?? source}
                 </Badge>
               ))}
               {magnet.tags?.map(tag => (
