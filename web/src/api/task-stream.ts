@@ -17,3 +17,11 @@ export function useTaskConnection() {
 export function useTaskStreamConnected() {
   return useContext(TaskConnectionContext)?.status === 'connected'
 }
+
+// While connecting, the stream is expected to deliver the initial snapshot;
+// only a known disconnect should fall back to HTTP. Provider-less views
+// (tests, embedded) keep refreshing.
+export function useTaskStreamAvailable() {
+  const connection = useContext(TaskConnectionContext)
+  return connection !== null && connection.status !== 'disconnected'
+}

@@ -4,7 +4,7 @@ import { apiGet, apiPost, apiPut } from '@/api/client'
 import { offlineKeys, taskKeys } from '@/api/keys'
 import { refreshQueries } from '@/api/query-refresh'
 import type { PanDirectory } from '@/api/pan'
-import { useTaskStreamConnected } from '@/api/task-stream'
+import { useTaskStreamAvailable, useTaskStreamConnected } from '@/api/task-stream'
 
 export type LibrarySource = {
   provider?: string
@@ -66,14 +66,14 @@ export function taskRefreshKeys(streamConnected: boolean) {
 }
 
 export function useTasks() {
-  const streamConnected = useTaskStreamConnected()
+  const streamAvailable = useTaskStreamAvailable()
   return useQuery({
     queryKey: taskKeys.all,
     queryFn: ({ signal }) => apiGet<Task[]>('/api/tasks', undefined, signal),
     staleTime: Infinity,
     // The SSE stream sends an authoritative snapshot on connect; only fall
-    // back to an extra HTTP fetch while the stream is unavailable.
-    refetchOnMount: streamConnected ? false : 'always'
+    // back to an extra HTTP fetch once the stream is known to be unavailable.
+    refetchOnMount: streamAvailable ? false : 'always'
   })
 }
 

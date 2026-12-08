@@ -338,11 +338,12 @@
   - 影响：多字幕影片每次播放多出 N 个请求与解析开销，推迟播放器就绪。
   - 建议：只对当前选中轨道请求 cue，切换时懒加载并按轨道缓存。
 
-- [ ] **PERF-22｜P3｜任务列表 HTTP 首查与 SSE 初始快照重复**
+- [x] **PERF-22｜P3｜任务列表 HTTP 首查与 SSE 初始快照重复**
   - 位置：`web/src/api/tasks.ts:68-77`、`web/src/features/tasks/task-events.tsx:33`
   - 问题：`streamConnected` 只在 `connected` 时为 true，`connecting` 阶段仍 `refetchOnMount: 'always'`；SSE 建连后自身下发 tasks 快照并 `setQueryData`。
   - 影响：打开任务页先发 `/api/tasks`，紧接又收到流快照，列表闪动并浪费一次请求。
   - 建议：`connecting` 也视作流可用以抑制 HTTP 首查，或仅在流连接超时/失败后回退。
+  - 结论（2026-12-08）：新增 `useTaskStreamAvailable`（`connecting`/`connected` 视为可用，`disconnected` 或无 Provider 视为不可用）；`useTasks` 的 `refetchOnMount` 改用该判定，`connecting` 阶段不再发 HTTP 首查；流断开后由原有 `markDisconnected` 的 `refreshQueries(taskKeys.all)` 回退。变更/重试等 mutation 的 `taskRefreshKeys` 仍只按 `connected` 判定，避免未建连时漏刷新。文件：`web/src/api/task-stream.ts`、`web/src/api/tasks.ts`、`web/tests/task-stream-availability.test.tsx`。测试：`pnpm --dir web lint`、`pnpm --dir web typecheck`、`pnpm --dir web test` 通过（200 passed）。遗留风险：若 SSE 已连接但服务端始终未下发初始 tasks 快照，任务页会保持空列表直到断线重连（服务端契约保证建连即发快照）。
 
 - [x] **PERF-23｜P3｜详情与 magnet 查询串行，白等一个 RTT**
   - 位置：`web/src/features/movie-detail/content.tsx:23-46, 95-108`
