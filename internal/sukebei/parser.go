@@ -7,11 +7,11 @@ import (
 	"encoding/xml"
 	"fmt"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/datex"
+	"github.com/ppxb/miyabi/internal/sizex"
 )
 
 // feedEntry is one parsed torrent row from the Sukebei RSS feed.
@@ -49,7 +49,7 @@ func parseFeed(body []byte) ([]feedEntry, error) {
 		entries = append(entries, feedEntry{
 			Title:     strings.TrimSpace(item.Title),
 			InfoHash:  hash,
-			Size:      parseSize(item.Size),
+			Size:      sizex.Parse(item.Size),
 			CreatedAt: parseDate(item.PubDate),
 		})
 	}
@@ -67,31 +67,6 @@ func isHex40(value string) bool {
 		}
 	}
 	return true
-}
-
-var sizeUnits = map[string]int64{
-	"B":   1,
-	"KIB": 1024,
-	"MIB": 1024 * 1024,
-	"GIB": 1024 * 1024 * 1024,
-	"TIB": 1024 * 1024 * 1024 * 1024,
-}
-
-// parseSize parses a Sukebei size such as "1.5 GiB" into bytes.
-func parseSize(raw string) int64 {
-	fields := strings.Fields(strings.TrimSpace(raw))
-	if len(fields) != 2 {
-		return 0
-	}
-	value, err := strconv.ParseFloat(fields[0], 64)
-	if err != nil || value <= 0 {
-		return 0
-	}
-	multiplier, ok := sizeUnits[strings.ToUpper(fields[1])]
-	if !ok {
-		return 0
-	}
-	return int64(value * float64(multiplier))
 }
 
 // compilationMarkers flag multi-work collections that must not be auto-picked for

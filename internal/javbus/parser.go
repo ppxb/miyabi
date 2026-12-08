@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
+	"github.com/ppxb/miyabi/internal/sizex"
 	"golang.org/x/net/html"
 )
 
@@ -18,7 +18,6 @@ var (
 	ucPattern  = regexp.MustCompile(`var\s+uc\s*=\s*(\d+);`)
 	imgPattern = regexp.MustCompile(`var\s+img\s*=\s*['"]([^'"]+)['"];`)
 	hashRegex  = regexp.MustCompile(`(?i)xt=urn:btih:([a-f0-9]{40})`)
-	sizeRegex  = regexp.MustCompile(`(?i)^([0-9]+(?:\.[0-9]+)?)\s*([kmgt]?b)$`)
 	dateRegex  = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 )
 
@@ -106,7 +105,7 @@ func parseMagnetsHTML(body string) ([]domain.Magnet, error) {
 		}
 
 		sizeText := getElementText(tds[1])
-		size := parseSize(sizeText)
+		size := sizex.Parse(sizeText)
 
 		dateText := strings.TrimSpace(getElementText(tds[2]))
 		createdAt := cleanDate(dateText)
@@ -184,33 +183,6 @@ func extractHash(link string) string {
 		return strings.ToLower(match[1])
 	}
 	return ""
-}
-
-func parseSize(str string) int64 {
-	str = strings.TrimSpace(str)
-	match := sizeRegex.FindStringSubmatch(str)
-	if len(match) != 3 {
-		return 0
-	}
-	val, err := strconv.ParseFloat(match[1], 64)
-	if err != nil {
-		return 0
-	}
-	unit := strings.ToUpper(match[2])
-	multiplier := float64(1)
-	switch unit {
-	case "B":
-		multiplier = 1
-	case "KB":
-		multiplier = 1024
-	case "MB":
-		multiplier = 1024 * 1024
-	case "GB":
-		multiplier = 1024 * 1024 * 1024
-	case "TB":
-		multiplier = 1024 * 1024 * 1024 * 1024
-	}
-	return int64(val * multiplier)
 }
 
 func cleanDate(str string) string {

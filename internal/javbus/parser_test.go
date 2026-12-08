@@ -115,29 +115,6 @@ func TestNotFoundPage_ZZZZ99999(t *testing.T) {
 	}
 }
 
-func TestParseSize(t *testing.T) {
-	cases := []struct {
-		input string
-		want  int64
-	}{
-		{"2.02GB", 2168958484},
-		{"700MB", 734003200},
-		{"1.5TB", 1649267441664},
-		{"512KB", 524288},
-		{"100B", 100},
-		{"1PB", 0},
-		{"invalid", 0},
-		{"", 0},
-	}
-
-	for _, c := range cases {
-		got := parseSize(c.input)
-		if got != c.want {
-			t.Errorf("parseSize(%q) = %d, want %d", c.input, got, c.want)
-		}
-	}
-}
-
 func TestCleanDate(t *testing.T) {
 	if got := cleanDate("2025-10-28"); got != "2025-10-28" {
 		t.Errorf("cleanDate(2025-10-28) = %q, want 2025-10-28", got)

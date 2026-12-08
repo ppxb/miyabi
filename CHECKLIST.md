@@ -533,11 +533,12 @@
   - 影响：状态新增/重命名时三处漂移，字符串拼写错误编译期不报。
   - 建议：后端引用 ent 常量；前端状态联合集中定义并在 API 层校验。
 
-- [ ] **DUP-10｜P3｜三套 parseSize 实现，单位集合与大小写处理不同**
+- [x] **DUP-10｜P3｜三套 parseSize 实现，单位集合与大小写处理不同**
   - 位置：`internal/javbus/parser.go:189`、`internal/projectjav/parser.go:121`、`internal/sukebei/parser.go:79`
   - 问题：javbus 用 B/KB/MB/GB/TB 正则；projectjav 用 tb/gb/mb/kb；sukebei 用 KiB/MiB/GiB/TiB 映射。
   - 影响：新单位/格式只在一处支持，磁力大小展示不一致。
   - 建议：共享解析函数，provider 特例参数化。
+  - 结论（2026-12-08）：新增 `internal/sizex`，`Parse(raw)` 统一按 1024 进制解析 `B/KB/MB/GB/TB/KiB/MiB/GiB/TiB`，忽略大小写与数字/单位间空白；javbus 直接调用，projectjav 仅保留 HTML 单元格提取后调用，sukebei 删除本地单位表后直接调用，原 `parseSize` 单测收敛至 `internal/sizex`。`go test ./internal/sizex ./internal/javbus ./internal/projectjav ./internal/sukebei` 通过。
 
 - [x] **DUP-11｜P3｜日期归一化各写一套**
   - 位置：`internal/projectjav/parser.go:145`、`internal/sukebei/parser.go:107`
