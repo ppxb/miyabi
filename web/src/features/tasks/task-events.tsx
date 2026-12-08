@@ -18,14 +18,14 @@ export { useTaskConnection } from '@/api/task-stream'
 // later ones within the interval share one trailing refresh.
 const libraryRefreshInterval = 2000
 
-// A library revision changes the card lists, scan counters, and actor views.
-// Filter options and open movie details keep their own stale times instead of
-// being refetched on every scan tick.
+// A library revision changes the card lists and scan counters. Actor views
+// derive from library movies but change far less often, so they refresh once
+// after the scan settles instead of on every tick. Filter options and open
+// movie details keep their own stale times.
 const libraryChangeKeys = [
   ...libraryKeys.cards,
   libraryKeys.pending,
-  libraryKeys.scrapeFailed,
-  actorKeys.all
+  libraryKeys.scrapeFailed
 ] as const
 
 export function TaskEventsProvider({ children }: PropsWithChildren) {
@@ -51,6 +51,7 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
     let probeController: AbortController | undefined
     let libraryTimer: ReturnType<typeof setTimeout> | undefined
     let libraryPending = false
+    let actorRefreshPending = false
     let disposed = false
 
     function refreshLibrary() {
@@ -61,8 +62,17 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       void refreshQueries(queryClient, ...libraryChangeKeys)
       libraryTimer = setTimeout(() => {
         libraryTimer = undefined
-        if (!libraryPending) return
+        if (!libraryPending) {
+          // A whole interval without library changes means the scan settled;
+          // actor views derived from it can refresh once at the end.
+          if (actorRefreshPending) {
+            actorRefreshPending = false
+            void refreshQueries(queryClient, actorKeys.all)
+          }
+          return
+        }
         libraryPending = false
+        actorRefreshPending = true
         refreshLibrary()
       }, libraryRefreshInterval)
     }

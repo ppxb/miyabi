@@ -252,17 +252,12 @@ test('initial revisions reconcile once, same-instance reconnects stay quiet, and
   for (const key of keys) expect(f.client.getQueryState(key)?.isInvalidated).toBe(true)
 })
 
-test('library bursts refresh at once, then once per interval, without delaying offline views', async () => {
+test('library bursts refresh at once, then once per interval; actor views wait for the scan to settle', async () => {
   const f = fixture()
-  const library = [
-    ...libraryKeys.cards,
-    libraryKeys.pending,
-    libraryKeys.scrapeFailed,
-    actorKeys.all
-  ]
+  const library = [...libraryKeys.cards, libraryKeys.pending, libraryKeys.scrapeFailed]
   const untouched = [libraryKeys.filterOptions, libraryKeys.detail(1)]
   const reset = () => {
-    for (const key of [...library, offlineKeys.all]) f.client.setQueryData(key, [])
+    for (const key of [...library, actorKeys.all, offlineKeys.all]) f.client.setQueryData(key, [])
   }
   const invalidated = (key: readonly unknown[]) => f.client.getQueryState(key)?.isInvalidated
   for (const key of untouched) f.client.setQueryData(key, {})
@@ -270,22 +265,38 @@ test('library bursts refresh at once, then once per interval, without delaying o
   await f.events.send('changes', { library: 0, offline: 0, monitor: 0, instance: 'a' })
   await vi.advanceTimersByTimeAsync(0)
   for (const key of library) expect(invalidated(key)).toBe(true)
+  // The first event also reconciles monitor-derived actor views.
+  expect(invalidated(actorKeys.all)).toBe(true)
   for (const key of untouched) expect(invalidated(key)).toBe(false)
   reset()
-  // A scrape burst inside the interval waits for one trailing refresh.
+  // A scrape burst inside the interval waits for one trailing refresh and
+  // leaves actor views alone.
   await f.events.send('changes', { library: 1, offline: 0, monitor: 0, instance: 'a' })
   await f.events.send('changes', { library: 2, offline: 1, monitor: 0, instance: 'a' })
   await vi.advanceTimersByTimeAsync(0)
   for (const key of library) expect(invalidated(key)).toBe(false)
+  expect(invalidated(actorKeys.all)).toBe(false)
   expect(invalidated(offlineKeys.all)).toBe(true)
   await vi.advanceTimersByTimeAsync(1999)
   for (const key of library) expect(invalidated(key)).toBe(false)
+  expect(invalidated(actorKeys.all)).toBe(false)
   await vi.advanceTimersByTimeAsync(1)
   for (const key of library) expect(invalidated(key)).toBe(true)
+  expect(invalidated(actorKeys.all)).toBe(false)
   for (const key of untouched) expect(invalidated(key)).toBe(false)
   reset()
-  // A reconnect must not drop the pending refresh: revisions are already recorded.
+  // After a full quiet interval the scan has settled: actor views refresh once.
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(invalidated(actorKeys.all)).toBe(true)
+  expect(invalidated(libraryKeys.pending)).toBe(false)
+  reset()
+  // A change with no active interval refreshes at once and starts a new one.
   await f.events.send('changes', { library: 3, offline: 1, monitor: 0, instance: 'a' })
+  await vi.advanceTimersByTimeAsync(0)
+  for (const key of library) expect(invalidated(key)).toBe(true)
+  reset()
+  // A change inside the interval is pending; reconnecting must flush it.
+  await f.events.send('changes', { library: 4, offline: 1, monitor: 0, instance: 'a' })
   await vi.advanceTimersByTimeAsync(0)
   for (const key of library) expect(invalidated(key)).toBe(false)
   f.reconnect()

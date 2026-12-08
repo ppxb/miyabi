@@ -351,11 +351,12 @@
   - 建议：用路由参数立即发起 magnet 查询，详情只负责元数据。
   - 结论（2026-12-08）：媒体库详情目标新增 `code`，打开详情时由卡片传入；`content.tsx` 在发起详情请求的同时用该番号发起磁力查询，不再等详情返回。文件：`web/src/features/movie-detail/dialog-context.ts`、`web/src/features/movie-detail/content.tsx`、`web/src/features/library/movie-actions.tsx`、`web/tests/movie-detail-content.test.tsx`。测试：`pnpm --dir web lint`、`pnpm --dir web typecheck`、`pnpm --dir web test` 全部通过（199 passed）；本地代理实测详情延迟 1500ms 时磁力请求在 +1ms 发出并在 4ms 内返回（修复前为 +1666ms）。遗留风险：详情失败时磁力查询仍会提前发出一次，属可接受浪费；服务端未传 `javdb_id` 时会从库内记录自行解析，已有 catalogue 测试覆盖。
 
-- [ ] **PERF-24｜P3｜扫描期间周期刷新连带失效 actorKeys.all**
+- [x] **PERF-24｜P3｜扫描期间周期刷新连带失效 actorKeys.all**
   - 位置：`web/src/features/tasks/task-events.tsx:16-29, 56-68, 145-153`
   - 问题：`libraryChangeKeys` 包含 `actorKeys.all`，库 revision 每 2s 变化就反复使演员目录/详情失效，而扫描并不以同频率改变演员内容。
   - 影响：长时间扫描时正在浏览的演员页周期性重复请求、渲染抖动。
   - 建议：周期刷新只失效影片列表相关 key；演员查询仅在扫描结束或对应 revision 真正变化时刷新。
+  - 结论（2026-12-08）：`libraryChangeKeys` 移除 `actorKeys.all`；库变更停止满一个 2s 间隔后（扫描静默）刷新一次演员查询；`monitor` revision 变化及首次连接/服务端重启基线仍即时刷新。文件：`web/src/features/tasks/task-events.tsx`、`web/tests/task-events.test.tsx`。测试：`pnpm --dir web lint`、`pnpm --dir web typecheck`、`pnpm --dir web test` 通过（199 passed），task-events 35 例覆盖周期刷新、静默刷新与重连 flush。遗留风险：扫描中途暂停超过 2s 也会触发一次演员刷新；重连时只 flush 影片 key，演员刷新依赖挂载或后续 revision 变化。
 
 ---
 
