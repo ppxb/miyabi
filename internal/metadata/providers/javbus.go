@@ -7,6 +7,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -60,7 +61,7 @@ func (s *JavBus) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMe
 	if err != nil {
 		return domain.MovieMetadata{}, fmt.Errorf("parse JavBus page: %w", err)
 	}
-	info := class(root, "info")
+	info := htmlx.Class(root, "info")
 	if info == nil {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
@@ -68,7 +69,7 @@ func (s *JavBus) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMe
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 
-	title := text(tag(root, "h3"))
+	title := htmlx.TextSkippingHidden(htmlx.Tag(root, "h3"))
 	title = strings.TrimSpace(strings.TrimPrefix(title, code))
 
 	movie := domain.Movie{
@@ -100,37 +101,37 @@ func (s *JavBus) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMe
 }
 
 func javbusField(info *html.Node, label string) string {
-	for _, paragraph := range nodes(info, func(n *html.Node) bool { return n.Data == "p" }) {
-		header := class(paragraph, "header")
+	for _, paragraph := range htmlx.Nodes(info, func(n *html.Node) bool { return n.Data == "p" }) {
+		header := htmlx.Class(paragraph, "header")
 		if header == nil {
 			continue
 		}
-		headerText := text(header)
+		headerText := htmlx.TextSkippingHidden(header)
 		if !strings.Contains(headerText, label) {
 			continue
 		}
-		return strings.TrimSpace(strings.TrimPrefix(text(paragraph), headerText))
+		return strings.TrimSpace(strings.TrimPrefix(htmlx.TextSkippingHidden(paragraph), headerText))
 	}
 	return ""
 }
 
 func javbusLink(info *html.Node, label string) string {
-	for _, paragraph := range nodes(info, func(n *html.Node) bool { return n.Data == "p" }) {
-		header := class(paragraph, "header")
-		if header == nil || !strings.Contains(text(header), label) {
+	for _, paragraph := range htmlx.Nodes(info, func(n *html.Node) bool { return n.Data == "p" }) {
+		header := htmlx.Class(paragraph, "header")
+		if header == nil || !strings.Contains(htmlx.TextSkippingHidden(header), label) {
 			continue
 		}
-		if link := first(paragraph, func(n *html.Node) bool { return n.Data == "a" }); link != nil {
-			return text(link)
+		if link := htmlx.First(paragraph, func(n *html.Node) bool { return n.Data == "a" }); link != nil {
+			return htmlx.TextSkippingHidden(link)
 		}
 	}
 	return ""
 }
 
 func javbusCover(root *html.Node) string {
-	for _, anchor := range nodes(root, func(n *html.Node) bool { return hasClass(n, "bigImage") }) {
-		if image := first(anchor, func(n *html.Node) bool { return n.Data == "img" }); image != nil {
-			return absolute(javbusBase, attr(image, "src"))
+	for _, anchor := range htmlx.Nodes(root, func(n *html.Node) bool { return htmlx.HasClass(n, "bigImage") }) {
+		if image := htmlx.First(anchor, func(n *html.Node) bool { return n.Data == "img" }); image != nil {
+			return htmlx.Absolute(javbusBase, htmlx.Attr(image, "src"))
 		}
 	}
 	return ""
@@ -139,12 +140,12 @@ func javbusCover(root *html.Node) string {
 func javbusTags(info *html.Node) []domain.Tag {
 	seen := make(map[string]bool)
 	var tags []domain.Tag
-	for _, span := range nodes(info, func(n *html.Node) bool { return hasClass(n, "genre") }) {
-		link := first(span, func(n *html.Node) bool { return n.Data == "a" })
+	for _, span := range htmlx.Nodes(info, func(n *html.Node) bool { return htmlx.HasClass(n, "genre") }) {
+		link := htmlx.First(span, func(n *html.Node) bool { return n.Data == "a" })
 		if link == nil {
 			continue
 		}
-		name := text(link)
+		name := htmlx.TextSkippingHidden(link)
 		if name == "" || seen[name] {
 			continue
 		}
@@ -157,16 +158,16 @@ func javbusTags(info *html.Node) []domain.Tag {
 func javbusActors(root *html.Node) []domain.Actor {
 	seen := make(map[string]bool)
 	var actors []domain.Actor
-	for _, name := range nodes(root, func(n *html.Node) bool { return hasClass(n, "star-name") }) {
-		link := first(name, func(n *html.Node) bool { return n.Data == "a" })
+	for _, name := range htmlx.Nodes(root, func(n *html.Node) bool { return htmlx.HasClass(n, "star-name") }) {
+		link := htmlx.First(name, func(n *html.Node) bool { return n.Data == "a" })
 		if link == nil {
 			continue
 		}
-		actorName := attr(link, "title")
+		actorName := htmlx.Attr(link, "title")
 		if actorName == "" {
-			actorName = text(link)
+			actorName = htmlx.TextSkippingHidden(link)
 		}
-		href := attr(link, "href")
+		href := htmlx.Attr(link, "href")
 		id := href[strings.LastIndex(href, "/")+1:]
 		if actorName == "" || seen[id] {
 			continue
@@ -178,5 +179,5 @@ func javbusActors(root *html.Node) []domain.Actor {
 }
 
 func parseDuration(value string) int {
-	return integer(value)
+	return htmlx.IntegerPrefix(value)
 }

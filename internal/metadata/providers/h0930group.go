@@ -10,6 +10,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -85,8 +86,8 @@ func parseH0930(decoded, base, code, siteID, siteHost, providerID, defaultMaker 
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	play := elementByID(doc, "moviePlay")
-	info := elementByID(doc, "movieInfo")
+	play := htmlx.ElementByID(doc, "moviePlay")
+	info := htmlx.ElementByID(doc, "movieInfo")
 	// Hard identity: the player/info containers must exist and the page must
 	// reference the requested id somewhere. A soft 404 / consent page lacks both.
 	if (play == nil && info == nil) || !strings.Contains(decoded, siteID) {
@@ -96,8 +97,8 @@ func parseH0930(decoded, base, code, siteID, siteHost, providerID, defaultMaker 
 	title, plot, cover, release, duration, maker, rating := "", "", "", "", 0, defaultMaker, 0.0
 	var actors []string
 
-	for _, script := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "script" && attr(n, "type") == "application/ld+json"
+	for _, script := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "script" && htmlx.Attr(n, "type") == "application/ld+json"
 	}) {
 		var data struct {
 			Type        string `json:"@type"`
@@ -148,12 +149,12 @@ func parseH0930(decoded, base, code, siteID, siteHost, providerID, defaultMaker 
 
 	// Title override from the visible heading when present.
 	if play != nil {
-		if h1 := tag(play, "h1"); h1 != nil {
-			if span := tag(h1, "span"); span != nil {
-				if t := strings.TrimSpace(text(span)); t != "" {
+		if h1 := htmlx.Tag(play, "h1"); h1 != nil {
+			if span := htmlx.Tag(h1, "span"); span != nil {
+				if t := strings.TrimSpace(htmlx.TextSkippingHidden(span)); t != "" {
 					title = t
 				}
-			} else if t := strings.TrimSpace(text(h1)); t != "" {
+			} else if t := strings.TrimSpace(htmlx.TextSkippingHidden(h1)); t != "" {
 				title = t
 			}
 		}
@@ -179,23 +180,23 @@ func parseH0930(decoded, base, code, siteID, siteHost, providerID, defaultMaker 
 
 	if info != nil {
 		seenTag := make(map[string]bool)
-		for _, dl := range nodes(info, func(n *html.Node) bool { return n.Data == "dl" }) {
-			for _, dt := range nodes(dl, func(n *html.Node) bool { return n.Data == "dt" }) {
+		for _, dl := range htmlx.Nodes(info, func(n *html.Node) bool { return n.Data == "dl" }) {
+			for _, dt := range htmlx.Nodes(dl, func(n *html.Node) bool { return n.Data == "dt" }) {
 				dd := nextSiblingTag(dt, "dd")
 				if dd == nil {
 					continue
 				}
-				switch strings.TrimRight(text(dt), "：: ") {
+				switch strings.TrimRight(htmlx.TextSkippingHidden(dt), "：: ") {
 				case "公開日":
 					if m.ReleaseDate == "" {
-						m.ReleaseDate = releaseDate(text(dd))
+						m.ReleaseDate = releaseDate(htmlx.TextSkippingHidden(dd))
 					}
 				case "動画":
 					if m.Duration == 0 {
-						m.Duration = japaneseDuration(text(dd))
+						m.Duration = japaneseDuration(htmlx.TextSkippingHidden(dd))
 					}
 				case "プレイ内容":
-					for _, name := range splitGenres(text(dd)) {
+					for _, name := range splitGenres(htmlx.TextSkippingHidden(dd)) {
 						if !seenTag[name] {
 							seenTag[name] = true
 							m.Tags = append(m.Tags, domain.Tag{Provider: providerID, ID: name, Name: name})
@@ -206,8 +207,8 @@ func parseH0930(decoded, base, code, siteID, siteHost, providerID, defaultMaker 
 		}
 	}
 
-	if content := elementByID(doc, "movieContent"); content != nil {
-		if poster := attr(content, "poster"); poster != "" {
+	if content := htmlx.ElementByID(doc, "movieContent"); content != nil {
+		if poster := htmlx.Attr(content, "poster"); poster != "" {
 			if u := h0930Image(base, poster, siteHost); u != "" {
 				cover = u
 			}
@@ -222,9 +223,9 @@ func parseH0930(decoded, base, code, siteID, siteHost, providerID, defaultMaker 
 	if m.Cover != "" {
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: providerID, URL: m.Cover, Role: "cover", Layout: domain.CoverSingle})
 	}
-	if gallery := elementByID(doc, "movieGallery"); gallery != nil {
+	if gallery := htmlx.ElementByID(doc, "movieGallery"); gallery != nil {
 		seen := make(map[string]bool)
-		for _, script := range nodes(gallery, func(n *html.Node) bool { return n.Data == "script" }) {
+		for _, script := range htmlx.Nodes(gallery, func(n *html.Node) bool { return n.Data == "script" }) {
 			for _, m2 := range h0930GalleryHref.FindAllStringSubmatch(scriptText(script), -1) {
 				if strings.Contains(m2[1], "member") {
 					continue
@@ -254,7 +255,7 @@ func splitGenres(s string) []string {
 	return out
 }
 
-// scriptText returns the raw text of a <script>, which the shared text() helper
+// scriptText returns the raw text of a <script>, which htmlx.TextSkippingHidden
 // intentionally skips. Used to read JSON-LD and inline gallery markup.
 func scriptText(n *html.Node) string {
 	if n == nil {
@@ -273,7 +274,7 @@ func h0930Image(base, ref, siteHost string) string {
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(base, ref))
+	u, err := url.Parse(htmlx.Absolute(base, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil ||
 		(u.Hostname() != siteHost && !strings.HasSuffix(u.Hostname(), "."+siteHost)) {
 		return ""

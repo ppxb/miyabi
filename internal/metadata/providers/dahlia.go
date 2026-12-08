@@ -8,6 +8,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -46,23 +47,23 @@ func parseDahlia(decoded, base, code, siteID, providerID, defaultMaker string) (
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	coverBox := first(doc, func(n *html.Node) bool { return n.Data == "div" && hasClass(n, "box_works01_img") })
+	coverBox := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "div" && htmlx.HasClass(n, "box_works01_img") })
 	if coverBox == nil {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	// Page-side identity: when og:url/canonical is present it must point at this
 	// work; a mismatched page is rejected outright.
 	if ref := firstNonEmpty(metaContent(doc, "og:url"), canonicalHref(doc)); ref != "" {
-		if u, err := url.Parse(absolute(base, ref)); err != nil || !dahliaHost(u.Hostname()) || u.Path != "/works/"+siteID+"/" {
+		if u, err := url.Parse(htmlx.Absolute(base, ref)); err != nil || !dahliaHost(u.Hostname()) || u.Path != "/works/"+siteID+"/" {
 			return domain.MovieMetadata{}, metadata.ErrNotFound
 		}
 	}
 	title := ""
-	for _, div := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "div" && (hasClass(n, "bar02_works") || hasClass(n, "bar02"))
+	for _, div := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "div" && (htmlx.HasClass(n, "bar02_works") || htmlx.HasClass(n, "bar02"))
 	}) {
-		if h := tag(div, "h1"); h != nil {
-			if t := strings.TrimSpace(text(h)); t != "" {
+		if h := htmlx.Tag(div, "h1"); h != nil {
+			if t := strings.TrimSpace(htmlx.TextSkippingHidden(h)); t != "" {
 				title = t
 				break
 			}
@@ -77,22 +78,22 @@ func parseDahlia(decoded, base, code, siteID, providerID, defaultMaker string) (
 		Maker:   &domain.Maker{Provider: providerID, ID: defaultMaker, Name: defaultMaker},
 		Sources: []domain.SourceID{{Provider: providerID, ID: code}},
 	}
-	if textBox := first(doc, func(n *html.Node) bool { return n.Data == "div" && hasClass(n, "box_works01_text") }); textBox != nil {
-		m.Plot = text(textBox)
+	if textBox := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "div" && htmlx.HasClass(n, "box_works01_text") }); textBox != nil {
+		m.Plot = htmlx.TextSkippingHidden(textBox)
 	}
 
 	seenActor := make(map[string]bool)
 	haisin, hatsubai := "", ""
-	for _, list := range nodes(doc, func(n *html.Node) bool { return n.Data == "div" && hasClass(n, "box_works01_list") }) {
-		for _, sp := range nodes(list, func(n *html.Node) bool { return n.Data == "span" }) {
-			label := strings.TrimSpace(text(sp))
+	for _, list := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "div" && htmlx.HasClass(n, "box_works01_list") }) {
+		for _, sp := range htmlx.Nodes(list, func(n *html.Node) bool { return n.Data == "span" }) {
+			label := strings.TrimSpace(htmlx.TextSkippingHidden(sp))
 			var p *html.Node
 			if sp.Parent != nil {
-				p = first(sp.Parent, func(n *html.Node) bool { return n.Data == "p" })
+				p = htmlx.First(sp.Parent, func(n *html.Node) bool { return n.Data == "p" })
 			}
 			value := ""
 			if p != nil {
-				value = strings.TrimSpace(text(p))
+				value = strings.TrimSpace(htmlx.TextSkippingHidden(p))
 			}
 			switch label {
 			case "出演女優":
@@ -116,8 +117,8 @@ func parseDahlia(decoded, base, code, siteID, providerID, defaultMaker string) (
 	m.ReleaseDate = firstNonEmpty(haisin, hatsubai)
 
 	// Cover from box_works01_img a img (strip query).
-	if img := first(coverBox, func(n *html.Node) bool { return n.Data == "img" }); img != nil {
-		if u := dahliaImage(base, attr(img, "src")); u != "" {
+	if img := htmlx.First(coverBox, func(n *html.Node) bool { return n.Data == "img" }); img != nil {
+		if u := dahliaImage(base, htmlx.Attr(img, "src")); u != "" {
 			m.Cover, m.Thumbnail = u, u
 		}
 	}
@@ -127,9 +128,9 @@ func parseDahlia(decoded, base, code, siteID, providerID, defaultMaker string) (
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: providerID, URL: m.Cover, Role: "cover", Layout: domain.CoverSingle})
 	}
 	seen := make(map[string]bool)
-	for _, ga := range nodes(doc, func(n *html.Node) bool { return n.Data == "div" && hasClass(n, "box_works01_ga") }) {
-		for _, a := range nodes(ga, func(n *html.Node) bool { return n.Data == "a" }) {
-			u := dahliaImage(base, attr(a, "href"))
+	for _, ga := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "div" && htmlx.HasClass(n, "box_works01_ga") }) {
+		for _, a := range htmlx.Nodes(ga, func(n *html.Node) bool { return n.Data == "a" }) {
+			u := dahliaImage(base, htmlx.Attr(a, "href"))
 			if u == "" || !isImagePath(u) || seen[u] {
 				continue
 			}
@@ -149,7 +150,7 @@ func dahliaImage(base, ref string) string {
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(base, ref))
+	u, err := url.Parse(htmlx.Absolute(base, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil || !dahliaHost(u.Hostname()) {
 		return ""
 	}

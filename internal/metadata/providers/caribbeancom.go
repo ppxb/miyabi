@@ -9,6 +9,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -53,7 +54,7 @@ func parseCaribbean(decoded, base, code, siteID, providerID, defaultMaker string
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	pages := elementByID(doc, "moviepages")
+	pages := htmlx.ElementByID(doc, "moviepages")
 	// Hard identity: the detail container must exist and the page must reference
 	// the requested id somewhere (image/script URLs). A soft 404 lacks both.
 	if pages == nil || !strings.Contains(decoded, siteID) {
@@ -61,22 +62,22 @@ func parseCaribbean(decoded, base, code, siteID, providerID, defaultMaker string
 	}
 
 	title := ""
-	if h1 := first(doc, func(n *html.Node) bool { return n.Data == "h1" && attr(n, "itemprop") == "name" }); h1 != nil {
-		title = strings.TrimSpace(text(h1))
+	if h1 := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "h1" && htmlx.Attr(n, "itemprop") == "name" }); h1 != nil {
+		title = strings.TrimSpace(htmlx.TextSkippingHidden(h1))
 	}
 	if title == "" {
-		if h1 := tag(pages, "h1"); h1 != nil {
-			title = strings.TrimSpace(text(h1))
+		if h1 := htmlx.Tag(pages, "h1"); h1 != nil {
+			title = strings.TrimSpace(htmlx.TextSkippingHidden(h1))
 		}
 	}
 	if title == "" {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	plot := ""
-	if p := first(doc, func(n *html.Node) bool { return n.Data == "p" && attr(n, "itemprop") == "description" }); p != nil {
-		plot = strings.TrimSpace(text(p))
-	} else if p := tag(pages, "p"); p != nil {
-		plot = strings.TrimSpace(text(p))
+	if p := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "p" && htmlx.Attr(n, "itemprop") == "description" }); p != nil {
+		plot = strings.TrimSpace(htmlx.TextSkippingHidden(p))
+	} else if p := htmlx.Tag(pages, "p"); p != nil {
+		plot = strings.TrimSpace(htmlx.TextSkippingHidden(p))
 	}
 
 	m := domain.Movie{
@@ -85,12 +86,12 @@ func parseCaribbean(decoded, base, code, siteID, providerID, defaultMaker string
 		Sources: []domain.SourceID{{Provider: providerID, ID: code}},
 	}
 	seenActor, seenTag := make(map[string]bool), make(map[string]bool)
-	for _, li := range nodes(pages, func(n *html.Node) bool { return n.Data == "li" }) {
-		spans := nodes(li, func(n *html.Node) bool { return n.Data == "span" })
+	for _, li := range htmlx.Nodes(pages, func(n *html.Node) bool { return n.Data == "li" }) {
+		spans := htmlx.Nodes(li, func(n *html.Node) bool { return n.Data == "span" })
 		if len(spans) < 2 {
 			continue
 		}
-		label, box := strings.TrimRight(text(spans[0]), "：: "), spans[1]
+		label, box := strings.TrimRight(htmlx.TextSkippingHidden(spans[0]), "：: "), spans[1]
 		switch label {
 		case "出演":
 			for _, name := range linkOrNames(box) {
@@ -107,9 +108,9 @@ func parseCaribbean(decoded, base, code, siteID, providerID, defaultMaker string
 				}
 			}
 		case "配信日", "販売日":
-			m.ReleaseDate = releaseDate(text(box))
+			m.ReleaseDate = releaseDate(htmlx.TextSkippingHidden(box))
 		case "再生時間":
-			m.Duration = japaneseDuration(text(box))
+			m.Duration = japaneseDuration(htmlx.TextSkippingHidden(box))
 		case "シリーズ":
 			if name := linkOrNames(box); len(name) > 0 {
 				m.Series = &domain.Series{Provider: providerID, ID: name[0], Name: name[0]}
@@ -132,9 +133,9 @@ func parseCaribbean(decoded, base, code, siteID, providerID, defaultMaker string
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: providerID, URL: m.Cover, Role: "cover", Layout: domain.CoverSingle})
 	}
 	seen := make(map[string]bool)
-	for _, div := range nodes(doc, func(n *html.Node) bool { return hasClass(n, "gallery-ratio") }) {
-		for _, a := range nodes(div, func(n *html.Node) bool { return n.Data == "a" }) {
-			href := attr(a, "href")
+	for _, div := range htmlx.Nodes(doc, func(n *html.Node) bool { return htmlx.HasClass(n, "gallery-ratio") }) {
+		for _, a := range htmlx.Nodes(div, func(n *html.Node) bool { return n.Data == "a" }) {
+			href := htmlx.Attr(a, "href")
 			if href == "" || strings.Contains(href, "member") {
 				continue
 			}
@@ -153,17 +154,17 @@ func parseCaribbean(decoded, base, code, siteID, providerID, defaultMaker string
 // split text with leading/trailing hyphens trimmed (caribbeancom separates actors
 // with " - ").
 func linkOrNames(box *html.Node) []string {
-	if links := nodes(box, func(n *html.Node) bool { return n.Data == "a" }); len(links) > 0 {
+	if links := htmlx.Nodes(box, func(n *html.Node) bool { return n.Data == "a" }); len(links) > 0 {
 		var names []string
 		for _, a := range links {
-			if name := strings.Trim(strings.TrimSpace(text(a)), "-"); name != "" {
+			if name := strings.Trim(strings.TrimSpace(htmlx.TextSkippingHidden(a)), "-"); name != "" {
 				names = append(names, name)
 			}
 		}
 		return names
 	}
 	var names []string
-	for _, name := range splitNames(text(box)) {
+	for _, name := range splitNames(htmlx.TextSkippingHidden(box)) {
 		if name = strings.Trim(name, "-"); name != "" {
 			names = append(names, name)
 		}
@@ -208,7 +209,7 @@ func caribbeanImage(base, ref string) string {
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(base, ref))
+	u, err := url.Parse(htmlx.Absolute(base, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil || !caribbeanHost(u.Hostname()) {
 		return ""
 	}

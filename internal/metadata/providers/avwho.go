@@ -11,6 +11,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -89,7 +90,7 @@ func parseAvwhoProduct(body []byte, code, base string) (domain.MovieMetadata, er
 	if err != nil {
 		return domain.MovieMetadata{}, fmt.Errorf("parse avwho page: %w", err)
 	}
-	if title := tag(doc, "title"); title != nil && strings.Contains(text(title), "ページが見つかりません") {
+	if title := htmlx.Tag(doc, "title"); title != nil && strings.Contains(htmlx.TextSkippingHidden(title), "ページが見つかりません") {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	movie, err := avwhoMovieData(doc)
@@ -111,7 +112,7 @@ func parseAvwhoProduct(body []byte, code, base string) (domain.MovieMetadata, er
 		Title:       strings.TrimSpace(movie.Name),
 		OriginTitle: strings.TrimSpace(movie.Name),
 		ReleaseDate: releaseDate(movie.DatePublished),
-		Cover:       absolute(base, avwhoImage(movie.Image)),
+		Cover:       htmlx.Absolute(base, avwhoImage(movie.Image)),
 		Sources:     []domain.SourceID{{Provider: "avwho", ID: movie.Identifier}},
 	}
 	detail.Thumbnail = detail.Cover
@@ -141,11 +142,11 @@ func parseAvwhoProduct(body []byte, code, base string) (domain.MovieMetadata, er
 		femaleCast = append(femaleCast, name)
 	}
 	seenTags := make(map[string]bool)
-	for _, link := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "a" && hasClass(n, "genre-tag")
+	for _, link := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "a" && htmlx.HasClass(n, "genre-tag")
 	}) {
-		name := strings.TrimSpace(text(link))
-		href := attr(link, "href")
+		name := strings.TrimSpace(htmlx.TextSkippingHidden(link))
+		href := htmlx.Attr(link, "href")
 		id := href
 		if parsed, err := url.Parse(href); err == nil {
 			id = strings.TrimPrefix(parsed.Path, "/genre/")
@@ -165,10 +166,10 @@ func parseAvwhoProduct(body []byte, code, base string) (domain.MovieMetadata, er
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: "avwho", URL: detail.Cover, Role: "cover"})
 	}
 	seenSamples := make(map[string]bool)
-	for _, img := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "img" && strings.Contains(attr(n, "alt"), "サンプル")
+	for _, img := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "img" && strings.Contains(htmlx.Attr(n, "alt"), "サンプル")
 	}) {
-		sample := absolute(base, attr(img, "src"))
+		sample := htmlx.Absolute(base, htmlx.Attr(img, "src"))
 		if sample == "" || seenSamples[sample] {
 			continue
 		}
@@ -183,12 +184,12 @@ func parseAvwhoProduct(body []byte, code, base string) (domain.MovieMetadata, er
 // block must not hide a valid Movie block in another script.
 func avwhoMovieData(doc *html.Node) (*avwhoMovie, error) {
 	var parseErr error
-	scripts := nodes(doc, func(n *html.Node) bool {
-		return n.Data == "script" && attr(n, "type") == "application/ld+json"
+	scripts := htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "script" && htmlx.Attr(n, "type") == "application/ld+json"
 	})
 	for _, script := range scripts {
 		var document avwhoDocument
-		if err := json.Unmarshal([]byte(rawText(script)), &document); err != nil {
+		if err := json.Unmarshal([]byte(htmlx.RawText(script)), &document); err != nil {
 			if parseErr == nil {
 				parseErr = err
 			}

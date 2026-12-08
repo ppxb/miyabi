@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -52,16 +53,16 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 		return domain.MovieMetadata{}, err
 	}
 	meta := func(property string) string {
-		return attr(first(doc, func(n *html.Node) bool {
-			return n.Data == "meta" && attr(n, "property") == property
+		return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool {
+			return n.Data == "meta" && htmlx.Attr(n, "property") == property
 		}), "content")
 	}
 	identity := heyzoURL(base, meta("og:url"))
 	if identity == nil || identity.Path != "/moviepages/"+productID+"/index.html" {
 		return domain.MovieMetadata{}, fmt.Errorf("HEYZO 页面身份与请求不一致")
 	}
-	movie := first(doc, func(n *html.Node) bool { return attr(n, "id") == "movie" })
-	title := text(tag(movie, "h1"))
+	movie := htmlx.First(doc, func(n *html.Node) bool { return htmlx.Attr(n, "id") == "movie" })
+	title := htmlx.TextSkippingHidden(htmlx.Tag(movie, "h1"))
 	if title == "" {
 		return domain.MovieMetadata{}, fmt.Errorf("HEYZO 影片页未返回标题")
 	}
@@ -70,10 +71,10 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 		Sources: []domain.SourceID{{Provider: "heyzo", ID: productID}},
 		Maker:   &domain.Maker{Provider: "heyzo", ID: "heyzo", Name: "HEYZO"},
 	}, Zone: domain.ZoneUncensored}
-	info := class(doc, "movieInfo")
-	m.ReleaseDate = releaseDate(text(class(info, "table-release-day")))
-	for _, script := range nodes(movie, func(n *html.Node) bool {
-		return n.Data == "script" && attr(n, "type") == "application/ld+json"
+	info := htmlx.Class(doc, "movieInfo")
+	m.ReleaseDate = releaseDate(htmlx.TextSkippingHidden(htmlx.Class(info, "table-release-day")))
+	for _, script := range htmlx.Nodes(movie, func(n *html.Node) bool {
+		return n.Data == "script" && htmlx.Attr(n, "type") == "application/ld+json"
 	}) {
 		var data struct {
 			Type        string `json:"@type"`
@@ -85,7 +86,7 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 			continue
 		}
 		if parts := heyzoDuration.FindStringSubmatch(data.Duration); parts != nil {
-			m.Duration = integer(parts[1])*60 + integer(parts[2]) + integer(parts[3])/60
+			m.Duration = htmlx.IntegerPrefix(parts[1])*60 + htmlx.IntegerPrefix(parts[2]) + htmlx.IntegerPrefix(parts[3])/60
 		}
 		if m.ReleaseDate == "" {
 			m.ReleaseDate = releaseDate(data.DateCreated)
@@ -96,8 +97,8 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 		break
 	}
 	tags, actors := make(map[string]bool), make(map[string]bool)
-	for _, a := range nodes(info, func(n *html.Node) bool { return n.Data == "a" }) {
-		u, name := heyzoURL(base, attr(a, "href")), text(a)
+	for _, a := range htmlx.Nodes(info, func(n *html.Node) bool { return n.Data == "a" }) {
+		u, name := heyzoURL(base, htmlx.Attr(a, "href")), htmlx.TextSkippingHidden(a)
 		if u == nil || name == "" {
 			continue
 		}
@@ -122,8 +123,8 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 			tags[tagID] = true
 		}
 	}
-	rating := first(class(info, "table-estimate"), func(n *html.Node) bool { return attr(n, "itemprop") == "ratingValue" })
-	if value, err := strconv.ParseFloat(text(rating), 64); err == nil && value > 0 && value <= 5 {
+	rating := htmlx.First(htmlx.Class(info, "table-estimate"), func(n *html.Node) bool { return htmlx.Attr(n, "itemprop") == "ratingValue" })
+	if value, err := strconv.ParseFloat(htmlx.TextSkippingHidden(rating), 64); err == nil && value > 0 && value <= 5 {
 		m.Rating, m.RatingMax, m.RatingSource = value, 5, "heyzo"
 	}
 	m.Cover = heyzoImageURL(base, meta("og:image"), productID, "images/")
@@ -132,7 +133,7 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 	if m.Cover != "" {
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: "heyzo", URL: m.Cover, Role: "cover", Layout: domain.CoverSingle})
 	}
-	gallery := first(doc, func(n *html.Node) bool { return attr(n, "id") == "section_gallery" })
+	gallery := htmlx.First(doc, func(n *html.Node) bool { return htmlx.Attr(n, "id") == "section_gallery" })
 	var galleryHTML strings.Builder
 	if gallery != nil {
 		if err := html.Render(&galleryHTML, gallery); err != nil {
@@ -156,7 +157,7 @@ func heyzoURL(base, ref string) *url.URL {
 	if ref == "" {
 		return nil
 	}
-	u, err := url.Parse(absolute(base, ref))
+	u, err := url.Parse(htmlx.Absolute(base, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" ||
 		(u.Hostname() != "heyzo.com" && !strings.HasSuffix(u.Hostname(), ".heyzo.com")) {
 		return nil

@@ -10,6 +10,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -85,8 +86,8 @@ func javbooksResultIDs(body []byte) []string {
 	}
 	seen := make(map[string]bool)
 	var ids []string
-	for _, link := range nodes(root, func(n *html.Node) bool { return n.Data == "a" }) {
-		if match := javbooksContentURL.FindStringSubmatch(attr(link, "href")); match != nil && !seen[match[1]] {
+	for _, link := range htmlx.Nodes(root, func(n *html.Node) bool { return n.Data == "a" }) {
+		if match := javbooksContentURL.FindStringSubmatch(htmlx.Attr(link, "href")); match != nil && !seen[match[1]] {
 			seen[match[1]] = true
 			ids = append(ids, match[1])
 		}
@@ -110,7 +111,7 @@ func javbooksDetail(body []byte, code string) (domain.MovieMetadata, error) {
 		Code:        code,
 		Title:       javbooksTitle(root, actors),
 		ReleaseDate: releaseDate(javbooksFieldValue(root, "發行時間：")),
-		Duration:    integer(javbooksFieldValue(root, "影片時長：")),
+		Duration:    htmlx.IntegerPrefix(javbooksFieldValue(root, "影片時長：")),
 		Cover:       javbooksCover(root),
 		Tags:        javbooksTags(root),
 		Actors:      actors,
@@ -139,8 +140,8 @@ func javbooksDetail(body []byte, code string) (domain.MovieMetadata, error) {
 // title. Only one exact suffix is removed so a title that itself ends with an
 // actor name keeps it.
 func javbooksTitle(root *html.Node, actors []domain.Actor) string {
-	heading := first(root, func(n *html.Node) bool { return n.Data == "div" && attr(n, "id") == "title" })
-	title := text(heading)
+	heading := htmlx.First(root, func(n *html.Node) bool { return n.Data == "div" && htmlx.Attr(n, "id") == "title" })
+	title := htmlx.TextSkippingHidden(heading)
 	names := make([]string, 0, len(actors))
 	for _, actor := range actors {
 		if name := strings.TrimSpace(actor.Name); name != "" {
@@ -158,8 +159,8 @@ func javbooksTitle(root *html.Node, actors []domain.Actor) string {
 }
 
 func javbooksField(root *html.Node, label string) *html.Node {
-	for _, box := range nodes(root, func(n *html.Node) bool { return hasClass(n, "infobox") }) {
-		if b := first(box, func(n *html.Node) bool { return n.Data == "b" }); b != nil && strings.TrimSpace(text(b)) == label {
+	for _, box := range htmlx.Nodes(root, func(n *html.Node) bool { return htmlx.HasClass(n, "infobox") }) {
+		if b := htmlx.First(box, func(n *html.Node) bool { return n.Data == "b" }); b != nil && strings.TrimSpace(htmlx.TextSkippingHidden(b)) == label {
 			return box
 		}
 	}
@@ -171,8 +172,8 @@ func javbooksFieldValue(root *html.Node, label string) string {
 	if box == nil {
 		return ""
 	}
-	b := first(box, func(n *html.Node) bool { return n.Data == "b" })
-	return strings.TrimSpace(strings.TrimPrefix(text(box), text(b)))
+	b := htmlx.First(box, func(n *html.Node) bool { return n.Data == "b" })
+	return strings.TrimSpace(strings.TrimPrefix(htmlx.TextSkippingHidden(box), htmlx.TextSkippingHidden(b)))
 }
 
 func javbooksInfoLink(root *html.Node, label, marker string) (name, id string) {
@@ -180,10 +181,10 @@ func javbooksInfoLink(root *html.Node, label, marker string) (name, id string) {
 	if box == nil {
 		return "", ""
 	}
-	for _, link := range nodes(box, func(n *html.Node) bool { return n.Data == "a" }) {
-		href := attr(link, "href")
+	for _, link := range htmlx.Nodes(box, func(n *html.Node) bool { return n.Data == "a" }) {
+		href := htmlx.Attr(link, "href")
 		if strings.Contains(href, marker) {
-			return text(link), javbooksInfoIDSuffix(href)
+			return htmlx.TextSkippingHidden(link), javbooksInfoIDSuffix(href)
 		}
 	}
 	return "", ""
@@ -197,30 +198,30 @@ func javbooksInfoIDSuffix(href string) string {
 }
 
 func javbooksCover(root *html.Node) string {
-	box := class(root, "info_cg")
+	box := htmlx.Class(root, "info_cg")
 	if box == nil {
 		return ""
 	}
-	image := first(box, func(n *html.Node) bool { return n.Data == "img" })
-	return absolute(javbooksBase, attr(image, "src"))
+	image := htmlx.First(box, func(n *html.Node) bool { return n.Data == "img" })
+	return htmlx.Absolute(javbooksBase, htmlx.Attr(image, "src"))
 }
 
 func javbooksActors(root *html.Node) []domain.Actor {
 	seen := make(map[string]bool)
 	var actors []domain.Actor
-	for _, box := range nodes(root, func(n *html.Node) bool { return hasClass(n, "av_performer_cg_box") }) {
-		link := first(class(box, "av_performer_name_box"), func(n *html.Node) bool { return n.Data == "a" })
+	for _, box := range htmlx.Nodes(root, func(n *html.Node) bool { return htmlx.HasClass(n, "av_performer_cg_box") }) {
+		link := htmlx.First(htmlx.Class(box, "av_performer_name_box"), func(n *html.Node) bool { return n.Data == "a" })
 		if link == nil {
 			continue
 		}
-		name, id := text(link), javbooksInfoIDSuffix(attr(link, "href"))
+		name, id := htmlx.TextSkippingHidden(link), javbooksInfoIDSuffix(htmlx.Attr(link, "href"))
 		if name == "" || id == "" || seen[id] {
 			continue
 		}
 		seen[id] = true
 		actor := domain.Actor{Provider: "javbooks", ID: id, Name: name}
-		if image := first(box, func(n *html.Node) bool { return n.Data == "img" }); image != nil {
-			actor.Avatar = absolute(javbooksBase, attr(image, "src"))
+		if image := htmlx.First(box, func(n *html.Node) bool { return n.Data == "img" }); image != nil {
+			actor.Avatar = htmlx.Absolute(javbooksBase, htmlx.Attr(image, "src"))
 		}
 		actors = append(actors, actor)
 	}
@@ -234,8 +235,8 @@ func javbooksTags(root *html.Node) []domain.Tag {
 	}
 	seen := make(map[string]bool)
 	var tags []domain.Tag
-	for _, link := range nodes(box, func(n *html.Node) bool { return n.Data == "a" }) {
-		name, id := text(link), javbooksInfoIDSuffix(attr(link, "href"))
+	for _, link := range htmlx.Nodes(box, func(n *html.Node) bool { return n.Data == "a" }) {
+		name, id := htmlx.TextSkippingHidden(link), javbooksInfoIDSuffix(htmlx.Attr(link, "href"))
 		if name == "" || id == "" || seen[id] {
 			continue
 		}
@@ -246,20 +247,20 @@ func javbooksTags(root *html.Node) []domain.Tag {
 }
 
 func javbooksPreviews(root *html.Node) []domain.ImageCandidate {
-	gallery := class(root, "gallery")
+	gallery := htmlx.Class(root, "gallery")
 	if gallery == nil {
 		return nil
 	}
 	var images []domain.ImageCandidate
-	for _, link := range nodes(gallery, func(n *html.Node) bool { return n.Data == "a" && attr(n, "href") != "" }) {
-		image := first(link, func(n *html.Node) bool { return n.Data == "img" })
+	for _, link := range htmlx.Nodes(gallery, func(n *html.Node) bool { return n.Data == "a" && htmlx.Attr(n, "href") != "" }) {
+		image := htmlx.First(link, func(n *html.Node) bool { return n.Data == "img" })
 		if image == nil {
 			continue
 		}
 		images = append(images, domain.ImageCandidate{
 			Provider:  "javbooks",
-			URL:       absolute(javbooksBase, attr(link, "href")),
-			Thumbnail: absolute(javbooksBase, attr(image, "src")),
+			URL:       htmlx.Absolute(javbooksBase, htmlx.Attr(link, "href")),
+			Thumbnail: htmlx.Absolute(javbooksBase, htmlx.Attr(image, "src")),
 			Role:      "preview",
 		})
 	}

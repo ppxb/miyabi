@@ -9,6 +9,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 )
@@ -69,7 +70,7 @@ func intFromAny(value any) int {
 	case float64:
 		return int(typed)
 	case string:
-		return integer(typed)
+		return htmlx.IntegerPrefix(typed)
 	case json.Number:
 		parsed, _ := strconv.Atoi(typed.String())
 		return parsed

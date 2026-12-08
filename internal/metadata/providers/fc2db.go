@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -55,8 +56,8 @@ func parseFC2DB(body, base, productID string) (domain.MovieMetadata, error) {
 		return domain.MovieMetadata{}, err
 	}
 	meta := func(property string) string {
-		return attr(first(doc, func(n *html.Node) bool {
-			return n.Data == "meta" && attr(n, "property") == property
+		return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool {
+			return n.Data == "meta" && htmlx.Attr(n, "property") == property
 		}), "content")
 	}
 
@@ -64,7 +65,7 @@ func parseFC2DB(body, base, productID string) (domain.MovieMetadata, error) {
 	// page. Fail loudly instead of trusting a coincidental h1.
 	confirmed := false
 	if ref := meta("og:url"); ref != "" {
-		u, err := url.Parse(absolute(base, ref))
+		u, err := url.Parse(htmlx.Absolute(base, ref))
 		if err != nil || !fc2dbHost(u.Hostname()) || strings.TrimSuffix(u.Path, "/") != "/work/"+productID {
 			return domain.MovieMetadata{}, fmt.Errorf("FC2DB 作品页身份与请求不一致")
 		}
@@ -72,8 +73,8 @@ func parseFC2DB(body, base, productID string) (domain.MovieMetadata, error) {
 	}
 
 	title := ""
-	for _, h1 := range nodes(doc, func(n *html.Node) bool { return n.Data == "h1" }) {
-		raw := text(h1)
+	for _, h1 := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "h1" }) {
+		raw := htmlx.TextSkippingHidden(h1)
 		if parts := fc2dbTitle.FindStringSubmatch(raw); parts != nil {
 			if parts[1] != productID {
 				return domain.MovieMetadata{}, fmt.Errorf("FC2DB 作品页编号与请求不一致")
@@ -95,8 +96,8 @@ func parseFC2DB(body, base, productID string) (domain.MovieMetadata, error) {
 	}, Zone: domain.ZoneFC2}
 
 	var makerName string
-	for _, dl := range nodes(doc, func(n *html.Node) bool { return n.Data == "dl" && hasClass(n, "grid") }) {
-		for _, dt := range nodes(dl, func(n *html.Node) bool { return n.Data == "dt" }) {
+	for _, dl := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "dl" && htmlx.HasClass(n, "grid") }) {
+		for _, dt := range htmlx.Nodes(dl, func(n *html.Node) bool { return n.Data == "dt" }) {
 			var dd *html.Node
 			for sib := dt.NextSibling; sib != nil; sib = sib.NextSibling {
 				if sib.Type == html.ElementNode && sib.Data == "dd" {
@@ -107,7 +108,7 @@ func parseFC2DB(body, base, productID string) (domain.MovieMetadata, error) {
 			if dd == nil {
 				continue
 			}
-			label, value := text(dt), text(dd)
+			label, value := htmlx.TextSkippingHidden(dt), htmlx.TextSkippingHidden(dd)
 			switch {
 			case strings.HasPrefix(label, "販売日"):
 				m.ReleaseDate = releaseDate(value)
@@ -148,9 +149,9 @@ func parseFC2DB(body, base, productID string) (domain.MovieMetadata, error) {
 func collectFC2DBActors(doc *html.Node, base string) []domain.Actor {
 	var actors []domain.Actor
 	seen := make(map[string]bool)
-	for _, a := range nodes(doc, func(n *html.Node) bool { return n.Data == "a" }) {
-		name := text(a)
-		parts := fc2dbActress.FindStringSubmatch(pathOf(absolute(base, attr(a, "href"))))
+	for _, a := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "a" }) {
+		name := htmlx.TextSkippingHidden(a)
+		parts := fc2dbActress.FindStringSubmatch(pathOf(htmlx.Absolute(base, htmlx.Attr(a, "href"))))
 		if parts == nil || name == "" || seen[parts[1]] {
 			continue
 		}
@@ -165,9 +166,9 @@ func collectFC2DBActors(doc *html.Node, base string) []domain.Actor {
 func collectFC2DBTags(doc *html.Node, base string) []domain.Tag {
 	var tags []domain.Tag
 	seen := make(map[string]bool)
-	for _, a := range nodes(doc, func(n *html.Node) bool { return n.Data == "a" }) {
-		name := text(a)
-		parts := fc2dbTagPath.FindStringSubmatch(pathOf(absolute(base, attr(a, "href"))))
+	for _, a := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "a" }) {
+		name := htmlx.TextSkippingHidden(a)
+		parts := fc2dbTagPath.FindStringSubmatch(pathOf(htmlx.Absolute(base, htmlx.Attr(a, "href"))))
 		if parts == nil || name == "" || seen[parts[1]] {
 			continue
 		}
@@ -203,7 +204,7 @@ func fc2dbImage(base, ref string) string {
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(base, ref))
+	u, err := url.Parse(htmlx.Absolute(base, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil || !fc2dbHost(u.Hostname()) {
 		return ""
 	}

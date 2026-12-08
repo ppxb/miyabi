@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 )
@@ -153,7 +154,7 @@ func pacopacomamaCoverURL(ref, movieID string) string {
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(pacopacomamaBase, ref))
+	u, err := url.Parse(htmlx.Absolute(pacopacomamaBase, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" ||
 		(u.Hostname() != "pacopacomama.com" && !strings.HasSuffix(u.Hostname(), ".pacopacomama.com")) {
 		return ""

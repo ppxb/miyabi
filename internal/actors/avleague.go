@@ -238,17 +238,17 @@ func (a *AVLeague) searchID(ctx context.Context, name string) (string, error) {
 		return "", err
 	}
 	want := domain.NormalizeActorName(name)
-	for _, e := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "div" && hasClass(n, "l-name")
+	for _, e := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "div" && htmlx.HasClass(n, "l-name")
 	}) {
-		link := first(e, func(n *html.Node) bool { return n.Data == "a" })
+		link := htmlx.First(e, func(n *html.Node) bool { return n.Data == "a" })
 		if link == nil {
 			continue
 		}
-		if domain.NormalizeActorName(text(link)) != want {
+		if domain.NormalizeActorName(htmlx.Text(link)) != want {
 			continue
 		}
-		href := attr(link, "href")
+		href := htmlx.Attr(link, "href")
 		if i := strings.LastIndex(href, "/"); i >= 0 {
 			id := strings.TrimSuffix(href[i+1:], ".html")
 			if id != "" {
@@ -270,11 +270,11 @@ func (a *AVLeague) fetch(ctx context.Context, id string) (*Profile, error) {
 		return nil, err
 	}
 	p := &Profile{SourceID: id, SourceURL: pageURL}
-	if pan := elementByID(doc, "pan"); pan != nil {
-		if span := tag(pan, "span"); span != nil {
-			p.Name = strings.TrimSpace(text(span))
+	if pan := htmlx.ElementByID(doc, "pan"); pan != nil {
+		if span := htmlx.Tag(pan, "span"); span != nil {
+			p.Name = strings.TrimSpace(htmlx.Text(span))
 		} else {
-			p.Name = strings.TrimSpace(text(pan))
+			p.Name = strings.TrimSpace(htmlx.Text(pan))
 		}
 	}
 	// The search already found this actress, so a page without her name is a
@@ -282,9 +282,9 @@ func (a *AVLeague) fetch(ctx context.Context, id string) (*Profile, error) {
 	if p.Name == "" {
 		return nil, fmt.Errorf("av-league actress page %s has no name", id)
 	}
-	if prof := elementByID(doc, "j-prof"); prof != nil {
-		for _, span := range nodes(prof, func(n *html.Node) bool { return n.Data == "span" }) {
-			t := text(span)
+	if prof := htmlx.ElementByID(doc, "j-prof"); prof != nil {
+		for _, span := range htmlx.Nodes(prof, func(n *html.Node) bool { return n.Data == "span" }) {
+			t := htmlx.Text(span)
 			if name, aliases, found := strings.Cut(t, ":"); found && strings.Contains(name, "別名") {
 				for _, alias := range strings.Split(aliases, "、") {
 					if alias = strings.TrimSpace(alias); alias != "" {
@@ -294,19 +294,19 @@ func (a *AVLeague) fetch(ctx context.Context, id string) (*Profile, error) {
 			}
 		}
 	}
-	contents := elementByID(doc, "contents")
-	for _, tr := range nodes(contents, func(n *html.Node) bool { return n.Data == "tr" }) {
-		th := first(tr, func(n *html.Node) bool { return n.Data == "th" })
-		td := first(tr, func(n *html.Node) bool { return n.Data == "td" })
+	contents := htmlx.ElementByID(doc, "contents")
+	for _, tr := range htmlx.Nodes(contents, func(n *html.Node) bool { return n.Data == "tr" }) {
+		th := htmlx.First(tr, func(n *html.Node) bool { return n.Data == "th" })
+		td := htmlx.First(tr, func(n *html.Node) bool { return n.Data == "td" })
 		if th == nil || td == nil {
 			continue
 		}
-		label, value := strings.TrimSpace(text(th)), strings.TrimSpace(text(td))
+		label, value := strings.TrimSpace(htmlx.Text(th)), strings.TrimSpace(htmlx.Text(td))
 		switch label {
 		case "3サイズ":
 			p.Measurements, p.CupSize = parseMeasurements(value)
 		case "身長":
-			p.Height = integer(strings.TrimRight(value, "cm"))
+			p.Height = htmlx.Integer(strings.TrimRight(value, "cm"))
 		case "血液型":
 			p.BloodType = strings.TrimRight(value, "型")
 		case "生年月日":
@@ -337,9 +337,9 @@ func parseMeasurements(s string) (measurements, cup string) {
 				cup = ss[2]
 			}
 		case "W":
-			w = integer(data)
+			w = htmlx.Integer(data)
 		case "H":
-			h = integer(data)
+			h = htmlx.Integer(data)
 		}
 	}
 	if b != 0 && w != 0 && h != 0 {
@@ -354,7 +354,7 @@ var avLeagueDate = regexp.MustCompile(`^(\d{4})年(\d{1,2})月(\d{1,2})日`)
 
 func japaneseDate(s string) string {
 	if m := avLeagueDate.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
-		return fmt.Sprintf("%04d-%02d-%02d", integer(m[1]), integer(m[2]), integer(m[3]))
+		return fmt.Sprintf("%04d-%02d-%02d", htmlx.Integer(m[1]), htmlx.Integer(m[2]), htmlx.Integer(m[3]))
 	}
 	return ""
 }
@@ -379,17 +379,17 @@ func avLeagueGallery(doc *html.Node, base string) []string {
 		seen[u] = true
 		images = append(images, u)
 	}
-	for _, box := range nodes(doc, func(n *html.Node) bool { return hasClass(n, "i-pic-box") }) {
-		for _, img := range nodes(box, func(n *html.Node) bool { return n.Data == "img" }) {
+	for _, box := range htmlx.Nodes(doc, func(n *html.Node) bool { return htmlx.HasClass(n, "i-pic-box") }) {
+		for _, img := range htmlx.Nodes(box, func(n *html.Node) bool { return n.Data == "img" }) {
 			for _, k := range []string{"src", "data-layzr", "data-src"} {
-				add(attr(img, k))
+				add(htmlx.Attr(img, k))
 			}
 		}
 	}
-	for _, img := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "img" && strings.Contains(attr(n, "src"), "/image/cap_")
+	for _, img := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "img" && strings.Contains(htmlx.Attr(n, "src"), "/image/cap_")
 	}) {
-		add(attr(img, "src"))
+		add(htmlx.Attr(img, "src"))
 	}
 	return images
 }

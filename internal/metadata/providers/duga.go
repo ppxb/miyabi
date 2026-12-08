@@ -10,6 +10,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -51,17 +52,17 @@ func parseDuga(decoded, base, code, siteID, providerID string) (domain.MovieMeta
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	nameBox := elementByID(doc, "contentsname")
+	nameBox := htmlx.ElementByID(doc, "contentsname")
 	if nameBox == nil {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	// Page-side identity: og:url/canonical must point at this work when present.
 	if ref := firstNonEmpty(metaContent(doc, "og:url"), canonicalHref(doc)); ref != "" {
-		if u, err := url.Parse(absolute(base, ref)); err != nil || !dugaHost(u.Hostname()) || u.Path != "/ppv/"+siteID+"/" {
+		if u, err := url.Parse(htmlx.Absolute(base, ref)); err != nil || !dugaHost(u.Hostname()) || u.Path != "/ppv/"+siteID+"/" {
 			return domain.MovieMetadata{}, metadata.ErrNotFound
 		}
 	}
-	title := strings.TrimSpace(text(nameBox))
+	title := strings.TrimSpace(htmlx.TextSkippingHidden(nameBox))
 	if title == "" {
 		title = metaContent(doc, "og:title")
 	}
@@ -72,8 +73,8 @@ func parseDuga(decoded, base, code, siteID, providerID string) (domain.MovieMeta
 	m := domain.Movie{Code: code, Title: title, OriginTitle: title, Sources: []domain.SourceID{{Provider: providerID, ID: code}}}
 
 	// Summary from JSON-LD description, fallback og:description.
-	for _, script := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "script" && attr(n, "type") == "application/ld+json"
+	for _, script := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "script" && htmlx.Attr(n, "type") == "application/ld+json"
 	}) {
 		var data struct {
 			Description string `json:"description"`
@@ -90,14 +91,14 @@ func parseDuga(decoded, base, code, siteID, providerID string) (domain.MovieMeta
 	// Fields live across several tables; scan every th/td row. Release date
 	// explicitly prefers 配信開始日 over 発売日.
 	haisin, hatsubai := "", ""
-	for _, tr := range nodes(doc, func(n *html.Node) bool { return n.Data == "tr" }) {
-		th := first(tr, func(n *html.Node) bool { return n.Data == "th" })
-		td := first(tr, func(n *html.Node) bool { return n.Data == "td" })
+	for _, tr := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "tr" }) {
+		th := htmlx.First(tr, func(n *html.Node) bool { return n.Data == "th" })
+		td := htmlx.First(tr, func(n *html.Node) bool { return n.Data == "td" })
 		if th == nil || td == nil {
 			continue
 		}
-		value := strings.TrimSpace(text(td))
-		switch strings.TrimSpace(text(th)) {
+		value := strings.TrimSpace(htmlx.TextSkippingHidden(td))
+		switch strings.TrimSpace(htmlx.TextSkippingHidden(th)) {
 		case "配信開始日":
 			if haisin == "" {
 				haisin = dugaDate(value)
@@ -122,38 +123,38 @@ func parseDuga(decoded, base, code, siteID, providerID string) (domain.MovieMeta
 	}
 	m.ReleaseDate = firstNonEmpty(haisin, hatsubai)
 
-	if ul := first(doc, func(n *html.Node) bool { return n.Data == "ul" && hasClass(n, "performer") }); ul != nil {
-		for _, a := range nodes(ul, func(n *html.Node) bool { return n.Data == "a" }) {
-			if name := strings.TrimSpace(text(a)); name != "" {
+	if ul := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "ul" && htmlx.HasClass(n, "performer") }); ul != nil {
+		for _, a := range htmlx.Nodes(ul, func(n *html.Node) bool { return n.Data == "a" }) {
+			if name := strings.TrimSpace(htmlx.TextSkippingHidden(a)); name != "" {
 				m.Actors = append(m.Actors, domain.Actor{Provider: providerID, ID: name, Name: name})
 			}
 		}
 	}
-	if ul := first(doc, func(n *html.Node) bool { return n.Data == "ul" && hasClass(n, "categorylist") }); ul != nil {
-		for _, a := range nodes(ul, func(n *html.Node) bool { return n.Data == "a" }) {
-			if name := strings.TrimSpace(text(a)); name != "" {
+	if ul := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "ul" && htmlx.HasClass(n, "categorylist") }); ul != nil {
+		for _, a := range htmlx.Nodes(ul, func(n *html.Node) bool { return n.Data == "a" }) {
+			if name := strings.TrimSpace(htmlx.TextSkippingHidden(a)); name != "" {
 				m.Tags = append(m.Tags, domain.Tag{Provider: providerID, ID: name, Name: name})
 			}
 		}
 	}
-	if ul := first(doc, func(n *html.Node) bool { return n.Data == "ul" && hasClass(n, "director") }); ul != nil {
-		if a := first(ul, func(n *html.Node) bool { return n.Data == "a" }); a != nil {
-			if name := strings.TrimSpace(text(a)); name != "" {
+	if ul := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "ul" && htmlx.HasClass(n, "director") }); ul != nil {
+		if a := htmlx.First(ul, func(n *html.Node) bool { return n.Data == "a" }); a != nil {
+			if name := strings.TrimSpace(htmlx.TextSkippingHidden(a)); name != "" {
 				m.Director = &domain.Director{Provider: providerID, ID: name, Name: name}
 			}
 		}
 	}
 
-	if box := first(doc, func(n *html.Node) bool { return n.Data == "div" && hasClass(n, "imagebox") }); box != nil {
-		if a := first(box, func(n *html.Node) bool { return n.Data == "a" }); a != nil {
-			if u := dugaImage(base, attr(a, "href")); u != "" && isImagePath(u) {
+	if box := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "div" && htmlx.HasClass(n, "imagebox") }); box != nil {
+		if a := htmlx.First(box, func(n *html.Node) bool { return n.Data == "a" }); a != nil {
+			if u := dugaImage(base, htmlx.Attr(a, "href")); u != "" && isImagePath(u) {
 				m.Cover = u
 			}
 		}
 	}
 	if m.Cover == "" {
-		if img := first(doc, func(n *html.Node) bool { return n.Data == "img" && attr(n, "id") == "productjpg" }); img != nil {
-			if u := dugaImage(base, attr(img, "src")); u != "" {
+		if img := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "img" && htmlx.Attr(n, "id") == "productjpg" }); img != nil {
+			if u := dugaImage(base, htmlx.Attr(img, "src")); u != "" {
 				m.Cover = u
 			}
 		}
@@ -164,10 +165,10 @@ func parseDuga(decoded, base, code, siteID, providerID string) (domain.MovieMeta
 	if m.Cover != "" {
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: providerID, URL: m.Cover, Role: "cover", Layout: domain.CoverSingle})
 	}
-	if digest := elementByID(doc, "digestthumbbox"); digest != nil {
+	if digest := htmlx.ElementByID(doc, "digestthumbbox"); digest != nil {
 		seen := make(map[string]bool)
-		for _, a := range nodes(digest, func(n *html.Node) bool { return n.Data == "a" }) {
-			u := dugaImage(base, attr(a, "href"))
+		for _, a := range htmlx.Nodes(digest, func(n *html.Node) bool { return n.Data == "a" }) {
+			u := dugaImage(base, htmlx.Attr(a, "href"))
 			if u == "" || !isImagePath(u) || seen[u] {
 				continue
 			}
@@ -183,7 +184,7 @@ var dugaDateRe = regexp.MustCompile(`^(\d{4})年(\d{1,2})月(\d{1,2})日`)
 // dugaDate accepts DUGA's Japanese date ("2022年06月06日") or a plain date.
 func dugaDate(value string) string {
 	if m := dugaDateRe.FindStringSubmatch(strings.TrimSpace(value)); m != nil {
-		return fmt.Sprintf("%04d-%02d-%02d", integer(m[1]), integer(m[2]), integer(m[3]))
+		return fmt.Sprintf("%04d-%02d-%02d", htmlx.IntegerPrefix(m[1]), htmlx.IntegerPrefix(m[2]), htmlx.IntegerPrefix(m[3]))
 	}
 	return releaseDate(value)
 }
@@ -196,7 +197,7 @@ func dugaImage(base, ref string) string {
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(base, ref))
+	u, err := url.Parse(htmlx.Absolute(base, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil || !dugaHost(u.Hostname()) {
 		return ""
 	}

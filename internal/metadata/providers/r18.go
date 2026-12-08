@@ -9,6 +9,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 )
@@ -107,7 +108,7 @@ func parseR18JSON(body []byte, code, contentID string) (domain.MovieMetadata, er
 		Code:        code,
 		Title:       doc.Title,
 		ReleaseDate: releaseDate(doc.ReleaseDate),
-		Duration:    integer(doc.RuntimeMinutes),
+		Duration:    htmlx.IntegerPrefix(doc.RuntimeMinutes),
 		Cover:       doc.Images.CoverImage.Large,
 		Sources:     []domain.SourceID{{Provider: "r18dev", ID: contentID}},
 	}

@@ -9,6 +9,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -69,25 +70,25 @@ func parseTokyoHot(body, base, code string) (domain.MovieMetadata, error) {
 		return domain.MovieMetadata{}, err
 	}
 	wantID := tokyoHotID(code)
-	main := elementByID(doc, "main")
+	main := htmlx.ElementByID(doc, "main")
 	if main == nil {
 		main = doc
 	}
 	title := ""
-	if contents := class(main, "contents"); contents != nil {
-		if h := tag(contents, "h2"); h != nil {
-			title = strings.TrimSpace(text(h))
+	if contents := htmlx.Class(main, "contents"); contents != nil {
+		if h := htmlx.Tag(contents, "h2"); h != nil {
+			title = strings.TrimSpace(htmlx.TextSkippingHidden(h))
 		}
 	}
 	if title == "" {
-		if h := tag(main, "h2"); h != nil {
-			title = strings.TrimSpace(text(h))
+		if h := htmlx.Tag(main, "h2"); h != nil {
+			title = strings.TrimSpace(htmlx.TextSkippingHidden(h))
 		}
 	}
 	if title == "" {
 		return domain.MovieMetadata{}, fmt.Errorf("TOKYO-HOT 详情页未返回标题")
 	}
-	info := class(main, "infowrapper")
+	info := htmlx.Class(main, "infowrapper")
 	if info == nil {
 		// A 200 page without the detail block is a soft not-found, not a movie.
 		return domain.MovieMetadata{}, metadata.ErrNotFound
@@ -100,13 +101,13 @@ func parseTokyoHot(body, base, code string) (domain.MovieMetadata, error) {
 	}
 	seenActor, seenTag := make(map[string]bool), make(map[string]bool)
 	number := ""
-	for _, dl := range nodes(info, func(n *html.Node) bool { return n.Data == "dl" }) {
-		for _, dt := range nodes(dl, func(n *html.Node) bool { return n.Data == "dt" }) {
+	for _, dl := range htmlx.Nodes(info, func(n *html.Node) bool { return n.Data == "dl" }) {
+		for _, dt := range htmlx.Nodes(dl, func(n *html.Node) bool { return n.Data == "dt" }) {
 			dd := nextSiblingTag(dt, "dd")
 			if dd == nil {
 				continue
 			}
-			label, value := strings.TrimRight(text(dt), "：: "), text(dd)
+			label, value := strings.TrimRight(htmlx.TextSkippingHidden(dt), "：: "), htmlx.TextSkippingHidden(dd)
 			switch label {
 			case "出演者":
 				for _, name := range fieldNames(dd) {
@@ -166,7 +167,7 @@ func parseTokyoHot(body, base, code string) (domain.MovieMetadata, error) {
 func tokyoHotMedia(base string, root *html.Node, id string) (cover, thumb string, previews []string) {
 	folder := "/" + strings.ToLower(id) + "/"
 	pick := func(raw string) string {
-		u, err := url.Parse(absolute(base, raw))
+		u, err := url.Parse(htmlx.Absolute(base, raw))
 		if err != nil || u.Scheme != "https" || u.User != nil ||
 			(u.Hostname() != "tokyo-hot.com" && !strings.HasSuffix(u.Hostname(), ".tokyo-hot.com")) {
 			return ""
@@ -187,15 +188,15 @@ func tokyoHotMedia(base string, root *html.Node, id string) (cover, thumb string
 			thumb = u
 		}
 	}
-	for _, a := range nodes(root, func(n *html.Node) bool { return n.Data == "a" }) {
-		classify(pick(attr(a, "href")))
+	for _, a := range htmlx.Nodes(root, func(n *html.Node) bool { return n.Data == "a" }) {
+		classify(pick(htmlx.Attr(a, "href")))
 	}
-	for _, img := range nodes(root, func(n *html.Node) bool { return n.Data == "img" }) {
-		classify(pick(attr(img, "src")))
+	for _, img := range htmlx.Nodes(root, func(n *html.Node) bool { return n.Data == "img" }) {
+		classify(pick(htmlx.Attr(img, "src")))
 	}
 	seen := make(map[string]bool)
-	for _, a := range nodes(root, func(n *html.Node) bool { return n.Data == "a" && attr(n, "rel") == "cap" }) {
-		if u := pick(attr(a, "href")); u != "" && isImagePath(u) && !seen[u] {
+	for _, a := range htmlx.Nodes(root, func(n *html.Node) bool { return n.Data == "a" && htmlx.Attr(n, "rel") == "cap" }) {
+		if u := pick(htmlx.Attr(a, "href")); u != "" && isImagePath(u) && !seen[u] {
 			seen[u] = true
 			previews = append(previews, u)
 		}
@@ -211,11 +212,6 @@ func isImagePath(u string) bool {
 	return strings.HasSuffix(p, ".jpg") || strings.HasSuffix(p, ".jpeg") || strings.HasSuffix(p, ".png") || strings.HasSuffix(p, ".webp")
 }
 
-// elementByID returns the first element carrying the given id, or nil.
-func elementByID(root *html.Node, id string) *html.Node {
-	return first(root, func(n *html.Node) bool { return attr(n, "id") == id })
-}
-
 // nextSiblingTag returns the next dd element sibling of a dt, or nil.
 func nextSiblingTag(n *html.Node, name string) *html.Node {
 	for s := n.NextSibling; s != nil; s = s.NextSibling {
@@ -229,16 +225,16 @@ func nextSiblingTag(n *html.Node, name string) *html.Node {
 // fieldNames reads a definition value: linked names if present, otherwise the
 // text split on Japanese/ASCII list separators.
 func fieldNames(dd *html.Node) []string {
-	if links := nodes(dd, func(n *html.Node) bool { return n.Data == "a" }); len(links) > 0 {
+	if links := htmlx.Nodes(dd, func(n *html.Node) bool { return n.Data == "a" }); len(links) > 0 {
 		var names []string
 		for _, a := range links {
-			if name := strings.TrimSpace(text(a)); name != "" {
+			if name := strings.TrimSpace(htmlx.TextSkippingHidden(a)); name != "" {
 				names = append(names, name)
 			}
 		}
 		return names
 	}
-	return splitNames(text(dd))
+	return splitNames(htmlx.TextSkippingHidden(dd))
 }
 
 func splitNames(s string) []string {
@@ -264,12 +260,12 @@ func japaneseDuration(v string) int {
 	if strings.Contains(v, ":") {
 		total := 0
 		for _, p := range strings.Split(v, ":") {
-			total = total*60 + integer(p)
+			total = total*60 + htmlx.IntegerPrefix(p)
 		}
 		return total / 60
 	}
 	if i := strings.Index(v, "時間"); i >= 0 {
-		return integer(v[:i])*60 + integer(v[i+len("時間"):])
+		return htmlx.IntegerPrefix(v[:i])*60 + htmlx.IntegerPrefix(v[i+len("時間"):])
 	}
-	return integer(v)
+	return htmlx.IntegerPrefix(v)
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -41,12 +42,12 @@ func parseFC2(body, base, productID string) (domain.MovieMetadata, error) {
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	if class(doc, "items_notfound_header") != nil {
+	if htmlx.Class(doc, "items_notfound_header") != nil {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	meta := func(property string) string {
-		return attr(first(doc, func(n *html.Node) bool {
-			return n.Data == "meta" && attr(n, "property") == property
+		return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool {
+			return n.Data == "meta" && htmlx.Attr(n, "property") == property
 		}), "content")
 	}
 	confirmed := false
@@ -57,15 +58,15 @@ func parseFC2(body, base, productID string) (domain.MovieMetadata, error) {
 		}
 		confirmed = true
 	}
-	header := class(doc, "items_article_headerInfo")
-	m := domain.MovieDetail{Movie: domain.Movie{Code: "FC2-" + productID, Title: text(tag(header, "h3")), Sources: []domain.SourceID{{Provider: "fc2", ID: productID}}}, Zone: domain.ZoneFC2}
+	header := htmlx.Class(doc, "items_article_headerInfo")
+	m := domain.MovieDetail{Movie: domain.Movie{Code: "FC2-" + productID, Title: htmlx.TextSkippingHidden(htmlx.Tag(header, "h3")), Sources: []domain.SourceID{{Provider: "fc2", ID: productID}}}, Zone: domain.ZoneFC2}
 	if m.Title == "" {
 		return domain.MovieMetadata{}, fmt.Errorf("FC2 商品页未返回标题")
 	}
 	m.OriginTitle = m.Title
-	for _, section := range nodes(doc, func(n *html.Node) bool { return hasClass(n, "items_article_softDevice") }) {
-		for _, p := range nodes(section, func(n *html.Node) bool { return n.Data == "p" }) {
-			key, value, _ := strings.Cut(strings.ReplaceAll(text(p), "：", ":"), ":")
+	for _, section := range htmlx.Nodes(doc, func(n *html.Node) bool { return htmlx.HasClass(n, "items_article_softDevice") }) {
+		for _, p := range htmlx.Nodes(section, func(n *html.Node) bool { return n.Data == "p" }) {
+			key, value, _ := strings.Cut(strings.ReplaceAll(htmlx.TextSkippingHidden(p), "：", ":"), ":")
 			switch strings.TrimSpace(key) {
 			case "Product ID", "商品ID":
 				parts := fc2ProductID.FindStringSubmatch(strings.TrimSpace(value))
@@ -82,10 +83,10 @@ func parseFC2(body, base, productID string) (domain.MovieMetadata, error) {
 		return domain.MovieMetadata{}, fmt.Errorf("FC2 商品页缺少可确认的商品 ID")
 	}
 	if m.ReleaseDate == "" {
-		m.ReleaseDate = releaseDate(text(class(header, "items_article_Releasedate")))
+		m.ReleaseDate = releaseDate(htmlx.TextSkippingHidden(htmlx.Class(header, "items_article_Releasedate")))
 	}
-	thumb := class(doc, "items_article_MainitemThumb")
-	m.Thumbnail = fc2MediaURL(base, attr(tag(thumb, "img"), "src"))
+	thumb := htmlx.Class(doc, "items_article_MainitemThumb")
+	m.Thumbnail = fc2MediaURL(base, htmlx.Attr(htmlx.Tag(thumb, "img"), "src"))
 	m.Cover = fc2MediaURL(base, meta("og:image"))
 	if m.Cover == "" {
 		m.Cover = m.Thumbnail
@@ -93,10 +94,10 @@ func parseFC2(body, base, productID string) (domain.MovieMetadata, error) {
 	if m.Thumbnail == "" {
 		m.Thumbnail = m.Cover
 	}
-	duration := strings.Split(text(class(thumb, "items_article_info")), ":")
-	m.Duration = integer(duration[0])
+	duration := strings.Split(htmlx.TextSkippingHidden(htmlx.Class(thumb, "items_article_info")), ":")
+	m.Duration = htmlx.IntegerPrefix(duration[0])
 	if len(duration) == 3 {
-		m.Duration = m.Duration*60 + integer(duration[1])
+		m.Duration = m.Duration*60 + htmlx.IntegerPrefix(duration[1])
 	}
 	result := domain.MovieMetadata{Detail: m}
 	for _, image := range []string{m.Cover, m.Thumbnail} {
@@ -105,8 +106,8 @@ func parseFC2(body, base, productID string) (domain.MovieMetadata, error) {
 		}
 	}
 	seen := make(map[string]bool)
-	for _, a := range nodes(class(doc, "items_article_SampleImages"), func(n *html.Node) bool { return n.Data == "a" }) {
-		if href := fc2MediaURL(base, attr(a, "href")); href != "" && !seen[href] {
+	for _, a := range htmlx.Nodes(htmlx.Class(doc, "items_article_SampleImages"), func(n *html.Node) bool { return n.Data == "a" }) {
+		if href := fc2MediaURL(base, htmlx.Attr(a, "href")); href != "" && !seen[href] {
 			seen[href] = true
 			result.Images = append(result.Images, domain.ImageCandidate{Provider: "fc2", URL: href, Role: "preview"})
 		}
@@ -118,7 +119,7 @@ func fc2MediaURL(base, ref string) string {
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(base, ref))
+	u, err := url.Parse(htmlx.Absolute(base, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil ||
 		(u.Hostname() != "fc2.com" && !strings.HasSuffix(u.Hostname(), ".fc2.com")) {
 		return ""

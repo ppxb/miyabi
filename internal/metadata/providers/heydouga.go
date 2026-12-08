@@ -7,6 +7,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -54,7 +55,7 @@ func parseHeydouga(body, base, part1, part2 string) (domain.MovieMetadata, error
 	wantPath := "/moviepages/" + part1 + "/" + part2 + "/index.html"
 	confirmed := false
 	if ref := firstNonEmpty(metaContent(doc, "og:url"), canonicalHref(doc)); ref != "" {
-		if u, err := url.Parse(absolute(base, ref)); err == nil && heydougaHost(u.Hostname()) && u.Path == wantPath {
+		if u, err := url.Parse(htmlx.Absolute(base, ref)); err == nil && heydougaHost(u.Hostname()) && u.Path == wantPath {
 			confirmed = true
 		} else {
 			return domain.MovieMetadata{}, metadata.ErrNotFound
@@ -62,9 +63,9 @@ func parseHeydouga(body, base, part1, part2 string) (domain.MovieMetadata, error
 	}
 
 	title := ""
-	if titleBg := elementByID(doc, "title-bg"); titleBg != nil {
-		if h1 := tag(titleBg, "h1"); h1 != nil {
-			title = strings.TrimSpace(text(h1))
+	if titleBg := htmlx.ElementByID(doc, "title-bg"); titleBg != nil {
+		if h1 := htmlx.Tag(titleBg, "h1"); h1 != nil {
+			title = strings.TrimSpace(htmlx.TextSkippingHidden(h1))
 		}
 	}
 	if !confirmed || title == "" {
@@ -76,22 +77,22 @@ func parseHeydouga(body, base, part1, part2 string) (domain.MovieMetadata, error
 		Code: "HEYDOUGA-" + id, Title: title, OriginTitle: title,
 		Sources: []domain.SourceID{{Provider: "heydouga", ID: id}},
 	}
-	if desc := elementByID(doc, "movie-description"); desc != nil {
-		m.Plot = text(desc)
+	if desc := htmlx.ElementByID(doc, "movie-description"); desc != nil {
+		m.Plot = htmlx.TextSkippingHidden(desc)
 	}
 
 	seenActor := make(map[string]bool)
-	for _, li := range nodes(doc, func(n *html.Node) bool { return n.Data == "li" }) {
-		spans := nodes(li, func(n *html.Node) bool { return n.Data == "span" })
+	for _, li := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "li" }) {
+		spans := htmlx.Nodes(li, func(n *html.Node) bool { return n.Data == "span" })
 		if len(spans) == 0 {
 			continue
 		}
-		label := strings.TrimRight(text(spans[0]), "：: ")
+		label := strings.TrimRight(htmlx.TextSkippingHidden(spans[0]), "：: ")
 		var value string
 		if len(spans) >= 2 {
-			value = strings.TrimSpace(text(spans[1]))
+			value = strings.TrimSpace(htmlx.TextSkippingHidden(spans[1]))
 		} else {
-			value = strings.TrimSpace(strings.TrimPrefix(text(li), text(spans[0])))
+			value = strings.TrimSpace(strings.TrimPrefix(htmlx.TextSkippingHidden(li), htmlx.TextSkippingHidden(spans[0])))
 		}
 		value = strings.TrimSpace(strings.TrimLeft(value, "：: "))
 		switch label {
@@ -140,11 +141,11 @@ func firstNonEmpty(values ...string) string {
 }
 
 func canonicalHref(doc *html.Node) string {
-	return attr(first(doc, func(n *html.Node) bool { return n.Data == "link" && attr(n, "rel") == "canonical" }), "href")
+	return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool { return n.Data == "link" && htmlx.Attr(n, "rel") == "canonical" }), "href")
 }
 
 func metaContent(doc *html.Node, property string) string {
-	return attr(first(doc, func(n *html.Node) bool { return n.Data == "meta" && attr(n, "property") == property }), "content")
+	return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool { return n.Data == "meta" && htmlx.Attr(n, "property") == property }), "content")
 }
 
 func cleanMaker(v string) string {
@@ -174,7 +175,7 @@ func heydougaImage(base, ref string) string {
 	if ref == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(base, ref))
+	u, err := url.Parse(htmlx.Absolute(base, ref))
 	if err != nil || u.Scheme != "https" || u.User != nil || !heydougaHost(u.Hostname()) {
 		return ""
 	}

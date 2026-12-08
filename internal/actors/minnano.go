@@ -162,17 +162,17 @@ var minnanoActressURL = regexp.MustCompile(`actress(\d+)\.html`)
 
 // minnanoPageID reports the actress id of a profile page, empty on list pages.
 func minnanoPageID(doc *html.Node) string {
-	for _, link := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "link" && attr(n, "rel") == "canonical"
+	for _, link := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "link" && htmlx.Attr(n, "rel") == "canonical"
 	}) {
-		if m := minnanoActressURL.FindStringSubmatch(attr(link, "href")); m != nil {
+		if m := minnanoActressURL.FindStringSubmatch(htmlx.Attr(link, "href")); m != nil {
 			return m[1]
 		}
 	}
-	for _, meta := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "meta" && attr(n, "property") == "og:url"
+	for _, meta := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "meta" && htmlx.Attr(n, "property") == "og:url"
 	}) {
-		if m := minnanoActressURL.FindStringSubmatch(attr(meta, "content")); m != nil {
+		if m := minnanoActressURL.FindStringSubmatch(htmlx.Attr(meta, "content")); m != nil {
 			return m[1]
 		}
 	}
@@ -181,11 +181,11 @@ func minnanoPageID(doc *html.Node) string {
 
 // minnanoIsList reports whether the page is an actress result list.
 func minnanoIsList(doc *html.Node) bool {
-	if first(doc, func(n *html.Node) bool { return n.Data == "table" && hasClass(n, "tbllist") }) != nil {
+	if htmlx.First(doc, func(n *html.Node) bool { return n.Data == "table" && htmlx.HasClass(n, "tbllist") }) != nil {
 		return true
 	}
-	return first(doc, func(n *html.Node) bool {
-		return n.Data == "a" && minnanoActressURL.MatchString(attr(n, "href"))
+	return htmlx.First(doc, func(n *html.Node) bool {
+		return n.Data == "a" && minnanoActressURL.MatchString(htmlx.Attr(n, "href"))
 	}) != nil
 }
 
@@ -193,19 +193,19 @@ func minnanoIsList(doc *html.Node) bool {
 // name, tolerating the spacing variants NormalizeActorName drops.
 func minnanoListMatch(doc *html.Node, name string) string {
 	want := domain.NormalizeActorName(name)
-	for _, link := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "a" && minnanoActressURL.MatchString(attr(n, "href"))
+	for _, link := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "a" && minnanoActressURL.MatchString(htmlx.Attr(n, "href"))
 	}) {
-		label := text(link)
+		label := htmlx.Text(link)
 		if label == "" {
-			if img := first(link, func(n *html.Node) bool { return n.Data == "img" }); img != nil {
-				label = attr(img, "alt")
+			if img := htmlx.First(link, func(n *html.Node) bool { return n.Data == "img" }); img != nil {
+				label = htmlx.Attr(img, "alt")
 			}
 		}
 		if domain.NormalizeActorName(label) != want {
 			continue
 		}
-		if m := minnanoActressURL.FindStringSubmatch(attr(link, "href")); m != nil {
+		if m := minnanoActressURL.FindStringSubmatch(htmlx.Attr(link, "href")); m != nil {
 			return m[1]
 		}
 	}
@@ -214,24 +214,24 @@ func minnanoListMatch(doc *html.Node, name string) string {
 
 // minnanoProfile reads the act-profile table of one actress page.
 func minnanoProfile(doc *html.Node, pageURL, id string) (*Profile, error) {
-	prof := first(doc, func(n *html.Node) bool { return n.Data == "div" && hasClass(n, "act-profile") })
+	prof := htmlx.First(doc, func(n *html.Node) bool { return n.Data == "div" && htmlx.HasClass(n, "act-profile") })
 	if prof == nil {
 		return nil, fmt.Errorf("minnano-av actress page %s has no profile table", id)
 	}
 	p := &Profile{SourceID: id, SourceURL: pageURL}
-	if h2 := first(prof, func(n *html.Node) bool { return n.Data == "h2" }); h2 != nil {
-		p.Name = minnanoName(text(h2))
+	if h2 := htmlx.First(prof, func(n *html.Node) bool { return n.Data == "h2" }); h2 != nil {
+		p.Name = minnanoName(htmlx.Text(h2))
 	}
 	if p.Name == "" {
 		return nil, fmt.Errorf("minnano-av actress page %s has no name", id)
 	}
-	for _, tr := range nodes(prof, func(n *html.Node) bool { return n.Data == "tr" }) {
-		span := first(tr, func(n *html.Node) bool { return n.Data == "span" })
+	for _, tr := range htmlx.Nodes(prof, func(n *html.Node) bool { return n.Data == "tr" }) {
+		span := htmlx.First(tr, func(n *html.Node) bool { return n.Data == "span" })
 		if span == nil {
 			continue
 		}
-		label := text(span)
-		value := strings.TrimSpace(strings.TrimPrefix(text(tr), label))
+		label := htmlx.Text(span)
+		value := strings.TrimSpace(strings.TrimPrefix(htmlx.Text(tr), label))
 		switch label {
 		case "別名":
 			if alias := minnanoAlias(value); alias != "" && alias != p.Name {
@@ -267,7 +267,7 @@ func minnanoDate(s string) string {
 	if m == nil {
 		return ""
 	}
-	return fmt.Sprintf("%04d-%02d-%02d", integer(m[1]), integer(m[2]), integer(m[3]))
+	return fmt.Sprintf("%04d-%02d-%02d", htmlx.Integer(m[1]), htmlx.Integer(m[2]), htmlx.Integer(m[3]))
 }
 
 // minnanoSizes parses "T159 / B88(Gカップ) / W57 / H83 / S23.5".
@@ -277,16 +277,16 @@ func minnanoSizes(s string) (height int, cup, measurements string) {
 		item = strings.TrimSpace(item)
 		switch {
 		case strings.HasPrefix(item, "T"):
-			height = integer(item)
+			height = htmlx.Integer(item)
 		case strings.HasPrefix(item, "B"):
-			b = integer(item)
+			b = htmlx.Integer(item)
 			if m := minnanoCupRe.FindStringSubmatch(item); m != nil {
 				cup = m[1]
 			}
 		case strings.HasPrefix(item, "W"):
-			w = integer(item)
+			w = htmlx.Integer(item)
 		case strings.HasPrefix(item, "H"):
-			h = integer(item)
+			h = htmlx.Integer(item)
 		}
 	}
 	if b > 0 && w > 0 && h > 0 {
@@ -316,8 +316,8 @@ func minnanoAlias(s string) string {
 // with her name over the first portrait on the page.
 func minnanoImages(doc *html.Node, name, base string) []string {
 	fallback := ""
-	for _, img := range nodes(doc, func(n *html.Node) bool { return n.Data == "img" }) {
-		src := attr(img, "src")
+	for _, img := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "img" }) {
+		src := htmlx.Attr(img, "src")
 		if !strings.Contains(src, "p_actress_125_125/") {
 			continue
 		}
@@ -325,7 +325,7 @@ func minnanoImages(doc *html.Node, name, base string) []string {
 		if u == "" {
 			continue
 		}
-		if attr(img, "title") == name || attr(img, "alt") == name {
+		if htmlx.Attr(img, "title") == name || htmlx.Attr(img, "alt") == name {
 			return []string{u}
 		}
 		if fallback == "" {

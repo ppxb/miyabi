@@ -10,6 +10,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -93,8 +94,8 @@ func parseCodeAVHTML(body []byte, code string) (domain.MovieMetadata, error) {
 	if err != nil {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	for _, script := range nodes(root, func(n *html.Node) bool {
-		return n.Data == "script" && attr(n, "type") == "application/ld+json"
+	for _, script := range htmlx.Nodes(root, func(n *html.Node) bool {
+		return n.Data == "script" && htmlx.Attr(n, "type") == "application/ld+json"
 	}) {
 		var doc codeAVMovie
 		if err := json.Unmarshal([]byte(codeAVScriptText(script)), &doc); err != nil || doc.Type != "Movie" {
@@ -275,7 +276,7 @@ func codeAVDurationMinutes(value string) int {
 	if match == nil {
 		return 0
 	}
-	hours := integer(match[1])
-	minutes := integer(match[2])
+	hours := htmlx.IntegerPrefix(match[1])
+	minutes := htmlx.IntegerPrefix(match[2])
 	return hours*60 + minutes
 }

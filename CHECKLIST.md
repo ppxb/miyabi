@@ -545,11 +545,12 @@
   - 影响：时区或格式修正需分别处理。
   - 建议：合并为带布局列表的日期解析 helper。
 
-- [ ] **DUP-12｜P3｜actors/providers 各有一层同名 HTML 薄包装，且同名 `text()` 语义不同**
+- [x] **DUP-12｜P3｜actors/providers 各有一层同名 HTML 薄包装，且同名 `text()` 语义不同**
   - 位置：`internal/actors/html.go:9-23`、`internal/metadata/providers/html.go:13-38`、`internal/htmlx/htmlx.go:129, 141, 164`、`internal/metadata/providers/tokyohot.go:215`
   - 问题：各包装 `attr/hasClass/nodes/first/tag/elementByID/text/integer`；actors `text()` 用 `htmlx.Text`，providers 用 `htmlx.TextSkippingHidden`；tokyohot 又自写 `elementByID`。
   - 影响：同名不同义易误用，HTML 解析修正需跨层同步。
   - 建议：两层直接复用 htmlx；tokyohot 改用 `htmlx.ElementByID`。
+  - 结论（2026-12-08）：删除 actors/providers 的本地 HTML helper 薄包装，所有调用点统一改为 `htmlx.*`；actors 使用 `htmlx.Text`/`htmlx.Integer`，providers 使用 `htmlx.TextSkippingHidden`/`htmlx.IntegerPrefix`；tokyohot 改用 `htmlx.ElementByID` 并删除本地副本；providers 仅保留日期解析工具。`go test ./internal/actors ./internal/metadata/providers` 及 `go test ./internal/... ./cmd/...` 通过。
 
 - [x] **DUP-13｜P3｜磁力来源标签三份映射**
   - 位置：`web/src/features/movie-detail/magnets.tsx:58`、`web/src/api/metadata.ts:8`、`web/src/api/magnet-sources.ts:6`

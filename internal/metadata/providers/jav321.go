@@ -12,6 +12,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
@@ -96,7 +97,7 @@ func (s *Jav321) resolveDetailURL(ctx context.Context, keyword string) (string, 
 	if loc == "" {
 		return "", metadata.ErrNotFound
 	}
-	target := absolute(s.base, loc)
+	target := htmlx.Absolute(s.base, loc)
 	u, err := url.Parse(target)
 	if err != nil || u.Scheme != "https" || !jav321Host(u.Hostname()) || !strings.HasPrefix(u.Path, "/video/") {
 		return "", metadata.ErrNotFound
@@ -113,7 +114,7 @@ func parseJav321(body, base, code string) (domain.MovieMetadata, error) {
 	if number == "" || !codeid.IsEquivalent(number, code) {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	title := text(tag(doc, "h3"))
+	title := htmlx.TextSkippingHidden(htmlx.Tag(doc, "h3"))
 	if title == "" {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
@@ -123,7 +124,7 @@ func parseJav321(body, base, code string) (domain.MovieMetadata, error) {
 		Title:       title,
 		OriginTitle: title,
 		ReleaseDate: releaseDate(trimColon(jav321Field(doc, "配信開始日"))),
-		Duration:    integer(trimColon(jav321Field(doc, "収録時間"))),
+		Duration:    htmlx.IntegerPrefix(trimColon(jav321Field(doc, "収録時間"))),
 		Actors:      jav321Actors(doc, base),
 		Sources:     []domain.SourceID{{Provider: "jav321", ID: code}},
 	}
@@ -151,7 +152,7 @@ func parseJav321(body, base, code string) (domain.MovieMetadata, error) {
 
 // jav321Field returns the text that follows a <b> label such as 品番.
 func jav321Field(doc *html.Node, label string) string {
-	for _, b := range nodes(doc, func(n *html.Node) bool { return n.Data == "b" && strings.Contains(text(n), label) }) {
+	for _, b := range htmlx.Nodes(doc, func(n *html.Node) bool { return n.Data == "b" && strings.Contains(htmlx.TextSkippingHidden(n), label) }) {
 		for s := b.NextSibling; s != nil; s = s.NextSibling {
 			if s.Type == html.TextNode {
 				if t := strings.TrimSpace(s.Data); t != "" {
@@ -159,7 +160,7 @@ func jav321Field(doc *html.Node, label string) string {
 				}
 			}
 			if s.Type == html.ElementNode {
-				if t := text(s); t != "" {
+				if t := htmlx.TextSkippingHidden(s); t != "" {
 					return t
 				}
 			}
@@ -169,10 +170,12 @@ func jav321Field(doc *html.Node, label string) string {
 }
 
 func jav321Maker(doc *html.Node) (name, id string) {
-	for _, b := range nodes(doc, func(n *html.Node) bool { return n.Data == "b" && strings.Contains(text(n), "メーカー") }) {
+	for _, b := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "b" && strings.Contains(htmlx.TextSkippingHidden(n), "メーカー")
+	}) {
 		for s := b.NextSibling; s != nil; s = s.NextSibling {
-			if s.Type == html.ElementNode && s.Data == "a" && strings.Contains(attr(s, "href"), "/company") {
-				name = text(s)
+			if s.Type == html.ElementNode && s.Data == "a" && strings.Contains(htmlx.Attr(s, "href"), "/company") {
+				name = htmlx.TextSkippingHidden(s)
 				if name == "" {
 					return "", ""
 				}
@@ -186,11 +189,11 @@ func jav321Maker(doc *html.Node) (name, id string) {
 func jav321Actors(doc *html.Node, base string) []domain.Actor {
 	var actors []domain.Actor
 	seen := make(map[string]bool)
-	for _, a := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "a" && strings.Contains(attr(n, "href"), "/star/")
+	for _, a := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "a" && strings.Contains(htmlx.Attr(n, "href"), "/star/")
 	}) {
-		name := text(a)
-		parts := jav321Star.FindStringSubmatch(pathOf(absolute(base, attr(a, "href"))))
+		name := htmlx.TextSkippingHidden(a)
+		parts := jav321Star.FindStringSubmatch(pathOf(htmlx.Absolute(base, htmlx.Attr(a, "href"))))
 		if parts == nil || name == "" || seen[parts[1]] {
 			continue
 		}
@@ -207,13 +210,13 @@ func jav321Actors(doc *html.Node, base string) []domain.Actor {
 func jav321Images(doc *html.Node, base string) []string {
 	var images []string
 	seen := make(map[string]bool)
-	for _, div := range nodes(doc, func(n *html.Node) bool {
-		return n.Data == "div" && hasClass(n, "col-xs-12") && hasClass(n, "col-md-12")
+	for _, div := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "div" && htmlx.HasClass(n, "col-xs-12") && htmlx.HasClass(n, "col-md-12")
 	}) {
-		for _, p := range nodes(div, func(n *html.Node) bool { return n.Data == "p" }) {
-			for _, a := range nodes(p, func(n *html.Node) bool { return n.Data == "a" }) {
-				for _, img := range nodes(a, func(n *html.Node) bool { return n.Data == "img" }) {
-					mirror := jav321Mirror(base, attr(img, "src"))
+		for _, p := range htmlx.Nodes(div, func(n *html.Node) bool { return n.Data == "p" }) {
+			for _, a := range htmlx.Nodes(p, func(n *html.Node) bool { return n.Data == "a" }) {
+				for _, img := range htmlx.Nodes(a, func(n *html.Node) bool { return n.Data == "img" }) {
+					mirror := jav321Mirror(base, htmlx.Attr(img, "src"))
 					if mirror == "" || seen[mirror] {
 						continue
 					}
@@ -230,7 +233,7 @@ func jav321Mirror(base, src string) string {
 	if src == "" {
 		return ""
 	}
-	u, err := url.Parse(absolute(base, src))
+	u, err := url.Parse(htmlx.Absolute(base, src))
 	if err != nil || (u.Hostname() != "" && u.Hostname() != "dmm.co.jp" && !strings.HasSuffix(u.Hostname(), ".dmm.co.jp") && !jav321Host(u.Hostname())) {
 		return ""
 	}
