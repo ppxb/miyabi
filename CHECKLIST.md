@@ -516,11 +516,12 @@
   - 建议：抽 `totalPages(total, limit)` 统一引用。
   - 结论（2026-12-08）：在 `lib/pagination.ts` 新增 `totalPages(total, limit)`（缺失 total 视为 1 页，非正 limit 按 1 处理），actors catalog/detail、history、movies、pan-directory-dialog、subscriptions、routes/history 共 7 处统一改用该 helper，并补充分页边界单测。`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 39 个文件 / 215 个测试通过。
 
-- [ ] **DUP-07｜P2｜CommonFilterSelect 复制 OptionSelect 骨架，category-filters 再展开三段**
+- [x] **DUP-07｜P2｜CommonFilterSelect 复制 OptionSelect 骨架，category-filters 再展开三段**
   - 位置：`web/src/components/option-select.tsx:15-53`、`web/src/features/discover/common-filter-select.tsx:11-44`、`web/src/features/discover/category-filters.tsx:45-122`
   - 问题：CommonFilterSelect 重写 Select/Trigger/Content/Group/Item 并硬编码 'all' 哨兵；category-filters 的 zone/category/tag 三个下拉各自展开同一结构。
   - 影响：下拉组件 API/样式升级需多点修改，'all' 语义分散。
   - 建议：CommonFilterSelect 基于 `OptionSelect` 组合；category-filters 改用 `OptionSelect`。
+  - 结论（2026-12-08）：`CommonFilterSelect` 改为基于 `OptionSelect` 组合，保留 `all` 哨兵映射与原有 className/align/placeholder；`category-filters` 的 zone/category/tag 三个下拉统一改用 `OptionSelect`。各下拉的 `SelectTrigger` 类名、`SelectContent align`、选项顺序与原实现一致，常规交互无预期 UI 差异；Base UI 的 `null` 值边界通过 `OptionSelect.onClear` 保留原有回落行为。`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 39 个文件 / 215 个测试通过。
 
 - [x] **DUP-08｜P2｜zone/main 枚举在后端常量、binding、前端类型与常量中多处硬编码**
   - 位置：`internal/domain/movie.go:43-47`、`internal/api/discover.go:40, 54`、`web/src/api/discover.ts:7`、`web/src/features/discover/constants.ts:5`、`web/src/features/discover/search.ts:22`

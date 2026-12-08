@@ -19,7 +19,8 @@ export function OptionSelect<T extends string>({
   placeholder,
   className,
   align,
-  onChange
+  onChange,
+  onClear
 }: {
   value: T
   options: ReadonlyArray<Option<T>>
@@ -28,6 +29,7 @@ export function OptionSelect<T extends string>({
   className?: string
   align?: ComponentProps<typeof SelectContent>['align']
   onChange: (value: T) => void
+  onClear?: () => void
 }) {
   return (
     <Select
@@ -35,7 +37,11 @@ export function OptionSelect<T extends string>({
       items={options}
       disabled={disabled}
       onValueChange={next => {
-        if (next !== null) onChange(next)
+        if (next === null) {
+          onClear?.()
+          return
+        }
+        onChange(next)
       }}
     >
       <SelectTrigger className={className}>
