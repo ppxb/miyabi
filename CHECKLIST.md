@@ -574,11 +574,12 @@
   - 影响：新增来源/状态时类型漂移，URL 解析与 API 类型可能不一致。
   - 建议：以 `api/sources.ts` + `lib/source.ts` 为单一来源。
 
-- [ ] **DUP-18｜P3｜provider 名称/描述在三处手工同步**
+- [x] **DUP-18｜P3｜provider 名称/描述在三处手工同步**
   - 位置：`web/src/api/metadata.ts:8-35`、`web/src/features/settings/scraping-section.tsx:14`、`internal/app/app.go:159-180`
   - 问题：前端来源名与设置页描述需与后端注册表及各 `ID()` 手工保持一致。
   - 影响：当前未漂移，但新增 provider 漏改前端时设置页缺描述、来源显示原始 ID。
   - 建议：后端暴露 provider 元数据供前端渲染，或生成常量。
+  - 结论（2026-12-08）：决策为不优化——各 provider 本就逐个手动接入，名称/描述属于展示层配置，新增源时多处填写是预期成本，不视为缺陷；相关改动已撤销。
 
 ---
 
