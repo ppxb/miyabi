@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/codeid"
+	"github.com/ppxb/miyabi/internal/datex"
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
@@ -147,5 +148,5 @@ func parseDate(cell string) string {
 	if match == nil {
 		return ""
 	}
-	return "20" + match[3] + "-" + match[2] + "-" + match[1]
+	return datex.Parse(match[1]+"/"+match[2]+"/20"+match[3], "02/01/2006")
 }

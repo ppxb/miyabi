@@ -539,11 +539,12 @@
   - 影响：新单位/格式只在一处支持，磁力大小展示不一致。
   - 建议：共享解析函数，provider 特例参数化。
 
-- [ ] **DUP-11｜P3｜日期归一化各写一套**
+- [x] **DUP-11｜P3｜日期归一化各写一套**
   - 位置：`internal/projectjav/parser.go:145`、`internal/sukebei/parser.go:107`
   - 问题：projectjav 做 dd/mm/yy→ISO；sukebei 做 RSS RFC1123/RFC3339→UTC。
   - 影响：时区或格式修正需分别处理。
   - 建议：合并为带布局列表的日期解析 helper。
+  - 结论（2026-12-08）：新增 `internal/datex`，`Parse(raw, layouts...)` 按布局列表解析并统一输出 UTC `YYYY-MM-DD`；projectjav 与 sukebei 的 `parseDate` 改为调用该 helper，原格式与时区语义不变。`go test ./internal/datex ./internal/projectjav ./internal/sukebei` 通过。
 
 - [x] **DUP-12｜P3｜actors/providers 各有一层同名 HTML 薄包装，且同名 `text()` 语义不同**
   - 位置：`internal/actors/html.go:9-23`、`internal/metadata/providers/html.go:13-38`、`internal/htmlx/htmlx.go:129, 141, 164`、`internal/metadata/providers/tokyohot.go:215`

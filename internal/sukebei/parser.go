@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ppxb/miyabi/internal/datex"
 )
 
 // feedEntry is one parsed torrent row from the Sukebei RSS feed.
@@ -105,14 +107,5 @@ func isCompilation(title string) bool {
 // parseDate normalizes an RSS pubDate to YYYY-MM-DD in UTC; unknown formats
 // yield an empty string so the aggregator keeps its own ordering.
 func parseDate(raw string) string {
-	value := strings.TrimSpace(raw)
-	if value == "" {
-		return ""
-	}
-	for _, layout := range []string{time.RFC1123Z, time.RFC1123, time.RFC3339} {
-		if moment, err := time.Parse(layout, value); err == nil {
-			return moment.UTC().Format("2006-01-02")
-		}
-	}
-	return ""
+	return datex.Parse(raw, time.RFC1123Z, time.RFC1123, time.RFC3339)
 }
