@@ -1,0 +1,54 @@
+import { useQuery, type QueryClient } from '@tanstack/react-query'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { beforeEach, expect, test, vi } from 'vitest'
+
+import { useDiscoverMagnets } from '@/api/discover'
+import { discoverKeys } from '@/api/keys'
+
+const cache = vi.hoisted(() => ({
+  queries: [] as Array<{ queryKey: readonly unknown[]; state: { data: unknown } }>
+}))
+
+vi.mock('@tanstack/react-query', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tanstack/react-query')>()),
+  useQuery: vi.fn(() => ({})),
+  useQueryClient: vi.fn(
+    () =>
+      ({
+        getQueryCache: () => ({ findAll: () => cache.queries })
+      }) as unknown as QueryClient
+  )
+}))
+
+function Probe() {
+  useDiscoverMagnets('movie-one', 'ABC-123')
+  return null
+}
+
+function magnetQueryKey() {
+  renderToStaticMarkup(<Probe />)
+  const options = vi.mocked(useQuery).mock.calls.at(-1)![0] as { queryKey: readonly unknown[] }
+  return options.queryKey
+}
+
+beforeEach(() => {
+  cache.queries.length = 0
+  vi.clearAllMocks()
+})
+
+test('the magnet query key stays stable when the detail cache resolves the JavDB id', () => {
+  expect(magnetQueryKey()).toEqual(discoverKeys.magnets('movie-one', 'ABC-123'))
+
+  cache.queries.push({
+    queryKey: discoverKeys.movie('movie-one', 'JAVDB-1'),
+    state: {
+      data: {
+        id: 'movie-one',
+        code: 'ABC-123',
+        sources: [{ provider: 'javdb', id: 'JAVDB-1' }]
+      }
+    }
+  })
+
+  expect(magnetQueryKey()).toEqual(discoverKeys.magnets('movie-one', 'ABC-123'))
+})

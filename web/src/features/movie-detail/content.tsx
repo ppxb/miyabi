@@ -126,7 +126,7 @@ function IdentifiedMovieDetail({
   javdbId?: string
 }) {
   const detail = useDiscoverMovie(movieId, code, javdbId)
-  const magnets = useDiscoverMagnets(movieId, detail.data?.code ?? code)
+  const magnets = useDiscoverMagnets(movieId, detail.data?.code ?? code, javdbId)
   useRecordMovieView(movieId)
 
   if (!detail.data && detail.isPending) return <MovieDetailSkeleton />

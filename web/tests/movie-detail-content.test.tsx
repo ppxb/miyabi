@@ -95,6 +95,14 @@ test('known identities open details by id', () => {
 test('code targets open detail directly by code without a lookup step', () => {
   renderToStaticMarkup(<MovieDetailContent movie={{ code: 'ABP-123' }} />)
   expect(useDiscoverMovie).toHaveBeenCalledWith('ABP-123', 'ABP-123', undefined)
-  expect(useDiscoverMagnets).toHaveBeenCalledWith('ABP-123', 'ABP-123')
+  expect(useDiscoverMagnets).toHaveBeenCalledWith('ABP-123', 'ABP-123', undefined)
   expect(useRecordMovieView).toHaveBeenCalledWith('ABP-123')
+})
+
+test('identified targets forward the known JavDB id to the magnet lookup', () => {
+  renderToStaticMarkup(
+    <MovieDetailContent movie={{ id: 'catalogue-movie', code: 'ABP-123', javdbId: 'JAVDB-1' }} />
+  )
+  expect(useDiscoverMovie).toHaveBeenCalledWith('catalogue-movie', 'ABP-123', 'JAVDB-1')
+  expect(useDiscoverMagnets).toHaveBeenCalledWith('catalogue-movie', 'ABP-123', 'JAVDB-1')
 })

@@ -189,12 +189,14 @@ function cardToDetail(movie: DiscoverMovie): DiscoverMovieDetail {
 }
 
 // JavDB magnets join only when the movie's JavDB id is known: from a cached
-// catalogue card here, or from the library record on the server.
+// catalogue card here, or from the library record on the server. The id is
+// resolved late from the detail cache, so keep it out of the key; otherwise
+// the detail response starts a second magnet request.
 export function useDiscoverMagnets(id: string, code?: string, knownJavdbID?: string) {
   const client = useQueryClient()
   const javdbID = knownJavdbID ?? findCachedJavdbID(client, id)
   return useQuery({
-    queryKey: discoverKeys.magnets(id, code, javdbID),
+    queryKey: discoverKeys.magnets(id, code),
     queryFn: ({ signal }) =>
       apiGet<DiscoverMagnet[]>(
         `/api/discover/movies/${encodeURIComponent(id)}/magnets`,

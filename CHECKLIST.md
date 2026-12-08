@@ -326,11 +326,12 @@
   - 影响：每次关注/取关都重新请求刚写入的 targets、所有已挂载订阅列表/动态及当前演员详情/目录，出现二次加载与额外流量。
   - 建议：targets 由 mutation 返回更新，无需失效；仅按需失效 list/feed，演员侧只更新具体计数。
 
-- [ ] **PERF-20｜P2｜magnet 查询键包含渲染期从缓存补出的 javdbID，详情到达后二次请求**
+- [x] **PERF-20｜P2｜magnet 查询键包含渲染期从缓存补出的 javdbID，详情到达后二次请求**
   - 位置：`web/src/api/discover.ts:193-206`、`web/src/api/movie-detail-cache.ts:25-34`
   - 问题：`javdbID = knownJavdbID ?? findCachedJavdbID(client, id)` 参与 queryKey；详情查询稍后写入缓存后组件重渲染得到新 key。
   - 影响：从推荐位/直链进入详情时 magnet 请求（可能含上游 JavDB 抓取）执行两次，磁力出现更慢并浪费额度。
   - 建议：父级一次性解析 JavDB id 后再挂载 magnet 查询，或 key 使用稳定的 movie id/code。
+  - 结论（2026-12-08）：采用稳定 key：`discoverKeys.magnets` 只保留 movie id/code，`javdbID` 仅作为请求参数；`content.tsx` 把目标已知的 `javdbId` 传给 `useDiscoverMagnets`。详情写入缓存后不再改变 key，重复请求消除。测试：新增 `web/tests/discover-magnets.test.tsx`（key 稳定性），扩展 `web/tests/movie-detail-content.test.tsx`（传参）；`pnpm --dir web test` 37 个文件 / 202 个测试通过，typecheck/lint 通过。遗留：不在库且首帧无 `javdb_id` 的直链首次响应可能缺少 JavDB 磁力，后续 refetch 会补；若要首屏完整需后端在 `javdb_id` 为空时按 id/code 兜底解析。
 
 - [ ] **PERF-21｜P3｜播放器打开即为所有字幕轨并发拉取 cue**
   - 位置：`web/src/features/library/player-subtitles.tsx:70-73`
