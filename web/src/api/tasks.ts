@@ -12,7 +12,13 @@ export type LibrarySource = {
   directory: PanDirectory
 }
 
-export type TaskRevisions = { library: number; offline: number; monitor: number; instance?: string }
+export type TaskRevisions = {
+  library: number
+  offline: number
+  monitor: number
+  subscriptions?: number
+  instance?: string
+}
 
 type TaskBase = {
   id: number

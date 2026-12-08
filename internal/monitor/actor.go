@@ -54,7 +54,7 @@ func (service *Service) AddActor(ctx context.Context, actorKey string) (Item, er
 		}
 		return Item{}, fmt.Errorf("create actor subscription: %w", err)
 	}
-	service.tasks.NotifyMonitorChanged()
+	service.tasks.NotifySubscriptionsChanged()
 	return subscriptionItem(record), nil
 }
 

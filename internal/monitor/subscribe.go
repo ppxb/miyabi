@@ -89,7 +89,7 @@ func (service *Service) Update(ctx context.Context, id int, opts UpdateOptions) 
 	if err != nil {
 		return Item{}, fmt.Errorf("update subscription %d: %w", id, err)
 	}
-	service.tasks.NotifyMonitorChanged()
+	service.tasks.NotifySubscriptionsChanged()
 	return subscriptionItem(updated), nil
 }
 
@@ -133,6 +133,6 @@ func (service *Service) Remove(ctx context.Context, id int) error {
 	}); err != nil {
 		return err
 	}
-	service.tasks.NotifyMonitorChanged()
+	service.tasks.NotifySubscriptionsChanged()
 	return nil
 }

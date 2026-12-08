@@ -252,6 +252,79 @@ test('initial revisions reconcile once, same-instance reconnects stay quiet, and
   for (const key of keys) expect(f.client.getQueryState(key)?.isInvalidated).toBe(true)
 })
 
+test('a monitor change applies the pushed targets snapshot without refetching actor views', async () => {
+  const f = fixture()
+  const targets = subscriptionKeys.targets('actor')
+  const lists = [subscriptionKeys.list('actor', 1, 100), subscriptionKeys.feed(null, 1)]
+  const catalogs = [actorKeys.catalog('', 'followed', 1), actorKeys.catalog('', '', 1)]
+  const detail = actorKeys.detail('actor-1')
+  const keys = [targets, ...lists, ...catalogs, detail]
+  for (const key of keys) f.client.setQueryData(key, [])
+  await f.events.send('changes', { library: 0, offline: 0, monitor: 0, instance: 'a' })
+  await vi.advanceTimersByTimeAsync(0)
+  for (const key of keys) f.client.setQueryData(key, [])
+
+  const snapshot = [{ id: 9, kind: 'actor', target_id: 'actor-9', status: 'active' }]
+  await f.events.send('changes', {
+    library: 0,
+    offline: 0,
+    monitor: 0,
+    subscriptions: 1,
+    instance: 'a',
+    subscription_targets: snapshot
+  })
+  await vi.advanceTimersByTimeAsync(0)
+
+  expect(f.client.getQueryData(targets)).toStrictEqual(snapshot)
+  expect(f.client.getQueryState(targets)?.isInvalidated).toBe(false)
+  for (const key of lists) expect(f.client.getQueryState(key)?.isInvalidated).toBe(true)
+  expect(f.client.getQueryState(catalogs[0]!)?.isInvalidated).toBe(true)
+  expect(f.client.getQueryState(catalogs[1]!)?.isInvalidated).toBe(false)
+  expect(f.client.getQueryState(detail)?.isInvalidated).toBe(false)
+})
+
+test('a subscription change without a snapshot falls back to the old refresh path', async () => {
+  const f = fixture()
+  const subscriptions = subscriptionKeys.all
+  const actors = actorKeys.all
+  f.client.setQueryData(subscriptions, [])
+  f.client.setQueryData(actors, [])
+  await f.events.send('changes', { library: 0, offline: 0, monitor: 0, instance: 'a' })
+  await vi.advanceTimersByTimeAsync(0)
+  f.client.setQueryData(subscriptions, [])
+  f.client.setQueryData(actors, [])
+
+  await f.events.send('changes', {
+    library: 0,
+    offline: 0,
+    monitor: 0,
+    subscriptions: 1,
+    instance: 'a'
+  })
+  await vi.advanceTimersByTimeAsync(0)
+
+  expect(f.client.getQueryState(subscriptions)?.isInvalidated).toBe(true)
+  expect(f.client.getQueryState(actors)?.isInvalidated).toBe(true)
+})
+
+test('an old server without a subscriptions revision keeps the broad monitor fallback', async () => {
+  const f = fixture()
+  const subscriptions = subscriptionKeys.all
+  const actors = actorKeys.all
+  f.client.setQueryData(subscriptions, [])
+  f.client.setQueryData(actors, [])
+  await f.events.send('changes', { library: 0, offline: 0, monitor: 0, instance: 'a' })
+  await vi.advanceTimersByTimeAsync(0)
+  f.client.setQueryData(subscriptions, [])
+  f.client.setQueryData(actors, [])
+
+  await f.events.send('changes', { library: 0, offline: 0, monitor: 1, instance: 'a' })
+  await vi.advanceTimersByTimeAsync(0)
+
+  expect(f.client.getQueryState(subscriptions)?.isInvalidated).toBe(true)
+  expect(f.client.getQueryState(actors)?.isInvalidated).toBe(true)
+})
+
 test('library bursts refresh at once, then once per interval; actor views wait for the scan to settle', async () => {
   const f = fixture()
   const library = [...libraryKeys.cards, libraryKeys.pending, libraryKeys.scrapeFailed]

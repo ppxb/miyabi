@@ -320,11 +320,12 @@
   - 影响：库大时打开筛选弹层创建大量 DOM 且输入卡顿。
   - 建议：虚拟滚动，或改为服务端按关键字搜索/限制返回条数。
 
-- [ ] **PERF-19｜P2｜关注/取关成功后全量失效订阅与演员缓存**
-  - 位置：`web/src/api/subscriptions.ts:154-175, 184-189, 212-216`
-  - 问题：`onSuccess` 已在 `setQueryData` 后仍 `await invalidateQueries(subscriptionKeys.all)`，再 `void invalidateQueries(actorKeys.all)`；两个前缀覆盖 targets/list/feed 与演员目录/详情。
+- [x] **PERF-19｜P2｜关注/取关成功后全量失效订阅与演员缓存**
+  - 位置：`web/src/api/subscriptions.ts:154-175, 184-189, 212-216`、`web/src/features/tasks/task-events.tsx:148-190`、`internal/api/sse.go:18-100`
+  - 问题：`onSuccess` 已在 `setQueryData` 后仍 `await invalidateQueries(subscriptionKeys.all)`，再 `void invalidateQueries(actorKeys.all)`；两个前缀覆盖 targets/list/feed 与演员目录/详情。SSE `monitor` revision 变化时同样全量失效订阅与演员缓存。
   - 影响：每次关注/取关都重新请求刚写入的 targets、所有已挂载订阅列表/动态及当前演员详情/目录，出现二次加载与额外流量。
   - 建议：targets 由 mutation 返回更新，无需失效；仅按需失效 list/feed，演员侧只更新具体计数。
+  - 结论（2026-12-08）：关注/更新成功后用 mutation 返回的 `SubscriptionItem` 原地更新 `targets('actor')`；关注只失效演员订阅列表和带关注筛选的演员目录，更新只失效演员订阅列表；取关只失效订阅 list/feed 和带筛选演员目录（取关会迁移或删除该演员名下的影片订阅）。新增 `subscriptions` revision：服务端在用户订阅变更时于 `changes` 事件推送 `subscription_targets`（actor 关注状态快照），客户端直接 `setQueryData`，不再为 targets 发 HTTP；带关注筛选的演员目录只标记 stale，演员详情不再失效；后台检查仍使用 `monitor` revision，仅刷新 list/feed，不再触发快照查询；首次连接/服务端重启仍保留全量基线。新增 `web/tests/subscription-cache.test.tsx` 覆盖 mutation 缓存范围与取关回滚、`web/tests/task-events.test.tsx` 覆盖快照消费与无快照回退、`internal/api/sse_test.go` 覆盖事件载荷；`pnpm --dir web test` 38 个文件 / 209 个测试通过，typecheck/lint 通过；`go test ./internal/api ./internal/tasks ./internal/monitor` 通过。
 
 - [x] **PERF-20｜P2｜magnet 查询键包含渲染期从缓存补出的 javdbID，详情到达后二次请求**
   - 位置：`web/src/api/discover.ts:193-206`、`web/src/api/movie-detail-cache.ts:25-34`
@@ -359,7 +360,7 @@
   - 问题：`libraryChangeKeys` 包含 `actorKeys.all`，库 revision 每 2s 变化就反复使演员目录/详情失效，而扫描并不以同频率改变演员内容。
   - 影响：长时间扫描时正在浏览的演员页周期性重复请求、渲染抖动。
   - 建议：周期刷新只失效影片列表相关 key；演员查询仅在扫描结束或对应 revision 真正变化时刷新。
-  - 结论（2026-12-08）：`libraryChangeKeys` 移除 `actorKeys.all`；库变更停止满一个 2s 间隔后（扫描静默）刷新一次演员查询；`monitor` revision 变化及首次连接/服务端重启基线仍即时刷新。文件：`web/src/features/tasks/task-events.tsx`、`web/tests/task-events.test.tsx`。测试：`pnpm --dir web lint`、`pnpm --dir web typecheck`、`pnpm --dir web test` 通过（199 passed），task-events 35 例覆盖周期刷新、静默刷新与重连 flush。遗留风险：扫描中途暂停超过 2s 也会触发一次演员刷新；重连时只 flush 影片 key，演员刷新依赖挂载或后续 revision 变化。
+  - 结论（2026-12-08）：`libraryChangeKeys` 移除 `actorKeys.all`；库变更停止满一个 2s 间隔后（扫描静默）刷新一次演员查询；首次连接/服务端重启基线仍即时刷新；`subscriptions` revision 变化改为消费服务端推送的订阅 targets 快照并只标记关注筛选目录 stale（见 PERF-19）。文件：`web/src/features/tasks/task-events.tsx`、`web/tests/task-events.test.tsx`。测试：`pnpm --dir web lint`、`pnpm --dir web typecheck`、`pnpm --dir web test` 通过（199 passed），task-events 35 例覆盖周期刷新、静默刷新与重连 flush。遗留风险：扫描中途暂停超过 2s 也会触发一次演员刷新；重连时只 flush 影片 key，演员刷新依赖挂载或后续 revision 变化。
 
 ---
 

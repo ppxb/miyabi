@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 
 import { actorKeys, SUBSCRIPTION_PAGE_SIZE, subscriptionKeys, type SubscriptionKind } from './keys'
 import { apiDelete, apiGet, apiPatch, apiPost } from './client'
+import { refreshQueries } from './query-refresh'
 
 export type { SubscriptionKind }
 
@@ -126,6 +127,31 @@ function restoreTargets(queryClient: QueryClient, previous: SubscriptionTarget[]
   }
 }
 
+function toTarget(item: SubscriptionItem): SubscriptionTarget {
+  return {
+    id: item.id,
+    kind: item.kind,
+    target_id: item.target_id,
+    origin_id: item.origin_id,
+    status: item.status
+  }
+}
+
+function refreshActorLists(queryClient: QueryClient) {
+  return refreshQueries(queryClient, [...subscriptionKeys.lists, 'actor'])
+}
+
+// Only catalogs filtered by follow status depend on subscription membership.
+// The SSE subscription snapshot refreshes active catalogs; mutations only mark
+// them stale so the two paths cannot race each other into duplicate reads.
+function invalidateFollowedActorCatalogs(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({
+    queryKey: actorKeys.catalogs,
+    predicate: query => Boolean(query.queryKey[3]),
+    refetchType: 'none'
+  })
+}
+
 // Following a library actor, by actor key, records their new works for the
 // follow page.
 export function useAddSubscription() {
@@ -151,23 +177,19 @@ export function useAddSubscription() {
     onError: (_error, _actorKey, context) => {
       restoreTargets(queryClient, context?.previous)
     },
-    onSuccess: async item => {
+    onSuccess: async (item, actorKey) => {
       queryClient.setQueryData<SubscriptionTarget[]>(subscriptionKeys.targets('actor'), targets =>
         targets
           ? [
-              ...targets.filter(target => target.target_id !== item.target_id),
-              {
-                id: item.id,
-                kind: item.kind,
-                target_id: item.target_id,
-                origin_id: item.origin_id,
-                status: item.status
-              }
+              ...targets.filter(
+                target => target.target_id !== item.target_id && target.target_id !== actorKey
+              ),
+              toTarget(item)
             ]
           : targets
       )
-      await queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-      void queryClient.invalidateQueries({ queryKey: actorKeys.all })
+      await refreshActorLists(queryClient)
+      invalidateFollowedActorCatalogs(queryClient)
       toast.success(`已关注 ${item.title}`, {
         description: '正在后台检查新作；之后每天检查一次。'
       })
@@ -181,9 +203,11 @@ export function useUpdateSubscription() {
   return useMutation({
     mutationFn: ({ id, ...patch }: { id: number; status?: 'active' | 'paused' }) =>
       apiPatch<SubscriptionItem>(`/api/subscriptions/${id}`, patch),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-      void queryClient.invalidateQueries({ queryKey: actorKeys.all })
+    onSuccess: async item => {
+      queryClient.setQueryData<SubscriptionTarget[]>(subscriptionKeys.targets('actor'), targets =>
+        targets?.map(target => (target.id === item.id ? toTarget(item) : target))
+      )
+      await refreshActorLists(queryClient)
     },
     meta: { errorTitle: '更新关注失败' }
   })
@@ -192,13 +216,13 @@ export function useUpdateSubscription() {
 export function useRemoveSubscription() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (item: { id: number; target_id?: string }) =>
+    mutationFn: (item: { id: number; target_id: string }) =>
       apiDelete<void>(`/api/subscriptions/${item.id}`),
     onMutate: async item => {
       const key = subscriptionKeys.targets('actor')
       await queryClient.cancelQueries({ queryKey: key })
       const previous = queryClient.getQueryData<SubscriptionTarget[]>(key)
-      if (previous && item.target_id) {
+      if (previous) {
         queryClient.setQueryData<SubscriptionTarget[]>(
           key,
           previous.filter(target => target.target_id !== item.target_id)
@@ -210,8 +234,8 @@ export function useRemoveSubscription() {
       restoreTargets(queryClient, context?.previous)
     },
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-      void queryClient.invalidateQueries({ queryKey: actorKeys.all })
+      await refreshQueries(queryClient, subscriptionKeys.lists, subscriptionKeys.feeds)
+      invalidateFollowedActorCatalogs(queryClient)
     },
     meta: { errorTitle: '取消关注失败' }
   })

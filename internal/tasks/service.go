@@ -29,3 +29,6 @@ func (s *Service) WakePool(kinds ...Kind)   { s.bus.WakePool(kinds...) }
 func (s *Service) NotifyLibraryChanged()    { s.bus.NotifyLibraryChanged() }
 func (s *Service) NotifyOfflineChanged()    { s.bus.NotifyOfflineChanged() }
 func (s *Service) NotifyMonitorChanged()    { s.bus.NotifyMonitorChanged() }
+func (s *Service) NotifySubscriptionsChanged() {
+	s.bus.NotifySubscriptionsChanged()
+}

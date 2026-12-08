@@ -7,11 +7,13 @@ import { movieStateKeys } from '@/api/movie-states'
 import { cancelQueryRefresh, refreshQueries } from '@/api/query-refresh'
 import { libraryKeys } from '@/api/library'
 import { offlineKeys } from '@/api/offline'
-import { subscriptionKeys } from '@/api/subscriptions'
+import { subscriptionKeys, type SubscriptionTarget } from '@/api/subscriptions'
 import { TaskConnectionContext, type ConnectionState } from '@/api/task-stream'
 import { taskKeys, type Task, type TaskRevisions } from '@/api/tasks'
 
 export { useTaskConnection } from '@/api/task-stream'
+
+type TaskChanges = TaskRevisions & { subscription_targets?: SubscriptionTarget[] | null }
 
 // Batch scrapes bump the library revision for every movie. Library and actor
 // views refresh at most once per interval: the first change refreshes at once,
@@ -145,7 +147,7 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
 
     events.addEventListener('changes', (event: MessageEvent<string>) => {
       if (disposed) return
-      const next = JSON.parse(event.data) as TaskRevisions
+      const next = JSON.parse(event.data) as TaskChanges
       waitForActivity()
       // Revisions reset to zero when the server restarts. A changed instance
       // means the stored counters are stale, so re-baseline (refetch all).
@@ -158,7 +160,36 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       if (libraryChanged || prev?.offline !== next.offline) {
         keys.push(movieStateKeys.all, offlineKeys.all)
       }
-      if (prev?.monitor !== next.monitor) keys.push(subscriptionKeys.all, actorKeys.all)
+      if (!prev) {
+        if (next.subscription_targets) {
+          queryClient.setQueryData(subscriptionKeys.targets('actor'), next.subscription_targets)
+          keys.push(subscriptionKeys.lists, subscriptionKeys.feeds, actorKeys.all)
+        } else {
+          keys.push(subscriptionKeys.all, actorKeys.all)
+        }
+      } else if (prev.subscriptions !== next.subscriptions) {
+        if (next.subscription_targets) {
+          // The server embeds the current follow state, so targets do not need
+          // another HTTP read. The mutation only marks filtered catalogs stale;
+          // the snapshot refreshes them here, including in other tabs.
+          queryClient.setQueryData(subscriptionKeys.targets('actor'), next.subscription_targets)
+          keys.push(subscriptionKeys.lists, subscriptionKeys.feeds)
+          void queryClient.invalidateQueries({
+            queryKey: actorKeys.catalogs,
+            predicate: query => Boolean(query.queryKey[3])
+          })
+        } else {
+          // Older servers without the snapshot fall back to the previous refresh.
+          keys.push(subscriptionKeys.all, actorKeys.all)
+        }
+      } else if (prev.monitor !== next.monitor) {
+        if (next.subscriptions === undefined) {
+          // Old servers only ship the monitor revision; keep the full fallback.
+          keys.push(subscriptionKeys.all, actorKeys.all)
+        } else {
+          keys.push(subscriptionKeys.lists, subscriptionKeys.feeds)
+        }
+      }
       revisionsRef.current = next
       void refreshQueries(queryClient, ...keys)
     })

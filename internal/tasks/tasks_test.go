@@ -140,6 +140,16 @@ func TestBusSubscriptionsAndRevisions(t *testing.T) {
 		t.Fatalf("monitor revision not incremented: %+v", bus.Revisions())
 	}
 
+	bus.NotifySubscriptionsChanged()
+	select {
+	case <-ch:
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("did not receive subscriptions update notification")
+	}
+	if bus.Revisions().Subscriptions != 1 {
+		t.Fatalf("subscriptions revision not incremented: %+v", bus.Revisions())
+	}
+
 	unsubscribe()
 	bus.NotifyUI()
 	select {

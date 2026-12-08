@@ -109,7 +109,7 @@ func (service *Service) dropUntracked(ctx context.Context) error {
 		return err
 	})
 	if err == nil && removed > 0 {
-		service.tasks.NotifyMonitorChanged()
+		service.tasks.NotifySubscriptionsChanged()
 	}
 	return err
 }

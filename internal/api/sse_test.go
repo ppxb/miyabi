@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/monitor"
 	"github.com/ppxb/miyabi/internal/tasks"
 	"io"
 	"log/slog"
@@ -69,6 +70,36 @@ func (stub *sseTaskStub) publish(progress int) {
 	}
 }
 
+func (stub *sseTaskStub) publishSubscriptions() {
+	stub.mu.Lock()
+	stub.revisions.Subscriptions++
+	stub.mu.Unlock()
+	select {
+	case stub.updates <- struct{}{}:
+	default:
+	}
+}
+
+type sseSubscriptionStub struct {
+	SubscriptionManager
+	mu      sync.Mutex
+	targets []monitor.TargetItem
+	calls   int
+}
+
+func (stub *sseSubscriptionStub) Targets(context.Context, string) ([]monitor.TargetItem, error) {
+	stub.mu.Lock()
+	stub.calls++
+	stub.mu.Unlock()
+	return stub.targets, nil
+}
+
+func (stub *sseSubscriptionStub) callCount() int {
+	stub.mu.Lock()
+	defer stub.mu.Unlock()
+	return stub.calls
+}
+
 type sseEvent struct {
 	name string
 	data string
@@ -104,7 +135,13 @@ func TestTaskEventsStreamsSnapshotsAndRevisionsUntilTheClientLeaves(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(NewRouter(Dependencies{Access: gate, Tasks: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}))
+	subscriptions := &sseSubscriptionStub{targets: []monitor.TargetItem{{ID: 9, Kind: "actor", TargetID: "actor-9", Status: "active"}}}
+	server := httptest.NewServer(NewRouter(Dependencies{
+		Access:  gate,
+		Tasks:   stub,
+		Monitor: subscriptions,
+		Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}))
 	defer server.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -143,16 +180,31 @@ func TestTaskEventsStreamsSnapshotsAndRevisionsUntilTheClientLeaves(t *testing.T
 		}
 		var payload struct {
 			tasks.TaskRevisions
-			Instance string `json:"instance"`
+			Instance            string               `json:"instance"`
+			SubscriptionTargets []monitor.TargetItem `json:"subscription_targets"`
 		}
 		if err := json.Unmarshal([]byte(changes.data), &payload); err != nil || payload.Library != revision || payload.Instance != "sse-test" {
 			t.Fatalf("changes payload = %s (%v), want library revision %d and instance sse-test", changes.data, err, revision)
 		}
+		if revision == 0 && (len(payload.SubscriptionTargets) != 1 || payload.SubscriptionTargets[0].TargetID != "actor-9") {
+			t.Fatalf("initial changes payload = %s, want actor subscription targets", changes.data)
+		}
 	}
 	// The stream opens with a snapshot even when nothing changed yet.
 	expectSnapshot(0, 0)
+	if subscriptions.callCount() != 1 {
+		t.Fatalf("initial targets calls = %d, want 1", subscriptions.callCount())
+	}
+	stub.publishSubscriptions()
+	expectSnapshot(0, 0)
+	if subscriptions.callCount() != 2 {
+		t.Fatalf("subscription targets calls = %d, want 2", subscriptions.callCount())
+	}
 	stub.publish(40)
 	expectSnapshot(40, 1)
+	if subscriptions.callCount() != 2 {
+		t.Fatalf("library targets calls = %d, want 2", subscriptions.callCount())
+	}
 	sentAt := time.Now()
 	// Coalesced notifications: two publishes within one interval yield one
 	// fresh snapshot, never a stale intermediate one.
@@ -200,3 +252,31 @@ func (*sseFailingTasks) List(context.Context) ([]domain.TaskInfo, error) {
 func (*sseFailingTasks) Revisions() tasks.TaskRevisions { return tasks.TaskRevisions{} }
 
 func (*sseFailingTasks) Instance() string { return "" }
+
+func TestTaskChangesEventEmbedsSubscriptionTargets(t *testing.T) {
+	payload := taskChangesEvent(
+		tasks.TaskRevisions{Library: 1, Offline: 2, Monitor: 3},
+		"sse-test",
+		[]monitor.TargetItem{
+			{ID: 9, Kind: "actor", TargetID: "actor-9", Status: "active"},
+		},
+	)
+	data, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		tasks.TaskRevisions
+		Instance            string               `json:"instance"`
+		SubscriptionTargets []monitor.TargetItem `json:"subscription_targets"`
+	}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Instance != "sse-test" || len(decoded.SubscriptionTargets) != 1 {
+		t.Fatalf("changes payload = %s", data)
+	}
+	if got := decoded.SubscriptionTargets[0]; got.ID != 9 || got.TargetID != "actor-9" {
+		t.Fatalf("subscription target = %+v", got)
+	}
+}

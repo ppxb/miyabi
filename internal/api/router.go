@@ -169,7 +169,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	protected.GET("/tasks", noStore(), tasksHandler(deps.Tasks))
 	protected.POST("/tasks/:id/retry", taskRetryHandler(deps.Tasks))
 	protected.PUT("/tasks/library-control", taskLibraryControlHandler(deps.Tasks))
-	protected.GET("/tasks/events", taskEventsHandler(deps.Tasks))
+	protected.GET("/tasks/events", taskEventsHandler(deps.Tasks, deps.Monitor))
 	protected.GET("/offline/tasks", noStore(), offlineActivityHandler(deps.Offline))
 	protected.POST("/offline/tasks/:id/cancel", offlineControlHandler(deps.Offline, false))
 	protected.POST("/offline/tasks/:id/next", offlineControlHandler(deps.Offline, true))

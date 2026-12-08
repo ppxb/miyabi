@@ -5,6 +5,7 @@ export const actorKeys = {
   all: ['actors'] as const,
   catalog: (q: string, follow: string, page: number) =>
     ['actors', 'catalog', q, follow, page] as const,
+  catalogs: ['actors', 'catalog'] as const,
   detail: (key: string, page = 1) => ['actors', 'detail', key, page] as const,
   // Actor pages embed library cards, so playback and subtitle changes refresh them.
   details: ['actors', 'detail'] as const
@@ -107,8 +108,10 @@ export const subscriptionKeys = {
   targets: (kind?: SubscriptionKind) => ['subscriptions', 'targets', kind ?? 'all'] as const,
   list: (kind: SubscriptionKind, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) =>
     ['subscriptions', 'list', kind, { page, limit }] as const,
+  lists: ['subscriptions', 'list'] as const,
   feed: (actorID: number | null, page = 1) =>
-    ['subscriptions', 'feed', actorID ?? 'all', page] as const
+    ['subscriptions', 'feed', actorID ?? 'all', page] as const,
+  feeds: ['subscriptions', 'feed'] as const
 }
 
 export const subtitleKeys = {
