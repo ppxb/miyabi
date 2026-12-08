@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { KeyRoundIcon, SaveIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -8,39 +8,53 @@ import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { SettingRow, SettingsActions, SettingsSection } from './shared'
+import { SettingRow, SettingsActions, SettingsLoading, SettingsSection } from './shared'
+import { useSettingsForm } from './use-settings-form'
 
 type JavDBForm = JavDBConfig
 
-function configToForm(config?: JavDBConfig | null): JavDBForm {
+function configToForm(config: JavDBConfig): JavDBForm {
   return {
-    username: config?.username ?? '',
-    password: config?.password ?? ''
+    username: config.username,
+    password: config.password
   }
 }
 
 export function JavDBSection() {
   const query = useJavDBConfig()
+  const [resetToken, setResetToken] = useState(0)
+
+  return (
+    <SettingsSection
+      icon={<KeyRoundIcon />}
+      title="JavDB 账号"
+      description="用于「探索 → 分类浏览」获取分类与影片列表"
+    >
+      {query.isError ? (
+        <InlineError onRetry={() => void query.refetch()} retrying={query.isFetching}>
+          后端服务暂不可用，无法读取 JavDB 配置。
+        </InlineError>
+      ) : null}
+      {query.isPending ? <SettingsLoading rows={2} /> : null}
+      {query.data ? (
+        <JavDBForm
+          key={resetToken}
+          config={query.data}
+          onSaved={() => setResetToken(token => token + 1)}
+        />
+      ) : null}
+    </SettingsSection>
+  )
+}
+
+function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => void }) {
   const updateConfig = useUpdateJavDBConfig()
-
-  const config = query.data
-  const initial = useMemo(() => configToForm(config), [config])
-  const [form, setForm] = useState<JavDBForm | null>(null)
-  const current = form ?? initial
-
-  const isDirty =
-    form !== null &&
-    (current.username !== initial.username || current.password !== initial.password)
-
-  const disabled = query.isLoading || query.isError || updateConfig.isPending
-
-  function updateField<K extends keyof JavDBForm>(key: K, value: JavDBForm[K]) {
-    setForm(prev => ({ ...(prev ?? initial), [key]: value }))
-  }
+  const { form, isDirty, updateField } = useSettingsForm(config, configToForm)
+  const disabled = updateConfig.isPending
 
   function normalized(): JavDBConfig | null {
-    const username = current.username.trim()
-    const password = current.password.trim()
+    const username = form.username.trim()
+    const password = form.password.trim()
     if (!username !== !password) {
       toast.error('JavDB 用户名和密码需同时填写')
       return null
@@ -53,7 +67,7 @@ export function JavDBSection() {
     if (!payload) return
     updateConfig.mutate(payload, {
       onSuccess: () => {
-        setForm(null)
+        onSaved()
         toast.success(
           payload.username ? 'JavDB 账号已保存，分类浏览需要时会自动登录' : '已清除 JavDB 账号'
         )
@@ -63,15 +77,11 @@ export function JavDBSection() {
   }
 
   return (
-    <SettingsSection
-      icon={<KeyRoundIcon />}
-      title="JavDB 账号"
-      description="用于「探索 → 分类浏览」获取分类与影片列表"
-    >
+    <>
       <SettingRow title="用户名" description="JavDB 注册时使用的用户名">
         <Input
           autoComplete="username"
-          value={current.username}
+          value={form.username}
           placeholder="请输入用户名"
           disabled={disabled}
           onChange={event => updateField('username', event.target.value)}
@@ -82,7 +92,7 @@ export function JavDBSection() {
         <Input
           type="password"
           autoComplete="current-password"
-          value={current.password}
+          value={form.password}
           placeholder="请输入密码"
           disabled={disabled}
           onChange={event => updateField('password', event.target.value)}
@@ -99,8 +109,6 @@ export function JavDBSection() {
           保存
         </Button>
       </SettingsActions>
-
-      {query.isError ? <InlineError>后端服务暂不可用，无法读取 JavDB 配置。</InlineError> : null}
-    </SettingsSection>
+    </>
   )
 }

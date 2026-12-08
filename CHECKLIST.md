@@ -558,11 +558,12 @@
   - 建议：合并为单一常量，其余引用。
   - 结论（2026-12-08）：新增 `web/src/api/source-names.ts` 作为唯一来源名称表，合并原 `sourceNames`、`magnetSourceNames`、`sourceLabels`；`api/metadata.ts` 重新导出 `sourceNames`，磁力设置与详情页统一引用该常量，删除 `magnetSourceNames` 和详情页本地 `sourceLabels`。`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 38 个文件 / 208 个测试通过。
 
-- [ ] **DUP-14｜P3｜JavDB 设置区未复用已有 useSettingsForm**
+- [x] **DUP-14｜P3｜JavDB 设置区未复用已有 useSettingsForm**
   - 位置：`web/src/features/settings/javdb-section.tsx:28-35`、`web/src/features/settings/use-settings-form.ts:5`
   - 问题：手写 initial/form/isDirty/updateField；emby-section.tsx:61 与 network-section.tsx:50 已复用。
   - 影响：脏检查、保存、重置行为与其他设置区不一致，账户字段处理易遗漏。
   - 建议：统一改用 `useSettingsForm`。
+  - 结论（2026-12-08）：`javdb-section.tsx` 拆为外层查询态 + `JavDBForm`，表单改用 `useSettingsForm`；移除手写 `useMemo/useState` 初始值与脏检查，保存成功后通过 `resetToken` 重建表单，与 Emby/网络设置一致。`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 38 个文件 / 208 个测试通过。
 
 - [x] **DUP-15｜P3｜未使用的导出 hook**
   - 位置：`web/src/api/pan.ts:190`（`useClearPanAccountDirectory`）、`web/src/api/subscriptions.ts:179`（`useUpdateSubscription`）
