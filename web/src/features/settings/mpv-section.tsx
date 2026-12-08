@@ -25,7 +25,7 @@ export function MpvSection() {
         title="使用 MPV 播放"
         description="安装脚本后可直接唤起本机 MPV 播放。首次使用请下载安装脚本并执行。"
       >
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="link"
             nativeButton={false}

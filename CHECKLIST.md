@@ -360,11 +360,12 @@
 
 ## 三、UI 一致性
 
-- [ ] **UI-01｜P1｜MPV 设置三个操作按钮在窄屏被裁切，卸载脚本不可达**
+- [x] **UI-01｜P1｜MPV 设置三个操作按钮在窄屏被裁切，卸载脚本不可达**
   - 位置：`web/src/features/settings/mpv-section.tsx:28-53`、`web/src/features/settings/shared.tsx:95`、`web/src/components/ui/card.tsx:14`、`web/src/components/app-shell.tsx:53`
   - 问题：按钮容器 `flex items-center gap-2` 无换行；`SettingRow` 的 actions 容器 `max-w-full shrink-0`；卡片 `overflow-hidden`，页面 `overflow-x-hidden`；三个按钮文本总宽超过 375px 屏内容宽度。
   - 影响：移动端按钮溢出被裁掉且不可滚动/换行，「下载卸载脚本」无法点击。
   - 建议：改为 `flex flex-wrap items-center gap-2`，或窄屏 `flex-col items-stretch sm:flex-row`。
+  - 结论（2026-12-08）：按钮容器改为 `flex flex-wrap items-center gap-2`，窄屏自动换行，三个按钮不再溢出。文件：`web/src/features/settings/mpv-section.tsx:28`。测试：`pnpm --dir web lint`、`pnpm --dir web typecheck` 通过。遗留风险：未做 375px 浏览器实测，换行行为按 flex 布局推算；`shared.tsx` 的 `max-w-full shrink-0` 未改动。
 
 - [ ] **UI-02｜P2｜设置表单标题与输入框没有程序化关联**
   - 位置：`web/src/features/settings/shared.tsx:83-96`、`web/src/components/ui/field.tsx:107-118`、`web/src/features/settings/emby-section.tsx:169-211`、`network-section.tsx:111-119`、`javdb-section.tsx:71-89`、`web/src/features/access-gate/access-gate.tsx:64-73`
