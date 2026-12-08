@@ -85,7 +85,7 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
           <PlayIcon />
           使用 MPV 播放
         </ContextMenuItem>
-        <ContextMenuItem onClick={() => openMovie?.({ libraryId: movie.id })}>
+        <ContextMenuItem onClick={() => openMovie?.({ libraryId: movie.id, code: movie.code })}>
           <InfoIcon />
           查看详情
         </ContextMenuItem>

@@ -344,11 +344,12 @@
   - 影响：打开任务页先发 `/api/tasks`，紧接又收到流快照，列表闪动并浪费一次请求。
   - 建议：`connecting` 也视作流可用以抑制 HTTP 首查，或仅在流连接超时/失败后回退。
 
-- [ ] **PERF-23｜P3｜详情与 magnet 查询串行，白等一个 RTT**
+- [x] **PERF-23｜P3｜详情与 magnet 查询串行，白等一个 RTT**
   - 位置：`web/src/features/movie-detail/content.tsx:23-46, 95-108`
   - 问题：magnet 区块/查询挂载依赖详情查询成功；识别页同类流程是并行发起。
   - 影响：详情页多一个 RTT 才能看到磁力，弱网下明显变慢。
   - 建议：用路由参数立即发起 magnet 查询，详情只负责元数据。
+  - 结论（2026-12-08）：媒体库详情目标新增 `code`，打开详情时由卡片传入；`content.tsx` 在发起详情请求的同时用该番号发起磁力查询，不再等详情返回。文件：`web/src/features/movie-detail/dialog-context.ts`、`web/src/features/movie-detail/content.tsx`、`web/src/features/library/movie-actions.tsx`、`web/tests/movie-detail-content.test.tsx`。测试：`pnpm --dir web lint`、`pnpm --dir web typecheck`、`pnpm --dir web test` 全部通过（199 passed）；本地代理实测详情延迟 1500ms 时磁力请求在 +1ms 发出并在 4ms 内返回（修复前为 +1666ms）。遗留风险：详情失败时磁力查询仍会提前发出一次，属可接受浪费；服务端未传 `javdb_id` 时会从库内记录自行解析，已有 catalogue 测试覆盖。
 
 - [ ] **PERF-24｜P3｜扫描期间周期刷新连带失效 actorKeys.all**
   - 位置：`web/src/features/tasks/task-events.tsx:16-29, 56-68, 145-153`

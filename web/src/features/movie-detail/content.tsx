@@ -12,7 +12,9 @@ import { MovieRecommendations } from './recommendations'
 import { MovieDetailSkeleton } from './skeleton'
 
 export function MovieDetailContent({ movie }: { movie: MovieDetailTarget }) {
-  if ('libraryId' in movie) return <LibraryMovieDetail movieId={movie.libraryId} />
+  if ('libraryId' in movie) {
+    return <LibraryMovieDetail libraryId={movie.libraryId} code={movie.code} />
+  }
   return 'id' in movie ? (
     <IdentifiedMovieDetail movieId={movie.id} code={movie.code} javdbId={movie.javdbId} />
   ) : (
@@ -20,8 +22,11 @@ export function MovieDetailContent({ movie }: { movie: MovieDetailTarget }) {
   )
 }
 
-function LibraryMovieDetail({ movieId }: { movieId: number }) {
-  const detail = useLibraryMovie(movieId)
+function LibraryMovieDetail({ libraryId, code }: { libraryId: number; code: string }) {
+  const detail = useLibraryMovie(libraryId)
+  // The magnet lookup only needs the catalogue number, so start it alongside
+  // the detail request instead of waiting for the saved metadata.
+  const magnets = useDiscoverMagnets(code, code)
   if (detail.isPending) return <MovieDetailSkeleton />
   if (!detail.data) {
     return (
@@ -40,7 +45,9 @@ function LibraryMovieDetail({ movieId }: { movieId: number }) {
       fetching={detail.isFetching}
       onRetry={() => void detail.refetch()}
     >
-      {detail.data.id ? <LibraryCatalogueExtras movie={detail.data} /> : null}
+      {detail.data.id ? (
+        <LibraryCatalogueExtras movie={detail.data} magnets={magnets} />
+      ) : null}
     </CatalogueSections>
   )
 }
@@ -92,12 +99,13 @@ function CatalogueSections({
 
 // Extras stay local to the saved library detail: the server fills the
 // recommendations from saved metadata, so no catalogue request is needed.
-function LibraryCatalogueExtras({ movie }: { movie: LibraryMovieDetailData }) {
-  const magnets = useDiscoverMagnets(
-    movie.id,
-    movie.code,
-    movie.sources?.find(source => source.provider === 'javdb' && source.id)?.id
-  )
+function LibraryCatalogueExtras({
+  movie,
+  magnets
+}: {
+  movie: LibraryMovieDetailData
+  magnets: ReturnType<typeof useDiscoverMagnets>
+}) {
   useRecordMovieView(movie.id)
   return (
     <>

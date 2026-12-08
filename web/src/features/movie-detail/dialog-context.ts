@@ -3,7 +3,7 @@ import { createContext } from 'react'
 export type MovieDetailTarget =
   | { id: string; code?: string; javdbId?: string }
   | { code: string; javdbId?: string }
-  | { libraryId: number }
+  | { libraryId: number; code: string }
 
 export function movieDetailKey(movie: MovieDetailTarget) {
   if ('libraryId' in movie) return `library:${movie.libraryId}`
