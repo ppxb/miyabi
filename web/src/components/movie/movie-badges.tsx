@@ -2,7 +2,7 @@ import { useIsMovieViewed } from '@/api/browse-history'
 import type { MovieIdentity } from '@/api/movie-states'
 import { useMovieState } from '@/api/movie-states'
 import { Badge } from '@/components/ui/badge'
-import { providerLabel } from '@/lib/source'
+import { isPanProvider, providerLabel } from '@/lib/source'
 
 export function MovieStateBadge({
   movie,
@@ -42,7 +42,7 @@ export function LibraryMovieBadges({
 }) {
   return (
     <>
-      {movie.source === '115' || movie.source === 'guangya' || movie.source === 'pikpak' ? (
+      {movie.source && isPanProvider(movie.source) ? (
         <Badge variant="frosted">{providerLabel(movie.source)}</Badge>
       ) : null}
       {movie.has_subtitle ? <Badge variant="frosted">中文</Badge> : null}

@@ -575,11 +575,12 @@
   - 影响：缓存策略变更时测试守护的是死 helper，可能与生产逻辑脱节。
   - 建议：内联到测试或改为测试专用辅助。
 
-- [ ] **DUP-17｜P3｜前端字面量联合类型重复定义**
+- [x] **DUP-17｜P3｜前端字面量联合类型重复定义**
   - 位置：`web/src/api/library.ts:71-72`、`web/src/features/movies/search.ts:8-9`、`web/src/api/sources.ts:4`、`web/src/lib/source.ts:1`、`web/src/features/movie-detail/hero.tsx:34`
   - 问题：`'115' | 'guangya' | 'pikpak' | 'local'` 与刮削状态 `'done' | 'pending' | 'failed'` 多处重复；`SourceKind` 与 `PanProvider` 同域重复；中文标签另在 hero.tsx 维护。
   - 影响：新增来源/状态时类型漂移，URL 解析与 API 类型可能不一致。
   - 建议：以 `api/sources.ts` + `lib/source.ts` 为单一来源。
+  - 结论（2026-12-08）：`lib/source.ts` 统一导出 `PAN_PROVIDERS`、`PanProvider`、`SOURCE_KINDS`、`SourceKind`、`isPanProvider`、`isSourceKind`；`api/sources.ts` 再导出 `SourceKind`；`api/library.ts` 的 `BrowseLibraryParams` 与 `features/movies/search.ts` 统一使用 `SourceKind` / `ScrapeStatus`，搜索校验改用类型守卫；刮削状态类型、标签和守卫集中到 `lib/library.ts`，`hero.tsx` 使用共享的 `SCRAPE_STATUS_LABELS`；`sources-section.tsx` 的来源顺序和 `PanSourceCard` 使用共享类型。测试：`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 38 个文件 / 209 个测试通过。
 
 - [x] **DUP-18｜P3｜provider 名称/描述在三处手工同步**
   - 位置：`web/src/api/metadata.ts:8-35`、`web/src/features/settings/scraping-section.tsx:14`、`internal/app/app.go:159-180`

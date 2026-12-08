@@ -1,3 +1,6 @@
+import type { SourceKind } from '@/api/sources'
+import { isScrapeStatus, type ScrapeStatus } from '@/lib/library'
+import { isSourceKind } from '@/lib/source'
 import { parseSearchPage } from '@/lib/search-schema'
 import type { MoviesFilter } from './types'
 
@@ -5,8 +8,8 @@ import type { MoviesFilter } from './types'
 export type MoviesSearch = {
   q?: string
   sort?: 'recent' | 'rating' | 'release'
-  source?: '115' | 'guangya' | 'pikpak' | 'local'
-  status?: 'done' | 'pending' | 'failed'
+  source?: SourceKind
+  status?: ScrapeStatus
   actors?: string
   makers?: string
   series?: string
@@ -39,24 +42,18 @@ export function validateMoviesSearch(search: Record<string, unknown>): MoviesSea
   if (sort !== undefined && sort !== 'recent' && sort !== 'rating' && sort !== 'release') {
     throw new Error('排序无效')
   }
-  if (
-    source !== undefined &&
-    source !== '115' &&
-    source !== 'guangya' &&
-    source !== 'pikpak' &&
-    source !== 'local'
-  ) {
+  if (source !== undefined && !isSourceKind(source)) {
     throw new Error('来源无效')
   }
-  if (status !== undefined && status !== 'done' && status !== 'pending' && status !== 'failed') {
+  if (status !== undefined && !isScrapeStatus(status)) {
     throw new Error('刮削状态无效')
   }
   return {
     q: parseText(search.q),
     // 'recent' is the default sort, so it stays out of the URL.
     sort: sort === 'recent' ? undefined : (sort as 'rating' | 'release' | undefined),
-    source: source as '115' | 'guangya' | 'pikpak' | 'local' | undefined,
-    status: status as 'done' | 'pending' | 'failed' | undefined,
+    source,
+    status,
     actors: parseText(search.actors),
     makers: parseText(search.makers),
     series: parseText(search.series),

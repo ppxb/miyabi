@@ -1,7 +1,8 @@
 import { settingsKeys } from '@/api/keys'
 import { toggleListApi } from '@/api/toggle-list'
+import type { SourceKind } from '@/lib/source'
 
-export type SourceKind = 'local' | '115' | 'guangya' | 'pikpak'
+export type { SourceKind }
 
 export type StorageSource = {
   id: string

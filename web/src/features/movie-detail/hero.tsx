@@ -4,6 +4,7 @@ import { MovieStateBadge } from '@/components/movie/movie-badges'
 import { MovieCover } from '@/components/movie/movie-cover'
 import { MovieStats } from '@/components/movie/movie-stats'
 import { Badge } from '@/components/ui/badge'
+import { SCRAPE_STATUS_LABELS, type ScrapeStatus } from '@/lib/library'
 import { MovieMetadata } from './metadata'
 
 export function MovieHero({
@@ -11,7 +12,7 @@ export function MovieHero({
   libraryStatus
 }: {
   movie: DiscoverMovieDetail | LibraryMovieDetail
-  libraryStatus?: LibraryMovieDetail['scrape_status']
+  libraryStatus?: ScrapeStatus
 }) {
   return (
     <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-8">
@@ -31,7 +32,7 @@ export function MovieHero({
             ) : null}
             {libraryStatus ? (
               <Badge variant={libraryStatus === 'done' ? 'library' : 'secondary'}>
-                {{ done: '已入库', pending: '待刮削', failed: '刮削失败' }[libraryStatus]}
+                {SCRAPE_STATUS_LABELS[libraryStatus]}
               </Badge>
             ) : (
               <MovieStateBadge movie={movie} hideViewed />

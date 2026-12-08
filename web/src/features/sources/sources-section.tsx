@@ -44,7 +44,7 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import { providerName } from '@/lib/source'
+import { SOURCE_KINDS, isPanProvider, providerName, type PanProvider } from '@/lib/source'
 import { useTheme } from '@/stores/theme'
 import { PanDirectoryDialog } from '@/features/settings/pan-directory-dialog'
 import { QrLoginDialog } from '@/features/settings/qr-login-dialog'
@@ -57,7 +57,7 @@ const KIND_LABELS: Record<SourceKind, string> = {
   pikpak: providerName('pikpak')
 }
 
-const KIND_ORDER: SourceKind[] = ['local', '115', 'guangya', 'pikpak']
+const KIND_ORDER: readonly SourceKind[] = SOURCE_KINDS
 
 // Only local directories need a manually entered path.
 const LOCAL_PATH = { label: '目录路径', placeholder: '/mnt/media' } as const
@@ -198,7 +198,7 @@ function SourceCard({
   onEdit: () => void
   onBind: (accountID: string) => void
 }) {
-  return source.kind === '115' || source.kind === 'guangya' || source.kind === 'pikpak' ? (
+  return isPanProvider(source.kind) ? (
     <PanSourceCard source={source} provider={source.kind} onEdit={onEdit} onBind={onBind} />
   ) : (
     <PlainSourceCard source={source} onEdit={onEdit} />
@@ -261,7 +261,7 @@ function PanSourceCard({
   onBind
 }: {
   source: StorageSource
-  provider: '115' | 'guangya' | 'pikpak'
+  provider: PanProvider
   onEdit: () => void
   onBind: (accountID: string) => void
 }) {

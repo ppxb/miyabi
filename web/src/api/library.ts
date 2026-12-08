@@ -21,6 +21,10 @@ import {
   type ScanTask,
   type Task
 } from '@/api/tasks'
+import type { ScrapeStatus } from '@/lib/library'
+import type { SourceKind } from './sources'
+
+export type { ScrapeStatus } from '@/lib/library'
 
 export const LIBRARY_PAGE_SIZE = 20
 
@@ -41,7 +45,7 @@ export type LibraryMovie = {
   director?: LibraryEntity
   actors: LibraryEntity[]
   tags: Array<{ id: number; provider: string; source_id: string; name: string }>
-  scrape_status: 'pending' | 'done' | 'failed'
+  scrape_status: ScrapeStatus
   source?: string
   has_subtitle?: boolean
   has_uncensored?: boolean
@@ -68,8 +72,8 @@ export type LibraryFilterOptions = {
 export type BrowseLibraryParams = {
   q?: string
   sort?: 'recent' | 'rating' | 'release'
-  source?: '115' | 'guangya' | 'pikpak' | 'local'
-  status?: 'done' | 'pending' | 'failed'
+  source?: SourceKind
+  status?: ScrapeStatus
   actorNames?: string[]
   makerNames?: string[]
   seriesNames?: string[]
@@ -97,8 +101,7 @@ export function useLibraryMovie(id: number) {
 export function libraryMoviesOptions(page: number) {
   return queryOptions({
     queryKey: libraryKeys.movies(page),
-    queryFn: ({ signal }) =>
-      apiGet<LibraryPage>('/api/library/movies', { page }, signal)
+    queryFn: ({ signal }) => apiGet<LibraryPage>('/api/library/movies', { page }, signal)
   })
 }
 

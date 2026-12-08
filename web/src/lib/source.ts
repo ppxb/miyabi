@@ -1,6 +1,10 @@
-export type PanProvider = '115' | 'guangya' | 'pikpak'
+export const PAN_PROVIDERS = ['115', 'guangya', 'pikpak'] as const
+export type PanProvider = (typeof PAN_PROVIDERS)[number]
 
-const providerInfo = {
+export const SOURCE_KINDS = ['local', ...PAN_PROVIDERS] as const
+export type SourceKind = (typeof SOURCE_KINDS)[number]
+
+const providerInfo: Record<PanProvider, { label: string; name: string }> = {
   '115': { label: '115', name: '115 网盘' },
   guangya: { label: '光鸭', name: '光鸭云盘' },
   pikpak: { label: 'PikPak', name: 'PikPak' }
@@ -11,6 +15,14 @@ export function panProvider(provider?: string): PanProvider {
   if (provider === 'guangya') return 'guangya'
   if (provider === 'pikpak') return 'pikpak'
   return '115'
+}
+
+export function isPanProvider(value: unknown): value is PanProvider {
+  return typeof value === 'string' && (PAN_PROVIDERS as readonly string[]).includes(value)
+}
+
+export function isSourceKind(value: unknown): value is SourceKind {
+  return typeof value === 'string' && (SOURCE_KINDS as readonly string[]).includes(value)
 }
 
 export function providerLabel(provider: PanProvider): string {
