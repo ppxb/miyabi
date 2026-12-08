@@ -270,6 +270,38 @@ func TestDownloadAndPlayURLUseFileMedia(t *testing.T) {
 	}
 }
 
+func TestGetFileMapsMissingFileToPanNotFound(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/drive/v1/files/missing" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+			return
+		}
+		fmt.Fprint(w, `{}`)
+	})
+	if _, err := client.getFile(context.Background(), "token", "missing"); !errors.Is(err, pan.ErrNotFound) {
+		t.Fatalf("getFile missing error = %v, want ErrNotFound", err)
+	}
+}
+
+// A parent directory lookup failure must not look like a missing target file.
+func TestInfoParentLookupFailureIsNotMissingOutput(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/drive/v1/files/file-1":
+			fmt.Fprint(w, `{"id":"file-1","parent_id":"parent-1","name":"Movie.mp4","kind":"drive#file","size":"104857600"}`)
+		case "/drive/v1/files/parent-1":
+			fmt.Fprint(w, `{}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	if _, err := client.Info(context.Background(), "token", "file-1"); err == nil {
+		t.Fatal("expected parent lookup error")
+	} else if errors.Is(err, pan.ErrNotFound) {
+		t.Fatalf("parent lookup error treated as a missing target: %v", err)
+	}
+}
+
 func TestOfflineTasksMapsPikPakPhases(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/drive/v1/tasks" {

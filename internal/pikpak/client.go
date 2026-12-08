@@ -707,13 +707,17 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 	}, nil
 }
 
+// errFileNotFound classifies a missing PikPak file while remaining detectable
+// as pan.ErrNotFound by cross-provider callers.
+var errFileNotFound = domain.E(domain.KindNotFound, "PikPak 文件不存在", pan.ErrNotFound)
+
 func (c *Client) getFile(ctx context.Context, accessToken, fileID string) (fileWire, error) {
 	var item fileWire
 	if err := c.callAPI(ctx, http.MethodGet, c.apiBase+"/drive/v1/files/"+url.PathEscape(fileID), accessToken, nil, &item); err != nil {
 		return fileWire{}, err
 	}
 	if item.ID == "" {
-		return fileWire{}, domain.E(domain.KindNotFound, "PikPak 文件不存在", nil)
+		return fileWire{}, errFileNotFound
 	}
 	return item, nil
 }

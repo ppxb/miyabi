@@ -258,7 +258,7 @@ func TestOfflineDuplicateHistoryPreservesRedownloadBehavior(t *testing.T) {
 				if !present {
 					return pan.FileInfo{}, pan.ErrNotFound
 				}
-				return pan.FileInfo{File: pan.File{ID: "old-video", ParentID: "10", Name: "ABP-001.mp4"}, Path: []pan.Directory{{ID: "10"}}}, nil
+				return pan.FileInfo{File: pan.File{ID: "old-video", ParentID: "10", Name: "ABP-001.mp4", Size: domain.MinVideoSize}, Path: []pan.Directory{{ID: "10"}}}, nil
 			}
 			client.removeOffline = func(context.Context, string, string) error { removes++; return nil }
 			result, err := service.AddForAccount(t.Context(), "100", "fixture-movie", offlineHashA)

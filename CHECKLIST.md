@@ -26,11 +26,14 @@
   - 测试：`go vet ./internal/drive/` 通过；`go test ./internal/drive/ -count=1` 通过；定向 5 个账号用例通过。`-race` 因本机未启用 CGO 未执行，并发用例使用 channel 同步。
   - 遗留风险：按约定不处理 P3-3——失效前已打开的 session 若正在 `Commit`，仍存在有限在途写库窗口（读取已在令牌清空后立即失败）；如需严格即时阻断，可在 `markAccountInvalid` 中补 `bumpAccountAuthorization`。失效账号在 UI 上显示为未连接，需通过现有登录入口重新授权；已按旧逻辑自动删除的历史账号无法恢复。
 
-- [ ] **FLOW-02｜P2｜离线任务切换候选前未检查远端是否已有可用视频**
-  - 位置：`internal/offline/control.go:174-217`、对照 `internal/offline/submit.go:76-94`
+- [x] **FLOW-02｜P2｜离线任务切换候选前未检查远端是否已有可用视频**
+  - 位置：`internal/offline/control.go:156-260`、`internal/offline/submit.go:76-94,150-200`、`internal/pikpak/client.go:710-721`
   - 问题：切换分支先 `RemoveOffline` 再提交下一候选，没有像提交重复历史那样调用 `remoteHasVideo`。
   - 影响：远端实际已完成但本地同步尚未看到时，可能丢弃已完成任务或换 hash 重下，造成文件丢失/重复。
-  - 建议：删除前复用 `remoteHasVideo`；命中则按完成处理并触发扫描，确认目录无视频后再删除并提交下一候选。
+  - 改法（2026-12-08，review 后修订）：`removeCurrent` 先处理「进展恢复 / 影片已入库 / 候选占用」三个无删除结案分支，再确认远端：`FileID` 为空返回 `KindConflict`，不删除；`remoteHasVideo` 确认存在可用视频则走 `completeTask`（标记完成并触发定向扫描），确认不存在才删除旧任务并提交下一候选。删除重试（`RemovalStarted=true`）在远端任务仍存在时也会重新确认视频，避免删除失败后视频落地却被重试直接删除；`!found` 仍按「删除已生效但响应丢失」继续换源。`remoteHasVideo` 只把 `pan.ErrNotFound` 视为「目标不存在」；PikPak 的 `getFile` 将目标缺失包装为可被 `errors.Is(err, pan.ErrNotFound)` 识别的错误，父目录查询失败等其他 `KindNotFound` 不再被当作「视频不存在」。视频有效性按「视频扩展名且大小 ≥ `domain.MinVideoSize`（100MB）」判定，避免预览/未完成分片被误判为成品。
+  - 文件：`internal/offline/control.go`（`removeCurrent` 的检查顺序、FileID 策略与删除重试确认）、`internal/offline/submit.go`（`remoteHasVideo`）、`internal/pikpak/client.go`（`getFile` 目标缺失哨兵）、`internal/offline/recovery_test.go`（切换/重试/目录用例与远端夹具）、`internal/offline/concurrency_test.go`（重复历史视频夹具补大小）、`internal/pikpak/client_test.go`（目标缺失与父目录失败区分）
+  - 测试：`go vet ./internal/offline/ ./internal/pikpak/` 通过；`go test ./internal/offline/ ./internal/pikpak/ -count=1` 通过；定向用例 `TestSwitchCompletesWhenUnfinishedTaskAlreadyHasVideo`（Failed/Running）、`TestSwitchReplacesTaskWhenRemoteVideoMissing`（ErrNotFound/小于 100MB）、`TestSwitchKeepsTaskWhenRemoteOutputUnconfirmed`（FileID 空/Info 报错/普通 KindNotFound）、`TestSwitchRetryCompletesWhenVideoLandedAfterFailedRemoval`、`TestSwitchChecksVideoSizeInsideRemoteDirectory`、PikPak `TestGetFileMapsMissingFileToPanNotFound`、`TestInfoParentLookupFailureIsNotMissingOutput` 通过；`TestRecoveryStopsSwitchingWhenMovieWasIndexed` 覆盖「已入库优先于 FileID 检查」。
+  - 遗留风险：`FileID` 为空时不再自动删除，而是返回冲突并退避，需用户在网盘确认（不返回 `file_id` 的 provider/阶段可能无法自动换源）；升级前已持久化 `RemovalStarted=true` 且 `FileID` 为空的任务重试时会停在冲突，需手工处理；小于 100MB 的合法短片会被视为不可用，需人工处理；每次切换多一次 `Info`/目录列举调用；`remoteHasVideo` 返回「资源在媒体目录之外」时仍会阻止删除并提示用户。
 
 - [ ] **FLOW-03｜P2｜取消时远端任务未找到仍直接置为 Cancelled**
   - 位置：`internal/offline/control.go:218-224`

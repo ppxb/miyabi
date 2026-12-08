@@ -162,7 +162,7 @@ func (s *Service) removeCurrent(ctx context.Context, sess drive.Session, record 
 	if err != nil {
 		return err
 	}
-	if found && remote.Status == pan.OfflineStatusDone {
+	completeRemote := func() error {
 		mount, err := s.currentMountFor(ctx, record)
 		if err != nil {
 			return err
@@ -170,6 +170,9 @@ func (s *Service) removeCurrent(ctx context.Context, sess drive.Session, record 
 		return sess.Commit(ctx, func(tx *ent.Tx) error {
 			return s.completeTask(ctx, tx, record, remote.FileID, mount)
 		})
+	}
+	if found && remote.Status == pan.OfflineStatusDone {
+		return completeRemote()
 	}
 	if found && remote.Status != pan.OfflineStatusWaiting && remote.Status != pan.OfflineStatusRunning && remote.Status != pan.OfflineStatusFailed {
 		return fmt.Errorf("provider returned unknown offline status %d", remote.Status)
@@ -203,6 +206,23 @@ func (s *Service) removeCurrent(ctx context.Context, sess drive.Session, record 
 		}
 		if occupied {
 			return domain.E(domain.KindConflict, "候选磁力已有下载任务，稍后重试", nil)
+		}
+	}
+	// A provider may report a stale failed/running status after the video has
+	// already landed. Do not remove the task or switch candidates until the
+	// output is confirmed absent; a present video completes the download.
+	// Removal retries re-check too, since the output may have landed after a
+	// failed RemoveOffline.
+	if state.Action == actionSwitch && found {
+		if remote.FileID == "" {
+			return domain.E(domain.KindConflict, "网盘任务未提供资源位置，请先在网盘客户端确认下载结果", nil)
+		}
+		videoPresent, err := s.remoteHasVideo(ctx, sess, remote.FileID)
+		if err != nil {
+			return err
+		}
+		if videoPresent {
+			return completeRemote()
 		}
 	}
 	if found {

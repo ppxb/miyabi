@@ -147,6 +147,10 @@ func (service *Service) lookupRemoteTask(ctx context.Context, sess drive.Session
 	return pan.OfflineTask{}, false, nil
 }
 
+// remoteHasVideo reports whether the task output contains a usable video.
+// Files below MinVideoSize are previews or partial downloads, not finished output.
+// Only pan.ErrNotFound proves the target is absent; other not-found
+// classifications may come from a failed parent lookup and must be retried.
 func (service *Service) remoteHasVideo(ctx context.Context, sess drive.Session, id string) (bool, error) {
 	info, err := sess.Info(ctx, id)
 	if errors.Is(err, pan.ErrNotFound) {
@@ -160,7 +164,7 @@ func (service *Service) remoteHasVideo(ctx context.Context, sess drive.Session, 
 		return false, domain.E(domain.KindConflict, "该磁力的资源已在媒体目录之外，请先在网盘中移动资源", nil)
 	}
 	if !info.IsDirectory {
-		return domain.IsVideo(info.Name), nil
+		return domain.IsVideo(info.Name) && info.Size >= domain.MinVideoSize, nil
 	}
 	directories := []string{info.ID}
 	seen := map[string]bool{info.ID: true}
@@ -180,7 +184,7 @@ func (service *Service) remoteHasVideo(ctx context.Context, sess drive.Session, 
 						seen[entry.ID] = true
 						directories = append(directories, entry.ID)
 					}
-				} else if domain.IsVideo(entry.Name) {
+				} else if domain.IsVideo(entry.Name) && entry.Size >= domain.MinVideoSize {
 					found = true
 					return false, nil
 				}

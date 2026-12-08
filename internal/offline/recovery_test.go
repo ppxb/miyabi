@@ -37,7 +37,7 @@ func newRecoveryRig(t *testing.T) *recoveryRig {
 	client.addOffline = func(_ context.Context, _, uri, directory string) (string, error) {
 		hash := strings.TrimPrefix(uri, "magnet:?xt=urn:btih:")
 		r.events = append(r.events, "add:"+hash)
-		r.remote[hash] = pan.OfflineTask{Hash: hash, Status: 1, Progress: 21, RawProgress: 21.05, DirectoryID: directory}
+		r.remote[hash] = pan.OfflineTask{Hash: hash, Status: 1, Progress: 21, RawProgress: 21.05, FileID: "download-" + hash, DirectoryID: directory}
 		return hash, nil
 	}
 	client.offlineTasks = func(context.Context, string, int) (pan.OfflinePage, error) {
@@ -51,6 +51,11 @@ func newRecoveryRig(t *testing.T) *recoveryRig {
 		r.events = append(r.events, "remove:"+hash)
 		delete(r.remote, hash)
 		return nil
+	}
+	// Switches default to a confirmed-absent output; tests override this when
+	// the output should be treated as present.
+	client.info = func(context.Context, string, string) (pan.FileInfo, error) {
+		return pan.FileInfo{}, pan.ErrNotFound
 	}
 	return r
 }
@@ -289,6 +294,209 @@ func TestCompletionWinsOverCancelAndSwitch(t *testing.T) {
 			r.poll(30 * time.Second)
 			if n := r.s.database.Task.Query().Where(task.TypeEQ("scan")).CountX(t.Context()); n != 2 {
 				t.Fatalf("duplicate scans: %d", n)
+			}
+		})
+	}
+}
+
+// A switch must not discard a task whose video already landed just because the
+// provider still reports a failed/running status.
+func TestSwitchCompletesWhenUnfinishedTaskAlreadyHasVideo(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+	}{
+		{"failed", pan.OfflineStatusFailed},
+		{"running", pan.OfflineStatusRunning},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRecoveryRig(t)
+			record := r.add(offlineHashA)
+			remote := r.remote[offlineHashA]
+			remote.Status = tc.status
+			remote.FileID = "download-folder"
+			r.remote[offlineHashA] = remote
+			r.client.info = func(context.Context, string, string) (pan.FileInfo, error) {
+				return pan.FileInfo{
+					File: pan.File{ID: "download-folder", Name: "video.mp4", Size: domain.MinVideoSize},
+					Path: []pan.Directory{{ID: "10", Name: "Movies"}},
+				}, nil
+			}
+
+			result, err := r.s.TryNext(t.Context(), record.ID)
+			if err != nil || result.Status != "done" || result.ScanTaskID == 0 {
+				t.Fatalf("switch should complete task: %+v, %v", result, err)
+			}
+			if !slices.Equal(r.events, []string{"add:" + offlineHashA}) {
+				t.Fatalf("completed task was removed or replaced: %v", r.events)
+			}
+		})
+	}
+}
+
+// When the reported output is confirmed absent, the switch still removes the
+// stale task and submits the next candidate.
+func TestSwitchReplacesTaskWhenRemoteVideoMissing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		info func(context.Context, string, string) (pan.FileInfo, error)
+	}{
+		{"not found", func(context.Context, string, string) (pan.FileInfo, error) {
+			return pan.FileInfo{}, pan.ErrNotFound
+		}},
+		{"undersized video", func(context.Context, string, string) (pan.FileInfo, error) {
+			return pan.FileInfo{
+				File: pan.File{ID: "gone-video", Name: "preview.mp4", Size: domain.MinVideoSize - 1},
+				Path: []pan.Directory{{ID: "10", Name: "Movies"}},
+			}, nil
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRecoveryRig(t)
+			record := r.add(offlineHashA)
+			remote := r.remote[offlineHashA]
+			remote.Status = pan.OfflineStatusFailed
+			remote.FileID = "gone-video"
+			r.remote[offlineHashA] = remote
+			r.client.info = tc.info
+
+			result, err := r.s.TryNext(t.Context(), record.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.Hash != offlineHashB {
+				t.Fatalf("switch did not submit next candidate: %+v", result)
+			}
+			if !slices.Equal(r.events, []string{"add:" + offlineHashA, "remove:" + offlineHashA, "add:" + offlineHashB}) {
+				t.Fatalf("unexpected events: %v", r.events)
+			}
+		})
+	}
+}
+
+// Without a resource location or when the remote lookup fails, the switch must
+// keep the task instead of treating "unknown" as "absent".
+func TestSwitchKeepsTaskWhenRemoteOutputUnconfirmed(t *testing.T) {
+	infoFailure := errors.New("fixture info failure")
+	for _, tc := range []struct {
+		name   string
+		fileID string
+		info   func(context.Context, string, string) (pan.FileInfo, error)
+		want   func(error) bool
+	}{
+		{"missing file id", "", nil, func(err error) bool { return domain.IsKind(err, domain.KindConflict) }},
+		{"info error", "download-folder", func(context.Context, string, string) (pan.FileInfo, error) {
+			return pan.FileInfo{}, infoFailure
+		}, func(err error) bool { return errors.Is(err, infoFailure) }},
+		{"unclassified not found", "download-folder", func(context.Context, string, string) (pan.FileInfo, error) {
+			return pan.FileInfo{}, domain.E(domain.KindNotFound, "parent directory missing", nil)
+		}, func(err error) bool { return domain.IsKind(err, domain.KindNotFound) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRecoveryRig(t)
+			record := r.add(offlineHashA)
+			remote := r.remote[offlineHashA]
+			remote.Status = pan.OfflineStatusFailed
+			remote.FileID = tc.fileID
+			r.remote[offlineHashA] = remote
+			if tc.info != nil {
+				r.client.info = tc.info
+			}
+
+			if _, err := r.s.TryNext(t.Context(), record.ID); err == nil {
+				t.Fatal("expected the switch to abort")
+			} else if !tc.want(err) {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(r.remote) != 1 || len(r.events) != 1 {
+				t.Fatalf("task removed without confirming output: remote=%v events=%v", r.remote, r.events)
+			}
+			current := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+			if current.Recovery.Action != actionSwitch || current.Recovery.RetryAt.IsZero() {
+				t.Fatalf("switch was not deferred: %+v", current.Recovery)
+			}
+		})
+	}
+}
+
+// A retry after a failed removal must still confirm the output before deleting.
+func TestSwitchRetryCompletesWhenVideoLandedAfterFailedRemoval(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+	remote := r.remote[offlineHashA]
+	remote.Status = pan.OfflineStatusFailed
+	remote.FileID = "download-folder"
+	r.remote[offlineHashA] = remote
+	remove := r.client.removeOffline
+	r.client.removeOffline = func(context.Context, string, string) error {
+		return errors.New("fixture removal failed")
+	}
+	if _, err := r.s.TryNext(t.Context(), record.ID); err == nil {
+		t.Fatal("expected removal failure")
+	}
+	if pending := r.s.database.OfflineDownload.GetX(t.Context(), record.ID); !pending.Recovery.RemovalStarted {
+		t.Fatalf("removal checkpoint missing: %+v", pending.Recovery)
+	}
+
+	r.client.removeOffline = remove
+	r.client.info = func(context.Context, string, string) (pan.FileInfo, error) {
+		return pan.FileInfo{
+			File: pan.File{ID: "download-folder", Name: "video.mp4", Size: domain.MinVideoSize},
+			Path: []pan.Directory{{ID: "10", Name: "Movies"}},
+		}, nil
+	}
+	result, err := r.s.TryNext(t.Context(), record.ID)
+	if err != nil || result.Status != "done" || result.ScanTaskID == 0 {
+		t.Fatalf("switch retry should complete task: %+v, %v", result, err)
+	}
+	if !slices.Equal(r.events, []string{"add:" + offlineHashA}) {
+		t.Fatalf("retry removed a task with video: %v", r.events)
+	}
+}
+
+// The directory branch uses the same size threshold as a direct file.
+func TestSwitchChecksVideoSizeInsideRemoteDirectory(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		size int64
+		done bool
+	}{
+		{"video present", domain.MinVideoSize, true},
+		{"undersized video", domain.MinVideoSize - 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRecoveryRig(t)
+			record := r.add(offlineHashA)
+			remote := r.remote[offlineHashA]
+			remote.Status = pan.OfflineStatusFailed
+			remote.FileID = "download-folder"
+			r.remote[offlineHashA] = remote
+			r.client.info = func(context.Context, string, string) (pan.FileInfo, error) {
+				return pan.FileInfo{
+					File: pan.File{ID: "download-folder", Name: "folder", IsDirectory: true},
+					Path: []pan.Directory{{ID: "10", Name: "Movies"}},
+				}, nil
+			}
+			r.client.list = func(context.Context, string, string, int, int) (pan.FilePage, error) {
+				return pan.FilePage{
+					Path:  []pan.Directory{{ID: "10", Name: "Movies"}},
+					Files: []pan.File{{ID: "video", Name: "video.mp4", Size: tc.size}},
+					Total: 1,
+				}, nil
+			}
+
+			result, err := r.s.TryNext(t.Context(), record.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.done {
+				if result.Status != "done" || result.ScanTaskID == 0 || !slices.Equal(r.events, []string{"add:" + offlineHashA}) {
+					t.Fatalf("directory video should complete task: %+v, %v", result, r.events)
+				}
+				return
+			}
+			if result.Hash != offlineHashB || !slices.Equal(r.events, []string{"add:" + offlineHashA, "remove:" + offlineHashA, "add:" + offlineHashB}) {
+				t.Fatalf("undersized directory video should switch: %+v, %v", result, r.events)
 			}
 		})
 	}
