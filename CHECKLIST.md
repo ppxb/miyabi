@@ -521,11 +521,12 @@
   - 影响：下拉组件 API/样式升级需多点修改，'all' 语义分散。
   - 建议：CommonFilterSelect 基于 `OptionSelect` 组合；category-filters 改用 `OptionSelect`。
 
-- [ ] **DUP-08｜P2｜zone/main 枚举在后端常量、binding、前端类型与常量中多处硬编码**
+- [x] **DUP-08｜P2｜zone/main 枚举在后端常量、binding、前端类型与常量中多处硬编码**
   - 位置：`internal/domain/movie.go:43-47`、`internal/api/discover.go:40, 54`、`web/src/api/discover.ts:7`、`web/src/features/discover/constants.ts:5`、`web/src/features/discover/search.ts:22`
   - 问题：zone 五个值分别维护；main 值 `p m c s i v` 在 discover.go:43 与 search.ts:22 重复；binding 硬编码 `oneof=censored uncensored western fc2 anime`。
   - 影响：新增 zone/main 漏改 binding 会被 400 拒绝，漏改前端则选项缺失。
   - 建议：后端由 domain 常量生成校验列表；前端常量与类型同源。
+  - 结论（2026-12-08）：后端在 `domain` 增加内部 `movieZones`/`mainCategories` 列表及 `IsMovieZone`/`IsMainCategory`，discover 的 zone/main 绑定去掉字面量 `oneof` 并改由 domain 校验；前端 `api/discover.ts` 由 `ZONES`/`MAIN_CATEGORIES` 常量派生 `Zone`/`MainCategory` 类型及 `isZone`/`isMainCategory` 守卫，`DISCOVER_ZONES` 由 `ZONES` 与标签映射生成，`search.ts` 的 main/zone 校验改用共享守卫。`go test ./internal/... ./cmd/...` 通过；`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 39 个文件 / 214 个测试通过。
 
 - [x] **DUP-09｜P2｜Task 状态契约在后端字符串、ent 常量、前端联合类型三处维护**
   - 位置：`internal/app/task_views.go:56-67`、`internal/ent/task/task.go:108-109`、`web/src/api/tasks.ts:19, 39`

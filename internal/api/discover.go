@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -37,10 +38,10 @@ type MediaFetcher interface {
 }
 
 type discoverBrowseQuery struct {
-	Zone       string   `form:"zone" binding:"excluded_with=EntityType,omitempty,oneof=censored uncensored western fc2 anime"`
+	Zone       string   `form:"zone" binding:"excluded_with=EntityType,omitempty"`
 	EntityType string   `form:"entity_type" binding:"required_with=EntityID,omitempty,oneof=actor series maker director"`
 	EntityID   string   `form:"entity_id" binding:"required_with=EntityType"`
-	Main       []string `form:"main" binding:"omitempty,dive,oneof=p m c s i v"`
+	Main       []string `form:"main" binding:"omitempty,dive,required"`
 	TagIDs     []string `form:"tag_id" binding:"excluded_with=EntityType,omitempty,dive,required"`
 	Year       string   `form:"year" binding:"excluded_with=EntityType,omitempty,len=4,numeric"`
 	Month      string   `form:"month" binding:"excluded_with=EntityType,omitempty,oneof=1 2 3 4 5 6 7 8 9 10 11 12"`
@@ -51,7 +52,30 @@ type discoverBrowseQuery struct {
 }
 
 type discoverTagsQuery struct {
-	Zone string `form:"zone,default=censored" binding:"oneof=censored uncensored western fc2 anime"`
+	Zone string `form:"zone,default=censored"`
+}
+
+func (q discoverBrowseQuery) validate() error {
+	if err := validateDiscoverZone(q.Zone); err != nil {
+		return err
+	}
+	for _, main := range q.Main {
+		if !domain.IsMainCategory(main) {
+			return fmt.Errorf("通用筛选无效：%s", main)
+		}
+	}
+	return nil
+}
+
+func (q discoverTagsQuery) validate() error {
+	return validateDiscoverZone(q.Zone)
+}
+
+func validateDiscoverZone(zone string) error {
+	if zone != "" && !domain.IsMovieZone(zone) {
+		return fmt.Errorf("影片分区无效：%s", zone)
+	}
+	return nil
 }
 
 type movieURI struct {
@@ -84,6 +108,10 @@ func discoverTagsHandler(discover CatalogueManager) gin.HandlerFunc {
 		if !ok {
 			return
 		}
+		if err := query.validate(); err != nil {
+			c.Error(badRequest(err))
+			return
+		}
 		tagger, ok := discover.(interface {
 			Tags(context.Context, domain.Zone) ([]domain.TagCategory, error)
 		})
@@ -100,6 +128,10 @@ func discoverBrowseHandler(discover CatalogueManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query, ok := bindQuery[discoverBrowseQuery](c)
 		if !ok {
+			return
+		}
+		if err := query.validate(); err != nil {
+			c.Error(badRequest(err))
 			return
 		}
 		page, err := discover.BrowsePage(c.Request.Context(), domain.BrowseOptions{

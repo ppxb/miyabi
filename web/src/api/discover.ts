@@ -4,7 +4,21 @@ import { apiGet } from './client'
 import { discoverKeys, findCachedJavdbID, findCachedMovieCard } from './movie-detail-cache'
 
 export type ReleaseStatus = 'unknown' | 'released' | 'upcoming'
-export type Zone = 'censored' | 'uncensored' | 'western' | 'fc2' | 'anime'
+
+export const ZONES = ['censored', 'uncensored', 'fc2', 'western', 'anime'] as const
+export type Zone = (typeof ZONES)[number]
+
+export const MAIN_CATEGORIES = ['p', 'm', 'c', 's', 'i', 'v'] as const
+export type MainCategory = (typeof MAIN_CATEGORIES)[number]
+
+export function isZone(value: unknown): value is Zone {
+  return typeof value === 'string' && (ZONES as readonly string[]).includes(value)
+}
+
+export function isMainCategory(value: unknown): value is MainCategory {
+  return typeof value === 'string' && (MAIN_CATEGORIES as readonly string[]).includes(value)
+}
+
 export type EntityType = 'actor' | 'series' | 'maker' | 'director'
 
 export type MovieReference = {
@@ -108,7 +122,7 @@ export type BrowseMoviesParams = {
   zone?: Zone
   entityType?: EntityType
   entityID?: string
-  main?: string[]
+  main?: MainCategory[]
   tagIds?: string[]
   year?: string
   month?: string

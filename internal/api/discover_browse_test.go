@@ -76,6 +76,23 @@ func TestDiscoverBrowseReturnsServerPage(t *testing.T) {
 	}
 }
 
+func TestDiscoverBrowseRejectsInvalidFilters(t *testing.T) {
+	stub := &browseStub{pages: map[int][]catalogue.Movie{}}
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Catalogue: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+
+	for _, path := range []string{
+		"/api/discover/movies?zone=invalid",
+		"/api/discover/movies?main=x",
+		"/api/discover/movies?main=",
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("%s: status=%d: %s", path, response.Code, response.Body)
+		}
+	}
+}
+
 func TestDiscoverBrowseUsesAccountOnlyForCategory(t *testing.T) {
 	stub := &browseStub{pages: map[int][]catalogue.Movie{1: {{Movie: domain.Movie{ID: "movie-1"}}}}}
 	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Catalogue: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})

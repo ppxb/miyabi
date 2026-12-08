@@ -2,7 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
 import { categoryBrowseParams } from '@/features/discover/category-params'
-import { categoryFromSearch, updateCategorySearch, validateDiscoverSearch } from '@/features/discover/search'
+import {
+  categoryFromSearch,
+  updateCategorySearch,
+  validateDiscoverSearch
+} from '@/features/discover/search'
 
 test('category search keeps zone and tag filters', () => {
   const search = validateDiscoverSearch({
@@ -24,6 +28,11 @@ test('category search keeps zone and tag filters', () => {
     tagID: '42',
     main: 'm'
   })
+})
+
+test('invalid main and zone values are rejected', () => {
+  assert.throws(() => validateDiscoverSearch({ main: 'x' }), /通用筛选无效/)
+  assert.throws(() => validateDiscoverSearch({ zone: 'invalid' }), /影片分区无效/)
 })
 
 test('changing a category filter resets the page', () => {

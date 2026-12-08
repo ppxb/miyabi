@@ -1,5 +1,7 @@
 package domain
 
+import "slices"
+
 // MovieRef uniquely identifies a movie reference across different metadata sources.
 type MovieRef struct {
 	Refresh bool   `json:"refresh,omitempty"`
@@ -46,6 +48,22 @@ const (
 	ZoneFC2        Zone = "fc2"
 	ZoneAnime      Zone = "anime"
 )
+
+// movieZones lists the zones accepted by search, browse and tag filters.
+var movieZones = []Zone{ZoneCensored, ZoneUncensored, ZoneWestern, ZoneFC2, ZoneAnime}
+
+// mainCategories lists the JavDB main-category filter codes.
+var mainCategories = []string{"p", "m", "c", "s", "i", "v"}
+
+// IsMovieZone reports whether value is a supported movie zone.
+func IsMovieZone(value string) bool {
+	return slices.Contains(movieZones, Zone(value))
+}
+
+// IsMainCategory reports whether value is a supported JavDB main-category code.
+func IsMainCategory(value string) bool {
+	return slices.Contains(mainCategories, value)
+}
 
 // SearchOptions controls a movie search request.
 type SearchOptions struct {

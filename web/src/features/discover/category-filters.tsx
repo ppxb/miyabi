@@ -1,5 +1,4 @@
-import type { Zone } from '@/api/discover'
-import { useDiscoverTags } from '@/api/discover'
+import { isMainCategory, isZone, useDiscoverTags } from '@/api/discover'
 import { describeApiError } from '@/api/client'
 import { InlineError } from '@/components/error-state'
 import {
@@ -46,7 +45,12 @@ export function CategoryFilters({
         value={zone}
         items={zones}
         onValueChange={value =>
-          updateCategory({ zone: (value ?? '') as Zone, categoryID: '', tagID: '', main: '' })
+          updateCategory({
+            zone: isZone(value) ? value : 'censored',
+            categoryID: '',
+            tagID: '',
+            main: ''
+          })
         }
       >
         <SelectTrigger className="w-full sm:w-32">
@@ -124,7 +128,9 @@ export function CategoryFilters({
             <CommonFilterSelect
               options={mainOptions}
               value={main}
-              onValueChange={mainValue => updateCategory({ main: mainValue ?? '' })}
+              onValueChange={mainValue =>
+                updateCategory({ main: isMainCategory(mainValue) ? mainValue : '' })
+              }
             />
           ) : null}
         </>
