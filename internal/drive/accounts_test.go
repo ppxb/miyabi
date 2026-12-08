@@ -5,10 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent"
+	entfile "github.com/ppxb/miyabi/internal/ent/file"
+	entmovie "github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
@@ -261,6 +265,185 @@ func testToken(t *testing.T, d *Drive, accountID string) pan.Tokens {
 		t.Fatal(err)
 	}
 	return tokens
+}
+
+// A rejected refresh invalidates the account's credentials but keeps the
+// account, its mount and its library data; only an explicit disconnect removes
+// them, and signing in again restores the account.
+func TestUnauthorizedRefreshKeepsAccount(t *testing.T) {
+	ctx := t.Context()
+	var refreshCalls atomic.Int32
+	var accountCalls atomic.Int32
+	client := &stubClient{
+		refreshToken: func(context.Context, string) (pan.Tokens, error) {
+			refreshCalls.Add(1)
+			return pan.Tokens{}, pan.ErrUnauthorized
+		},
+		account: func(context.Context, string) (pan.Account, error) {
+			accountCalls.Add(1)
+			return pan.Account{ID: "A", Name: "acc"}, nil
+		},
+	}
+	d := newTestDrive(t, client)
+	if err := d.saveAccountTokens(ctx, "A", pan.Tokens{
+		AccessToken:  "old-access",
+		RefreshToken: "old-refresh",
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mount := mountRecord{
+		AccountID:        "A",
+		LibraryDirectory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"},
+	}
+	if err := d.saveAccountMount(ctx, "A", mount); err != nil {
+		t.Fatal(err)
+	}
+	movieRecord, err := d.database.Movie.Create().SetCode("ABC-123").Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.database.File.Create().
+		SetFileID("file-1").
+		SetName("ABC-123.mp4").
+		SetSize(1).
+		SetAccountID("A").
+		SetMovieID(movieRecord.ID).
+		Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.refreshAccountTokens(ctx, "A"); !errors.Is(err, pan.ErrUnauthorized) {
+		t.Fatalf("refresh unauthorized: err = %v", err)
+	}
+	if rows, err := d.listAccounts(ctx); err != nil || len(rows) != 1 {
+		t.Fatalf("account removed after rejected refresh: %d rows, err = %v", len(rows), err)
+	}
+	if got := testToken(t, d, "A"); got.AccessToken != "" || got.RefreshToken != "" || !got.ExpiresAt.IsZero() {
+		t.Fatalf("invalidated account still has credentials: %+v", got)
+	}
+	if _, ok, err := d.Mount(ctx, "A"); err != nil || !ok {
+		t.Fatalf("mount removed after rejected refresh: ok = %t, err = %v", ok, err)
+	}
+	if n, err := d.database.File.Query().Where(entfile.AccountIDEQ("A")).Count(ctx); err != nil || n != 1 {
+		t.Fatalf("file index removed after rejected refresh: %d, err = %v", n, err)
+	}
+	if n, err := d.database.Movie.Query().Where(entmovie.CodeEQ("ABC-123")).Count(ctx); err != nil || n != 1 {
+		t.Fatalf("movie removed after rejected refresh: %d, err = %v", n, err)
+	}
+
+	// The invalidated account is reported as disconnected without calling
+	// upstream with an empty token.
+	accounts, err := d.Accounts(ctx)
+	if err != nil || len(accounts) != 1 || accounts[0].Connected {
+		t.Fatalf("accounts after invalidation = %+v, err = %v", accounts, err)
+	}
+	if got := accountCalls.Load(); got != 0 {
+		t.Fatalf("upstream account calls = %d, want 0", got)
+	}
+
+	// Once invalidated, later refreshes fail locally without reaching upstream.
+	if err := d.refreshAccountTokens(ctx, "A"); !errors.Is(err, pan.ErrUnauthorized) {
+		t.Fatalf("refresh after invalidation: err = %v", err)
+	}
+	if got := refreshCalls.Load(); got != 1 {
+		t.Fatalf("refresh calls = %d, want 1", got)
+	}
+
+	// Signing in again replaces the credentials and restores access.
+	if err := d.saveAccountTokens(ctx, "A", testTokens("relogin")); err != nil {
+		t.Fatal(err)
+	}
+	source, ok, err := d.Mount(ctx, "A")
+	if err != nil || !ok {
+		t.Fatalf("mount after relogin: ok = %t, err = %v", ok, err)
+	}
+	session, err := d.OpenSource(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.List(ctx, source.Directory.ID, 0); err != nil {
+		t.Fatalf("list after relogin: %v", err)
+	}
+}
+
+// A refresh rejected after the user signed in again must not overwrite the new
+// credentials or invalidate the account.
+func TestRefreshRejectedAfterReloginKeepsNewCredentials(t *testing.T) {
+	ctx := t.Context()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	client := &stubClient{
+		refreshToken: func(context.Context, string) (pan.Tokens, error) {
+			close(started)
+			<-release
+			return pan.Tokens{}, pan.ErrUnauthorized
+		},
+	}
+	d := newTestDrive(t, client)
+	if err := d.saveAccountTokens(ctx, "A", pan.Tokens{
+		AccessToken:  "old-access",
+		RefreshToken: "old-refresh",
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	refreshed := make(chan error, 1)
+	go func() { refreshed <- d.refreshAccountTokens(ctx, "A") }()
+	<-started
+	if err := d.saveAccountTokens(ctx, "A", testTokens("relogin")); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	if err := <-refreshed; !errors.Is(err, pan.ErrUnauthorized) {
+		t.Fatalf("refresh after relogin: err = %v", err)
+	}
+	got := testToken(t, d, "A")
+	if got.AccessToken != "relogin-access" || got.RefreshToken != "relogin-refresh" {
+		t.Fatalf("rejected refresh overwrote new credentials: %+v", got)
+	}
+}
+
+// A session opened before invalidation must not commit after the credentials
+// are cleared.
+func TestInvalidAccountRejectsInFlightCommit(t *testing.T) {
+	ctx := t.Context()
+	client := &stubClient{
+		refreshToken: func(context.Context, string) (pan.Tokens, error) {
+			return pan.Tokens{}, pan.ErrUnauthorized
+		},
+	}
+	d := newTestDrive(t, client)
+	if err := d.saveAccountTokens(ctx, "A", pan.Tokens{
+		AccessToken:  "old-access",
+		RefreshToken: "old-refresh",
+		ExpiresAt:    time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mount := mountRecord{
+		AccountID:        "A",
+		LibraryDirectory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"},
+	}
+	if err := d.saveAccountMount(ctx, "A", mount); err != nil {
+		t.Fatal(err)
+	}
+	source, ok, err := d.Mount(ctx, "A")
+	if err != nil || !ok {
+		t.Fatalf("mount: ok = %t, err = %v", ok, err)
+	}
+	session, err := d.OpenSource(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.refreshAccountTokens(ctx, "A"); !errors.Is(err, pan.ErrUnauthorized) {
+		t.Fatalf("refresh unauthorized: err = %v", err)
+	}
+	if err := session.CommitAccount(ctx, func(*ent.Tx) error { return nil }); !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("commit after invalidation: err = %v", err)
+	}
 }
 
 // A refresh that completes after the account was disconnected must not

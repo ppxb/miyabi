@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -109,11 +110,13 @@ func (d *Drive) refreshAccountTokens(ctx context.Context, accountID string) erro
 		next, err := client.RefreshToken(refreshContext, tokens.RefreshToken)
 		if err != nil {
 			if errors.Is(err, pan.ErrUnauthorized) {
-				_ = d.removeAccount(refreshContext, accountID)
+				if markErr := d.markAccountInvalid(refreshContext, accountID, tokens.RefreshToken); markErr != nil {
+					slog.WarnContext(refreshContext, "mark pan account invalid", "account", accountID, "error", markErr)
+				}
 			}
 			return nil, fmt.Errorf("refresh pan credentials: %w", err)
 		}
-		if err := d.updateAccountTokens(refreshContext, accountID, next); err != nil {
+		if err := d.updateAccountTokens(refreshContext, accountID, tokens.RefreshToken, next); err != nil {
 			return nil, err
 		}
 		return nil, nil

@@ -96,11 +96,12 @@ func (d *Drive) saveAccountTokens(ctx context.Context, accountID string, tokens 
 }
 
 // updateAccountTokens stores refreshed tokens of an existing account. It never
-// recreates a row, so a refresh that finishes after the account was
-// disconnected reports ErrUnauthorized instead of resurrecting it.
-func (d *Drive) updateAccountTokens(ctx context.Context, accountID string, tokens pan.Tokens) error {
+// recreates a row, and only applies while the rejected refresh token is still
+// current, so a refresh that finishes after a re-login or disconnect reports
+// ErrUnauthorized instead of overwriting the newer credentials.
+func (d *Drive) updateAccountTokens(ctx context.Context, accountID, refreshToken string, tokens pan.Tokens) error {
 	updated, err := d.database.PanAccount.Update().
-		Where(panaccount.AccountID(accountID)).
+		Where(panaccount.AccountID(accountID), panaccount.RefreshTokenEQ(refreshToken)).
 		SetAccessToken(tokens.AccessToken).
 		SetRefreshToken(tokens.RefreshToken).
 		SetExpiresAt(tokens.ExpiresAt).
@@ -109,6 +110,30 @@ func (d *Drive) updateAccountTokens(ctx context.Context, accountID string, token
 		return pan.ErrUnauthorized
 	}
 	return err
+}
+
+// markAccountInvalid clears the stored credentials of an account whose token
+// refresh was rejected upstream. The account, its mount and its indexed library
+// data stay in place so the user can sign in again; only an explicit disconnect
+// removes them.
+func (d *Drive) markAccountInvalid(ctx context.Context, accountID, refreshToken string) error {
+	updated, err := d.database.PanAccount.Update().
+		Where(panaccount.AccountID(accountID), panaccount.RefreshTokenEQ(refreshToken)).
+		SetAccessToken("").
+		SetRefreshToken("").
+		ClearExpiresAt().
+		Save(ctx)
+	if err != nil {
+		return err
+	}
+	if updated == 0 {
+		// The credentials changed while the refresh was in flight: the user
+		// signed in again or removed the account. Keep the newer state.
+		return nil
+	}
+	d.invalidateAccountStatus(accountID)
+	d.bumpAccountCredential(accountID)
+	return nil
 }
 
 func (d *Drive) accountCredVersion(accountID string) uint64 {
@@ -289,6 +314,12 @@ func (d *Drive) Accounts(ctx context.Context) ([]AccountStatus, error) {
 			continue
 		}
 		record := recordOf(row)
+		if record.Tokens.AccessToken == "" {
+			// A rejected refresh clears the credentials but keeps the account so
+			// the user can sign in again; do not call upstream with an empty token.
+			result = append(result, AccountStatus{AccountID: id, Provider: record.Provider, Connected: false})
+			continue
+		}
 		if tokensNeedRefresh(record.Tokens) {
 			if err := d.refreshAccountTokens(ctx, id); err != nil {
 				slog.Warn("refresh pan account tokens", "account", id, "provider", record.Provider, "error", err)
