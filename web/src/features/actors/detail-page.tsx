@@ -32,8 +32,8 @@ import { FollowButton } from './follow-button'
 
 function ActorStats({ actor }: { actor: ReturnType<typeof useActorDetail>['data'] }) {
   if (!actor) return null
-  // Show the whole strip for actors with any data; missing text uses "暂无", numbers use "—".
-  const text = (value?: string) => (value && value !== '-' ? value : '暂无')
+  // Show the whole strip for actors with any data; missing values use "—".
+  const text = (value?: string) => (value && value !== '-' ? value : '—')
   const stats: Array<{ label: string; value: string; icon: LucideIcon }> = [
     { label: '生日', value: text(actor.birthday), icon: CakeIcon },
     { label: '身高', value: actor.height ? `${actor.height} cm` : '—', icon: RulerIcon },
@@ -43,7 +43,7 @@ function ActorStats({ actor }: { actor: ReturnType<typeof useActorDetail>['data'
     { label: '出身', value: text(actor.nationality), icon: MapPinIcon },
     { label: '出道', value: text(actor.debut_date), icon: CalendarDaysIcon }
   ]
-  if (stats.every(stat => stat.value === '暂无' || stat.value === '—')) return null
+  if (stats.every(stat => stat.value === '—')) return null
 
   return <StatList stats={stats} />
 }

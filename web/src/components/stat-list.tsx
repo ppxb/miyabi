@@ -6,8 +6,8 @@ import { cn } from 'cn'
 export type StatItem = { label: string; value: string; icon: LucideIcon }
 
 const listClass =
-  'flex flex-wrap divide-x divide-border/60 rounded-2xl bg-muted py-1 ring-1 ring-border dark:bg-card/60 dark:ring-0'
-const itemClass = 'flex min-w-0 flex-1 flex-col items-center gap-2 p-3 sm:p-4'
+  'flex flex-wrap rounded-2xl bg-muted py-1 ring-1 ring-border dark:bg-card/60 dark:ring-0 xl:divide-x xl:divide-border/60'
+const itemClass = 'flex min-w-0 flex-auto flex-col items-center gap-2 p-3 sm:p-4'
 
 /** Shared stat strip used by movie and actor detail headers. */
 export function StatList({ stats, className }: { stats: StatItem[]; className?: string }) {
