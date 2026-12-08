@@ -26,6 +26,7 @@ import { StatList } from '@/components/stat-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { totalPages } from '@/lib/pagination'
 import { LibraryMovieCard } from '@/features/library/movie-card'
 import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
 import { FollowButton } from './follow-button'
@@ -121,7 +122,7 @@ export function ActorDetailPage({
 
   const actor = detail.data
   const films = actor.films.movies
-  const totalPages = Math.max(1, Math.ceil(actor.films.total / Math.max(1, actor.films.limit)))
+  const pageCount = totalPages(actor.films.total, actor.films.limit)
   const sourceLinks = actor.source_links?.length
     ? actor.source_links
     : actor.source_url
@@ -205,7 +206,7 @@ export function ActorDetailPage({
       )}
       <ListPagination
         page={currentPage}
-        totalPages={totalPages}
+        totalPages={pageCount}
         disabled={detail.isFetching}
         onPageChange={onPageChange}
       />

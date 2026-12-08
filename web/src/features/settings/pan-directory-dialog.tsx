@@ -5,6 +5,7 @@ import { usePanAccountFiles, useSelectPanAccountDirectory, type PanDirectory } f
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
+import { totalPages } from '@/lib/pagination'
 import {
   Dialog,
   DialogContent,
@@ -62,10 +63,7 @@ function DirectoryPicker({
   const files = usePanAccountFiles(accountID, location.id, location.page)
   const select = useSelectPanAccountDirectory(accountID)
   const mounted = location.id === mountedID
-  const totalPages = Math.max(
-    1,
-    Math.ceil((files.data?.total ?? 0) / Math.max(1, files.data?.limit ?? 1))
-  )
+  const pageCount = totalPages(files.data?.total, files.data?.limit ?? 1)
 
   function navigate(id: string, page = 1) {
     select.reset()
@@ -104,7 +102,7 @@ function DirectoryPicker({
             size="icon"
             aria-label="下一页"
             disabled={
-              location.page >= totalPages || files.isError || files.isFetching || select.isPending
+              location.page >= pageCount || files.isError || files.isFetching || select.isPending
             }
             onClick={() => navigate(location.id, location.page + 1)}
           >

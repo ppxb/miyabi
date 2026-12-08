@@ -509,11 +509,12 @@
   - 影响：缓存语义或 304 行为修正需三处同步，容易只改一处。
   - 建议：抽 `writeCachedImage(c, data, contentType, maxAge, notFoundMaxAge)`。
 
-- [ ] **DUP-06｜P2｜分页公式 `totalPages` 在前端复制 7 份**
+- [x] **DUP-06｜P2｜分页公式 `totalPages` 在前端复制 7 份**
   - 位置：`web/src/features/actors/catalog-page.tsx:38`、`actors/detail-page.tsx:124`、`history/page.tsx:28`、`movies/page.tsx:37`、`settings/pan-directory-dialog.tsx:67`、`subscriptions/page.tsx:35`、`web/src/routes/history.tsx:23`
   - 问题：同一公式 `Math.max(1, Math.ceil((total ?? 0) / (limit ?? PAGE_SIZE)))` 重复 7 份。
   - 影响：total/limit 边界规则调整需 7 处同步，漏改导致页码显示不一致。
   - 建议：抽 `totalPages(total, limit)` 统一引用。
+  - 结论（2026-12-08）：在 `lib/pagination.ts` 新增 `totalPages(total, limit)`（缺失 total 视为 1 页，非正 limit 按 1 处理），actors catalog/detail、history、movies、pan-directory-dialog、subscriptions、routes/history 共 7 处统一改用该 helper，并补充分页边界单测。`pnpm --dir web typecheck`、`lint` 通过，`pnpm --dir web test` 39 个文件 / 215 个测试通过。
 
 - [ ] **DUP-07｜P2｜CommonFilterSelect 复制 OptionSelect 骨架，category-filters 再展开三段**
   - 位置：`web/src/components/option-select.tsx:15-53`、`web/src/features/discover/common-filter-select.tsx:11-44`、`web/src/features/discover/category-filters.tsx:45-122`

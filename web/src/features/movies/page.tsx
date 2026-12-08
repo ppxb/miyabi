@@ -8,6 +8,7 @@ import { ListPagination } from '@/components/list-pagination'
 import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
+import { totalPages } from '@/lib/pagination'
 import { LibraryMovieCard } from '@/features/library/movie-card'
 import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
 import { MovieFilterBar } from '@/features/movies/filter-bar'
@@ -32,10 +33,7 @@ export function MoviesPage({
   const page = search.page ?? 1
   const movies = useBrowseLibraryMovies({ ...filters, page })
   const items = movies.data?.movies ?? []
-  const totalPages = Math.max(
-    1,
-    Math.ceil((movies.data?.total ?? 0) / (movies.data?.limit ?? LIBRARY_PAGE_SIZE))
-  )
+  const pageCount = totalPages(movies.data?.total, movies.data?.limit ?? LIBRARY_PAGE_SIZE)
 
   function handleFiltersChange(next: MoviesFilter, options?: { replace?: boolean }) {
     onSearchChange({ ...moviesSearchFromFilter(next), page: undefined }, options)
@@ -70,7 +68,7 @@ export function MoviesPage({
           </MovieGridLayout>
           <ListPagination
             page={page}
-            totalPages={totalPages}
+            totalPages={pageCount}
             disabled={movies.isFetching}
             onPageChange={handlePageChange}
           />

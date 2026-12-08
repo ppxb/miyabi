@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/page-header'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
+import { totalPages } from '@/lib/pagination'
 import { ActorCard } from './actor-card'
 
 const FOLLOW_OPTIONS = [
@@ -33,10 +34,7 @@ export function ActorsCatalogPage({
 
   const catalog = useActorCatalog({ q: q ?? '', follow, page })
   const items = catalog.data?.actors ?? []
-  const totalPages = Math.max(
-    1,
-    Math.ceil((catalog.data?.total ?? 0) / (catalog.data?.limit ?? ACTOR_PAGE_SIZE))
-  )
+  const pageCount = totalPages(catalog.data?.total, catalog.data?.limit ?? ACTOR_PAGE_SIZE)
 
   return (
     <AppPage>
@@ -99,7 +97,7 @@ export function ActorsCatalogPage({
           </div>
           <ListPagination
             page={page}
-            totalPages={totalPages}
+            totalPages={pageCount}
             disabled={catalog.isFetching}
             onPageChange={next =>
               onSearchChange({

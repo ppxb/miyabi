@@ -10,6 +10,7 @@ import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
+import { totalPages } from '@/lib/pagination'
 import { historyToCard } from '@/features/library/history-card'
 import { LibraryMovieCard } from '@/features/library/movie-card'
 import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
@@ -23,10 +24,7 @@ export function HistoryPage({
   onPageChange: (page: number, options?: { replace?: boolean }) => void
 }) {
   const history = useHistory(page)
-  const totalPages = Math.max(
-    1,
-    Math.ceil((history.data?.total ?? 0) / (history.data?.limit ?? HISTORY_PAGE_SIZE))
-  )
+  const pageCount = totalPages(history.data?.total, history.data?.limit ?? HISTORY_PAGE_SIZE)
   const clear = useClearHistory()
   const [confirming, setConfirming] = useState(false)
   const [playingId, setPlayingId] = useState<number | null>(null)
@@ -75,7 +73,7 @@ export function HistoryPage({
           </MovieGridLayout>
           <ListPagination
             page={page}
-            totalPages={totalPages}
+            totalPages={pageCount}
             disabled={history.isFetching}
             onPageChange={onPageChange}
           />

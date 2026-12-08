@@ -1,7 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { getPageNumbers } from '@/lib/pagination'
+import { getPageNumbers, totalPages } from '@/lib/pagination'
+
+test('total page count normalizes missing, empty and fractional totals', () => {
+  assert.equal(totalPages(undefined, 20), 1)
+  assert.equal(totalPages(null, 20), 1)
+  assert.equal(totalPages(0, 20), 1)
+  assert.equal(totalPages(1, 20), 1)
+  assert.equal(totalPages(20, 20), 1)
+  assert.equal(totalPages(21, 20), 2)
+  assert.equal(totalPages(40, 20), 2)
+  assert.equal(totalPages(41, 20), 3)
+  assert.equal(totalPages(5.5, 2), 3)
+  assert.equal(totalPages(-5, 20), 1)
+  assert.equal(totalPages(5, 0), 5)
+  assert.equal(totalPages(5, -1), 5)
+  assert.equal(totalPages(5, 2.5), 2)
+})
 
 test('small totals list every page', () => {
   assert.deepEqual(getPageNumbers(1, 1), [1])

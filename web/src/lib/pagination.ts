@@ -2,12 +2,18 @@ import { clamp } from './math'
 
 export type PageItem = number | 'ellipsis-left' | 'ellipsis-right'
 
+// totalPages returns the number of pages for a paginated response. A missing
+// total counts as one page and a non-positive limit counts as one item.
+export function totalPages(total: number | null | undefined, limit: number): number {
+  return Math.max(1, Math.ceil((total ?? 0) / Math.max(1, limit)))
+}
+
 const WINDOW = 3
 // first + ellipsis + window + ellipsis + last
 const MAX_SLOTS = WINDOW + 4
 
-export function getPageNumbers(page: number, totalPages: number): PageItem[] {
-  const total = Math.max(1, Math.floor(totalPages))
+export function getPageNumbers(page: number, pageCount: number): PageItem[] {
+  const total = Math.max(1, Math.floor(pageCount))
   if (total <= MAX_SLOTS) return Array.from({ length: total }, (_, i) => i + 1)
 
   const current = clamp(Math.floor(page), 1, total)

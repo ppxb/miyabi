@@ -10,6 +10,7 @@ import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { totalPages } from '@/lib/pagination'
 import { DiscoverMovieCard } from '@/features/discover/movie-card'
 import { ActorStrip } from './actor-strip'
 
@@ -30,10 +31,7 @@ export function SubscriptionsPage({
   const actors = useSubscriptions('actor', 1, ACTOR_LIMIT)
   const feed = useActorFeed(selectedID, page)
   const feedItems = feed.data?.items ?? []
-  const totalPages = Math.max(
-    1,
-    Math.ceil((feed.data?.total ?? 0) / (feed.data?.limit ?? SUBSCRIPTION_PAGE_SIZE))
-  )
+  const pageCount = totalPages(feed.data?.total, feed.data?.limit ?? SUBSCRIPTION_PAGE_SIZE)
 
   return (
     <AppPage>
@@ -93,7 +91,7 @@ export function SubscriptionsPage({
           )}
           <ListPagination
             page={page}
-            totalPages={totalPages}
+            totalPages={pageCount}
             disabled={feed.isFetching}
             onPageChange={next => onSearchChange({ ...search, page: next > 1 ? next : undefined })}
           />

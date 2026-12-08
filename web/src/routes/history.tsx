@@ -3,6 +3,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { historyPageOptions } from '@/api/history'
 import { HistoryPage } from '@/features/history/page'
 import { validateHistorySearch } from '@/features/history/search'
+import { totalPages } from '@/lib/pagination'
 
 export const Route = createFileRoute('/history')({
   validateSearch: validateHistorySearch,
@@ -20,8 +21,8 @@ export const Route = createFileRoute('/history')({
     const data = await context.queryClient.ensureQueryData(options).catch(() => undefined)
     if (!data) return
     // The total lets an out-of-range page redirect before rendering an empty page.
-    const totalPages = Math.max(1, Math.ceil(data.total / Math.max(1, data.limit)))
-    if (deps.page > totalPages) {
+    const pageCount = totalPages(data.total, data.limit)
+    if (deps.page > pageCount) {
       throw redirect({ search: {}, replace: true })
     }
   },
