@@ -245,12 +245,12 @@ func TestMediaCacheSkipsUncertainOrExpiringSignatures(t *testing.T) {
 		}
 	}
 	address := "https://cdn.example/video.mp4?t=1700003600&expires=1700000045"
-	if expires := mediaCacheExpiry(address, now); !expires.Equal(now.Add(15 * time.Second)) {
+	if expires, _ := mediaCacheDeadline(address, now); !expires.Equal(now.Add(15 * time.Second)) {
 		t.Errorf("earliest signature deadline = %v", expires)
 	}
 	for _, name := range []string{"expire", "expiry", "X-OSS-Expires"} {
 		address := "https://cdn.example/video.mp4?" + name + "=1700000045"
-		if expires := mediaCacheExpiry(address, now); !expires.Equal(now.Add(15 * time.Second)) {
+		if expires, _ := mediaCacheDeadline(address, now); !expires.Equal(now.Add(15 * time.Second)) {
 			t.Errorf("%s signature deadline = %v", name, expires)
 		}
 	}

@@ -569,11 +569,12 @@
   - 影响：死代码增加维护面，误导调用者认为功能已接入。
   - 建议：确认无用后移除（清理前需用户确认）。
 
-- [ ] **DUP-16｜P3｜mediaCacheExpiry 仅测试使用**
+- [x] **DUP-16｜P3｜mediaCacheExpiry 仅测试使用**
   - 位置：`internal/drive/media.go:194`、`internal/drive/media_test.go:248, 253`
   - 问题：生产代码无调用，唯一调用方是测试。
   - 影响：缓存策略变更时测试守护的是死 helper，可能与生产逻辑脱节。
   - 建议：内联到测试或改为测试专用辅助。
+  - 结论（2026-12-08）：删除 `mediaCacheExpiry`；`media_test.go` 直接调用 `mediaCacheDeadline` 并断言 deadline，未新增测试专用 helper，生产逻辑不变。`go test ./internal/drive` 通过。
 
 - [x] **DUP-17｜P3｜前端字面量联合类型重复定义**
   - 位置：`web/src/api/library.ts:71-72`、`web/src/features/movies/search.ts:8-9`、`web/src/api/sources.ts:4`、`web/src/lib/source.ts:1`、`web/src/features/movie-detail/hero.tsx:34`

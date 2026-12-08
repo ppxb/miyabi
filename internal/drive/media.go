@@ -191,11 +191,6 @@ func mediaExpiry(media Media, now time.Time) time.Time {
 // and the common expire/expiry variants are also accepted. Malformed expiry
 // values are never persisted in the cache. Keep the original URL intact and
 // stop reusing it before its signature ends.
-func mediaCacheExpiry(address string, now time.Time) time.Time {
-	deadline, _ := mediaCacheDeadline(address, now)
-	return deadline
-}
-
 func mediaCacheDeadline(address string, now time.Time) (time.Time, bool) {
 	parsed, err := url.Parse(address)
 	if err != nil {
