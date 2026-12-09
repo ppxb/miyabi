@@ -29,6 +29,7 @@ export function MoviePreviews({ images }: { images: PreviewImage[] }) {
             <Button
               key={`${preview.original}:${index}`}
               type="button"
+              aria-label={`查看预览图 ${index + 1}`}
               variant="ghost"
               onClick={() => openViewer(index)}
               className="group relative aspect-video h-auto w-full overflow-hidden rounded-xl p-0"

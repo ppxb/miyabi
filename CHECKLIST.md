@@ -397,11 +397,12 @@
   - 影响：读屏无法识别复制控件；视觉上不知道复制是否成功；移动端 `title` 不可用。
   - 建议：补 `aria-label` 并复用 Tooltip；复制成功用 `role="status"` 或 toast 明确反馈。
 
-- [ ] **UI-06｜P2｜预览缩略图按钮无名称，全屏预览对话框无 DialogTitle**
+- [x] **UI-06｜P2｜预览缩略图按钮无名称，全屏预览对话框无 DialogTitle**
   - 位置：`web/src/features/movie-detail/previews.tsx:28-38`、`preview-viewer.tsx:87-92, 116-134`、`web/src/components/media-image.tsx:33`
   - 问题：缩略图 `<button>` 内只有默认 `alt=""` 的图片；`DialogContent` 无 `DialogTitle`/`Description`；底部缩略条无 `aria-label`/`aria-current`。
   - 影响：读屏用户遇到一串无名按钮与无名对话框，不知道当前预览哪张图。
   - 建议：缩略图加 `aria-label="查看预览图 N"`、激活项加 `aria-current`；补 `sr-only` DialogTitle。
+  - 修复：网格缩略图与全屏底部缩略条均补 `aria-label="查看预览图 N"`；底部缩略条激活项补 `aria-current="true"`，滚动定位选择器同步由 `data-active` 切到 `aria-current`，去掉重复状态。未补 DialogTitle：全屏灯箱不需要可见标题，按确认接受对话框无标题。修改文件：`web/src/features/movie-detail/previews.tsx`、`web/src/features/movie-detail/preview-viewer.tsx`。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过（仅有原有 chunk 体积提示）。遗留：对话框无可访问名称（已确认接受）。
 
 - [x] **UI-07｜P2｜移动端分页按钮隐藏文字后丢失可访问名称**
   - 位置：`web/src/components/ui/pagination.tsx:48-64, 67-84`、`web/src/components/list-pagination.tsx:56-80`
