@@ -937,6 +937,97 @@ func TestSyncFallsBackWhenPartialListingMissesPendingSubmission(t *testing.T) {
 	}
 }
 
+// A record with an unknown provider status must not freeze the account's
+// recovery decisions: other tasks still get their stall detection in the same
+// poll, and the record itself stays untouched.
+func TestSyncRunsRecoveryDespiteIndividualSyncErrors(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+	r.cfg.AutoSwitch = false
+	r.saveConfig(magnet.DefaultPreferences())
+	ctx := t.Context()
+
+	unknown := createDownload(r.s.database, ent.OfflineDownload{
+		AccountID: record.AccountID, DirectoryID: record.DirectoryID,
+		Code: record.Code, Hash: "unknown-status", InfoHash: "unknown-status",
+	}).SetStatus(offlinedownload.StatusRunning).SaveX(ctx)
+
+	r.client.offlineTasks = func(context.Context, string, int) (pan.OfflinePage, error) {
+		return pan.OfflinePage{PageCount: 1, Tasks: []pan.OfflineTask{
+			r.remote[offlineHashA],
+			{Hash: unknown.Hash, Status: 99},
+		}}, nil
+	}
+	r.now = r.now.Add(70 * time.Second)
+	if err := r.s.Sync(ctx); err == nil || !strings.Contains(err.Error(), "unknown offline status 99") {
+		t.Fatalf("sync error = %v", err)
+	}
+	if current := r.s.database.OfflineDownload.GetX(ctx, record.ID); !current.Recovery.Stalled {
+		t.Fatalf("stalled task was not reported despite the sync error: %+v", current.Recovery)
+	}
+	if len(r.events) != 1 {
+		t.Fatalf("recovery took an action despite AutoSwitch=false: %v", r.events)
+	}
+	if kept := r.s.database.OfflineDownload.GetX(ctx, unknown.ID); kept.Status != offlinedownload.StatusRunning || kept.Recovery != nil {
+		t.Fatalf("unknown status leaked into its record: %+v", kept)
+	}
+}
+
+// Recovery now runs despite a record's sync error, but a failed update must
+// never let it act on stale state: the provider's unknown status is re-checked
+// before anything is removed.
+func TestSyncRecoveryDefersDestructiveActionOnUnknownStatus(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+	ctx := t.Context()
+	sess, err := r.s.drive.OpenSource(ctx, firstMountedSource(t, r.s.drive))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := updateTestTask(r.s, ctx, sess, record, pan.OfflineTask{Hash: offlineHashA, Status: pan.OfflineStatusFailed}); err != nil {
+		t.Fatal(err)
+	}
+
+	unknown := r.remote[offlineHashA]
+	unknown.Status = 99
+	r.client.offlineTasks = func(context.Context, string, int) (pan.OfflinePage, error) {
+		return pan.OfflinePage{PageCount: 1, Tasks: []pan.OfflineTask{unknown}}, nil
+	}
+	if err := r.s.Sync(ctx); err == nil || !strings.Contains(err.Error(), "unknown offline status 99") {
+		t.Fatalf("sync error = %v", err)
+	}
+	if !slices.Equal(r.events, []string{"add:" + offlineHashA}) || len(r.remote) != 1 {
+		t.Fatalf("unknown status reached a destructive action: events=%v remote=%v", r.events, r.remote)
+	}
+	current := r.s.database.OfflineDownload.GetX(ctx, record.ID)
+	if current.Hash != offlineHashA || current.Recovery.Action != actionSwitch || current.Recovery.RetryAt.IsZero() {
+		t.Fatalf("switch was not deferred: %+v", current.Recovery)
+	}
+}
+
+// An incomplete listing must keep suppressing recovery: a page error cannot
+// drive stall decisions from the previous observation.
+func TestSyncListingErrorDoesNotDriveRecovery(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+	r.cfg.AutoSwitch = false
+	r.saveConfig(magnet.DefaultPreferences())
+	ctx := t.Context()
+
+	listingError := errors.New("fixture listing unavailable")
+	r.now = r.now.Add(70 * time.Second)
+	r.client.offlineTasks = func(context.Context, string, int) (pan.OfflinePage, error) {
+		return pan.OfflinePage{}, listingError
+	}
+	if err := r.s.Sync(ctx); !errors.Is(err, listingError) {
+		t.Fatalf("sync error = %v", err)
+	}
+	current := r.s.database.OfflineDownload.GetX(ctx, record.ID)
+	if current.Recovery.Stalled || current.Status != offlinedownload.StatusRunning || len(r.events) != 1 {
+		t.Fatalf("listing error drove recovery: %+v events=%v", current.Recovery, r.events)
+	}
+}
+
 func TestRecoveryDoesNotHeadOfLineBlockAcrossMultipleStalledTasks(t *testing.T) {
 	const (
 		hashC = "cccccccccccccccccccccccccccccccccccccccc"

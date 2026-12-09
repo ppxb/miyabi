@@ -50,11 +50,12 @@
   - 影响：记录卡在切换状态反复报冲突，后续候选永不提交。
   - 建议：区分「提交尚未确认」与「远端已消失」；连续多次观察不到后视为已移除并继续切换，或将冲突暴露为可操作的终态。
 
-- [ ] **FLOW-05｜P2｜单条同步错误导致整账号恢复决策跳过**
+- [x] **FLOW-05｜P2｜单条同步错误导致整账号恢复决策跳过**
   - 位置：`internal/offline/sync.go:137-140`、`internal/offline/sync.go:198-201`
   - 问题：`syncSource` 收集 `syncErrors`，仅当 `len(syncErrors)==0` 才调用 `recoverSource`；未知状态的分支会返回错误。
   - 影响：一条坏记录或一次接口错误即可让该账号所有任务的停滞检测、自动切换与恢复全部停摆，错误只落日志。
   - 建议：恢复决策与同步错误解耦，至少对成功同步的任务执行恢复；未知状态隔离处理。
+  - 修复：`syncSource` 不再以 `len(syncErrors)==0` 作为恢复前提，列表完整时始终调用 `recoverSource`，再与同步错误 `errors.Join` 一并返回；恢复基于已持久化的观测状态，单条记录的未知状态或更新失败只隔离在该记录，不再让同账号其他任务的停滞检测与自动切换停摆。列表遍历失败的分支保持原样提前返回，避免用不完整列表驱动恢复；未知状态仍作为错误上报（便于发现网盘状态契约变化），但不再阻塞恢复。修改文件：`internal/offline/sync.go`、`internal/offline/recovery_test.go`（新增 `TestSyncRunsRecoveryDespiteIndividualSyncErrors`：未知状态记录产生同步错误时，另一停滞任务仍被标记 `Stalled`，未知状态记录本身不被写入；并按只读 review 建议补充 `TestSyncRecoveryDefersDestructiveActionOnUnknownStatus` 锁定未知状态在删除前被 `removeCurrent` 复核拒绝并退避、无 remove/add 事件，`TestSyncListingErrorDoesNotDriveRecovery` 锁定列表失败仍不驱动恢复）。`go test ./internal/offline/ -count=1`、`go vet ./internal/offline/`、`go build ./...` 通过，`gofmt -l` 无输出。遗留：恢复使用持久化状态，本次更新失败的记录按上次观测判断（停滞检测自带 `observationGap` 新鲜度保护；破坏性动作前都会用本次 cache 复核远端，未知状态被拒绝）；列表不完整时仍整体跳过恢复，属既有设计；若恢复返回 `ErrSourceChanged`/`pan.ErrUnauthorized`，`Sync` 的账户级 `continue` 会连带静默丢弃同一 joined error 中的普通同步错误（既有 join 路径同样存在，仅影响日志可见性，下一轮会重新上报）。只读子代理 review 未发现高/中危问题，上述两项低优先级建议均已补测；信息级的 joined error 吞掉普通错误问题按 review 建议不在本任务处理。
 
 - [ ] **FLOW-06｜P2｜恢复只查询当前挂载目录，换目录后旧任务永久悬挂**
   - 位置：`internal/offline/recovery.go:85-142`

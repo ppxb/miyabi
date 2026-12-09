@@ -134,10 +134,14 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 			syncErrors = append(syncErrors, err)
 		}
 	}
-	if len(syncErrors) == 0 {
-		return service.recoverSource(ctx, source, cfg, prefs, cache)
+	// A single record's sync error must not freeze the account's recovery
+	// decisions: recoverSource works from persisted observations, so evaluate
+	// every task as last observed and report the sync errors alongside.
+	syncErr := errors.Join(syncErrors...)
+	if err := service.recoverSource(ctx, source, cfg, prefs, cache); err != nil {
+		syncErr = errors.Join(syncErr, err)
 	}
-	return errors.Join(syncErrors...)
+	return syncErr
 }
 
 // currentMountFor returns the account's currently stored mount when it still
