@@ -284,14 +284,16 @@ func (r *scanRun) indexedParentSet(ctx context.Context) (map[string]bool, error)
 		// its own partial run; otherwise a half-written page could be skipped.
 		query = query.Where(file.ScanIDNEQ(r.payload.ScanID))
 	}
-	records, err := query.Select(file.FieldParentID).All(ctx)
-	if err != nil {
+	// Only the distinct parent IDs matter. Grouping in SQL avoids moving one
+	// row per indexed file into memory just to deduplicate it here.
+	var ids []string
+	if err := query.GroupBy(file.FieldParentID).Scan(ctx, &ids); err != nil {
 		return nil, err
 	}
-	parents := make(map[string]bool, len(records))
-	for _, record := range records {
-		if record.ParentID != "" {
-			parents[record.ParentID] = true
+	parents := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			parents[id] = true
 		}
 	}
 	return parents, nil

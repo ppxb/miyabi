@@ -265,11 +265,12 @@
   - 影响：延迟 = 目录数 × 单次远端 RTT，云盘限速时明显。
   - 建议：并发受限并行列举（3-5 并发），或先列父目录再本地分组。
 
-- [ ] **PERF-10｜P2｜indexedParentSet 全量读取 parent_id 后在 Go 内去重**
+- [x] **PERF-10｜P2｜indexedParentSet 全量读取 parent_id 后在 Go 内去重**
   - 位置：`internal/library/scan/walker.go:280-298`
   - 问题：`Select(file.FieldParentID).All(ctx)` 无 DISTINCT/Limit，每次增量扫描两条路径都全量读取。
   - 影响：不必要的传输与内存开销，随文件数增长。
   - 建议：`SELECT DISTINCT parent_id`（GroupBy 或原生 SQL），或只查本次需要判断的目录集合。
+  - 修复：`indexedParentSet` 改为 `query.GroupBy(file.FieldParentID).Scan(ctx, &ids)`，由 SQLite 输出去重后的 `parent_id`（`SELECT parent_id ... GROUP BY parent_id`），Go 侧只建集合，不再把每个文件的整行记录搬进内存再丢；account/root 作用域、resume 时 `scan_id` 排除、空 `parent_id` 过滤均保持不变。两条增量扫描路径（`catalog` 与 `walk`）共用该函数，均受益；集合仍只加载一次，调用点只做键存在性判断。新增 `internal/library/scan/indexed_parents_test.go` 直接覆盖重复 parent、当前 scan、其他 root、其他 account 与空 parent。修改文件：`internal/library/scan/walker.go`、新增测试文件。`go test ./internal/library/scan/ -count=1`、`go vet ./internal/library/scan/`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review 未发现正确性缺陷（确认 ent `GroupBy(...).Scan(&[]string)` 生成 GROUP BY 且零行时正常、非空字段无 NULL 风险、调用点不依赖顺序或重复）。遗留：①现有 `(account_id, root_id, scan_id)` 索引可服务 WHERE 过滤，但 `parent_id` 分组仍需临时 B-tree；该查询每次增量扫描只执行一次，影响可忽略，若将来 profile 显示热点可评估 `(account_id, root_id, parent_id, scan_id)` 覆盖索引，但会为每次文件写入增加索引维护成本，本次未做；②返回行数从“文件数”降为“不同父目录数”，但集合仍要求一次加载全部父目录 ID（跳过判断可能命中任意已发现目录），未改为按需查询。
 
 - [x] **PERF-11｜P3｜浏览满页时同步请求下一页仅为判断 HasMore**
   - 位置：`internal/catalogue/service.go:212-229`
