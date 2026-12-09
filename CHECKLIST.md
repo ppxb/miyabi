@@ -229,11 +229,12 @@
   - 影响：演员详情、头像抓取、图集持久化随演员与图片数线性恶化。
   - 建议：ActorImage 增加 `(actor_profile_id)` 或 `(actor_profile_id, kind/position)` 索引；ActorAlias 增加 `(actor_profile)` 单列索引。
 
-- [ ] **PERF-04｜P2｜actor.name 无索引，演员筛选与 Emby 同步全表扫描**
+- [x] **PERF-04｜P2｜actor.name 无索引，演员筛选与 Emby 同步全表扫描**
   - 位置：`internal/library/library.go:874`、`internal/emby/actors.go:232, 325`、`internal/ent/schema/actor.go`
   - 问题：演员筛选 `NameIn(names...)`、Emby 同步 `NameEQ`/`AvatarNEQ` 均无可用索引。
   - 影响：每次带演员筛选的列表、演员详情、Emby 同步都扫 actors 全表，演员越多越慢。
   - 建议：为 name 建索引（大小写不敏感则统一归一化列），或改走 profile/match_key 关联。
+  - 修复：为 `actors.name` 增加非唯一索引 `actor_name`（`internal/ent/schema/actor.go` 的 `index.Fields("name")`；手工同步 `internal/ent/migrate/schema.go`，命名与顺序可由 ent v0.14.6 生成器复现；非唯一符合同名跨 provider 多行的数据语义）。受益路径（review 实测计划）：①列表演员筛选 `actor.NameIn(names...)`（`internal/library/library.go:876`）变为 `SEARCH actors USING COVERING INDEX actor_name (name=?)`；②推荐流 `actorPredicate` 的 `actor.NameEQ(...)` 与 `(provider, source_id)` 组成的 OR（`internal/catalogue/recommend.go:175-187`）规划为 MULTI-INDEX OR，三个分支分别命中 `actor_provider_source_id` 唯一索引、`actor_name`、`actor_actor_profile` 索引，无需复合索引。旧库在启动 `client.Schema.Create` 时自动补建索引。Emby 同步现状已无按人名的逐次查询（`loadCatalog` 一次全量快照 + map 查询，索引无法加速全量读取），仅修正其声称“actor names are not indexed”的过时注释，逻辑未动。新增 `internal/database/actor_name_indexes_test.go`：DROP INDEX 模拟旧库、重开后断言索引存在且 `WHERE name IN (?, ?)` 的计划命中 `actor_name`（复用既有 `queryPlan` helper）。`go test ./internal/database/ ./internal/library/... ./internal/catalogue/ ./internal/emby/ -count=1`、`go vet`、`go build ./...` 通过，`gofmt -l` 无输出；review 在空表/2 万行、有/无 ANALYZE 下计划一致，测试重复 10 次无抖动。只读子代理 review 未发现问题（生成一致性、OR 形态、非唯一语义、自动迁移、测试稳定性均确认）。遗留：①`FilterOptions` 的 `DISTINCT name ORDER BY name` 由 join 驱动，规划器仍扫 actors + 临时 B-Tree，不选 `actor_name`（该结果有 10 分钟缓存，复合索引也无法改变该形态，未扩大改动）；②Emby 头像同步的 `loadCatalog` 仍为一次全表读取（收益来自“每次同步一次查询”而非索引）；③索引给每次 actor 写入增加维护成本，属预期权衡。
 
 - [x] **PERF-05｜P2｜任务列表对全部 scan 任务 payload 做 json_each，且 scan 任务永不清理**
   - 位置：`internal/library/workflow.go:46-51`、`internal/maintenance/service.go:154-159`

@@ -253,8 +253,8 @@ func (s *actorSync) isAvatarNotFound(name string) bool {
 }
 
 // actorCatalog snapshots the actor tables once per sync run. Emby lists a name
-// for every person, while actor names are not indexed; turning those per-person
-// scans into map reads is what keeps the run from issuing N full table scans.
+// for every person; one catalog pass keeps the run from issuing a query per
+// person while it resolves profiles and avatars.
 type actorCatalog struct {
 	profileByActorName map[string]int
 	profileByName      map[string]int

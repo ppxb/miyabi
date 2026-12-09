@@ -44,6 +44,11 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{ActorsColumns[8]},
 			},
+			{
+				Name:    "actor_name",
+				Unique:  false,
+				Columns: []*schema.Column{ActorsColumns[5]},
+			},
 		},
 	}
 	// ActorAliasColumns holds the columns for the "actor_alias" table.

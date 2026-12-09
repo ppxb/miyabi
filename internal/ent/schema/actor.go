@@ -43,5 +43,7 @@ func (Actor) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("provider", "source_id").Unique(),
 		index.Edges("profile"),
+		// Actor filters and recommendations match exact names.
+		index.Fields("name"),
 	}
 }
