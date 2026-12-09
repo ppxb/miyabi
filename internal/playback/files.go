@@ -16,6 +16,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/pan"
+	"golang.org/x/sync/errgroup"
 )
 
 // StartHLS opens a transcode session with the available video renditions.
@@ -100,30 +101,47 @@ func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (o
 	return openedFile{source: source, sess: sess, fileID: fileID, pickCode: pickCode, name: name}, nil
 }
 
+// folderResolveWorkers bounds concurrent remote listings for one movie.
+const folderResolveWorkers = 4
+
 // resolveMovieFolders expands folder placeholders before choosing a playable
 // file. It is called by movie-level playback and by the primary-file endpoint.
 func (service *Service) resolveMovieFolders(ctx context.Context, movieID int, records []*ent.File) ([]*ent.File, error) {
-	changed := false
-	var resolved []*ent.File
-	for _, record := range records {
-		if !record.IsFolder {
-			continue
+	folderIndexes := make([]int, 0, len(records))
+	for i, record := range records {
+		if record.IsFolder {
+			folderIndexes = append(folderIndexes, i)
 		}
-		sess, source, err := service.drive.OpenFileSource(ctx, record.AccountID, record.RootID)
-		if err != nil {
-			return nil, err
-		}
-		files, err := drive.ResolveFolder(ctx, sess, source, movieID, record.FileID, record.Path)
-		if err != nil {
-			return nil, err
-		}
-		resolved = append(resolved, files...)
-		changed = true
 	}
-	if !changed {
+	if len(folderIndexes) == 0 {
 		return records, nil
 	}
-	return resolved, nil
+	resolved := make([][]*ent.File, len(records))
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(folderResolveWorkers)
+	for _, index := range folderIndexes {
+		record := records[index]
+		group.Go(func() error {
+			sess, source, err := service.drive.OpenFileSource(groupCtx, record.AccountID, record.RootID)
+			if err != nil {
+				return err
+			}
+			files, err := drive.ResolveFolder(groupCtx, sess, source, movieID, record.FileID, record.Path)
+			if err != nil {
+				return err
+			}
+			resolved[index] = files
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return nil, err
+	}
+	var files []*ent.File
+	for _, index := range folderIndexes {
+		files = append(files, resolved[index]...)
+	}
+	return files, nil
 }
 
 // StartMovie starts playback for a movie's primary video in one call.

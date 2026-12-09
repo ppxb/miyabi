@@ -259,11 +259,12 @@
   - 影响：最坏约 75s 才返回字幕结果，长时间占用连接，并发时放大。
   - 建议：限制详情探测数或并发抓取并设总超时，先按标题/番号匹配再取详情。
 
-- [ ] **PERF-09｜P2｜播放列表/刮削对每个目录串行执行远端列举**
+- [x] **PERF-09｜P2｜播放列表/刮削对每个目录串行执行远端列举**
   - 位置：`internal/playback/files.go:105-127`、`internal/library/scrape/scrape.go:361-377`
   - 问题：循环内逐个远端调用，未并发。
   - 影响：延迟 = 目录数 × 单次远端 RTT，云盘限速时明显。
   - 建议：并发受限并行列举（3-5 并发），或先列父目录再本地分组。
+  - 修复：两处改为 `errgroup.WithContext` + `SetLimit(4)` 的有界并发。刮削 `movieDirectories`（`directoryListWorkers=4`）：每个影片目录的 `loadDirectoryEntries` 及“缓存不完整时 refresh 一次”两阶段逻辑在各自 goroutine 内完成，按目录下标写回 `MovieDirectory.Files`；目录 ID 由 ParentID 分组保证唯一，dirCache 仍由 `dirMu` 保护。播放 `playback.resolveMovieFolders`（`folderResolveWorkers=4`）：每个文件夹占位符的 `OpenFileSource` + `ResolveFolder` 并发执行，结果按原记录下标收集后按顺序拼接；无文件夹时仍原样返回，存在文件夹时仍只返回解析文件。底层核查：`accountSession` 构造后字段只读，`readAccount`/`checkSource` 只读受 `d.mu` 保护的版本表，token 刷新经 singleflight；`pan.Client` 每请求新建 request，transport 节流有同步保护；`ResolveFolder` 写事务经 `drive.commit` 全局锁串行化，SQLite 为 WAL + busy_timeout(5s) + `_txlock=immediate`，取消时事务整体回滚；errgroup 返回首个错误并取消其余请求。修改文件：`internal/library/scrape/scrape.go`、`internal/playback/files.go`；新增 `internal/library/scrape/directories_test.go`（两目录各自写入正确文件、List 两次）。`go test ./internal/library/scrape/ ./internal/playback/ -count=1`、`go vet ./internal/library/scrape/ ./internal/playback/`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review 未发现真实缺陷（逐项核对结果下标写入、dirCache 锁、Session/pan.Client 并发、ResolveFolder 事务串行与取消回滚、顺序与错误语义）。遗留：①多错误时返回最先完成的失败（旧实现按记录顺序返回第一个），且同一次调用中其它文件夹可能已完成解析并提交；两者均幂等自愈，仅影响错误文案与已提交集合；②`resolveMovieFolders` 未新增直接单测——`Service.drive` 为具体 `*drive.Drive`，构造 fake session 需完整 account/provider 脚手架，超出本次最小改动，现有播放路径测试通过且并发逻辑经 review 核对；③上游 transport 为 2 并发 + 500ms 间隔的全局节流，4 并发不会提高请求速率，只重叠 RTT；④`movieDirectories` 中先解析文件夹占位符的循环仍串行（本项位置与建议只涉及目录列举循环，未扩大范围）。
 
 - [x] **PERF-10｜P2｜indexedParentSet 全量读取 parent_id 后在 Go 内去重**
   - 位置：`internal/library/scan/walker.go:280-298`
