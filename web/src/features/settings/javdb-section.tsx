@@ -3,7 +3,13 @@ import { KeyRoundIcon, SaveIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { describeApiError } from '@/api/client'
-import { type JavDBConfig, useJavDBConfig, useUpdateJavDBConfig } from '@/api/javdb'
+import {
+  type JavDBConfig,
+  type JavDBStatus,
+  useJavDBConfig,
+  useJavDBStatus,
+  useUpdateJavDBConfig
+} from '@/api/javdb'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
@@ -50,6 +56,7 @@ export function JavDBSection() {
 
 function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => void }) {
   const updateConfig = useUpdateJavDBConfig()
+  const status = useJavDBStatus()
   const { form, isDirty, updateField } = useSettingsForm(config, configToForm)
   const [formError, setFormError] = useState<string | null>(null)
   const disabled = updateConfig.isPending
@@ -113,6 +120,11 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
       {formError ? <FieldError>{formError}</FieldError> : null}
 
       <SettingsActions>
+        <JavDBLoginStatus
+          status={status.data}
+          loading={status.isPending}
+          failed={status.isError}
+        />
         <Button type="button" disabled={disabled || !isDirty} onClick={handleSave}>
           {updateConfig.isPending ? (
             <Spinner data-icon="inline-start" />
@@ -124,4 +136,35 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
       </SettingsActions>
     </>
   )
+}
+
+function JavDBLoginStatus({
+  status,
+  loading,
+  failed
+}: {
+  status?: JavDBStatus
+  loading: boolean
+  failed: boolean
+}) {
+  if (loading) {
+    return <span className="text-xs text-muted-foreground">登录状态检查中…</span>
+  }
+  if (failed) {
+    return <span className="text-xs text-destructive">登录状态读取失败</span>
+  }
+  if (status?.authenticated) {
+    return <span className="text-xs text-emerald-600">已登录</span>
+  }
+  if (status?.error) {
+    return (
+      <span className="max-w-64 truncate text-xs text-destructive" title={status.error}>
+        登录失败：{status.error}
+      </span>
+    )
+  }
+  if (status?.configured) {
+    return <span className="text-xs text-muted-foreground">未登录，自动重试中…</span>
+  }
+  return <span className="text-xs text-muted-foreground">未配置账号</span>
 }

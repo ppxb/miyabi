@@ -9,7 +9,9 @@ export type JavDBConfig = {
 }
 
 export type JavDBStatus = {
+  configured: boolean
   authenticated: boolean
+  error?: string
 }
 
 const javdbKeys = {
@@ -29,15 +31,22 @@ export function useJavDBConfig() {
   })
 }
 
+export function javdbStatusRefetchInterval(status: JavDBStatus | undefined) {
+  if (status?.authenticated) return 30_000
+  if (status?.configured) return 15_000
+  return false
+}
+
 export function useJavDBStatus() {
   return useQuery({
     queryKey: javdbKeys.status,
     queryFn: ({ signal }) => apiGet<JavDBStatus>('/api/settings/javdb/status', undefined, signal),
     staleTime: 0,
     refetchOnMount: 'always',
-    // Re-check while authenticated so the category tab disappears when the
-    // token can no longer be refreshed.
-    refetchInterval: query => (query.state.data?.authenticated ? 30_000 : false)
+    // While an account is configured, retry a failed automatic login so the
+    // category tab appears without requiring a page reload. Authenticated
+    // sessions are rechecked less often to notice an expired token.
+    refetchInterval: query => javdbStatusRefetchInterval(query.state.data)
   })
 }
 

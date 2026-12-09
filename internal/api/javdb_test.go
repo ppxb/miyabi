@@ -24,7 +24,7 @@ func (s *stubJavDBManager) JavDBConfig(context.Context) (javdb.Config, error) {
 }
 
 func (s *stubJavDBManager) JavDBStatus(context.Context) (javdb.Status, error) {
-	return javdb.Status{Authenticated: s.cfg.Configured()}, s.err
+	return javdb.Status{Configured: s.cfg.Configured(), Authenticated: s.cfg.Configured()}, s.err
 }
 
 func (s *stubJavDBManager) UpdateJavDBConfig(_ context.Context, cfg javdb.Config) error {
@@ -78,7 +78,7 @@ func TestJavDBEndpoints(t *testing.T) {
 		t.Fatalf("status endpoint = %d", rec.Code)
 	}
 	var status javdb.Status
-	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil || !status.Authenticated {
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil || !status.Configured || !status.Authenticated {
 		t.Fatalf("status body = %s, err = %v", rec.Body.String(), err)
 	}
 

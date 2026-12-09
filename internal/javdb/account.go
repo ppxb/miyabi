@@ -48,9 +48,11 @@ type LoginInfo struct {
 	Username string `json:"username,omitempty"`
 }
 
-// Status reports whether a usable token is currently held in memory.
+// Status reports the saved account and whether a usable token is currently held.
 type Status struct {
-	Authenticated bool `json:"authenticated"`
+	Configured    bool   `json:"configured"`
+	Authenticated bool   `json:"authenticated"`
+	Error         string `json:"error,omitempty"`
 }
 
 // SetCredentials updates the stored account and clears a token only when the
