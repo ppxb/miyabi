@@ -55,14 +55,14 @@ All settings are configured through environment variables. Defaults are used whe
 > [!IMPORTANT]
 > Leaving `MIYABI_ACCESS_PASSWORD` empty disables the access gate. **We strongly recommend enabling it**, especially when the service is exposed to the public internet.
 
-| Variable                 | Purpose                                                                   | Default                                 |
-| ------------------------ | ------------------------------------------------------------------------- | --------------------------------------- |
-| `MIYABI_ACCESS_PASSWORD` | Web access password                                                       | Empty; access gate disabled             |
-| `MIYABI_TRUSTED_PROXIES` | Trusted proxy IPs or CIDRs used to identify client IPs, comma-separated   | Empty; trust no proxies                 |
-| `MIYABI_LOG_LEVEL`       | Log level: `debug`, `info`, `warn`, or `error`                            | `info`                                  |
-| `MIYABI_LISTEN`          | HTTP listen address                                                       | `:8080`                                 |
-| `MIYABI_DATA_DIR`        | SQLite and image cache directory                                          | `/app/data` in the container, `./data` for the binary |
-| `MIYABI_EMBY_DIR`        | STRM and media export directory                                            | `$MIYABI_DATA_DIR/emby`                 |
+| Variable                 | Purpose                                                                 | Default                                               |
+| ------------------------ | ----------------------------------------------------------------------- | ----------------------------------------------------- |
+| `MIYABI_ACCESS_PASSWORD` | Web access password                                                     | Empty; access gate disabled                           |
+| `MIYABI_TRUSTED_PROXIES` | Trusted proxy IPs or CIDRs used to identify client IPs, comma-separated | Empty; trust no proxies                               |
+| `MIYABI_LOG_LEVEL`       | Log level: `debug`, `info`, `warn`, or `error`                          | `info`                                                |
+| `MIYABI_LISTEN`          | HTTP listen address                                                     | `:8080`                                               |
+| `MIYABI_DATA_DIR`        | SQLite and image cache directory                                        | `/app/data` in the container, `./data` for the binary |
+| `MIYABI_EMBY_DIR`        | STRM and media export directory                                         | `$MIYABI_DATA_DIR/emby`                               |
 
 If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` to the IP used by the proxy to connect to Miyabi so client IPs are identified correctly.
 
@@ -71,7 +71,19 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
 ## FAQ
 
-1. If online playback shows a black screen but audio continues or progress advances, the online player does not support the current video source. Switch the quality or use a local MPV player instead.
+1. **Online playback goes black while audio or progress continues**
+
+   The online player does not support the current video source. Switch the quality or use the local MPV player instead.
+
+2. **Login or saving settings fails with a cross-origin error**
+
+   The backend rejected the request as cross-origin (HTTP 403, code `CROSS_ORIGIN_DENIED`, message: 不允许跨来源修改请求). This usually means a reverse proxy rewrites the `Host` header, so the browser's `Origin` no longer matches the host Miyabi sees. Configure the proxy to forward the original host, for example with nginx:
+
+   ```nginx
+   proxy_set_header Host $host;
+   ```
+
+   Setting only `X-Forwarded-Host` does not help on current releases. If the error persists in a modern browser, the request is genuinely cross-origin: check the `Origin` and `Sec-Fetch-Site` headers of the failing request in the browser's developer tools. Accessing Miyabi directly by its LAN address is a quick way to confirm whether the proxy is the cause.
 
 ## NSFW Warning
 

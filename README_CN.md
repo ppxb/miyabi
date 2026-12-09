@@ -71,7 +71,19 @@ docker compose pull && docker compose up -d
 
 ## 常见问题
 
-1. 如果在线播放时黑屏，但有声音或有进度，则表示在线播放器不支持当前视频源。您可以切换画质或使用本地的 MPV 播放器解决。
+1. **在线播放时黑屏，但有声音或有进度**
+
+   在线播放器不支持当前视频源。请切换画质，或改用本地 MPV 播放器解决。
+
+2. **登录或保存设置时提示「不允许跨来源修改请求」**
+
+   后端因请求被判定为跨来源而拒绝（HTTP 403，代码 `CROSS_ORIGIN_DENIED`），通常是反向代理改写了 `Host` 头，导致浏览器的 `Origin` 与 Miyabi 看到的主机不一致。请让代理转发原始 Host，例如 nginx：
+
+   ```nginx
+   proxy_set_header Host $host;
+   ```
+
+   当前版本单独设置 `X-Forwarded-Host` 无效。若使用现代浏览器仍报错，请检查失败请求的 `Origin` 与 `Sec-Fetch-Site` 请求头；也可以改用局域网地址直连 Miyabi，快速确认是否为代理导致。
 
 ## NSFW 警告
 
