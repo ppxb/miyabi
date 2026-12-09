@@ -45,7 +45,8 @@ type Tag struct {
 const (
 	finishedProgressRatio = 0.95
 	// listingCountTTL bounds staleness for changes outside the task system;
-	// task activity (such as scan completion) invalidates entries sooner.
+	// library revision changes (scan, scrape, local import, retry) invalidate
+	// entries sooner.
 	listingCountTTL        = time.Minute
 	pendingCountTTL        = 30 * time.Second
 	filterOptionsTTL       = 10 * time.Minute
@@ -539,18 +540,19 @@ func browseCountKey(filter BrowseFilter, sources []domain.LibrarySource) string 
 		listingScopeKey(sources))
 }
 
-// listingVersion changes whenever task activity publishes an update, including
-// scan completion, so cached totals do not outlive the work that changed them.
+// listingVersion changes only when committed library data changes, so task
+// progress updates do not evict cached totals before the work is done.
 func (s *Service) listingVersion() uint64 {
 	if s.tasks == nil {
 		return 0
 	}
-	return s.tasks.Version()
+	return s.tasks.Revisions().Library
 }
 
-// cachedListingCount reuses a recently computed listing total. Task activity
-// invalidates entries immediately; the TTL bounds changes outside the task
-// system. Concurrent misses for the same filter share one count query.
+// cachedListingCount reuses a recently computed listing total. A library
+// revision change invalidates entries immediately; the TTL bounds changes
+// outside the task system. Concurrent misses for the same filter share one
+// count query.
 func (s *Service) cachedListingCount(ctx context.Context, key string, ttl time.Duration, count func(context.Context) (int, error)) (int, error) {
 	version := s.listingVersion()
 	if total, ok := s.cachedListingTotal(key, version); ok {
@@ -948,7 +950,8 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 
 // FilterOptions lists the actors, makers and series present in the library
 // scope so the browse page can offer deduplicated filters. The result is
-// cached and invalidated by task activity, which publishes library changes.
+// cached and invalidated when the library revision changes, which task
+// progress alone does not.
 func (s *Service) FilterOptions(ctx context.Context) (FilterOptions, error) {
 	result := FilterOptions{
 		Actors: []FilterOption{},

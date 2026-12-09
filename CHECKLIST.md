@@ -241,11 +241,12 @@
   - 影响：任务面板每次快照成本随历史线性上升，JSON 展开无法走索引。
   - 建议：为 scan 任务定义保留/归档策略；把 reused_tasks 引用关系落到独立表或列。
 
-- [ ] **PERF-06｜P2｜列表计数/筛选项缓存共用任务版本，任务进度使缓存不断失效**
+- [x] **PERF-06｜P2｜列表计数/筛选项缓存共用任务版本，任务进度使缓存不断失效**
   - 位置：`internal/library/library.go:544-549, 952-981`、`internal/tasks/bus.go:139-153`
   - 问题：列表计数与 `FilterOptions` 缓存的版本取全局 `tasks.Version()`，任何任务进度通知都递增版本。
   - 影响：扫描/刮削期间每次进度更新都会使 1 分钟计数缓存和 10 分钟筛选项缓存立即失效，持续重算 COUNT。
   - 建议：拆分任务版本与库版本，仅在扫描完成/影片写入时递增库版本；缓存键使用库代次。
+  - 修复：`listingVersion()` 由 `s.tasks.Version()`（任何 UI 通知包括任务进度都递增）改为 `s.tasks.Revisions().Library`——bus 里本就存在、仅 `NotifyLibraryChanged` 递增的库修订号，因此计数缓存（`listingCountEntry.version`）与 `FilterOptions` 缓存（`filterOptionsEntry.version`）只在已提交的库数据变化时失效，任务进度/暂停/检查点等 `NotifyUI` 不再击穿；singleflight 的 flightKey 仍携带该版本号，语义自洽（进程重启后内存缓存与修订号同时归零，无跨重启一致性问题）。为使“库写入必递增 Library”成立，补齐两处原先依赖全局版本兜底的路径：①本地扫描器没有 task bus，`scanLocal` 在启动本地扫描前注册 `defer s.tasks.NotifyLibraryChanged()`，覆盖成功、部分批次已提交后失败、`applyLocalMetadataMode` 失败等所有已提交写入（`library.Finished` 对本地扫描另返回 ChangeLibrary，重复一次无害）；②云目录扫描 `catalogFolder` 创建 Movie + 文件夹占位后，在提交闭包内调用 `r.notifyAfterCommit(tx, tasks.ChangeLibrary, false)`，回滚不误发、占位已存在时仅多一次失效。修改文件：`internal/library/library.go`（版本来源、两处注释、TTL 常量注释）、`internal/library/local.go`、`internal/library/scan/catalog.go`；测试：`internal/library/library_test.go` 两个缓存测试改名并新增断言——`NotifyUI()` 后仍返回缓存值、`NotifyLibraryChanged()` 后立即重算；`internal/library/scan_catalog_test.go` 在 `TestCatalogScanDefersMovieFolderContents` 断言占位提交后 `Revisions().Library == 1`。`go test ./internal/library/... -count=1`（library/scan/scrape 全过）、`go vet ./internal/library/...`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review：首轮发现 catalogFolder 漏发库变更（已修复），复核确认 OnCommit 回滚不误发、existed 时多一次失效无害、测试断言可靠。遗留：①`RescrapeFailed` 若中途某页失败，已提交页的 failed→pending 状态不发布任何通知，缓存最多滞后 TTL（计数 1 分钟、PendingCount 30 秒；筛选项不受影响）——该路径在新旧实现下自身都不通知，非本次回归，未扩大改动；②`FilterOptions` 在耗时加载期间若库版本推进，会以旧版本写回缓存，效果仅是下次请求多一次重载，不会持续返回新数据；③云目录扫描每次遇到已存在占位但无真实文件的文件夹都会发一次库变更通知，属扫描级失效，可接受。
 
 - [x] **PERF-07｜P2｜清理失效本地文件先全量加载再串行 os.Stat**
   - 位置：`internal/library/scan/local.go:209-221`

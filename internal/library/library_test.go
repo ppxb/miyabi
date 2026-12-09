@@ -654,7 +654,7 @@ func TestLibraryMatchingMovies(t *testing.T) {
 	}
 }
 
-func TestPendingCountCachesByTaskVersion(t *testing.T) {
+func TestPendingCountCachesByLibraryVersion(t *testing.T) {
 	lib, _, payload := libraryFixture(t)
 	ctx := t.Context()
 	createPendingMovie := func(code, fileID string) {
@@ -675,12 +675,16 @@ func TestPendingCountCachesByTaskVersion(t *testing.T) {
 		t.Fatalf("first pending count = %d, %v; want 1", first, err)
 	}
 
-	// A database change outside the task system stays cached until the TTL;
-	// task activity must invalidate it immediately.
+	// A database change outside the task system stays cached until the TTL.
+	// Task progress must leave it cached; a library change must not.
 	createPendingMovie("ABP-102", "pending-2")
 	cached, err := lib.PendingCount(ctx)
 	if err != nil || cached != 1 {
 		t.Fatalf("cached pending count = %d, %v; want 1", cached, err)
+	}
+	lib.tasks.NotifyUI()
+	if progress, err := lib.PendingCount(ctx); err != nil || progress != 1 {
+		t.Fatalf("pending count after task progress = %d, %v; want cached 1", progress, err)
 	}
 
 	lib.tasks.NotifyLibraryChanged()
@@ -690,7 +694,7 @@ func TestPendingCountCachesByTaskVersion(t *testing.T) {
 	}
 }
 
-func TestFilterOptionsCachesByTaskVersion(t *testing.T) {
+func TestFilterOptionsCachesByLibraryVersion(t *testing.T) {
 	lib, _, payload := libraryFixture(t)
 	ctx := t.Context()
 	create := func(code, maker, series, actorName string) {
@@ -720,14 +724,18 @@ func TestFilterOptionsCachesByTaskVersion(t *testing.T) {
 		t.Fatalf("first filter options = %+v, %v", first, err)
 	}
 
-	// Changes outside the task system stay cached until the TTL; task activity
-	// must invalidate them immediately.
+	// Changes outside the task system stay cached until the TTL. Task progress
+	// must leave them cached; a library change must not.
 	create("ABP-202", "Studio Two", "Series Two", "Actor Two")
 	cached, err := lib.FilterOptions(ctx)
 	if err != nil || !reflect.DeepEqual(names(cached.Actors), []string{"Actor One"}) ||
 		!reflect.DeepEqual(names(cached.Makers), []string{"Studio One"}) ||
 		!reflect.DeepEqual(names(cached.Series), []string{"Series One"}) {
 		t.Fatalf("cached filter options = %+v, %v", cached, err)
+	}
+	lib.tasks.NotifyUI()
+	if progress, err := lib.FilterOptions(ctx); err != nil || !reflect.DeepEqual(names(progress.Actors), []string{"Actor One"}) {
+		t.Fatalf("filter options after task progress = %+v, %v", progress, err)
 	}
 
 	lib.tasks.NotifyLibraryChanged()

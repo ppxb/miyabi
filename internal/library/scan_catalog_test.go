@@ -200,6 +200,12 @@ func TestCatalogScanDefersMovieFolderContents(t *testing.T) {
 	if err := lib.Scan(ctx, tasks.Job{ID: record.ID, Payload: record.Payload}); err != nil {
 		t.Fatal(err)
 	}
+	// The placeholder is a committed library change; listing caches keyed on
+	// the library revision must refresh even though cloud scans only publish
+	// progress notifications elsewhere.
+	if got := lib.tasks.Revisions().Library; got != 1 {
+		t.Fatalf("library revision = %d, want 1 after folder placeholder", got)
+	}
 	if folderCalls != 0 {
 		t.Fatalf("catalog scan listed %d movie folders; want 0", folderCalls)
 	}

@@ -99,6 +99,9 @@ func (s *Service) scanLocal(ctx context.Context, id int, payload domain.ScanPayl
 	if err := scan.ReportScan(ctx, s.database.Task, id, payload, s.tasks); err != nil {
 		return err
 	}
+	// The local scanner writes without a task bus; publish the library change
+	// for any committed batch, including a partial scan.
+	defer s.tasks.NotifyLibraryChanged()
 	result, err := s.localScanner.Scan(ctx, root)
 	if err != nil {
 		return fmt.Errorf("scan local directory: %w", err)

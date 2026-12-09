@@ -201,8 +201,12 @@ func (r *scanRun) catalogFolder(ctx context.Context, parent Directory, entry pan
 		if !existed {
 			r.payload.Scan.Movies++
 		}
-		return drive.CreateFolderPlaceholder(ctx, tx, r.payload.Source, ids[code], parent.ID, entry.ID,
-			entry.Name, folderPath, r.payload.ScanID, entry.UploadTime)
+		if err := drive.CreateFolderPlaceholder(ctx, tx, r.payload.Source, ids[code], parent.ID, entry.ID,
+			entry.Name, folderPath, r.payload.ScanID, entry.UploadTime); err != nil {
+			return err
+		}
+		r.notifyAfterCommit(tx, tasks.ChangeLibrary, false)
+		return nil
 	})
 }
 
