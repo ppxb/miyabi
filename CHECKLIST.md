@@ -217,11 +217,12 @@
   - 影响：每次增量扫描 O(文件夹数 × 该源文件行数)，数万文件时即数万次行过滤与 N 次写事务。
   - 建议：新增 `(account_id, root_id, parent_id, is_folder)` 复合索引；catalog 一次查询取回 parent_id 集合后内存判断；retain 按 scan_id 批量 UPDATE。
 
-- [ ] **PERF-02｜P1｜演员富化每轮全量加载未富化 profile，再在内存截批**
+- [x] **PERF-02｜P1｜演员富化每轮全量加载未富化 profile，再在内存截批**
   - 位置：`internal/actors/enrich.go:265-276, 289-320`、`internal/app/app.go:375, 380`
   - 问题：`pendingProfileIDs` 查询 `EnrichedAtIsNil` 后直接 `.All(ctx)`，无 `Limit`；取回全部行后在内存过滤、排序、轮转，只用 `enrichBatchSize` 条。两个 2 分钟周期任务（EnrichPending / EnrichSlowProviders）各执行一次。`followingActorIDs` 用 `actor.SourceIDIn(...)` 无法命中 `(provider, source_id)` 唯一索引。
   - 影响：演员上万时每 2 分钟两次全量 profile 读取加 actors 全表扫描，内存与 SQLite 读放大随数据线性增长。
   - 建议：富化状态落字段/队列，`Limit(batch)` + keyset 分页；following 改 `(provider, source_id)` 成对 IN 或按 provider 分组查询。
+  - 修复：`pendingProfileIDs` 把「仍缺本队列 provider」与「所有启用 provider 已咨询、只差完成标记」两个条件下推到 SQL（`enriched_providers` 逗号列表按 EQ/前缀/中段/后缀四种位置精确匹配，避免 provider 名互为子串时误判），过滤、排序与 `Limit(enrichBatchSize)` 全部在 SQL 完成；轮转状态改为「阶段 `enrichRest` + 上一轮最后服务的 profile id」，队列按「followed 升序、其余升序」循环，每轮取「当前阶段 > cursor、另一阶段从头、当前阶段 ≤ cursor」三个互斥片段，保持 followed 全局优先、每轮满 20 且失败项每周期重试一次，不再 `.All` 全量加载与内存排序（`internal/actors/enrich.go`）。`followingActorIDs` 将 `fanza_id`/`javdb_id` 改为 `(provider, source_id)` 成对条件，legacy `target_id` 仅在不是既有 profile 时走任意 provider 回退查询，成对条件可命中 `(provider, source_id)` 唯一索引（`EXPLAIN QUERY PLAN` 为 MULTI-INDEX OR + 两次 `COVERING INDEX actor_provider_source_id (provider=? AND source_id=?)`）（`internal/actors/catalog.go`）；同步 `enrichCursor`/`enrichRest` 注释（`internal/actors/service.go`），删除不再使用的 `consultedAll`。新增 `TestPendingProfileIDsSkipsOtherQueueProviders` 覆盖跨队列归属、`TestPendingProfileIDsFollowedDoesNotRepeat` 覆盖 followed 不重复投喂且批次不缩水；既有 `TestPendingProfileIDsFollowsFirstAndCapsBatch`、`TestPendingProfileIDsRotatesQueue`、`TestPendingProfileIDsRequiresMovieActors`、`TestEnrichPendingCompletesProfilesWhenTheirProviderIsDisabled`、`TestCatalogFollowingResolvesLegacySubscriptions`、`TestCatalogFollowingPrefersProfileTargetOverSourceCollision` 等通过；`go build ./...`、`go vet ./internal/actors/`、`go test ./internal/actors/ ./internal/app/ -count=1` 通过。只读子代理 review 发现 1 个 medium：初版 followed 子查询与普通窗口共用游标，会每轮重复投喂 followed、批次可能不足 20、游标推进变慢；已改为上述三段式循环队列并补回归测试，其余谓词等价性、following 解析优先级与去重、Go 细节均未发现问题。遗留：①`enriched_providers` 无索引，SQLite 仍按 id 范围扫描 actor_profiles 过滤，但不再回传/排序全量行；极端「本队列零候选」时每轮仍会扫完候选区间（仅引擎内过滤）。②`followed` 以 `id IN (...)` 传入，订阅规模极大时绑定参数增多，常规规模无影响。
 
 - [x] **PERF-03｜P2｜ActorImage 无任何索引，ActorAlias 前缀不含 profile**
   - 位置：`internal/actors/images.go:47, 197, 313, 330, 420`、`internal/ent/schema/actorimage.go`

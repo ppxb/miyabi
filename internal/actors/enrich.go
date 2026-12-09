@@ -13,6 +13,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 )
 
 const (
@@ -254,70 +255,110 @@ func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration
 }
 
 // pendingProfileIDs lists up to enrichBatchSize profiles that still miss a
-// provider this worker owns, followed actors first. The queue rotates between
-// rounds so a permanently failing profile cannot starve the rest of the backlog.
+// provider this worker owns, followed actors first. Filtering, ordering and the
+// batch limit run in SQL; the queue position (enrichRest, enrichCursor) makes
+// each round continue where the last one stopped and cycle around, so a
+// permanently failing profile cannot starve the rest of the backlog.
 func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned func(string) bool, respectRetry bool) ([]int, error) {
 	active := s.activeProviders(ctx, owned)
 	if len(active) == 0 {
 		return nil, nil
 	}
 	enabled := s.activeProviders(ctx, func(string) bool { return true })
-	query := s.db.ActorProfile.Query().Where(
+	where := []predicate.ActorProfile{
 		actorprofile.EnrichedAtIsNil(),
 		actorprofile.HasSourcesWith(actor.HasMovies()),
-	)
+		pendingProviders(active, enabled),
+	}
 	if respectRetry {
 		now := time.Now()
-		query = query.Where(actorprofile.Or(actorprofile.EnrichRetryAtIsNil(), actorprofile.EnrichRetryAtLTE(now)))
+		where = append(where, actorprofile.Or(actorprofile.EnrichRetryAtIsNil(), actorprofile.EnrichRetryAtLTE(now)))
 	}
-	profiles, err := query.
-		Select(actorprofile.FieldID, actorprofile.FieldEnrichedProviders).
-		Order(ent.Asc(actorprofile.FieldID)).
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rows := make([]int, 0, len(profiles))
-	for _, profile := range profiles {
-		// Include profiles that still miss a provider this worker owns, and the
-		// ones whose remaining providers were switched off: the latter only need
-		// the completion mark.
-		if !consultedAll(profile.EnrichedProviders, active) || consultedAll(profile.EnrichedProviders, enabled) {
-			rows = append(rows, profile.ID)
-		}
-	}
-	ordered := rows
-	if len(followed) > 0 {
-		priority := make(map[int]bool, len(followed))
-		for _, id := range followed {
-			priority[id] = true
-		}
-		ordered = make([]int, 0, len(rows))
-		for _, id := range rows {
-			if priority[id] {
-				ordered = append(ordered, id)
-			}
-		}
-		for _, id := range rows {
-			if !priority[id] {
-				ordered = append(ordered, id)
-			}
-		}
-	}
+
 	s.enrichMu.Lock()
 	defer s.enrichMu.Unlock()
-	if len(ordered) == 0 {
+
+	// The queue is the cyclic order followed profiles, then the rest of the
+	// pending set, both by id. A round serves three disjoint segments: the
+	// current phase after the cursor, the other phase from the start, and the
+	// current phase up to the cursor, which closes the cycle.
+	page := func(rest bool, bounds predicate.ActorProfile, want int) ([]int, error) {
+		preds := append([]predicate.ActorProfile{}, where...)
+		switch {
+		case !rest && len(followed) == 0:
+			return nil, nil
+		case !rest:
+			preds = append(preds, actorprofile.IDIn(followed...))
+		case len(followed) > 0:
+			preds = append(preds, actorprofile.IDNotIn(followed...))
+		}
+		preds = append(preds, bounds)
+		return s.db.ActorProfile.Query().
+			Where(preds...).
+			Order(ent.Asc(actorprofile.FieldID)).
+			Limit(want).
+			IDs(ctx)
+	}
+	type segment struct {
+		rest   bool
+		bounds predicate.ActorProfile
+	}
+	segments := []segment{
+		{s.enrichRest, actorprofile.IDGT(s.enrichCursor)},
+		{!s.enrichRest, actorprofile.IDGT(0)},
+	}
+	if start := s.enrichCursor; start > 0 {
+		segments = append(segments, segment{s.enrichRest, actorprofile.IDLTE(start)})
+	}
+	ids := make([]int, 0, enrichBatchSize)
+	for _, seg := range segments {
+		want := enrichBatchSize - len(ids)
+		if want == 0 {
+			break
+		}
+		rows, err := page(seg.rest, seg.bounds, want)
+		if err != nil {
+			return nil, err
+		}
+		if len(rows) > 0 {
+			ids = append(ids, rows...)
+			s.enrichRest = seg.rest
+			s.enrichCursor = rows[len(rows)-1]
+		}
+	}
+	if len(ids) == 0 {
+		s.enrichRest = false
 		s.enrichCursor = 0
 		return nil, nil
 	}
-	start := s.enrichCursor % len(ordered)
-	count := min(enrichBatchSize, len(ordered))
-	ids := make([]int, 0, count)
-	for i := range count {
-		ids = append(ids, ordered[(start+i)%len(ordered)])
-	}
-	s.enrichCursor = (start + count) % len(ordered)
 	return ids, nil
+}
+
+// pendingProviders matches the profiles this worker may still enrich: one of
+// its providers was not consulted yet, or every enabled provider was consulted
+// and only the completion mark is missing.
+func pendingProviders(active, enabled []string) predicate.ActorProfile {
+	missing := make([]predicate.ActorProfile, 0, len(active))
+	for _, name := range active {
+		missing = append(missing, actorprofile.Not(consultedProvider(name)))
+	}
+	consulted := make([]predicate.ActorProfile, 0, len(enabled))
+	for _, name := range enabled {
+		consulted = append(consulted, consultedProvider(name))
+	}
+	return actorprofile.Or(actorprofile.Or(missing...), actorprofile.And(consulted...))
+}
+
+// consultedProvider matches one provider inside the comma-joined
+// enriched_providers record. The four positions are exact regardless of
+// provider-name substrings, unlike a plain substring match.
+func consultedProvider(name string) predicate.ActorProfile {
+	return actorprofile.Or(
+		actorprofile.EnrichedProvidersEQ(name),
+		actorprofile.EnrichedProvidersHasPrefix(name+","),
+		actorprofile.EnrichedProvidersContains(","+name+","),
+		actorprofile.EnrichedProvidersHasSuffix(","+name),
+	)
 }
 
 // activeProviders lists the enabled providers this worker owns.
@@ -329,22 +370,6 @@ func (s *Service) activeProviders(ctx context.Context, owned func(string) bool) 
 		}
 	}
 	return names
-}
-
-// consultedAll reports whether every listed provider is already recorded.
-func consultedAll(record string, providers []string) bool {
-	consulted := make(map[string]bool)
-	for _, name := range strings.Split(record, ",") {
-		if name != "" {
-			consulted[name] = true
-		}
-	}
-	for _, name := range providers {
-		if !consulted[name] {
-			return false
-		}
-	}
-	return true
 }
 
 // lockEnrichment takes the shard that serializes enrichment of this profile and

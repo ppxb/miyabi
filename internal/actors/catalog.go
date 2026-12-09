@@ -102,39 +102,23 @@ func (s *Service) followingActorIDs(ctx context.Context) ([]int, error) {
 		return nil, nil
 	}
 
-	sourceIDs := make([]string, 0, len(records)*3)
-	seenSource := make(map[string]bool, len(records)*3)
+	legacyIDs := make([]string, 0, len(records))
+	fanzaIDs := make([]string, 0, len(records))
+	javdbIDs := make([]string, 0, len(records))
 	profileCandidates := make([]int, 0, len(records))
+	seenPair := make(map[string]bool, len(records)*2)
 	for _, record := range records {
-		for _, sourceID := range []string{record.TargetID, record.FanzaID, record.JavdbID} {
-			if sourceID == "" || seenSource[sourceID] {
-				continue
-			}
-			seenSource[sourceID] = true
-			sourceIDs = append(sourceIDs, sourceID)
+		if record.FanzaID != "" && !seenPair["fanza\x00"+record.FanzaID] {
+			seenPair["fanza\x00"+record.FanzaID] = true
+			fanzaIDs = append(fanzaIDs, record.FanzaID)
+		}
+		if record.JavdbID != "" && !seenPair["javdb\x00"+record.JavdbID] {
+			seenPair["javdb\x00"+record.JavdbID] = true
+			javdbIDs = append(javdbIDs, record.JavdbID)
 		}
 		if id, err := strconv.Atoi(record.TargetID); err == nil && id > 0 {
 			profileCandidates = append(profileCandidates, id)
 		}
-	}
-
-	actors, err := s.db.Actor.Query().
-		Where(actor.SourceIDIn(sourceIDs...), actor.HasProfile()).
-		Select(actor.FieldProvider, actor.FieldSourceID).
-		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
-		All(ctx)
-	if err != nil {
-		return nil, err
-	}
-	byProviderSource := make(map[string]int, len(actors))
-	bySource := make(map[string][]int, len(actors))
-	for _, record := range actors {
-		if record.Edges.Profile == nil {
-			continue
-		}
-		profileID := record.Edges.Profile.ID
-		byProviderSource[record.Provider+"\x00"+record.SourceID] = profileID
-		bySource[record.SourceID] = append(bySource[record.SourceID], profileID)
 	}
 
 	profileIDs := make(map[int]bool, len(profileCandidates))
@@ -149,6 +133,62 @@ func (s *Service) followingActorIDs(ctx context.Context) ([]int, error) {
 		for _, id := range existing {
 			profileIDs[id] = true
 		}
+	}
+
+	// A target id that does not name a profile is a legacy follow: resolve it
+	// by provider source id under any provider.
+	seenSource := make(map[string]bool, len(records))
+	for _, record := range records {
+		if record.TargetID == "" || seenSource[record.TargetID] {
+			continue
+		}
+		seenSource[record.TargetID] = true
+		if id, err := strconv.Atoi(record.TargetID); err == nil && profileIDs[id] {
+			continue
+		}
+		legacyIDs = append(legacyIDs, record.TargetID)
+	}
+
+	fetch := func(preds ...predicate.Actor) ([]*ent.Actor, error) {
+		return s.db.Actor.Query().
+			Where(append([]predicate.Actor{actor.HasProfile()}, preds...)...).
+			Select(actor.FieldProvider, actor.FieldSourceID).
+			WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
+			All(ctx)
+	}
+	// Pair each provider id with its provider so the (provider, source_id)
+	// unique index answers the lookup instead of a bare source_id scan.
+	pairs := make([]predicate.Actor, 0, 2)
+	if len(fanzaIDs) > 0 {
+		pairs = append(pairs, actor.And(actor.ProviderEQ("fanza"), actor.SourceIDIn(fanzaIDs...)))
+	}
+	if len(javdbIDs) > 0 {
+		pairs = append(pairs, actor.And(actor.ProviderEQ("javdb"), actor.SourceIDIn(javdbIDs...)))
+	}
+	var actors []*ent.Actor
+	if len(pairs) > 0 {
+		rows, err := fetch(actor.Or(pairs...))
+		if err != nil {
+			return nil, err
+		}
+		actors = append(actors, rows...)
+	}
+	if len(legacyIDs) > 0 {
+		rows, err := fetch(actor.SourceIDIn(legacyIDs...))
+		if err != nil {
+			return nil, err
+		}
+		actors = append(actors, rows...)
+	}
+	byProviderSource := make(map[string]int, len(actors))
+	bySource := make(map[string][]int, len(actors))
+	for _, record := range actors {
+		if record.Edges.Profile == nil {
+			continue
+		}
+		profileID := record.Edges.Profile.ID
+		byProviderSource[record.Provider+"\x00"+record.SourceID] = profileID
+		bySource[record.SourceID] = append(bySource[record.SourceID], profileID)
 	}
 
 	ids := make(map[int]bool, len(records))

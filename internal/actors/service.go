@@ -86,10 +86,12 @@ type Service struct {
 	// snapshot cannot be merged away mid-flight; mergeProfiles itself only
 	// serializes one tx.
 	reconcileMu sync.Mutex
-	// enrichMu guards enrichCursor, which rotates the enrichment queue so a
+	// enrichMu guards the enrichment queue position: enrichCursor and
+	// enrichRest. The queue cycles followed profiles first, then the rest, so a
 	// permanently failing profile cannot block every other profile.
 	enrichMu     sync.Mutex
 	enrichCursor int
+	enrichRest   bool
 	// enrichLocks serialize the quick round and the paced provider queue on one
 	// profile shard, so neither overwrites the other's per-provider progress. A
 	// worker that finds the shard busy leaves the profile to the other worker.

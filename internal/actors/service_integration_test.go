@@ -750,6 +750,45 @@ func TestPendingProfileIDsRotatesQueue(t *testing.T) {
 	}
 }
 
+// Followed profiles start the batch but must not eat it: the rest of the window
+// still fills to a full batch, and the next round moves past the followed ones
+// until the cycle wraps.
+func TestPendingProfileIDsFollowedDoesNotRepeat(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("PENDING-FOLLOW").SaveX(ctx)
+	all := make([]int, 0, 50)
+	for i := range 50 {
+		profile := db.ActorProfile.Create().SetMatchKey("follow-" + strconv.Itoa(i)).
+			SetName("Follow " + strconv.Itoa(i)).SaveX(ctx)
+		db.Actor.Create().SetProvider("p").SetSourceID("f" + strconv.Itoa(i)).SetName(profile.Name).
+			SetProfileID(profile.ID).AddMovieIDs(m.ID).SaveX(ctx)
+		all = append(all, profile.ID)
+	}
+	followed := all[:3]
+
+	svc := New(db, nil, "", nil, &countingProvider{name: "minnano-av"})
+	first, err := svc.pendingProfileIDs(ctx, followed, allProviders, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first) != enrichBatchSize || !slices.Equal(first[:3], followed) {
+		t.Fatalf("first batch = %v, want the followed profiles first and %d entries", first, enrichBatchSize)
+	}
+	second, err := svc.pendingProfileIDs(ctx, followed, allProviders, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != enrichBatchSize {
+		t.Fatalf("second batch size = %d, want %d", len(second), enrichBatchSize)
+	}
+	for _, id := range followed {
+		if slices.Contains(second, id) {
+			t.Fatalf("second batch repeated followed profile %d: %v", id, second)
+		}
+	}
+}
+
 // A profile whose actors have no movies is not in the catalog and is not
 // enriched.
 func TestPendingProfileIDsRequiresMovieActors(t *testing.T) {
@@ -767,6 +806,31 @@ func TestPendingProfileIDsRequiresMovieActors(t *testing.T) {
 	}
 	if !slices.Equal(ids, []int{withMovie.ID}) {
 		t.Fatalf("pending ids = %v, want [%d]", ids, withMovie.ID)
+	}
+}
+
+// A profile that only misses the other queue's provider is left to that queue.
+func TestPendingProfileIDsSkipsOtherQueueProviders(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
+	db.Movie.Create().SetCode("TEST-001").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+	db.ActorProfile.UpdateOneID(pid).SetEnrichedProviders("minnano-av").ExecX(ctx)
+
+	svc := New(db, nil, "", nil, &countingProvider{name: "av-league"}, &countingProvider{name: "minnano-av"})
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{{ID: "av-league", Enabled: true}, {ID: "minnano-av", Enabled: true}, {ID: "gfriends", Enabled: false}}); err != nil {
+		t.Fatal(err)
+	}
+	quick := func(name string) bool { return name != "av-league" }
+	if ids, err := svc.pendingProfileIDs(ctx, nil, quick, true); err != nil || len(ids) != 0 {
+		t.Fatalf("quick pending ids = %v, %v, want none", ids, err)
+	}
+	slow := func(name string) bool { return name == "av-league" }
+	ids, err := svc.pendingProfileIDs(ctx, nil, slow, true)
+	if err != nil || !slices.Equal(ids, []int{pid}) {
+		t.Fatalf("slow pending ids = %v, %v, want [%d]", ids, err, pid)
 	}
 }
 
