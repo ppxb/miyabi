@@ -445,11 +445,12 @@
   - 影响：忙碌态视觉语言不一致，文案式反馈不易察觉且按钮宽度跳动。
   - 建议：统一 `Spinner` + 原标签（或「提交中…」+ Spinner），保持宽度稳定。
 
-- [ ] **UI-14｜P3｜只有影片页提供「清除」筛选，演员/探索无重置入口**
-  - 位置：`web/src/features/movies/filter-bar.tsx:113-118`、`actors/catalog-page.tsx:44-65`、`discover/category-filters.tsx:43-132`
+- [x] **UI-14｜P3｜只有影片页提供「清除」筛选，演员/探索无重置入口**
+  - 位置：`web/src/features/movies/filter-bar.tsx:113-118`（保留）、`discover/category-filters.tsx:17-22, 32, 108-118`、`actors/catalog-page.tsx:44-65`（评估不修）
   - 问题：影片页 `hasFilters` 时渲染 ghost + XIcon 清除；演员页与分类筛选必须逐项清理。
   - 影响：同样筛选交互行为不可预期。
   - 建议：复用 ghost + `XIcon` 清除模式，或筛选条统一提供「重置」。
+  - 修复：探索页分类筛选新增「重置」按钮（ghost + XIcon，仅在 zone/categoryID/tagID/main 偏离默认时显示），点击写回统一的 `DEFAULT_FILTERS`，并复用它简化分区 `onChange/onClear`。影片页查询条件多，保留现有「清除」。演员页仅关键词输入 + 关注状态两项，均可在原控件内直接清空，评估后不加入口。`typecheck`、`lint`、`test`（39 文件 215 用例）、`build` 通过；`fmt:check` 仍只报告原有 10 个无关既有文件。
 
 - [x] **UI-15｜P3｜页面级 EmptyState 的 fill 使用不一致**
   - 位置：`web/src/components/empty-state.tsx:9-10, 29`、`features/discover/page.tsx:30`、`discover/browse-results.tsx:33`、对照 `history/page.tsx:61`、`library/page.tsx:92`

@@ -1,7 +1,10 @@
+import { XIcon } from 'lucide-react'
+
 import { isMainCategory, useDiscoverTags } from '@/api/discover'
 import { describeApiError } from '@/api/client'
 import { InlineError } from '@/components/error-state'
 import { OptionSelect } from '@/components/option-select'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { CategoryFilters as CategoryValues } from './search'
 import { CommonFilterSelect } from './common-filter-select'
@@ -11,6 +14,13 @@ export const MAIN_CATEGORY = 'main'
 // Month requires a year; duration has no slot in the upstream filter mask.
 export const UNSUPPORTED_CATEGORIES = new Set(['month', 'duration'])
 
+const DEFAULT_FILTERS: CategoryValues = {
+  zone: 'censored',
+  categoryID: '',
+  tagID: '',
+  main: ''
+}
+
 export function CategoryFilters({
   category,
   updateCategory
@@ -19,6 +29,7 @@ export function CategoryFilters({
   updateCategory: (filters: Partial<CategoryValues>) => void
 }) {
   const { zone, categoryID, tagID, main } = category
+  const hasFilters = zone !== 'censored' || Boolean(categoryID) || Boolean(tagID) || Boolean(main)
   const taxonomy = useDiscoverTags(zone)
   const mainOptions = taxonomy.data?.find(item => item.id === MAIN_CATEGORY)?.tags ?? []
   const categories = (taxonomy.data ?? []).filter(
@@ -39,8 +50,8 @@ export function CategoryFilters({
         options={zones}
         className="w-full sm:w-32"
         align="start"
-        onChange={value => updateCategory({ zone: value, categoryID: '', tagID: '', main: '' })}
-        onClear={() => updateCategory({ zone: 'censored', categoryID: '', tagID: '', main: '' })}
+        onChange={value => updateCategory({ ...DEFAULT_FILTERS, zone: value })}
+        onClear={() => updateCategory(DEFAULT_FILTERS)}
       />
 
       {taxonomy.isLoading ? (
@@ -93,6 +104,18 @@ export function CategoryFilters({
           ) : null}
         </>
       )}
+
+      {hasFilters ? (
+        <Button
+          type="button"
+          variant="ghost"
+          className="self-start"
+          onClick={() => updateCategory(DEFAULT_FILTERS)}
+        >
+          <XIcon />
+          重置
+        </Button>
+      ) : null}
     </div>
   )
 }
