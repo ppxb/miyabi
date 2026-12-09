@@ -485,11 +485,12 @@
   - 影响：token 刷新、并发去重、终态缓存等规则任一侧修复需双改，漏改会使某个 provider 登录卡住或重复换 token。
   - 建议：抽出共享登录 session 状态机，provider 差异以配置/回调注入，两个入口只留薄封装。
 
-- [ ] **DUP-02｜P2｜ProjectJav 与 Sukebei 磁力客户端骨架几乎相同**
-  - 位置：`internal/projectjav/client.go:24-169`、`internal/sukebei/client.go:21-169`
+- [x] **DUP-02｜P2｜ProjectJav 与 Sukebei 磁力客户端骨架几乎相同**
+  - 位置：`internal/magnetsearch/client.go:28`、`internal/projectjav/client.go:26`、`internal/sukebei/client.go:24`
   - 问题：超时、限流、burst、8MB 上限、UA、`New/NewForTest/watchProxy/Find/search/Close` 结构一致；`search` 都做 limiter.Wait、fhttp 请求、403/503→`domain.Blocked`、非 2xx→`KindUpstream`、LimitReader、Cloudflare 判定。差异仅 Find 解析、URL 参数与 Accept 头。
   - 影响：限流、Cloudflare 判定、错误映射调整需双改，易出现一个源把封禁当普通错误。
   - 建议：抽共享搜索客户端基座，各源只提供 URL/参数与解析器。
+  - 修复：新增 `internal/magnetsearch` 共享基座（`New`/`NewForTest`/`Name`/`Find`/`search`/`Close`），统一 15s 超时、1 req/s + burst 2、8MB 读取上限、UA、403/503→`domain.Blocked`、非 2xx→`KindUpstream`、Cloudflare 判定、proxy 刷新与幂等 Close；projectjav/sukebei 仅保留 `Options`、默认 base URL、Endpoint 构造与解析器（sukebei 条目过滤移为 `findMagnets`）。两处未被使用的 `Options.testClient` 一并移除。错误文案、URL 参数、Accept 头与解析行为不变。`go build ./...`、`go test ./internal/magnetsearch/... ./internal/projectjav/... ./internal/sukebei/... ./internal/catalogue/... ./internal/magnet/... ./internal/app/...` 通过。
 
 - [x] **DUP-03｜P2｜光雅与 PikPak 驱动 helper 与传输构建重复且已分叉**
   - 位置：`internal/pan/http.go:14`、`pan/device.go:12`、`pan/account.go:30`、`pan/auth.go:45`、`internal/guangya/client.go:59, 163`、`internal/pikpak/client.go:103, 127`
