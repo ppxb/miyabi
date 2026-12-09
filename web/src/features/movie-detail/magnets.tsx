@@ -6,7 +6,7 @@ import {
   CopyIcon,
   SkipForwardIcon
 } from 'lucide-react'
-import { useState } from 'react'
+import { toast } from 'sonner'
 
 import type { DiscoverMagnet, useDiscoverMagnets } from '@/api/discover'
 import { describeApiError, isPanUnauthorized } from '@/api/client'
@@ -34,6 +34,7 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatSize } from '@/lib/format'
 import { panProvider, providerLabel, type PanProvider } from '@/lib/source'
 import { notifyOfflineTask, notifyTaskError } from '@/features/tasks/task-toast'
@@ -118,16 +119,13 @@ export function MovieMagnets({
   const offline = useMovieOfflineTasks(movieID, !connected)
   const tasks = new Map((offline.data?.tasks ?? []).map(task => [task.hash, task] as const))
   const checkingStatus = offline.isPending
-  const [copiedHash, setCopiedHash] = useState('')
-  const [copyError, setCopyError] = useState(false)
 
   async function copy(magnet: DiscoverMagnet) {
-    setCopyError(false)
     try {
       await writeClipboard(magnet.uri)
-      setCopiedHash(magnet.hash)
+      toast.success('磁力链接已复制')
     } catch {
-      setCopyError(true)
+      toast.error('复制失败，请手动复制磁力链接')
     }
   }
 
@@ -167,13 +165,11 @@ export function MovieMagnets({
               checkingStatus={checkingStatus}
               statusError={offline.isError}
               accounts={accounts}
-              copied={copiedHash === magnet.hash}
               onCopy={() => void copy(magnet)}
             />
           ))}
         </div>
       )}
-      {copyError ? <InlineError>复制失败，请重试。</InlineError> : null}
     </section>
   )
 }
@@ -185,7 +181,6 @@ function MagnetCard({
   checkingStatus,
   statusError,
   accounts,
-  copied,
   onCopy
 }: {
   movieID: string
@@ -194,7 +189,6 @@ function MagnetCard({
   checkingStatus: boolean
   statusError: boolean
   accounts: OfflineAccount[]
-  copied: boolean
   onCopy: () => void
 }) {
   const add = useAddOffline(movieID)
@@ -260,20 +254,40 @@ function MagnetCard({
           </div>
           <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
             {task?.can_switch ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                title="尝试下一条磁力"
-                disabled={next.isPending || statusError}
-                onClick={() => next.mutate(task.task_id)}
-              >
-                {next.isPending ? <Spinner /> : <SkipForwardIcon />}
-              </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon-sm"
+                      aria-label="尝试下一条磁力"
+                      disabled={next.isPending || statusError}
+                      onClick={() => next.mutate(task.task_id)}
+                    />
+                  }
+                >
+                  {next.isPending ? <Spinner /> : <SkipForwardIcon />}
+                </TooltipTrigger>
+                <TooltipContent>尝试下一条磁力</TooltipContent>
+              </Tooltip>
             ) : null}
-            <Button type="button" variant="outline" size="icon-sm" onClick={onCopy}>
-              {copied ? <CheckIcon /> : <CopyIcon />}
-            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    aria-label="复制磁力链接"
+                    onClick={onCopy}
+                  />
+                }
+              >
+                <CopyIcon />
+              </TooltipTrigger>
+              <TooltipContent>复制磁力链接</TooltipContent>
+            </Tooltip>
             {accounts.length > 1 ? (
               <DropdownMenu>
                 <DropdownMenuTrigger

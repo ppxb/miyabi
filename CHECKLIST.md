@@ -391,11 +391,12 @@
   - 影响：误点一次即不可逆删除字幕。
   - 建议：用现有 `ConfirmDialog` 包裹删除（`pending={remove.isPending}`），或行内二次确认。
 
-- [ ] **UI-05｜P2｜磁力复制/切换按钮无可访问名称，复制成功无文本反馈**
+- [x] **UI-05｜P2｜磁力复制/切换按钮无可访问名称，复制成功无文本反馈**
   - 位置：`web/src/features/movie-detail/magnets.tsx:269-279, 281-283, 131-139, 177, 183`
   - 问题：纯图标按钮只有 `title="尝试下一条磁力"`，复制按钮无 `aria-label`/`title`；`copied` 只切换图标。
   - 影响：读屏无法识别复制控件；视觉上不知道复制是否成功；移动端 `title` 不可用。
   - 建议：补 `aria-label` 并复用 Tooltip；复制成功用 `role="status"` 或 toast 明确反馈。
+  - 修复：复制成功/失败统一改用 sonner toast（「磁力链接已复制」/「复制失败，请手动复制磁力链接」），删除只切换图标的 `copied` 临时状态与区块级 `InlineError`；复制与切换两个纯图标按钮补 `aria-label` 并复用 `Tooltip`，替换仅有的 `title`。修改文件：`web/src/features/movie-detail/magnets.tsx`。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过（仅有原有 chunk 体积与插件耗时提示）。遗留：无。
 
 - [x] **UI-06｜P2｜预览缩略图按钮无名称，全屏预览对话框无 DialogTitle**
   - 位置：`web/src/features/movie-detail/previews.tsx:28-38`、`preview-viewer.tsx:87-92, 116-134`、`web/src/components/media-image.tsx:33`
