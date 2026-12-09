@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"sort"
@@ -16,7 +15,8 @@ const (
 	thumbnailDirectoryName = "thumbnails"
 	thumbnailTTL           = 7 * 24 * time.Hour
 	thumbnailMaxBytes      = int64(512 << 20)
-	thumbnailSweepInterval = time.Hour
+	// ThumbnailSweepInterval paces the background thumbnail reclaim task.
+	ThumbnailSweepInterval = time.Hour
 )
 
 type CacheStats struct {
@@ -33,7 +33,7 @@ type cachedFile struct {
 }
 
 // Stats reports artwork cache usage. URL-derived thumbnails live in a separate
-// namespace and are reclaimed by sweepThumbnails, not by reference tracking.
+// namespace and are reclaimed by SweepThumbnails, not by reference tracking.
 func (cache *Cache) Stats(ctx context.Context, retained map[string]bool) (CacheStats, error) {
 	files, err := cache.files(ctx)
 	if err != nil {
@@ -52,7 +52,7 @@ func (cache *Cache) Stats(ctx context.Context, retained map[string]bool) (CacheS
 }
 
 // Prune removes only cache-owned artwork JPEG files. Thumbnails live in a
-// subdirectory and are managed by sweepThumbnails. The caller must serialize
+// subdirectory and are managed by SweepThumbnails. The caller must serialize
 // the reference snapshot and pruning with artwork generation and publication.
 func (cache *Cache) Prune(ctx context.Context, retained map[string]bool) error {
 	files, err := cache.files(ctx)
@@ -73,30 +73,17 @@ func (cache *Cache) Prune(ctx context.Context, retained map[string]bool) error {
 	return nil
 }
 
-// sweepThumbnails reclaims expired thumbnails and the oldest entries beyond the
-// size cap. The throttle bounds directory scans to once per interval on the
-// calling request goroutine.
-func (cache *Cache) sweepThumbnails(now time.Time) {
-	cache.sweepMu.Lock()
-	elapsed := now.Sub(cache.sweptAt)
-	if !cache.sweptAt.IsZero() && elapsed >= 0 && elapsed < thumbnailSweepInterval {
-		cache.sweepMu.Unlock()
-		return
-	}
-	cache.sweptAt = now
-	cache.sweepMu.Unlock()
-	if err := cache.pruneThumbnails(now, thumbnailTTL, thumbnailMaxBytes); err != nil {
-		slog.Warn("prune thumbnail cache", "error", err)
-		// Retry on the next write instead of waiting a full interval.
-		cache.sweepMu.Lock()
-		if cache.sweptAt.Equal(now) {
-			cache.sweptAt = time.Time{}
-		}
-		cache.sweepMu.Unlock()
-	}
+// SweepThumbnails reclaims expired thumbnails and the oldest entries beyond the
+// size cap. The app runs it periodically so image requests never pay for the
+// directory scan.
+func (cache *Cache) SweepThumbnails(ctx context.Context) error {
+	return cache.pruneThumbnails(ctx, time.Now(), thumbnailTTL, thumbnailMaxBytes)
 }
 
-func (cache *Cache) pruneThumbnails(now time.Time, ttl time.Duration, maxBytes int64) error {
+func (cache *Cache) pruneThumbnails(ctx context.Context, now time.Time, ttl time.Duration, maxBytes int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	directory := cache.thumbnailDir()
 	entries, err := os.ReadDir(directory)
 	if os.IsNotExist(err) {
@@ -113,6 +100,9 @@ func (cache *Cache) pruneThumbnails(now time.Time, ttl time.Duration, maxBytes i
 	candidates := make([]candidate, 0, len(entries))
 	var total int64
 	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		key, found := strings.CutSuffix(entry.Name(), ".jpg")
 		if !found || len(key) != 64 || entry.Type()&os.ModeType != 0 {
 			continue
@@ -142,6 +132,9 @@ func (cache *Cache) pruneThumbnails(now time.Time, ttl time.Duration, maxBytes i
 	}
 	sort.Slice(candidates, func(i, j int) bool { return candidates[i].modTime.Before(candidates[j].modTime) })
 	for _, file := range candidates {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if total <= maxBytes {
 			break
 		}

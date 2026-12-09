@@ -391,6 +391,9 @@ func (a *App) Run(ctx context.Context) error {
 			return nil
 		})
 	})
+	workers.Go(func() {
+		tasks.RunPeriodic(ctx, a.logger, "sweep thumbnail cache", mediaimage.ThumbnailSweepInterval, nil, a.maintenance.SweepThumbnails)
+	})
 
 	serverError := make(chan error, 1)
 	go func() {

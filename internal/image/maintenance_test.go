@@ -138,11 +138,11 @@ func TestCacheThumbnailSweepExpiresOldEntries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := time.Now().Add(-2 * time.Hour)
+	old := time.Now().Add(-8 * 24 * time.Hour)
 	if err := os.Chtimes(oldName, old, old); err != nil {
 		t.Fatal(err)
 	}
-	if err := cache.pruneThumbnails(time.Now(), time.Hour, 1<<20); err != nil {
+	if err := cache.SweepThumbnails(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cache.readThumbnail(oldKey); !errors.Is(err, os.ErrNotExist) {
@@ -153,13 +153,12 @@ func TestCacheThumbnailSweepExpiresOldEntries(t *testing.T) {
 	}
 }
 
-func TestCacheThumbnailSweepIsThrottled(t *testing.T) {
+func TestCacheThumbnailSweepHonorsCancellation(t *testing.T) {
 	cache, err := NewCache(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	key := strings.Repeat("a", 64)
-	old := time.Now().Add(-8 * 24 * time.Hour)
 	if err := cache.writeThumbnail(key, []byte("thumb")); err != nil {
 		t.Fatal(err)
 	}
@@ -167,28 +166,17 @@ func TestCacheThumbnailSweepIsThrottled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	old := time.Now().Add(-8 * 24 * time.Hour)
 	if err := os.Chtimes(name, old, old); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	cache.sweepThumbnails(now)
-	if _, err := cache.readThumbnail(key); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("first sweep kept expired thumbnail: %v", err)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := cache.SweepThumbnails(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("sweep error = %v", err)
 	}
-
-	if err := cache.writeThumbnail(key, []byte("thumb")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chtimes(name, old, old); err != nil {
-		t.Fatal(err)
-	}
-	cache.sweepThumbnails(now.Add(30 * time.Minute))
 	if _, err := cache.readThumbnail(key); err != nil {
-		t.Fatalf("throttled sweep removed thumbnail: %v", err)
-	}
-	cache.sweepThumbnails(now.Add(2 * time.Hour))
-	if _, err := cache.readThumbnail(key); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("due sweep kept expired thumbnail: %v", err)
+		t.Fatalf("cancelled sweep removed thumbnail: %v", err)
 	}
 }
 
@@ -214,7 +202,7 @@ func TestCacheThumbnailSweepEnforcesSizeCap(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := cache.pruneThumbnails(now, 24*time.Hour, 25); err != nil {
+	if err := cache.pruneThumbnails(t.Context(), now, 24*time.Hour, 25); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := cache.readThumbnail(keys[0]); !errors.Is(err, os.ErrNotExist) {

@@ -35,8 +35,6 @@ var imageWrites singleflight.Group
 type Cache struct {
 	directory  string
 	artwork    syncx.ContextLock
-	sweepMu    sync.Mutex
-	sweptAt    time.Time
 	fetches    singleflight.Group
 	negativeMu sync.Mutex
 	negative   map[string]negativeEntry
@@ -288,9 +286,9 @@ func (cache *Cache) storeThumbnail(ctx context.Context, width int, key string, m
 	}
 	if err := cache.writeThumbnail(key, media.Body); err != nil {
 		slog.WarnContext(ctx, "write thumbnail cache", "error", err)
-	} else {
-		cache.sweepThumbnails(time.Now())
 	}
+	// Reclaiming expired thumbnails scans the whole directory, so a periodic
+	// task runs it instead of the request goroutine.
 	return media
 }
 

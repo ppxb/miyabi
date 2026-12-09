@@ -312,6 +312,12 @@ func (service *Service) ClearCache(ctx context.Context) (Info, error) {
 	return service.info(ctx, retained)
 }
 
+// SweepThumbnails reclaims expired and oversized thumbnail cache entries. The
+// app runs it periodically so image requests never scan the directory.
+func (service *Service) SweepThumbnails(ctx context.Context) error {
+	return service.images.SweepThumbnails(ctx)
+}
+
 func (service *Service) info(ctx context.Context, retained map[string]bool) (Info, error) {
 	result := Info{DataDirectory: service.directory}
 	cache, err := service.cachedStats(ctx, retained)

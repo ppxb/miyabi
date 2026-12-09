@@ -283,11 +283,12 @@
   - 影响：缓存表随抓取过的番号单调增长，磁盘持续膨胀。
   - 建议：增加按 `expires_at` 的定期清理，或限制表大小并建索引。
 
-- [ ] **PERF-13｜P3｜缩略图清扫在请求 goroutine 内同步执行**
+- [x] **PERF-13｜P3｜缩略图清扫在请求 goroutine 内同步执行**
   - 位置：`internal/image/cache.go:289-293`、`internal/image/maintenance.go:79-153`
   - 问题：触发清扫条件时在请求路径同步 `ReadDir` + 逐文件 `Info()`。
   - 影响：缩略图多时偶发数百毫秒请求阻塞。
   - 建议：清扫移到后台 goroutine/定时任务，请求内只做标记或分片异步清理。
+  - 修复：`storeThumbnail` 请求路径只写缩略图缓存，不再触发清扫；删除 `Cache` 的 `sweepMu`/`sweptAt` 节流状态与 `sweepThumbnails`，新增 `Cache.SweepThumbnails(ctx)`（固定 7 天 TTL、512MiB 上限）并导出 `ThumbnailSweepInterval`；`pruneThumbnails` 改为接收 ctx，在入口、逐目录项与逐个淘汰候选处检查取消。`maintenance.Service.SweepThumbnails` 转发缓存清扫，`internal/app/app.go` 新增 `tasks.RunPeriodic(..., "sweep thumbnail cache", ...)` worker：启动即扫一次、之后每小时一次，异步执行不阻塞启动。修改文件：`internal/image/cache.go`、`internal/image/maintenance.go`、`internal/image/maintenance_test.go`、`internal/maintenance/service.go`、`internal/app/app.go`；测试：`TestCacheThumbnailSweepExpiresOldEntries` 改为经导出入口验证过期清理与新文件保留，新增 `TestCacheThumbnailSweepHonorsCancellation`（取消返回 `context.Canceled` 且不删文件），`TestCacheThumbnailSweepEnforcesSizeCap` 适配新签名。`go test ./internal/image/ ./internal/maintenance/ ./internal/app/ -count=1`、`go vet ./internal/image/ ./internal/maintenance/ ./internal/app/`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review 未发现真实缺陷（确认请求路径无目录扫描、无旧 API 残留、并发写与清扫安全、所有会写缩略图的进程都运行清扫 worker；其指出的测试重复已合并）。遗留：①清扫失败后不再像旧实现那样“下一次写入立即重试”，改为等下一小时周期（尽力而为的回收任务，可接受）；②清扫只在应用 `Run` 的 worker 中运行，若未来新增不经 HTTP 服务的缩略图写入路径需自行调用 `SweepThumbnails`；③清理按写入 mtime 计算 7 天 TTL（既有策略不变），长期高频读取但从不重写的缩略图仍会过期后重取；④启动时首次扫描在后台 goroutine 执行，与启动期请求并发（仅删除过期/超限最旧文件，最坏导致一次缓存未命中重取）。
 
 - [ ] **PERF-14｜P3｜本地海报整文件读入，解码前无字节/尺寸上限**
   - 位置：`internal/library/scan/local_ingest.go:190-215`、`internal/image/cache.go:103-117`
