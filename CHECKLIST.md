@@ -300,11 +300,12 @@
   - 影响：候选多且尺寸不符时多次完整下载/解码，刮削延迟与带宽放大。
   - 建议：先流式读取头部 `DecodeConfig` 判断尺寸，命中后再下载完整图；限制候选数。
 
-- [ ] **PERF-16｜P3｜Emby 头像同步串行且固定 sleep 200ms**
+- [x] **PERF-16｜P3｜Emby 头像同步串行且固定 sleep 200ms**
   - 位置：`internal/emby/actors.go:159-200`
   - 问题：每个 person 串行 `hasValidAvatar` + `findAvatar`，每次之间固定 `time.Sleep(200ms)`；`profileOf` 还按未索引的 `NameEQ` 查库。
   - 影响：N 个演员至少 N×200ms 加网络 RTT，同步持续数分钟。
   - 建议：并发受限批处理，用限速器替代固定 sleep，并一次性批量查询演员。
+  - 修复：新增 `actorCatalog`，每轮 run 开始时用两条批量查询（Actor 含 profile 边、ActorProfile 含别名，均只 Select 需要字段并按 ID 升序）一次性建立 profile/别名/头像映射，替代逐人未索引的 `Actor.NameEQ` 与 `ActorProfile.OR(...).First` 查询；`profileOf`/`findAvatar` 改为纯 map 读取，头像行仍按 ID 升序尝试，profile 多候选由旧的任意 `First` 变为按 ID 升序 first-wins（更确定）。人员处理改为 `errgroup.SetLimit(4)` 有界并发（最多 4 个并发 Emby 请求），共享 `rate.NewLimiter(rate.Every(200ms), 1)` 替代固定 sleep（保留原全局 200ms 节奏，收益来自校验/RTT 重叠与消除 N 次全表扫描）；上传数用 `atomic.Int64`，worker 入口/出口检查 `groupCtx.Err()`，`limiter.Wait` 可取消，`Wait` 返回真实取消错误。修改文件：`internal/emby/actors.go`、`internal/emby/actors_test.go`（新增 `testCatalog` 辅助，10 处 `findAvatar` 调用适配）。`go test ./internal/emby/ -count=1`、`go build ./...`、`go vet ./internal/emby/` 通过；`-race` 因本机 CGO 关闭无法运行。只读子代理 review 未发现并发安全问题（逐一确认 `embyClient`、注入的 `actorsSvc.Avatar`、`metadataSvc.Image`、`gfriends.Client` 均可并发调用；errgroup/取消/计数无竞态）。遗留：①catalog 为 run 开始时快照，run 中途新增的演员/头像/别名下一轮才可见，且若本轮外部源也未找到会被 24h 负缓存锁定（生产代码无 `clearCache` 调用，该负缓存为既有设计；快照把旧实现的逐人时点窗口扩大为整轮）；②`loadCatalog` 失败即整轮放弃（批量化固有代价，DB 故障下旧实现也基本全员失败）；③测试中 `downloads`/`fallbacks` 仍为普通 int，当前各仅一个 goroutine 写且 `Wait` 后有 happens-before，无实际竞态，后续可改 `atomic.Int32`。
 
 ### 2.2 前端
 
