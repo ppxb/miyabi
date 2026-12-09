@@ -4,6 +4,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/schema/edge"
 	"entgo.io/ent/schema/field"
+	"entgo.io/ent/schema/index"
 )
 
 // ActorImage is one persisted image for a canonical actor (e.g. a gfriends
@@ -23,6 +24,13 @@ func (ActorImage) Fields() []ent.Field {
 		field.String("url").NotEmpty(),
 		field.String("role").Default(""),
 		field.Int("position").Default(0),
+	}
+}
+
+func (ActorImage) Indexes() []ent.Index {
+	return []ent.Index{
+		// Every image lookup filters by profile.
+		index.Edges("actor"),
 	}
 }
 

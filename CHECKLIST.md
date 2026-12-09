@@ -223,11 +223,12 @@
   - 影响：演员上万时每 2 分钟两次全量 profile 读取加 actors 全表扫描，内存与 SQLite 读放大随数据线性增长。
   - 建议：富化状态落字段/队列，`Limit(batch)` + keyset 分页；following 改 `(provider, source_id)` 成对 IN 或按 provider 分组查询。
 
-- [ ] **PERF-03｜P2｜ActorImage 无任何索引，ActorAlias 前缀不含 profile**
+- [x] **PERF-03｜P2｜ActorImage 无任何索引，ActorAlias 前缀不含 profile**
   - 位置：`internal/actors/images.go:47, 197, 313, 330, 420`、`internal/ent/schema/actorimage.go`
   - 问题：`actor_images` 无索引；`actor_aliases` 仅有 `(normalized, actor_profile)` 复合唯一索引，前缀不含 `actor_profile`；按 `actor_profile_id` 的查询全部全表扫描。
   - 影响：演员详情、头像抓取、图集持久化随演员与图片数线性恶化。
   - 建议：ActorImage 增加 `(actor_profile_id)` 或 `(actor_profile_id, kind/position)` 索引；ActorAlias 增加 `(actor_profile)` 单列索引。
+  - 修复：为 `actor_images` 增加 profile 单列索引 `actorimage_actor_profile_images`（`internal/ent/schema/actorimage.go` 新增 `Indexes()`，`index.Edges("actor")`），`actor_alias` 保留原 `(normalized, actor_profile_aliases)` 唯一索引并新增 `actoralias_actor_profile_aliases`（`internal/ent/schema/actoralias.go`）；手工同步 `internal/ent/migrate/schema.go`（FK 列序号 8/5，命名与既有 `actor_actor_profile` 同规则，可由 ent v0.14.6 生成器复现）。未采用建议的 `(actor_profile_id, position)` 复合索引：ent v0.14.6 的 AddIndex 固定先 Fields 后 Edges 列，无法表达 actor 前缀在前的顺序，而 `(position, actor_profile)` 无法服务 profile 过滤；单列索引已覆盖 `internal/actors/images.go` 全部 `HasActorWith(profileID)`（可选 provider/role、Count）及 `identity_link.go`/`reconcile.go` 的 `HasActorWith`/`IDIn` 查询，单演员图片集小，`ORDER BY position` 在内存完成。旧库启动 `client.Schema.Create` 时自动补建。新增 `internal/database/actor_profile_indexes_test.go`：DROP 两索引模拟旧库、重开后断言 `pragma_index_list` 存在，且 `WHERE actor_profile_images = ?` / `WHERE actor_profile_aliases = ?` 的计划为 `SEARCH ... USING [COVERING] INDEX` 命中新索引（排除整索引 SCAN 假阳性；alias 等值查询无法使用 normalized 前缀的唯一索引）。`go build ./...`、`go test ./internal/database/ ./internal/actors/ ./internal/emby/ -count=1` 通过，新测试 `-count=10` 稳定；只读子代理 review 无 high/medium 问题，按 low 建议强化了计划断言。遗留：①图片/别名写入增加索引维护成本，属预期权衡；②provider/role 过滤未建复合索引，单演员行数小、收益可忽略。
 
 - [x] **PERF-04｜P2｜actor.name 无索引，演员筛选与 Emby 同步全表扫描**
   - 位置：`internal/library/library.go:874`、`internal/emby/actors.go:232, 325`、`internal/ent/schema/actor.go`

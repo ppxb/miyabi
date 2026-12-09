@@ -79,6 +79,11 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{ActorAliasColumns[4], ActorAliasColumns[5]},
 			},
+			{
+				Name:    "actoralias_actor_profile_aliases",
+				Unique:  false,
+				Columns: []*schema.Column{ActorAliasColumns[5]},
+			},
 		},
 	}
 	// ActorImagesColumns holds the columns for the "actor_images" table.
@@ -104,6 +109,13 @@ var (
 				Columns:    []*schema.Column{ActorImagesColumns[8]},
 				RefColumns: []*schema.Column{ActorProfilesColumns[0]},
 				OnDelete:   schema.SetNull,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "actorimage_actor_profile_images",
+				Unique:  false,
+				Columns: []*schema.Column{ActorImagesColumns[8]},
 			},
 		},
 	}
