@@ -457,11 +457,12 @@
   - 影响：整页无数据时高度与垂直位置不同，长页面留白差异明显。
   - 建议：页面级空状态统一 `fill`，可在 page 变体下默认开启。
 
-- [ ] **UI-16｜P3｜封面覆盖层混用硬编码颜色与语义 token**
-  - 位置：`web/src/components/movie/movie-cover-overlay.tsx:29-40`、`features/library/movie-card.tsx:69, 81`、`web/src/styles/globals.css:54-68`
+- [x] **UI-16｜P3｜封面覆盖层混用硬编码颜色与语义 token**
+  - 位置：`web/src/styles/globals.css:15-20, 181-187`、`components/movie/movie-cover-overlay.tsx:35, 38-40`、`features/library/movie-card.tsx:69, 81`
   - 问题：`rgba(0,0,0,0.45)`、`text-white`、`text-white/75`、`bg-white/25`、`bg-black/80 text-white` 与 `bg-background text-foreground` 混用；`globals.css` 已有 `--color-media-*` 语义色板却未使用。
   - 影响：主题/对比度调整无法统一联动。
   - 建议：为封面覆盖层定义 `--color-cover-*` token 并统一使用。
+  - 修复：`globals.css` 新增 `--cover-*` 运行时变量（取值逐字沿用原字面量）及 `@theme inline` 的 `--color-cover-*` 映射；封面标题/副标题、进度轨道与播放按钮改用对应 token 工具类，`GradualBlur` 的 tint 使用 `var(--cover-scrim)`（`@theme inline` 不保证 `--color-*` 在运行时存在）。构建产物核对为 `#00000073`/`#ffffffbf`/`#ffffff40`/`#000c`，与旧值等价，明暗主题下零视觉差异。`npm run typecheck`、`lint`、`build`、`test`（39 文件 215 用例）通过；`fmt:check` 仅报告 10 个无关既有文件。
 
 - [x] **UI-17｜P3｜探索/推荐卡片没有任何悬停反馈**
   - 位置：`web/src/features/discover/movie-card.tsx:22-25`、对照 `features/library/movie-card.tsx:51, 80-84`、`features/actors/actor-card.tsx:25`

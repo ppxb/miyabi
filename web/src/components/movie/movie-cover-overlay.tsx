@@ -32,11 +32,13 @@ export function MovieCoverCaption({
         height="4rem"
         strength={4}
         layers={2}
-        tint="rgba(0, 0, 0, 0.45)"
+        tint="var(--cover-scrim)"
       />
       <div className="relative z-10">
-        <h3 className="truncate text-sm leading-5 font-semibold text-white">{title}</h3>
-        {subtitle ? <p className="mt-0.5 truncate text-xs text-white/75">{subtitle}</p> : null}
+        <h3 className="truncate text-sm leading-5 font-semibold text-cover-foreground">{title}</h3>
+        {subtitle ? (
+          <p className="mt-0.5 truncate text-xs text-cover-muted-foreground">{subtitle}</p>
+        ) : null}
         {children}
       </div>
     </div>

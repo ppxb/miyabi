@@ -12,6 +12,12 @@
   --color-success-foreground: var(--success-foreground);
   --color-rating: var(--rating);
   --color-info: var(--info);
+  --color-cover-scrim: var(--cover-scrim);
+  --color-cover-foreground: var(--cover-foreground);
+  --color-cover-muted-foreground: var(--cover-muted-foreground);
+  --color-cover-track: var(--cover-track);
+  --color-cover-play: var(--cover-play);
+  --color-cover-play-foreground: var(--cover-play-foreground);
   --color-library: var(--library);
   --color-library-foreground: var(--library-foreground);
   --color-library-accent: var(--library-accent);
@@ -172,6 +178,13 @@
   --radius: 0.625rem;
   --scrollbar-thumb: oklch(0.708 0 0 / 55%);
   --scrollbar-thumb-hover: oklch(0.556 0 0 / 72%);
+  /* Cover overlays sit on artwork and stay theme-independent. */
+  --cover-scrim: rgb(0 0 0 / 0.45);
+  --cover-foreground: var(--color-white);
+  --cover-muted-foreground: rgb(255 255 255 / 0.75);
+  --cover-track: rgb(255 255 255 / 0.25);
+  --cover-play: rgb(0 0 0 / 0.8);
+  --cover-play-foreground: var(--color-white);
 }
 
 .dark {

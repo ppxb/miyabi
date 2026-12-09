@@ -66,7 +66,7 @@ export function LibraryMovieCardView({
                 <MovieRatingPill rating={movie.rating} />
                 <MovieCoverCaption title={title} subtitle={actors || '暂无'}>
                   {progress !== undefined ? (
-                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-white/25">
+                    <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-cover-track">
                       <div
                         className="h-full bg-success"
                         style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}
@@ -78,7 +78,7 @@ export function LibraryMovieCardView({
             }
           />
           <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
-            <span className="grid size-12 place-items-center rounded-full bg-black/80 text-white">
+            <span className="grid size-12 place-items-center rounded-full bg-cover-play text-cover-play-foreground">
               <PlayIcon className="size-6 fill-current" />
             </span>
           </span>
