@@ -247,11 +247,12 @@
   - 影响：扫描/刮削期间每次进度更新都会使 1 分钟计数缓存和 10 分钟筛选项缓存立即失效，持续重算 COUNT。
   - 建议：拆分任务版本与库版本，仅在扫描完成/影片写入时递增库版本；缓存键使用库代次。
 
-- [ ] **PERF-07｜P2｜清理失效本地文件先全量加载再串行 os.Stat**
+- [x] **PERF-07｜P2｜清理失效本地文件先全量加载再串行 os.Stat**
   - 位置：`internal/library/scan/local.go:209-221`
   - 问题：`Select(ID, Path).All(ctx)` 加载该账户/根下全部本地文件记录，再逐条 `os.Stat`。
   - 影响：大库每次扫描产生 F 次串行磁盘 syscall，机械盘/网络盘上线性放大，峰值持有全部路径。
   - 建议：分批 + 并发受限的 Stat（errgroup 加信号量），或直接用目录遍历结果做集合差。
+  - 修复：`removeStaleLocalFiles` 改为按主键游标分批处理：每批 `Where(indexed, file.IDGT(afterID)).Order(ent.Asc(file.FieldID)).Limit(staleFileBatchSize=256)` 只取 `ID/Path`，批内最多 `staleStatWorkers=8` 个 goroutine 并发 `os.Stat`，用容量 8 的信号量限流并由 `sync.WaitGroup` 汇总，结果写入按批内下标预分配的 `absent` 切片后回填 `missing`；不满一批即结束，避免小库多一次空查询（既有查询计数测试 `fileQueries == 7` 保持通过），恰好整数倍时由空结果 break 收尾。删除判定与旧实现逐条件一致：仅 `os.IsNotExist` 或 stat 成功且为目录才删除，其它 stat 错误保留文件；`mediaSeen==0` 守卫、单条 `ent.WithTx` 删除事务、错误文案与删除集均未变。修改文件：`internal/library/scan/local.go`；`internal/library/scan/local_batch_test.go` 新增表驱动 `TestRemoveStaleLocalFilesChecksEveryBatch`（256 行整数倍、515 行跨三批；每例首尾各保留真实文件，缺失行应全部删除、保留行不可误删）。`go test ./internal/library/scan/ -count=1`、`go vet ./internal/library/scan/`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review 未发现高/中危问题（确认游标不漏不重、闭包与下标写入无竞态、信号量跨批不超 8、删除语义逐条件一致、小库查询次数不变）。遗留：①分批查询不再是单一快照，若扫描期间另一写者删除 ID 靠前的行导致某批不足 256，`!fullBatch` 会提前结束并跳过其后仍存在的行；只会漏清理到下次扫描，不会误删（被 stat 到的行判定未变，`mediaSeen` 守卫仍在）；②`ctx.Err()` 只在每批 Wait 后检查，慢盘取消最多延迟一批（≤256 次 stat / 8 并发）的时长，且取消但无缺失行时现在返回取消错误（旧实现返回 nil 成功）；③`missing` 仍全量累积并一次性传入 `IDIn`，与旧实现相同，未扩大范围。
 
 - [x] **PERF-08｜P2｜SubtitleCat 串行抓取最多 5 个详情页，最坏约 75 秒**
   - 位置：`internal/subtitle/subtitlecat.go:60-74`

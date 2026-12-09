@@ -541,6 +541,43 @@ func TestLocalScanCleanupKeepsMoviesWithCloudFiles(t *testing.T) {
 	}
 }
 
+// Stale rows are checked in batches; surviving files in the first and last
+// batch prove no batch is skipped. An exact multiple of the batch size also
+// exercises the empty batch that ends the loop.
+func TestRemoveStaleLocalFilesChecksEveryBatch(t *testing.T) {
+	for _, total := range []int{staleFileBatchSize, 2*staleFileBatchSize + 3} {
+		t.Run(fmt.Sprintf("%d rows", total), func(t *testing.T) {
+			scanner := localScannerFixture(t)
+			ctx, root := t.Context(), t.TempDir()
+			kept := map[int]bool{0: true, total - 1: true}
+			for i := 0; i < total; i++ {
+				name := fmt.Sprintf("TEST-%04d.mp4", i)
+				if kept[i] {
+					writeLocalFile(t, root, name, []byte("video"))
+				}
+				scanner.db.File.Create().SetFileID(fmt.Sprintf("local-%d", i)).SetName(name).SetSize(1).
+					SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).
+					SetPath(filepath.Join(root, name)).ExecX(ctx)
+			}
+			removed, movies, err := scanner.removeStaleLocalFiles(ctx, root, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if removed != total-len(kept) || movies != 0 {
+				t.Fatalf("removals = %d files, %d movies, want %d and 0", removed, movies, total-len(kept))
+			}
+			if remaining := scanner.db.File.Query().CountX(ctx); remaining != len(kept) {
+				t.Fatalf("remaining local files = %d, want %d", remaining, len(kept))
+			}
+			for i := range kept {
+				if !scanner.db.File.Query().Where(file.FileIDEQ(fmt.Sprintf("local-%d", i))).ExistX(ctx) {
+					t.Fatalf("existing file in row %d was removed", i)
+				}
+			}
+		})
+	}
+}
+
 func TestLocalScanRemovesDeletedLinkedSTRM(t *testing.T) {
 	scanner := localScannerFixture(t)
 	ctx, root := t.Context(), t.TempDir()

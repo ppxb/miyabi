@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/codeid"
@@ -192,6 +193,13 @@ func (s *LocalScanner) Scan(ctx context.Context, rootDir string) (*LocalScanResu
 	return result, nil
 }
 
+// staleFileBatchSize bounds how many indexed paths are loaded per query, and
+// staleStatWorkers bounds how many of them are checked on disk at once.
+const (
+	staleFileBatchSize = 256
+	staleStatWorkers   = 8
+)
+
 // removeStaleLocalFiles deletes local file rows under rootDir whose path no
 // longer exists, then removes movies left without any files. Local sources
 // share one root, so the path scopes the delete to the scanned directory.
@@ -206,17 +214,50 @@ func (s *LocalScanner) removeStaleLocalFiles(ctx context.Context, rootDir string
 	)
 	// Inspect the disk outside the write transaction: SQLite's writer lock is
 	// taken up front, and slow volumes must not hold it while paths are checked.
-	records, err := s.db.File.Query().Where(indexed).Select(file.FieldID, file.FieldPath).All(ctx)
-	if err != nil {
-		return 0, 0, fmt.Errorf("find local files under %s: %w", rootDir, err)
-	}
+	// Batches keep a large library from sitting in memory at once, and bounded
+	// concurrency overlaps stat latency on slow or network volumes.
 	var missing []int
-	for _, record := range records {
-		// A file that still exists is kept even when this walk could not
-		// identify it, so a temporary NFO or stat failure cannot drop it.
-		info, statErr := os.Stat(record.Path)
-		if os.IsNotExist(statErr) || statErr == nil && info.IsDir() {
-			missing = append(missing, record.ID)
+	afterID := 0
+	sem := make(chan struct{}, staleStatWorkers)
+	for {
+		records, err := s.db.File.Query().
+			Where(indexed, file.IDGT(afterID)).
+			Order(ent.Asc(file.FieldID)).
+			Limit(staleFileBatchSize).
+			Select(file.FieldID, file.FieldPath).
+			All(ctx)
+		if err != nil {
+			return 0, 0, fmt.Errorf("find local files under %s: %w", rootDir, err)
+		}
+		if len(records) == 0 {
+			break
+		}
+		afterID = records[len(records)-1].ID
+		fullBatch := len(records) == staleFileBatchSize
+
+		absent := make([]bool, len(records))
+		var group sync.WaitGroup
+		for i, record := range records {
+			group.Go(func() {
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				// A file that still exists is kept even when this walk could not
+				// identify it, so a temporary NFO or stat failure cannot drop it.
+				info, statErr := os.Stat(record.Path)
+				absent[i] = os.IsNotExist(statErr) || statErr == nil && info.IsDir()
+			})
+		}
+		group.Wait()
+		for i, gone := range absent {
+			if gone {
+				missing = append(missing, records[i].ID)
+			}
+		}
+		if err := ctx.Err(); err != nil {
+			return 0, 0, err
+		}
+		if !fullBatch {
+			break
 		}
 	}
 	if len(missing) == 0 {
