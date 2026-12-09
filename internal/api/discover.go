@@ -2,10 +2,7 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
-	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/catalogue"
@@ -241,15 +238,7 @@ func imageHandler(discover MediaFetcher, images *mediaimage.Cache) gin.HandlerFu
 			c.Error(err)
 			return
 		}
-		sum := sha256.Sum256(media.Body)
-		etag := `"` + hex.EncodeToString(sum[:]) + `"`
-		c.Header("ETag", etag)
-		c.Header("Cache-Control", "private, max-age=86400")
-		if etagMatches(c.Request.Header.Values("If-None-Match"), etag) {
-			c.Status(http.StatusNotModified)
-			return
-		}
-		c.Data(http.StatusOK, media.ContentType, media.Body)
+		writeCachedImage(c, media.Body, media.ContentType, 86400)
 	}
 }
 

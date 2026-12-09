@@ -2,11 +2,8 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 
@@ -181,26 +178,5 @@ func writeActorImage(c *gin.Context, data []byte, err error) {
 		c.Error(err)
 		return
 	}
-	sum := sha256.Sum256(data)
-	etag := `"` + hex.EncodeToString(sum[:]) + `"`
-	c.Header("ETag", etag)
-	c.Header("Cache-Control", "private, max-age=86400")
-	if etagMatches(c.Request.Header.Values("If-None-Match"), etag) {
-		c.Status(http.StatusNotModified)
-		return
-	}
-	c.Data(http.StatusOK, http.DetectContentType(data), data)
-}
-
-// etagMatches applies the weak comparison If-None-Match requires.
-func etagMatches(headers []string, etag string) bool {
-	for _, header := range headers {
-		for _, candidate := range strings.Split(header, ",") {
-			candidate = strings.TrimSpace(candidate)
-			if candidate == "*" || candidate == etag || strings.TrimPrefix(candidate, "W/") == etag {
-				return true
-			}
-		}
-	}
-	return false
+	writeCachedImage(c, data, http.DetectContentType(data), 86400)
 }

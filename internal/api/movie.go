@@ -2,8 +2,6 @@ package api
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
 
@@ -210,15 +208,7 @@ func libraryPreviewHandler(library LibraryManager, metadata MetadataManager, ima
 			return
 		}
 		media, _ := value.(domain.Media)
-		sum := sha256.Sum256(media.Body)
-		etag := `"` + hex.EncodeToString(sum[:]) + `"`
-		c.Header("ETag", etag)
-		c.Header("Cache-Control", "private, max-age=3600")
-		if etagMatches(c.Request.Header.Values("If-None-Match"), etag) {
-			c.Status(http.StatusNotModified)
-			return
-		}
-		c.Data(http.StatusOK, media.ContentType, media.Body)
+		writeCachedImage(c, media.Body, media.ContentType, 3600)
 	}
 }
 

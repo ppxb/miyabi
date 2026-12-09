@@ -503,11 +503,12 @@
   - 影响：新增图片安全约束时漏改一处即产生不一致的 URL 接受面。
   - 建议：providers 内共享校验函数，host 列表与严格项参数化。
 
-- [ ] **DUP-05｜P2｜三处图片响应各自实现 ETag/304/缓存头流程**
-  - 位置：`internal/api/actors.go:171-196`、`internal/api/discover.go:201-222`、`internal/api/movie.go:171-227`
+- [x] **DUP-05｜P2｜三处图片响应各自实现 ETag/304/缓存头流程**
+  - 位置：`internal/api/actors.go:169`、`internal/api/discover.go:230`、`internal/api/movie.go:169`
   - 问题：虽已共享 `etagMatches`，三处仍分别算 sha256、拼 header、写 304、`c.Data`；Cache-Control 为 86400/86400/3600，Content-Type 一边 `DetectContentType`、一边用已存类型。
   - 影响：缓存语义或 304 行为修正需三处同步，容易只改一处。
   - 建议：抽 `writeCachedImage(c, data, contentType, maxAge, notFoundMaxAge)`。
+  - 修复：`internal/api/helpers.go` 新增 `writeCachedImage(c, body, contentType, maxAge)` 并迁入 `etagMatches`，统一 ETag/304/Cache-Control/`c.Data`；三处只保留各自的 maxAge 与 Content-Type，头像 NotFound 的 300s 缓存与 `DetectContentType` 留在调用处。`go build ./...`、`go test ./internal/api/` 通过。
 
 - [x] **DUP-06｜P2｜分页公式 `totalPages` 在前端复制 7 份**
   - 位置：`web/src/features/actors/catalog-page.tsx:38`、`actors/detail-page.tsx:124`、`history/page.tsx:28`、`movies/page.tsx:37`、`settings/pan-directory-dialog.tsx:67`、`subscriptions/page.tsx:35`、`web/src/routes/history.tsx:23`
