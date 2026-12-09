@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -56,23 +57,28 @@ func (p *SubtitleCatProvider) Search(ctx context.Context, code string) ([]Candid
 		entries = entries[:5]
 	}
 
+	// The detail pages are independent, so fetch them together: the worst case
+	// becomes one request timeout instead of one per entry.
+	results := make([][]Candidate, len(entries))
+	var wg sync.WaitGroup
+	for i, entry := range entries {
+		wg.Go(func() {
+			detailResp, err := p.client.R().SetContext(ctx).Get(entry.DetailURL)
+			if err != nil || detailResp.StatusCode() != 200 {
+				return
+			}
+			results[i] = parseSubtitleCatDetail(detailResp.Body(), entry.Name, p.origin)
+		})
+	}
+	wg.Wait()
+
 	var candidates []Candidate
-	for _, entry := range entries {
-		select {
-		case <-ctx.Done():
-			return candidates, ctx.Err()
-		default:
-		}
-
-		detailResp, err := p.client.R().SetContext(ctx).Get(entry.DetailURL)
-		if err != nil || detailResp.StatusCode() != 200 {
-			continue
-		}
-
-		items := parseSubtitleCatDetail(detailResp.Body(), entry.Name, p.origin)
+	for _, items := range results {
 		candidates = append(candidates, items...)
 	}
-
+	if err := ctx.Err(); err != nil {
+		return candidates, err
+	}
 	return candidates, nil
 }
 

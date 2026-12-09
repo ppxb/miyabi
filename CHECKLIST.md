@@ -253,11 +253,12 @@
   - 影响：大库每次扫描产生 F 次串行磁盘 syscall，机械盘/网络盘上线性放大，峰值持有全部路径。
   - 建议：分批 + 并发受限的 Stat（errgroup 加信号量），或直接用目录遍历结果做集合差。
 
-- [ ] **PERF-08｜P2｜SubtitleCat 串行抓取最多 5 个详情页，最坏约 75 秒**
+- [x] **PERF-08｜P2｜SubtitleCat 串行抓取最多 5 个详情页，最坏约 75 秒**
   - 位置：`internal/subtitle/subtitlecat.go:60-74`
   - 问题：搜索页取最多 5 条后串行请求详情页，客户端超时 15s。
   - 影响：最坏约 75s 才返回字幕结果，长时间占用连接，并发时放大。
   - 建议：限制详情探测数或并发抓取并设总超时，先按标题/番号匹配再取详情。
+  - 修复：`Search` 中最多 5 个详情页由串行 `Get` 改为 `sync.WaitGroup.Go` 并发抓取，结果写入按搜索页下标预分配的 `results` 切片（各 goroutine 只写自己的下标），`wg.Wait()` 后按 `entries` 顺序聚合，候选顺序与搜索页一致；最坏耗时从约 5×15s 降为约 1×15s。单个详情页请求失败或非 200 时仍跳过，与旧的 `continue` 一致，短路求值也避免 err 非 nil 时解引用 resp；`Wait` 后若 `ctx.Err()` 非 nil 则返回已聚合候选与该错误，下游 `finder` 按既有策略记 warning 并保留部分结果。核查：`go.mod` 为 go 1.27（每迭代变量），闭包捕获 `i`/`entry` 安全；`netx.NewRestyClient` 返回共享 `*resty.Client`，`R()` 每次新建请求、底层为克隆的 `http.Transport`，并发安全；`wg` 为局部变量且以指针方法调用，未被复制。修改文件：`internal/subtitle/subtitlecat.go`；新增 `internal/subtitle/subtitlecat_test.go`（httptest：3 个详情链接，barrier 要求 3 个请求同时在场才放行、1 秒内未齐即判定串行；2 号返回 502 验证失败页不隐藏其它候选；1 号延迟 50ms 完成，使完成顺序与搜索顺序相反，验证按索引而非完成顺序聚合）。`go test ./internal/subtitle/ -count=1`、`go vet ./internal/subtitle/`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review 未发现高/中严重度缺陷（确认闭包捕获、results 下标写入、resty 并发、WaitGroup.Go 用法、单页失败跳过与结果顺序均正确）。遗留：①取消检查从“每轮循环前”改为“Wait 后统一检查”：若取消恰好发生在所有详情页成功之后，会比串行版多返回一次取消错误，下游 `finder` 仅记 warning 且仍保留候选，无用户可见影响；②未额外设置详情阶段总超时——详情阶段是一批并发请求，已由每个请求 15s 客户端超时约束，再加总超时属于过度设计；③ctx 取消分支未单独加测试（需在详情请求进行中精确取消，成本高于收益，该分支仅返回部分结果与错误）。
 
 - [x] **PERF-09｜P2｜播放列表/刮削对每个目录串行执行远端列举**
   - 位置：`internal/playback/files.go:105-127`、`internal/library/scrape/scrape.go:361-377`
