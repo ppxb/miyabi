@@ -463,11 +463,12 @@
   - 影响：主题/对比度调整无法统一联动。
   - 建议：为封面覆盖层定义 `--color-cover-*` token 并统一使用。
 
-- [ ] **UI-17｜P3｜探索/推荐卡片没有任何悬停反馈**
+- [x] **UI-17｜P3｜探索/推荐卡片没有任何悬停反馈**
   - 位置：`web/src/features/discover/movie-card.tsx:22-25`、对照 `features/library/movie-card.tsx:51, 80-84`、`features/actors/actor-card.tsx:25`
   - 问题：发现卡片触发器只有 `block h-full min-w-0 rounded-2xl outline-ring`，无 `hover:`/`transition`/`group`；库卡片有播放遮罩，演员卡有 `hover:bg-card/90`。
   - 影响：同为可点击封面卡片，探索页点击可发现性弱。
   - 建议：补充统一悬停/焦点反馈，复用库卡片/演员卡交互约定。
+  - 结论（不修，2026-12-09）：`MovieDetailTrigger` 已提供 `cursor-pointer` 与键盘 `outline-ring` 焦点反馈（`features/movie-detail/detail-trigger.tsx:26`）；探索卡片点击语义是打开详情而非播放，复用库卡片的播放遮罩会误导；封面卡片以内容为主，额外悬停动效收益低且易干扰封面观感，评估后不处理。
 
 - [x] **UI-18｜P3｜演员目录网格与骨架手写重复，且骨架表面样式与真实卡片不一致**
   - 位置：`web/src/features/actors/actor-grid-layout.tsx:3`、`actor-grid-skeleton.tsx:5, 15`、`catalog-page.tsx:66, 77`
