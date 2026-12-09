@@ -14,6 +14,7 @@ import {
   type SubtitlePreview,
   type SubtitleTrack
 } from '@/api/subtitles'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { InlineError } from '@/components/error-state'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -113,6 +114,7 @@ function SubtitleManager({ movieID }: { movieID: number }) {
   const save = useSaveSubtitle(movieID)
   const preview = usePreviewSubtitle(movieID)
   const [previewing, setPreviewing] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<SubtitleTrack | null>(null)
 
   const togglePreview = (offer: SubtitleOffer) => {
     if (previewing === offer.url) {
@@ -144,7 +146,7 @@ function SubtitleManager({ movieID }: { movieID: number }) {
                 key={track.id}
                 track={track}
                 deleting={remove.isPending && remove.variables === track.id}
-                onDelete={() => remove.mutate(track.id)}
+                onDelete={() => setDeleteTarget(track)}
               />
             ))}
           </ul>
@@ -207,6 +209,22 @@ function SubtitleManager({ movieID }: { movieID: number }) {
           </ul>
         )}
       </section>
+
+      {deleteTarget ? (
+        <ConfirmDialog
+          open
+          onOpenChange={next => {
+            if (!next) setDeleteTarget(null)
+          }}
+          title="删除字幕？"
+          description={`将删除字幕「${deleteTarget.name}」，此操作不可撤销。`}
+          confirmLabel="删除"
+          pending={remove.isPending}
+          onConfirm={() =>
+            remove.mutate(deleteTarget.id, { onSuccess: () => setDeleteTarget(null) })
+          }
+        />
+      ) : null}
     </div>
   )
 }

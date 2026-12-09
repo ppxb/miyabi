@@ -385,11 +385,12 @@
   - 影响：新用户难以发现重新刮削、纠正番号、字幕、MPV 等功能；触屏与键盘用户更难触发。
   - 建议：增加可见的 `DropdownMenu`/「更多」按钮承载操作，或单击打开详情、播放按钮单独悬浮；复用 `components/ui/dropdown-menu`。
 
-- [ ] **UI-04｜P2｜字幕删除无确认，与全局破坏性操作约定冲突**
+- [x] **UI-04｜P2｜字幕删除无确认，与全局破坏性操作约定冲突**
   - 位置：`web/src/features/library/subtitle-dialog.tsx:112-113, 146-147, 229-233`
   - 问题：`onDelete={() => remove.mutate(track.id)}` 立即执行；其他删除/清空/重建均走 `ConfirmDialog`。
   - 影响：误点一次即不可逆删除字幕。
   - 建议：用现有 `ConfirmDialog` 包裹删除（`pending={remove.isPending}`），或行内二次确认。
+  - 修复：`TrackRow` 的删除按钮改为记录 `deleteTarget` 打开 `ConfirmDialog`（沿用 `sources-section` 的挂载模式），确认框展示字幕名并注明不可撤销，`pending` 绑定 `remove.isPending`，成功后关闭；删除错误已由 mutation 的 `errorTitle` 全局 toast 覆盖。修改文件：`web/src/features/library/subtitle-dialog.tsx`。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过（仅有原有 chunk 体积提示）。遗留：无。
 
 - [x] **UI-05｜P2｜磁力复制/切换按钮无可访问名称，复制成功无文本反馈**
   - 位置：`web/src/features/movie-detail/magnets.tsx:269-279, 281-283, 131-139, 177, 183`
