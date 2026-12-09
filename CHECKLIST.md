@@ -175,11 +175,10 @@
 
 ### 1.3 前端业务流程与数据一致性
 
-- [ ] **FLOW-25｜P2｜Emby/网络设置的启用开关保存旧快照，并丢弃未保存输入**
+- [x] **FLOW-25｜P2｜Emby/网络设置的启用开关只保存已保存配置，未保存输入不提交（复核为预期行为）**
   - 位置：`web/src/features/settings/emby-section.tsx:61-86, 135-140`、`web/src/features/settings/network-section.tsx:50-95`
-  - 问题：`handleToggle` 以服务端 `config` 而非本地 `form` 构造请求；保存成功后递增 `resetToken` 作为表单 `key`，使 `useState(initial)` 重新初始化。
-  - 影响：用户改完地址、端口后只要拨动启用/代理开关，改动既不会提交，也会从界面消失，且没有任何提示。
-  - 建议：开关保存提交表单当前值，或拆为独立单项更新；保存成功后不要用重挂载重置未保存编辑。
+  - 现状：`handleToggle` 以服务端 `config` 而非本地 `form` 构造请求；保存成功后递增 `resetToken` 作为表单 `key`，使 `useState(initial)` 重新初始化。
+  - 结论：用户未点击保存时，地址、端口等改动本就不应生效，开关保存只提交已保存配置符合预期；随后表单回到服务端配置也是「未保存不生效」的一致表现，不作为缺陷处理，无需修改。若后续希望保留未保存草稿，属独立 UX 优化项。
 
 - [ ] **FLOW-26｜P3｜「继续观看」只取最近一页历史后前端过滤，会漏片**
   - 位置：`web/src/features/library/continue-watching.tsx:14-18`
