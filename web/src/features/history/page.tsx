@@ -89,7 +89,12 @@ export function HistoryPage({
         pending={clear.isPending}
         onConfirm={() =>
           clear.mutate(undefined, {
-            onSuccess: () => setConfirming(false)
+            onSuccess: () => {
+              setConfirming(false)
+              // An emptied page above the first one has no pagination left;
+              // return to the canonical /history view instead.
+              if (page > 1) onPageChange(1, { replace: true })
+            }
           })
         }
       />

@@ -186,11 +186,14 @@
   - 影响：历史超过 20 条后，较早的未看完影片不会出现在「继续观看」，用户无法从该入口续播。
   - 建议：增加服务端「进行中」历史查询（带分页/上限），或继续取页直到填满货架。
 
-- [ ] **FLOW-27｜P3｜非第一页清空历史后停在无法操作的空白页**
+- [x] **FLOW-27｜P3｜非第一页清空历史后停在无法操作的空白页**
   - 位置：`web/src/features/history/page.tsx:62-83`
   - 问题：清空成功只失效历史与徽标，未更新页码；`ListPagination` 仅在 `items.length > 0` 时渲染。
   - 影响：在第 2/3 页清空后停在空页，没有分页可点，只能改 URL 或后退。
   - 建议：清空成功后导航回 `/history`（第一页），或空状态提供「回到第一页」并允许 `page > 1` 时渲染分页。
+  - 修复：`clear.mutate` 的成功回调在关闭确认框后，若 `page > 1` 调用 `onPageChange(1, { replace: true })` 回到第一页；使用 `replace` 避免浏览器后退再次回到已失效的分页，第一页清空保持原行为。修改文件：`web/src/features/history/page.tsx`、`web/tests/history-clear.test.tsx`。
+  - 测试：新增 `web/tests/history-clear.test.tsx` 覆盖第 2 页清空后回到第一页、第一页清空不跳转；`pnpm --dir web typecheck`、`pnpm --dir web lint`、`pnpm --dir web test`（41 文件 220 用例）、`pnpm --dir web build` 通过（仅有原有 chunk 体积提示）。
+  - 遗留：无。
 
 - [x] **FLOW-28｜P3｜播放进度保存失败被吞，关闭播放器时进度可能静默丢失**
   - 位置：`web/src/features/library/player-dialog.tsx:307-335, 384-395`
