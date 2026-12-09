@@ -1,10 +1,12 @@
 package scan
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent/file"
 )
 
 func TestIndexedParentSetSelectsDistinctScopedDirectories(t *testing.T) {
@@ -24,6 +26,12 @@ func TestIndexedParentSetSelectsDistinctScopedDirectories(t *testing.T) {
 	create("a1", "dir-a", "previous", "account", "root")
 	create("a2", "dir-a", "previous", "account", "root")
 	create("b1", "dir-b", "previous", "account", "root")
+	// Folder placeholders also make their parent an indexed directory.
+	if err := store.Client.File.Create().SetFileID("p1").SetName("p1").SetSize(0).
+		SetParentID("dir-placeholder").SetAccountID("account").SetRootID("root").SetScanID("previous").
+		SetIsFolder(true).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
 	// Files from the running scan are re-listed; other accounts, other roots
 	// and empty parents are not indexed directories.
 	create("c1", "dir-c", "current", "account", "root")
@@ -39,7 +47,65 @@ func TestIndexedParentSetSelectsDistinctScopedDirectories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(parents) != 2 || !parents["dir-a"] || !parents["dir-b"] {
-		t.Fatalf("parents = %v, want only dir-a and dir-b", parents)
+	if len(parents) != 3 || !parents["dir-a"] || !parents["dir-b"] || !parents["dir-placeholder"] {
+		t.Fatalf("parents = %v, want dir-a, dir-b and dir-placeholder", parents)
+	}
+}
+
+func TestRetainSkippedDirectoriesCoversEveryBatch(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	create := func(fileID, parentID, path string) {
+		t.Helper()
+		if err := store.Client.File.Create().SetFileID(fileID).SetName(fileID + ".mp4").SetSize(1).
+			SetParentID(parentID).SetPath(path).SetScanID("previous").
+			SetAccountID("account").SetRootID("root").Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	directories := make([]Directory, 0, retainBatchSize+1)
+	for i := 0; i <= retainBatchSize; i++ {
+		dir := fmt.Sprintf("dir-%03d", i)
+		directories = append(directories, Directory{ID: dir, Path: "/Movies/" + dir})
+		create("direct-"+dir, dir, "/Movies/"+dir+"/video.mp4")
+	}
+	// The nested file has a different parent ID and is matched by path prefix.
+	create("nested", "subdirectory", "/Movies/dir-000/subdirectory/video.mp4")
+	if err := store.Client.File.Create().SetFileID("placeholder").SetName("placeholder").SetSize(0).
+		SetParentID("dir-001").SetPath("/Movies/dir-001/ABC-001").SetScanID("previous").
+		SetAccountID("account").SetRootID("root").SetIsFolder(true).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	create("keep", "unrelated", "/Movies/keep/video.mp4")
+
+	run := &scanRun{scanner: &Scanner{db: store.Client}, payload: &domain.ScanPayload{
+		ScanID: "current",
+		Source: domain.LibrarySource{AccountID: "account", Directory: domain.LibraryDirectory{ID: "root"}},
+	}, skippedDirectories: directories}
+	if err := run.retainSkippedDirectories(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		fileID string
+		want   string
+	}{
+		{"direct-dir-000", "current"},
+		{"direct-dir-050", "current"},
+		{"direct-dir-" + fmt.Sprintf("%03d", retainBatchSize), "current"},
+		{"nested", "current"},
+		{"placeholder", "current"},
+		{"keep", "previous"},
+	} {
+		record, err := store.Client.File.Query().Where(file.FileIDEQ(tc.fileID)).Only(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if record.ScanID != tc.want {
+			t.Errorf("%s scan_id = %q, want %q", tc.fileID, record.ScanID, tc.want)
+		}
 	}
 }

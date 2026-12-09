@@ -17,6 +17,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/export"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/pan"
@@ -258,6 +259,11 @@ func (r *scanRun) runTarget(ctx context.Context, isResume bool) error {
 // twice is already handled by the scan marker.
 const checkpointEvery = 25
 
+// retainBatchSize bounds how many skipped directories one retention UPDATE
+// covers. Each directory contributes a parent ID and a path predicate, keeping
+// every statement well below SQLite's bound-parameter limit.
+const retainBatchSize = 100
+
 // saveCheckpoint persists the directories remaining from next so a restart
 // resumes there instead of at the source root. The counters are snapshotted
 // here too: chunk commits keep rewriting the payload while later directories
@@ -310,14 +316,18 @@ func (r *scanRun) retainSkippedDirectories(ctx context.Context) error {
 	}
 	directories := r.skippedDirectories
 	if err := r.withCommit(ctx, func(tx *ent.Tx) error {
-		for _, directory := range directories {
-			prefix := strings.TrimSuffix(directory.Path, "/") + "/"
+		for start := 0; start < len(directories); start += retainBatchSize {
+			batch := directories[start:min(start+retainBatchSize, len(directories))]
+			conditions := make([]predicate.File, 0, len(batch)*2)
+			for _, directory := range batch {
+				prefix := strings.TrimSuffix(directory.Path, "/") + "/"
+				conditions = append(conditions, file.ParentIDEQ(directory.ID), file.PathHasPrefix(prefix))
+			}
 			if _, err := tx.File.Update().
-				Where(database.LibraryFiles(r.payload.Source),
-					file.Or(file.PathHasPrefix(prefix), file.ParentIDEQ(directory.ID))).
+				Where(database.LibraryFiles(r.payload.Source), file.Or(conditions...)).
 				SetScanID(r.payload.ScanID).
 				Save(ctx); err != nil {
-				return fmt.Errorf("retain skipped directory %s: %w", directory.Path, err)
+				return fmt.Errorf("retain skipped directories: %w", err)
 			}
 		}
 		return nil

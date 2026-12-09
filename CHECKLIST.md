@@ -211,11 +211,14 @@
 
 ### 2.1 后端
 
-- [ ] **PERF-01｜P1｜files 表缺目录索引，增量扫描每个文件夹执行一次带前缀 LIKE 的 EXISTS**
+- [x] **PERF-01｜P1｜files 表缺目录索引，增量扫描每个文件夹执行一次带前缀 LIKE 的 EXISTS**
   - 位置：`internal/library/scan/catalog.go:178-182`、`internal/library/scan/walker.go:313`、`internal/ent/schema/file.go:72`
-  - 问题：`files` 仅有 `(account_id, root_id, scan_id)` 与 `(movie_id, account_id, root_id)` 索引；`catalogFolder` 对每个影片文件夹执行 `parent_id = ? OR path LIKE 'prefix%'` 的 EXISTS，`retainSkippedDirectories` 对每个目录再执行同条件 UPDATE，且每文件夹单独提交事务。
-  - 影响：每次增量扫描 O(文件夹数 × 该源文件行数)，数万文件时即数万次行过滤与 N 次写事务。
+  - 问题：`files` 仅有 `(account_id, root_id, scan_id)` 与 `(movie_id, account_id, root_id)` 索引；`catalogFolder` 对每个影片文件夹执行 `parent_id = ? OR path LIKE 'prefix%'` 的 EXISTS，`retainSkippedDirectories` 对每个目录各发一条同条件 UPDATE（同批共用一个事务）。
+  - 影响：每次增量扫描 O(文件夹数 × 该源文件行数)，数万文件时即数万次行过滤与 N 条 UPDATE。
   - 建议：新增 `(account_id, root_id, parent_id, is_folder)` 复合索引；catalog 一次查询取回 parent_id 集合后内存判断；retain 按 scan_id 批量 UPDATE。
+  - 修复：`files` 新增 `(account_id, root_id, parent_id, is_folder)` 复合索引（`internal/ent/schema/file.go`，`go generate ./internal/ent` 同步 `internal/ent/migrate/schema.go`，旧库启动 `Schema.Create` 自动补建）。`internal/library/scan/catalog.go` 新增 `catalogIndex`：扫描开始时按该账号/根目录读取 `is_folder=false` 的 `parent_id` 去重集合与 `path` 列表，按 parent 集合 O(1) 判断、路径列表排序后二分前缀判断，替换 `catalogFolder` 每个影片文件夹一次的 `parent_id = ? OR path LIKE 'prefix%'` EXISTS；增量目录跳过仍使用原 `indexedParentSet`（保留占位符父目录语义）。`internal/library/scan/walker.go` 的 `retainSkippedDirectories` 改为每 100 个目录一批、每批一条 OR 条件 UPDATE（`retainBatchSize`），避免逐目录一条 UPDATE。
+  - 测试：新增 `internal/database/file_indexes_test.go`（DROP 索引模拟旧库、重开后断言索引存在，`parent_id` 查询命中 `file_account_id_root_id_parent_id_is_folder`，且 `GROUP BY parent_id` 无临时 B-Tree）；`internal/library/scan/catalog_test.go` 覆盖直接子文件、嵌套路径、占位符不算文件、跨账号/根目录与本轮已写入文件计入；`internal/library/scan/indexed_parents_test.go` 覆盖占位符父目录计入增量跳过，新增 `TestRetainSkippedDirectoriesCoversEveryBatch`（101 个目录跨批次、中间/末尾目录、嵌套路径与占位符命中、无关文件保留）。`go test ./internal/database/ ./internal/library/... -count=1`、`go vet ./internal/library/scan ./internal/database ./internal/ent/...`、`go build ./cmd/... ./internal/...` 通过。
+  - 遗留：`catalogIndex` 每次目录扫描会一次性载入该源全部非文件夹路径，内存为 O(文件数)，数万文件可接受；`retainSkippedDirectories` 的 path 前缀分支仍无法走索引，仅通过批量化把全表过滤次数降到约 1/100，且批量 UPDATE 仍共用一个事务，只减少语句数、不缩短锁持有时间；索引快照在扫描开始时载入，扫描期间由其他写入产生的新文件要到下一次扫描才计入；路径前缀判断由 SQLite `LIKE` 改为 Go `HasPrefix`（大小写敏感），依赖网盘返回路径大小写稳定。
 
 - [x] **PERF-02｜P1｜演员富化每轮全量加载未富化 profile，再在内存截批**
   - 位置：`internal/actors/enrich.go:265-276, 289-320`、`internal/app/app.go:375, 380`

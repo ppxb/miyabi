@@ -225,6 +225,11 @@ var (
 				Unique:  false,
 				Columns: []*schema.Column{FilesColumns[16], FilesColumns[10], FilesColumns[11]},
 			},
+			{
+				Name:    "file_account_id_root_id_parent_id_is_folder",
+				Unique:  false,
+				Columns: []*schema.Column{FilesColumns[10], FilesColumns[11], FilesColumns[9], FilesColumns[4]},
+			},
 		},
 	}
 	// MetadataCachesColumns holds the columns for the "metadata_caches" table.

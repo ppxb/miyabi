@@ -7,6 +7,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/codeid"
@@ -37,6 +38,8 @@ func (r *scanRun) catalog(ctx context.Context) error {
 	for _, directory := range r.directories {
 		r.seen[directory.ID] = true
 	}
+	// Directory skipping keeps the original all-row set, so a folder whose only
+	// child is a movie placeholder is still considered indexed.
 	var indexedParents map[string]bool
 	if r.payload.Incremental {
 		var err error
@@ -44,6 +47,10 @@ func (r *scanRun) catalog(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("load indexed directories: %w", err)
 		}
+	}
+	indexed, err := r.loadCatalogIndex(ctx)
+	if err != nil {
+		return fmt.Errorf("load catalog file index: %w", err)
 	}
 	for next := 0; next < len(r.directories); next++ {
 		directory := r.directories[next]
@@ -65,7 +72,7 @@ func (r *scanRun) catalog(ctx context.Context) error {
 				return err
 			}
 		}
-		if err := r.catalogDirectory(ctx, directory, indexedParents); err != nil {
+		if err := r.catalogDirectory(ctx, directory, indexedParents, indexed); err != nil {
 			return err
 		}
 	}
@@ -84,7 +91,53 @@ func (r *scanRun) catalog(ctx context.Context) error {
 	return r.reconcile(ctx)
 }
 
-func (r *scanRun) catalogDirectory(ctx context.Context, directory Directory, indexedParents map[string]bool) error {
+// catalogIndex snapshots the non-folder files already indexed for a source.
+// Catalog scans consult it per movie folder, replacing one prefix LIKE EXISTS
+// query per folder with a scoped snapshot per scan.
+type catalogIndex struct {
+	fileParents map[string]bool
+	paths       []string
+}
+
+func (r *scanRun) loadCatalogIndex(ctx context.Context) (*catalogIndex, error) {
+	// Include rows written by the current scan: a resumed scan must recognise
+	// files it already retained, and catalogFolder never filters by scan ID.
+	scope := database.LibraryFiles(r.payload.Source)
+	query := r.scanner.db.File.Query().Where(scope, file.IsFolderEQ(false))
+	var parentIDs []string
+	if err := query.GroupBy(file.FieldParentID).Scan(ctx, &parentIDs); err != nil {
+		return nil, err
+	}
+	index := &catalogIndex{fileParents: make(map[string]bool, len(parentIDs))}
+	for _, id := range parentIDs {
+		if id != "" {
+			index.fileParents[id] = true
+		}
+	}
+	// The paths are sorted for binary-search prefix checks. Files without a
+	// path are still covered by their parent ID.
+	if err := r.scanner.db.File.Query().
+		Where(scope, file.IsFolderEQ(false), file.PathNEQ("")).
+		Select(file.FieldPath).Scan(ctx, &index.paths); err != nil {
+		return nil, err
+	}
+	slices.Sort(index.paths)
+	return index, nil
+}
+
+// hasFilesUnder reports whether an indexed file sits directly in the folder or
+// anywhere below it. Paths cover nested files whose parent belongs to a
+// descendant directory that the catalog never listed.
+func (index *catalogIndex) hasFilesUnder(folderID, folderPath string) bool {
+	if index.fileParents[folderID] {
+		return true
+	}
+	prefix := strings.TrimSuffix(folderPath, "/") + "/"
+	next := sort.SearchStrings(index.paths, prefix)
+	return next < len(index.paths) && strings.HasPrefix(index.paths[next], prefix)
+}
+
+func (r *scanRun) catalogDirectory(ctx context.Context, directory Directory, indexedParents map[string]bool, indexed *catalogIndex) error {
 	var directoryVideos []Video
 	var sidecars []pan.File
 	err := drive.WalkFilePages(ctx, func(offset int) (pan.FilePage, error) {
@@ -111,7 +164,7 @@ func (r *scanRun) catalogDirectory(ctx context.Context, directory Directory, ind
 			if entry.IsDirectory {
 				r.payload.Scan.DirectoriesDiscovered++
 				if code := catalogCode(entry.Name); code != "" {
-					if err := r.catalogFolder(ctx, directory, entry, code); err != nil {
+					if err := r.catalogFolder(ctx, directory, entry, code, indexed); err != nil {
 						return false, err
 					}
 					continue
@@ -172,18 +225,9 @@ func (r *scanRun) catalogDirectory(ctx context.Context, directory Directory, ind
 	return nil
 }
 
-func (r *scanRun) catalogFolder(ctx context.Context, parent Directory, entry pan.File, code string) error {
+func (r *scanRun) catalogFolder(ctx context.Context, parent Directory, entry pan.File, code string, indexed *catalogIndex) error {
 	folderPath := path.Join(parent.Path, entry.Name)
-	prefix := strings.TrimSuffix(folderPath, "/") + "/"
-	hasFiles, err := r.scanner.db.File.Query().
-		Where(database.LibraryFiles(r.payload.Source),
-			file.Or(file.ParentIDEQ(entry.ID), file.PathHasPrefix(prefix)),
-			file.IsFolderEQ(false)).
-		Exist(ctx)
-	if err != nil {
-		return fmt.Errorf("check indexed movie folder %s: %w", entry.Name, err)
-	}
-	if hasFiles {
+	if indexed.hasFilesUnder(entry.ID, folderPath) {
 		r.skippedDirectories = append(r.skippedDirectories, Directory{ID: entry.ID, Path: folderPath})
 		r.payload.Scan.DirectoriesSkipped++
 		return nil
