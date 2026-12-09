@@ -403,11 +403,12 @@
   - 影响：读屏用户遇到一串无名按钮与无名对话框，不知道当前预览哪张图。
   - 建议：缩略图加 `aria-label="查看预览图 N"`、激活项加 `aria-current`；补 `sr-only` DialogTitle。
 
-- [ ] **UI-07｜P2｜移动端分页按钮隐藏文字后丢失可访问名称**
+- [x] **UI-07｜P2｜移动端分页按钮隐藏文字后丢失可访问名称**
   - 位置：`web/src/components/ui/pagination.tsx:48-64, 67-84`、`web/src/components/list-pagination.tsx:56-80`
   - 问题：`PaginationPrevious/Next` 文字包在 `hidden sm:block` 中，Button 无 `aria-label`。
   - 影响：小屏上读屏/键盘用户只能听到无名称按钮，无法判断方向。
   - 建议：在 Button 上加 `aria-label="上一页"/"下一页"`，文字仅视觉隐藏。
+  - 修复：`PaginationPrevious/Next` 的文案容器由 `hidden sm:block` 改为 `sr-only sm:not-sr-only`，小屏仅视觉隐藏、文案始终参与可访问名称计算，读屏与键盘用户可识别「上一页/下一页」，桌面端视觉不变；未额外加 `aria-label`，避免可见文案与标签两份维护。修改文件：`web/src/components/ui/pagination.tsx`。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过（构建仅保留原有 chunk 体积提示）。遗留：无。
 
 - [x] **UI-08｜P2｜关注页首屏错误用 InlineError 且失败时仍渲染分页**
   - 位置：`web/src/features/subscriptions/page.tsx:67-72, 94-99`、对照 `movies/page.tsx:54-63`、`actors/catalog-page.tsx:66-92`、`discover/browse-results.tsx:18-35`
