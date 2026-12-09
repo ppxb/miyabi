@@ -1,0 +1,68 @@
+package pan
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/ppxb/miyabi/internal/netx"
+)
+
+// MaxBody bounds upstream response bodies read by pan providers.
+const MaxBody = 16 << 20
+
+// IsAuthRejection reports the HTTP statuses that mean the access token is no
+// longer accepted by a pan provider.
+func IsAuthRejection(status int) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden
+}
+
+// ReadBody reads at most MaxBody bytes from an upstream response body.
+func ReadBody(body io.Reader) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(body, MaxBody))
+}
+
+// NewHTTPClients builds the provider API client under the shared throttle
+// policy and the media client that only bounds the wait for response headers.
+func NewHTTPClients() (api, media *http.Client) {
+	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(http.DefaultTransport))
+	mediaTransport := http.DefaultTransport.(*http.Transport).Clone()
+	mediaTransport.ResponseHeaderTimeout = 35 * time.Second
+	return &http.Client{Transport: apiTransport}, &http.Client{Transport: mediaTransport}
+}
+
+// UpstreamDetail renders a short ": detail" suffix for an upstream error body,
+// preferring known JSON message fields and falling back to flattened raw text.
+func UpstreamDetail(raw []byte) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var payload struct {
+		Msg              string `json:"msg"`
+		Error            string `json:"error"`
+		ErrorDescription string `json:"error_description"`
+		Message          string `json:"message"`
+	}
+	if json.Unmarshal(raw, &payload) == nil {
+		for _, value := range []string{payload.Msg, payload.Error, payload.ErrorDescription, payload.Message} {
+			if value = strings.TrimSpace(value); value != "" {
+				return ": " + truncate(value, 200)
+			}
+		}
+	}
+	text := strings.Join(strings.Fields(string(raw)), " ")
+	if text == "" {
+		return ""
+	}
+	return ": " + truncate(text, 200)
+}
+
+func truncate(value string, limit int) string {
+	runes := []rune(value)
+	if len(runes) <= limit {
+		return value
+	}
+	return string(runes[:limit]) + "…"
+}

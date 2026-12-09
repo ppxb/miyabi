@@ -491,11 +491,12 @@
   - 影响：限流、Cloudflare 判定、错误映射调整需双改，易出现一个源把封禁当普通错误。
   - 建议：抽共享搜索客户端基座，各源只提供 URL/参数与解析器。
 
-- [ ] **DUP-03｜P2｜光雅与 PikPak 驱动 helper 与传输构建重复且已分叉**
-  - 位置：`internal/guangya/client.go:307, 383, 423, 472`、`internal/pikpak/client.go:128, 293, 587, 620`
+- [x] **DUP-03｜P2｜光雅与 PikPak 驱动 helper 与传输构建重复且已分叉**
+  - 位置：`internal/pan/http.go:14`、`pan/device.go:12`、`pan/account.go:30`、`pan/auth.go:45`、`internal/guangya/client.go:59, 163`、`internal/pikpak/client.go:103, 127`
   - 问题：`formatBytes`、`tokensOf` 逐字相同；`upstreamDetail` 截断策略不同；`newDeviceID` 失败回退分别 `randomHex(16)` 与 32 个 "0"；`NewWithBases` 都构建 throttle API transport 与 35s media transport；call 层都做 401/403→`pan.ErrUnauthorized`、JSON 解包、16MB 限制。
   - 影响：同类行为在不同驱动下不一致，修改需跨文件同步。
   - 建议：收敛到 drive/pan 共享层。
+  - 修复：`internal/pan/http.go` 新增 `MaxBody`/`ReadBody`/`IsAuthRejection`/`NewHTTPClients`/`UpstreamDetail`，`pan/device.go` 新增 `NewDeviceID`，`pan/account.go` 新增 `FormatBytes`，`pan/auth.go` 新增 `NewTokens`；两个驱动删除本地 helper 与 transport 构建并统一调用。PikPak 的 `upstreamDetail` 原无截断、无原文兜底且字段优先级不同，现与光雅统一为截断 200 字符并按 msg→error→error_description→message 取值（仅影响诊断文本）。JSON 解包与重试/封禁控制流因 provider 差异仍留在各自 call 层。`go build ./...`、`go test ./internal/pan/... ./internal/guangya/... ./internal/pikpak/... ./internal/drive/...` 通过。
 
 - [x] **DUP-04｜P2｜6 个 provider 各自复制图片 URL 校验器且规则开始漂移**
   - 位置：`internal/metadata/providers/urls.go:12`、`caribbeancom.go:208`、`dahlia.go:149`、`duga.go:196`、`heydouga.go:174`、`heyzo.go:156`、`pacopacomama.go:151`

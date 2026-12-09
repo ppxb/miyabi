@@ -26,6 +26,24 @@ type SpaceAmount struct {
 	Formatted string
 }
 
+// FormatBytes renders a byte count with binary units for space displays.
+func FormatBytes(bytes int64) string {
+	if bytes <= 0 {
+		return "0 B"
+	}
+	units := []string{"B", "KB", "MB", "GB", "TB", "PB"}
+	value := float64(bytes)
+	index := 0
+	for value >= 1024 && index < len(units)-1 {
+		value /= 1024
+		index++
+	}
+	if index == 0 {
+		return fmt.Sprintf("%d %s", bytes, units[index])
+	}
+	return fmt.Sprintf("%.1f %s", value, units[index])
+}
+
 type wireSpaceAmount struct {
 	Size      json.Number `json:"size"`
 	Formatted string      `json:"size_format"`

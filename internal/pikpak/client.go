@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,7 +20,6 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
-	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
@@ -33,7 +31,6 @@ const (
 	packageName = "mypikpak.com"
 	userAgent   = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
 		"AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-	maxBody = 16 << 20
 )
 
 const listCacheTTL = 30 * time.Second
@@ -104,15 +101,13 @@ func New() *Client { return NewWithBases(userBase, apiBase) }
 
 // NewWithBases allows tests to point the client at a local server.
 func NewWithBases(userURL, apiURL string) *Client {
-	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(http.DefaultTransport))
-	mediaTransport := http.DefaultTransport.(*http.Transport).Clone()
-	mediaTransport.ResponseHeaderTimeout = 35 * time.Second
+	api, media := pan.NewHTTPClients()
 	return &Client{
-		http:       &http.Client{Transport: apiTransport},
-		media:      &http.Client{Transport: mediaTransport},
+		http:       api,
+		media:      media,
 		userBase:   userURL,
 		apiBase:    apiURL,
-		did:        newDeviceID(),
+		did:        pan.NewDeviceID(),
 		lists:      make(map[string]listCacheEntry),
 		dirNames:   make(map[string]string),
 		dirParents: make(map[string]string),
@@ -123,15 +118,6 @@ func NewWithBases(userURL, apiURL string) *Client {
 func (c *Client) Close() {
 	c.http.CloseIdleConnections()
 	c.media.CloseIdleConnections()
-}
-
-func newDeviceID() string {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return strings.Repeat("0", 32)
-	}
-	sum := md5.Sum(raw[:])
-	return hex.EncodeToString(sum[:])
 }
 
 func (c *Client) request(ctx context.Context, method, address, token string, body any) (int, []byte, error) {
@@ -170,7 +156,7 @@ func (c *Client) requestWithHeaders(ctx context.Context, method, address, token 
 		return 0, nil, domain.E(domain.KindUpstream, "PikPak 请求失败", err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	raw, err := pan.ReadBody(resp.Body)
 	if err != nil {
 		return 0, nil, domain.E(domain.KindUpstream, "读取 PikPak 响应失败", err)
 	}
@@ -186,14 +172,14 @@ func (c *Client) callWithHeaders(ctx context.Context, method, address, token str
 	if err != nil {
 		return err
 	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+	if pan.IsAuthRejection(status) {
 		return pan.ErrUnauthorized
 	}
 	if status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)) {
 		return pan.NewRateLimitError("PikPak 请求过于频繁，请稍后再试")
 	}
 	if status < 200 || status >= 300 {
-		return domain.E(domain.KindUpstream, fmt.Sprintf("PikPak 返回 HTTP %d%s", status, upstreamDetail(raw)), nil)
+		return domain.E(domain.KindUpstream, fmt.Sprintf("PikPak 返回 HTTP %d%s", status, pan.UpstreamDetail(raw)), nil)
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -261,11 +247,11 @@ func (c *Client) captchaToken(ctx context.Context, action string) (string, error
 	if err != nil {
 		return "", err
 	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+	if pan.IsAuthRejection(status) {
 		return "", pan.ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
-		return "", domain.E(domain.KindUpstream, fmt.Sprintf("PikPak captcha 初始化失败 HTTP %d%s", status, upstreamDetail(raw)), nil)
+		return "", domain.E(domain.KindUpstream, fmt.Sprintf("PikPak captcha 初始化失败 HTTP %d%s", status, pan.UpstreamDetail(raw)), nil)
 	}
 	var result struct {
 		CaptchaToken string `json:"captcha_token"`
@@ -288,25 +274,6 @@ func (c *Client) captchaToken(ctx context.Context, action string) (string, error
 	c.captchas[action] = captchaEntry{token: result.CaptchaToken, expiresAt: time.Now().Add(lifetime)}
 	c.captchaMu.Unlock()
 	return result.CaptchaToken, nil
-}
-
-func upstreamDetail(raw []byte) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var payload struct {
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
-		Message          string `json:"message"`
-	}
-	if json.Unmarshal(raw, &payload) == nil {
-		for _, value := range []string{payload.ErrorDescription, payload.Error, payload.Message} {
-			if value = strings.TrimSpace(value); value != "" {
-				return ": " + value
-			}
-		}
-	}
-	return ""
 }
 
 // DeviceLogin is the device authorization response behind the website's QR
@@ -403,7 +370,7 @@ func (c *Client) PollDeviceLogin(ctx context.Context, deviceCode string) (pan.To
 			domain.E(domain.KindUpstream, "PikPak 登录未返回刷新令牌", nil)
 	}
 	c.setUserID(result.Sub)
-	return tokensOf(result.AccessToken, result.RefreshToken, result.ExpiresIn), pan.LoginAuthorized, nil
+	return pan.NewTokens(result.AccessToken, result.RefreshToken, result.ExpiresIn), pan.LoginAuthorized, nil
 }
 
 // userWire is the profile shape returned by /v1/user/me. Some PikPak web
@@ -534,9 +501,9 @@ func (c *Client) space(ctx context.Context, accessToken string) (pan.AccountSpac
 		remaining = 0
 	}
 	return pan.AccountSpace{
-		Total:     pan.SpaceAmount{Bytes: total, Formatted: formatBytes(total)},
-		Used:      pan.SpaceAmount{Bytes: used, Formatted: formatBytes(used)},
-		Remaining: pan.SpaceAmount{Bytes: remaining, Formatted: formatBytes(remaining)},
+		Total:     pan.SpaceAmount{Bytes: total, Formatted: pan.FormatBytes(total)},
+		Used:      pan.SpaceAmount{Bytes: used, Formatted: pan.FormatBytes(used)},
+		Remaining: pan.SpaceAmount{Bytes: remaining, Formatted: pan.FormatBytes(remaining)},
 	}, nil
 }
 
@@ -571,7 +538,7 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tok
 	}
 	if status < 200 || status >= 300 {
 		return pan.Tokens{}, domain.E(domain.KindUpstream,
-			fmt.Sprintf("PikPak 刷新令牌失败%s", upstreamDetail(raw)), nil)
+			fmt.Sprintf("PikPak 刷新令牌失败%s", pan.UpstreamDetail(raw)), nil)
 	}
 	if result.AccessToken == "" {
 		return pan.Tokens{}, domain.E(domain.KindUpstream, "PikPak 刷新令牌未返回访问令牌", nil)
@@ -581,15 +548,7 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tok
 	if nextRefreshToken == "" {
 		nextRefreshToken = refreshToken
 	}
-	return tokensOf(result.AccessToken, nextRefreshToken, result.ExpiresIn), nil
-}
-
-func tokensOf(accessToken, refreshToken string, expiresIn int64) pan.Tokens {
-	tokens := pan.Tokens{AccessToken: accessToken, RefreshToken: refreshToken}
-	if expiresIn > 0 {
-		tokens.ExpiresAt = time.Now().Add(time.Duration(expiresIn) * time.Second)
-	}
-	return tokens
+	return pan.NewTokens(result.AccessToken, nextRefreshToken, result.ExpiresIn), nil
 }
 
 type flexInt64 int64
@@ -615,23 +574,6 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
-}
-
-func formatBytes(bytes int64) string {
-	if bytes <= 0 {
-		return "0 B"
-	}
-	units := []string{"B", "KB", "MB", "GB", "TB", "PB"}
-	value := float64(bytes)
-	index := 0
-	for value >= 1024 && index < len(units)-1 {
-		value /= 1024
-		index++
-	}
-	if index == 0 {
-		return fmt.Sprintf("%d %s", bytes, units[index])
-	}
-	return fmt.Sprintf("%.1f %s", value, units[index])
 }
 
 type fileWire struct {

@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"container/list"
 	"context"
-	"crypto/md5"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -21,7 +20,6 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
-	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
@@ -31,7 +29,6 @@ const (
 	clientID    = "aMe-8VSlkrbQXpUR"
 	userAgent   = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " +
 		"AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36"
-	maxBody = 16 << 20
 )
 
 // Client implements drive.Client for Guangya. PickCode is used as an opaque
@@ -60,13 +57,11 @@ func New() *Client { return NewWithBases(accountBase, apiBase) }
 
 // NewWithBases allows tests to point the client at a local server.
 func NewWithBases(accountURL, apiURL string) *Client {
-	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(http.DefaultTransport))
-	mediaTransport := http.DefaultTransport.(*http.Transport).Clone()
-	mediaTransport.ResponseHeaderTimeout = 35 * time.Second
+	api, media := pan.NewHTTPClients()
 	return &Client{
-		http:        &http.Client{Transport: apiTransport},
-		media:       &http.Client{Transport: mediaTransport},
-		did:         newDeviceID(),
+		http:        api,
+		media:       media,
+		did:         pan.NewDeviceID(),
 		accountBase: accountURL,
 		apiBase:     apiURL,
 		names:       make(map[string]*list.Element),
@@ -189,7 +184,7 @@ func (c *Client) do(ctx context.Context, method, address string, headers map[str
 		return 0, nil, 0, domain.E(domain.KindUpstream, "光鸭请求失败", err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
+	raw, err := pan.ReadBody(resp.Body)
 	if err != nil {
 		return 0, nil, 0, domain.E(domain.KindUpstream, "读取光鸭响应失败", err)
 	}
@@ -201,12 +196,12 @@ func (c *Client) call(ctx context.Context, method, address string, headers map[s
 	if err != nil {
 		return err
 	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+	if pan.IsAuthRejection(status) {
 		return pan.ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
 		return &statusError{
-			message:    fmt.Sprintf("光鸭返回 HTTP %d%s", status, upstreamDetail(raw)),
+			message:    fmt.Sprintf("光鸭返回 HTTP %d%s", status, pan.UpstreamDetail(raw)),
 			status:     status,
 			retryAfter: retryAfter,
 		}
@@ -251,12 +246,12 @@ func (c *Client) callAccount(ctx context.Context, method, token, path string, bo
 	if err != nil {
 		return err
 	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
+	if pan.IsAuthRejection(status) {
 		return pan.ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
 		return &statusError{
-			message:    fmt.Sprintf("光鸭返回 HTTP %d%s", status, upstreamDetail(raw)),
+			message:    fmt.Sprintf("光鸭返回 HTTP %d%s", status, pan.UpstreamDetail(raw)),
 			status:     status,
 			retryAfter: retryAfter,
 		}
@@ -302,15 +297,6 @@ func (c *Client) businessHeaders(token string) map[string]string {
 		"user-agent":    userAgent,
 		"traceparent":   traceparent(),
 	}
-}
-
-func newDeviceID() string {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return randomHex(16)
-	}
-	sum := md5.Sum(raw[:])
-	return hex.EncodeToString(sum[:])
 }
 
 func randomHex(size int) string {
@@ -374,42 +360,10 @@ func (c *Client) space(ctx context.Context, accessToken string) (pan.AccountSpac
 		remaining = 0
 	}
 	return pan.AccountSpace{
-		Total:     pan.SpaceAmount{Bytes: total, Formatted: formatBytes(total)},
-		Used:      pan.SpaceAmount{Bytes: used, Formatted: formatBytes(used)},
-		Remaining: pan.SpaceAmount{Bytes: remaining, Formatted: formatBytes(remaining)},
+		Total:     pan.SpaceAmount{Bytes: total, Formatted: pan.FormatBytes(total)},
+		Used:      pan.SpaceAmount{Bytes: used, Formatted: pan.FormatBytes(used)},
+		Remaining: pan.SpaceAmount{Bytes: remaining, Formatted: pan.FormatBytes(remaining)},
 	}, nil
-}
-
-func upstreamDetail(raw []byte) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var payload struct {
-		Msg              string `json:"msg"`
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
-		Message          string `json:"message"`
-	}
-	if json.Unmarshal(raw, &payload) == nil {
-		for _, value := range []string{payload.Msg, payload.Error, payload.ErrorDescription, payload.Message} {
-			if value = strings.TrimSpace(value); value != "" {
-				return ": " + truncate(value, 200)
-			}
-		}
-	}
-	text := strings.Join(strings.Fields(string(raw)), " ")
-	if text == "" {
-		return ""
-	}
-	return ": " + truncate(text, 200)
-}
-
-func truncate(value string, limit int) string {
-	runes := []rune(value)
-	if len(runes) <= limit {
-		return value
-	}
-	return string(runes[:limit]) + "…"
 }
 
 func numberInt64(value json.Number) int64 {
@@ -418,23 +372,6 @@ func numberInt64(value json.Number) int64 {
 		return 0
 	}
 	return number
-}
-
-func formatBytes(bytes int64) string {
-	if bytes <= 0 {
-		return "0 B"
-	}
-	units := []string{"B", "KB", "MB", "GB", "TB", "PB"}
-	value := float64(bytes)
-	index := 0
-	for value >= 1024 && index < len(units)-1 {
-		value /= 1024
-		index++
-	}
-	if index == 0 {
-		return fmt.Sprintf("%d %s", bytes, units[index])
-	}
-	return fmt.Sprintf("%.1f %s", value, units[index])
 }
 
 func (c *Client) BeginLogin(context.Context) (*pan.Login, error) {
@@ -466,15 +403,7 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tok
 	if result.AccessToken == "" {
 		return pan.Tokens{}, pan.ErrUnauthorized
 	}
-	return tokensOf(result.AccessToken, result.RefreshToken, result.ExpiresIn), nil
-}
-
-func tokensOf(accessToken, refreshToken string, expiresIn int64) pan.Tokens {
-	tokens := pan.Tokens{AccessToken: accessToken, RefreshToken: refreshToken}
-	if expiresIn > 0 {
-		tokens.ExpiresAt = time.Now().Add(time.Duration(expiresIn) * time.Second)
-	}
-	return tokens
+	return pan.NewTokens(result.AccessToken, result.RefreshToken, result.ExpiresIn), nil
 }
 
 // DeviceLogin is the device authorization response behind the website's QR
@@ -563,7 +492,7 @@ func (c *Client) PollDeviceLogin(ctx context.Context, deviceCode string) (pan.To
 		return pan.Tokens{}, pan.LoginWaiting,
 			domain.E(domain.KindUpstream, "光鸭登录未返回令牌", nil)
 	}
-	return tokensOf(result.AccessToken, result.RefreshToken, result.ExpiresIn),
+	return pan.NewTokens(result.AccessToken, result.RefreshToken, result.ExpiresIn),
 		pan.LoginAuthorized, nil
 }
 

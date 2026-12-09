@@ -41,6 +41,15 @@ type Tokens struct {
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
+// NewTokens builds Tokens with an absolute expiry when expiresIn is positive.
+func NewTokens(accessToken, refreshToken string, expiresIn int64) Tokens {
+	tokens := Tokens{AccessToken: accessToken, RefreshToken: refreshToken}
+	if expiresIn > 0 {
+		tokens.ExpiresAt = time.Now().Add(time.Duration(expiresIn) * time.Second)
+	}
+	return tokens
+}
+
 func (client *Client) BeginLogin(ctx context.Context) (*Login, error) {
 	random := make([]byte, 48)
 	if _, err := rand.Read(random); err != nil {
