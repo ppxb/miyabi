@@ -128,6 +128,8 @@ func errorMiddleware(logger *slog.Logger) gin.HandlerFunc {
 			body["code"] = "PAN_SOURCE_CHANGED"
 		case errors.Is(err, javdb.ErrLoginRequired):
 			body["code"] = "JAVDB_LOGIN_REQUIRED"
+		case errors.Is(err, javdb.ErrCaptchaRequired):
+			body["code"] = "JAVDB_CAPTCHA_REQUIRED"
 		case errors.As(err, &coded):
 			body["code"] = coded.Code()
 		}

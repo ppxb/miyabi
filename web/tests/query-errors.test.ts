@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 
 import { ApiError, apiPost, describeApiError, isPanUnauthorized } from '@/api/client'
 import { createAppQueryClient } from '@/api/query-client'
+import { settingsKeys } from '@/api/keys'
 import { panKeys } from '@/api/pan'
 import { libraryKeys } from '@/api/library'
 
@@ -55,6 +56,23 @@ test('API errors preserve business codes and distinguish app auth from 115 auth'
     'Session expired'
   )
   assert.equal(isPanUnauthorized(new ApiError('Unknown 401', 401)), false)
+})
+
+test('JavDB captcha-required errors immediately mark the status unauthenticated', async () => {
+  const client = clientFixture()
+  client.setQueryData(settingsKeys.javdbStatus, { configured: true, authenticated: true })
+  await assert.rejects(
+    client.fetchQuery({
+      queryKey: ['javdb-category-failure'],
+      queryFn: async () => {
+        throw new ApiError('captcha required', 401, 'JAVDB_CAPTCHA_REQUIRED')
+      }
+    })
+  )
+  assert.deepEqual(client.getQueryData(settingsKeys.javdbStatus), {
+    configured: true,
+    authenticated: false
+  })
 })
 
 test('only account and source business errors invalidate related cached state', async () => {

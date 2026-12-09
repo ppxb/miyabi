@@ -1,8 +1,10 @@
 import { useEffect, useState, type CSSProperties, type PropsWithChildren } from 'react'
 import { MonitorIcon, MoonIcon, SunIcon } from 'lucide-react'
 
+import { javdbStatusLabel, useJavDBStatus } from '@/api/javdb'
 import { AppSidebar } from '@/components/app-sidebar'
 import { SearchDialog, SearchTrigger } from '@/components/app-search'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
@@ -80,10 +82,23 @@ function AppHeader({ onOpenSearch }: { onOpenSearch: () => void }) {
       <div className="flex min-w-0 flex-1 items-center" />
 
       <div className="flex shrink-0 items-center gap-3">
+        <JavDBStatusBadge />
         <ThemeSwitcher />
       </div>
     </header>
   )
+}
+
+function JavDBStatusBadge() {
+  const status = useJavDBStatus()
+  if (!status.data) return null
+
+  const variant = !status.data.configured
+    ? 'secondary'
+    : status.data.authenticated
+      ? 'success'
+      : 'destructive'
+  return <Badge variant={variant}>{javdbStatusLabel(status.data)}</Badge>
 }
 
 function ThemeSwitcher() {

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { apiGet, apiPut } from '@/api/client'
+import { apiGet, apiPost, apiPut } from '@/api/client'
 import { discoverKeys, settingsKeys } from '@/api/keys'
 
 export type JavDBConfig = {
@@ -8,10 +8,22 @@ export type JavDBConfig = {
   password: string
 }
 
+export type JavDBCaptcha = {
+  captcha_key: string
+  image: string
+  expires_in: number
+}
+
+export type JavDBLoginInput = {
+  username: string
+  password: string
+  captcha_key: string
+  captcha: string
+}
+
 export type JavDBStatus = {
   configured: boolean
   authenticated: boolean
-  error?: string
 }
 
 const javdbKeys = {
@@ -31,10 +43,13 @@ export function useJavDBConfig() {
   })
 }
 
+export function javdbStatusLabel(status: JavDBStatus | undefined) {
+  if (!status?.configured) return 'JavDB 未启用'
+  return status.authenticated ? 'JavDB 已登录' : 'JavDB 已失效'
+}
+
 export function javdbStatusRefetchInterval(status: JavDBStatus | undefined) {
-  if (status?.authenticated) return 30_000
-  if (status?.configured) return 15_000
-  return false
+  return status?.authenticated ? 30_000 : false
 }
 
 export function useJavDBStatus() {
@@ -43,9 +58,9 @@ export function useJavDBStatus() {
     queryFn: ({ signal }) => apiGet<JavDBStatus>('/api/settings/javdb/status', undefined, signal),
     staleTime: 0,
     refetchOnMount: 'always',
-    // While an account is configured, retry a failed automatic login so the
-    // category tab appears without requiring a page reload. Authenticated
-    // sessions are rechecked less often to notice an expired token.
+    // Re-check authenticated sessions so an expired token turns the category
+    // tab and header badge off without a page reload. Failed logins are not
+    // retried automatically: JavDB requires a fresh captcha.
     refetchInterval: query => javdbStatusRefetchInterval(query.state.data)
   })
 }
@@ -56,6 +71,28 @@ export function useUpdateJavDBConfig() {
     mutationFn: (config: JavDBConfig) => apiPut<JavDBConfig>('/api/settings/javdb', config),
     onSuccess: next => {
       queryClient.setQueryData(javdbKeys.config, next)
+      void queryClient.invalidateQueries({ queryKey: javdbKeys.status })
+      void queryClient.invalidateQueries({ queryKey: categoryQueryKey })
+    }
+  })
+}
+
+export function useJavDBCaptcha() {
+  return useMutation({
+    mutationFn: () => apiPost<JavDBCaptcha>('/api/settings/javdb/captcha')
+  })
+}
+
+export function useJavDBLogin() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: JavDBLoginInput) =>
+      apiPost<JavDBStatus>('/api/settings/javdb/login', input),
+    onSuccess: (_status, input) => {
+      queryClient.setQueryData(javdbKeys.config, {
+        username: input.username,
+        password: input.password
+      })
       void queryClient.invalidateQueries({ queryKey: javdbKeys.status })
       void queryClient.invalidateQueries({ queryKey: categoryQueryKey })
     }

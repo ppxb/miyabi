@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	appVersion       = "1.9.28"
-	appVersionNumber = "10928"
-	userAgent        = "Dart/3.4 (dart:io)"
+	appVersion       = "official"
+	appVersionNumber = "1.9.43"
+	userAgent        = "Dart/3.14 (dart:io)"
 	defaultLanguage  = "zh-TW"
 	defaultTimeout   = 20 * time.Second
 	defaultRate      = 2.0

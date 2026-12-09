@@ -113,6 +113,8 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.GET("/javdb", javdbConfigHandler(deps.JavDB))
 	settingsAPI.GET("/javdb/status", javdbStatusHandler(deps.JavDB))
 	settingsAPI.PUT("/javdb", javdbUpdateHandler(deps.JavDB))
+	settingsAPI.POST("/javdb/captcha", javdbCaptchaHandler(deps.JavDB))
+	settingsAPI.POST("/javdb/login", javdbLoginHandler(deps.JavDB))
 	settingsAPI.GET("/subscription", subscriptionSettingsGetHandler(deps.Monitor))
 	settingsAPI.PUT("/subscription", subscriptionSettingsUpdateHandler(deps.Monitor))
 	settingsAPI.GET("/sources", sourceListHandler(deps.Sources))

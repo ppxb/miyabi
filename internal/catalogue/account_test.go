@@ -2,7 +2,6 @@ package catalogue
 
 import (
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/database"
@@ -56,15 +55,5 @@ func TestJavDBAccountRoundTrip(t *testing.T) {
 
 	if err := service.UpdateJavDBConfig(t.Context(), javdb.Config{Username: "only"}); err == nil {
 		t.Fatal("username without password must be rejected")
-	}
-}
-
-func TestJavDBStatusErrorUsesUpstreamMessage(t *testing.T) {
-	apiErr := &javdb.APIError{Action: "UpgradeRequired", Message: "請更新 App 到最新版本後再試"}
-	if got := javdbStatusError(apiErr); got != apiErr.Message {
-		t.Fatalf("status error = %q, want upstream message", got)
-	}
-	if got := javdbStatusError(errors.New("network down")); got != "network down" {
-		t.Fatalf("status error = %q, want original error", got)
 	}
 }

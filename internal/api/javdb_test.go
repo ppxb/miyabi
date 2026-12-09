@@ -15,8 +15,9 @@ import (
 )
 
 type stubJavDBManager struct {
-	cfg javdb.Config
-	err error
+	cfg       javdb.Config
+	err       error
+	lastLogin javdb.LoginRequest
 }
 
 func (s *stubJavDBManager) JavDBConfig(context.Context) (javdb.Config, error) {
@@ -33,6 +34,22 @@ func (s *stubJavDBManager) UpdateJavDBConfig(_ context.Context, cfg javdb.Config
 	}
 	s.cfg = cfg
 	return nil
+}
+
+func (s *stubJavDBManager) JavDBCaptcha(context.Context) (javdb.Captcha, error) {
+	if s.err != nil {
+		return javdb.Captcha{}, s.err
+	}
+	return javdb.Captcha{CaptchaKey: "captcha-key", Image: "image", ExpiresIn: 300}, nil
+}
+
+func (s *stubJavDBManager) LoginJavDB(_ context.Context, req javdb.LoginRequest) (javdb.Status, error) {
+	if s.err != nil {
+		return javdb.Status{}, s.err
+	}
+	s.lastLogin = req
+	s.cfg = javdb.Config{Username: req.Username, Password: req.Password}
+	return javdb.Status{Configured: true, Authenticated: true}, nil
 }
 
 func TestJavDBLoginRequiredResponse(t *testing.T) {
@@ -87,5 +104,34 @@ func TestJavDBEndpoints(t *testing.T) {
 	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/api/settings/javdb", bytes.NewReader(body)))
 	if rec.Code != http.StatusOK || stub.cfg.Username != "next" || stub.cfg.Password != "new-pass" {
 		t.Fatalf("PUT status = %d, cfg = %#v", rec.Code, stub.cfg)
+	}
+
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/settings/javdb/captcha", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("captcha status = %d", rec.Code)
+	}
+	var captcha javdb.Captcha
+	if err := json.Unmarshal(rec.Body.Bytes(), &captcha); err != nil || captcha.CaptchaKey != "captcha-key" || captcha.Image != "image" || captcha.ExpiresIn != 300 {
+		t.Fatalf("captcha body = %s, err = %v", rec.Body.String(), err)
+	}
+
+	rec = httptest.NewRecorder()
+	body, _ = json.Marshal(javdb.LoginRequest{
+		Username: "next", Password: "new-pass", CaptchaKey: "captcha-key", Captcha: "1234",
+	})
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/settings/javdb/login", bytes.NewReader(body)))
+	if rec.Code != http.StatusOK || stub.cfg.Username != "next" || stub.cfg.Password != "new-pass" {
+		t.Fatalf("login status = %d, username = %s, password_set = %t, body = %s", rec.Code, stub.cfg.Username, stub.cfg.Password != "", rec.Body.String())
+	}
+	if stub.lastLogin.CaptchaKey != "captcha-key" || stub.lastLogin.Captcha != "1234" {
+		t.Fatalf("login captcha fields = key %q, code %q", stub.lastLogin.CaptchaKey, stub.lastLogin.Captcha)
+	}
+
+	rec = httptest.NewRecorder()
+	body, _ = json.Marshal(javdb.LoginRequest{Username: "next", Password: "new-pass"})
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/settings/javdb/login", bytes.NewReader(body)))
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("login without captcha status = %d, want 400", rec.Code)
 	}
 }

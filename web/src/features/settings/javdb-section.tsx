@@ -5,14 +5,24 @@ import { toast } from 'sonner'
 import { describeApiError } from '@/api/client'
 import {
   type JavDBConfig,
-  type JavDBStatus,
+  type JavDBCaptcha,
+  useJavDBCaptcha,
   useJavDBConfig,
+  useJavDBLogin,
   useJavDBStatus,
   useUpdateJavDBConfig
 } from '@/api/javdb'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
-import { FieldError } from '@/components/ui/field'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle
+} from '@/components/ui/dialog'
+import { Field, FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { SettingRow, SettingsActions, SettingsLoading, SettingsSection } from './shared'
@@ -56,10 +66,23 @@ export function JavDBSection() {
 
 function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => void }) {
   const updateConfig = useUpdateJavDBConfig()
+  const captchaRequest = useJavDBCaptcha()
+  const login = useJavDBLogin()
   const status = useJavDBStatus()
   const { form, isDirty, updateField } = useSettingsForm(config, configToForm)
   const [formError, setFormError] = useState<string | null>(null)
-  const disabled = updateConfig.isPending
+  const [captchaOpen, setCaptchaOpen] = useState(false)
+  const [captcha, setCaptcha] = useState<JavDBCaptcha | null>(null)
+  const [captchaCode, setCaptchaCode] = useState('')
+  const [captchaError, setCaptchaError] = useState<string | null>(null)
+  const [loginCredentials, setLoginCredentials] = useState<JavDBConfig | null>(null)
+  const authenticated = status.data?.authenticated === true
+  const busy = updateConfig.isPending || captchaRequest.isPending || login.isPending
+  const loginDisabled =
+    busy ||
+    status.isPending ||
+    (authenticated && !isDirty) ||
+    (!form.username && !form.password && !isDirty)
 
   function normalized(): JavDBConfig | null {
     const username = form.username.trim()
@@ -72,18 +95,74 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
     return { username, password }
   }
 
-  function handleSave() {
-    const payload = normalized()
-    if (!payload) return
-    updateConfig.mutate(payload, {
-      onSuccess: () => {
-        onSaved()
-        toast.success(
-          payload.username ? 'JavDB 账号已保存，分类浏览需要时会自动登录' : '已清除 JavDB 账号'
-        )
+  function openCaptcha(payload: JavDBConfig) {
+    setLoginCredentials(payload)
+    setCaptchaCode('')
+    setCaptchaError(null)
+    setCaptcha(null)
+    captchaRequest.mutate(undefined, {
+      onSuccess: challenge => {
+        setCaptcha(challenge)
+        setCaptchaOpen(true)
       },
       onError: error => toast.error(describeApiError(error))
     })
+  }
+
+  function refreshCaptcha(clearError = true) {
+    if (clearError) setCaptchaError(null)
+    setCaptchaCode('')
+    setCaptcha(null)
+    captchaRequest.mutate(undefined, {
+      onSuccess: challenge => setCaptcha(challenge),
+      onError: error => setCaptchaError(describeApiError(error))
+    })
+  }
+
+  function handleSave() {
+    const payload = normalized()
+    if (!payload) return
+    if (!payload.username && !payload.password) {
+      updateConfig.mutate(payload, {
+        onSuccess: () => {
+          onSaved()
+          toast.success('已清除 JavDB 账号')
+        },
+        onError: error => toast.error(describeApiError(error))
+      })
+      return
+    }
+    openCaptcha(payload)
+  }
+
+  function handleCaptchaSubmit() {
+    if (!loginCredentials || !captcha) return
+    const code = captchaCode.trim()
+    if (!code) {
+      setCaptchaError('请输入验证码')
+      return
+    }
+    login.mutate(
+      {
+        ...loginCredentials,
+        captcha_key: captcha.captcha_key,
+        captcha: code
+      },
+      {
+        onSuccess: result => {
+          setCaptchaOpen(false)
+          setCaptcha(null)
+          setCaptchaCode('')
+          setLoginCredentials(null)
+          onSaved()
+          toast.success(result.authenticated ? 'JavDB 登录成功' : 'JavDB 登录未完成')
+        },
+        onError: error => {
+          setCaptchaError(describeApiError(error))
+          refreshCaptcha(false)
+        }
+      }
+    )
   }
 
   return (
@@ -93,7 +172,7 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
           autoComplete="username"
           value={form.username}
           placeholder="请输入用户名"
-          disabled={disabled}
+          disabled={busy}
           aria-invalid={Boolean(formError)}
           onChange={event => {
             updateField('username', event.target.value)
@@ -108,7 +187,7 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
           autoComplete="current-password"
           value={form.password}
           placeholder="请输入密码"
-          disabled={disabled}
+          disabled={busy}
           aria-invalid={Boolean(formError)}
           onChange={event => {
             updateField('password', event.target.value)
@@ -120,51 +199,97 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
       {formError ? <FieldError>{formError}</FieldError> : null}
 
       <SettingsActions>
-        <JavDBLoginStatus
-          status={status.data}
-          loading={status.isPending}
-          failed={status.isError}
-        />
-        <Button type="button" disabled={disabled || !isDirty} onClick={handleSave}>
-          {updateConfig.isPending ? (
-            <Spinner data-icon="inline-start" />
-          ) : (
-            <SaveIcon data-icon="inline-start" />
-          )}
-          保存
+        <Button type="button" disabled={loginDisabled} onClick={handleSave}>
+          {busy ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
+          {form.username || form.password ? '登录' : '清除账号'}
         </Button>
       </SettingsActions>
+
+      <Dialog
+        open={captchaOpen}
+        onOpenChange={open => {
+          if (!login.isPending) {
+            setCaptchaOpen(open)
+            if (!open) setCaptcha(null)
+          }
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>JavDB 登录验证</DialogTitle>
+            <DialogDescription>
+              请输入图片中的验证码。验证通过后才会保存账号并完成登录。
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="space-y-6"
+            onSubmit={event => {
+              event.preventDefault()
+              handleCaptchaSubmit()
+            }}
+          >
+            <div className="flex items-center gap-3">
+              {captcha ? (
+                <img
+                  src={`data:image/gif;base64,${captcha.image}`}
+                  alt="JavDB 验证码"
+                  className="h-[70px] w-auto rounded border bg-white select-none"
+                />
+              ) : captchaRequest.isPending ? (
+                <div className="flex h-[70px] w-[200px] items-center justify-center rounded border">
+                  <Spinner />
+                </div>
+              ) : (
+                <div className="flex h-[70px] w-[200px] items-center justify-center rounded border px-2 text-center text-xs text-destructive">
+                  验证码加载失败，请点击「换一张」
+                </div>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={captchaRequest.isPending || login.isPending}
+                onClick={() => refreshCaptcha()}
+              >
+                换一张
+              </Button>
+            </div>
+            <Field data-invalid={Boolean(captchaError)}>
+              <Input
+                value={captchaCode}
+                onChange={event => {
+                  setCaptchaCode(event.target.value)
+                  setCaptchaError(null)
+                }}
+                placeholder="请输入验证码"
+                maxLength={16}
+                autoComplete="off"
+                autoFocus
+                disabled={login.isPending}
+                aria-invalid={Boolean(captchaError)}
+              />
+              {captchaError ? <FieldError>{captchaError}</FieldError> : null}
+            </Field>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={login.isPending}
+                onClick={() => setCaptchaOpen(false)}
+              >
+                取消
+              </Button>
+              <Button
+                type="submit"
+                disabled={login.isPending || captchaRequest.isPending || !captcha}
+              >
+                {login.isPending ? <Spinner data-icon="inline-start" /> : null}
+                登录
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   )
-}
-
-function JavDBLoginStatus({
-  status,
-  loading,
-  failed
-}: {
-  status?: JavDBStatus
-  loading: boolean
-  failed: boolean
-}) {
-  if (loading) {
-    return <span className="text-xs text-muted-foreground">登录状态检查中…</span>
-  }
-  if (failed) {
-    return <span className="text-xs text-destructive">登录状态读取失败</span>
-  }
-  if (status?.authenticated) {
-    return <span className="text-xs text-emerald-600">已登录</span>
-  }
-  if (status?.error) {
-    return (
-      <span className="max-w-64 truncate text-xs text-destructive" title={status.error}>
-        登录失败：{status.error}
-      </span>
-    )
-  }
-  if (status?.configured) {
-    return <span className="text-xs text-muted-foreground">未登录，自动重试中…</span>
-  }
-  return <span className="text-xs text-muted-foreground">未配置账号</span>
 }

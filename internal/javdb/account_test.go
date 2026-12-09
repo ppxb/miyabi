@@ -3,6 +3,7 @@ package javdb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -47,17 +48,102 @@ func TestTransportAddsBearerToken(t *testing.T) {
 	}
 }
 
-func TestBrowseRefreshesRejectedToken(t *testing.T) {
-	var credentials string
+func TestLoginWithCaptchaFetchesChallengeAndSendsFields(t *testing.T) {
+	var captchaForm, loginForm url.Values
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/sessions" {
-			http.NotFound(w, r)
-			return
+		if err := r.ParseForm(); err != nil {
+			t.Fatal(err)
 		}
-		_ = r.ParseForm()
-		credentials = r.PostForm.Get("username") + ":" + r.PostForm.Get("password")
-		w.Header().Set("content-type", "application/json")
-		_, _ = w.Write([]byte(`{"success":1,"data":{"token":"tok-abc","user":{"id":42,"name":"tester"}}}`))
+		switch r.URL.Path {
+		case "/api/v1/auth/captcha":
+			captchaForm = cloneValues(r.PostForm)
+			w.Header().Set("content-type", "application/json")
+			_, _ = w.Write([]byte(`{"success":1,"data":{"captcha_key":"key-1","image":"image-1","expires_in":300}}`))
+		case "/api/v1/sessions":
+			loginForm = cloneValues(r.PostForm)
+			w.Header().Set("content-type", "application/json")
+			_, _ = w.Write([]byte(`{"success":1,"data":{"token":"tok-1","user":{"id":7,"name":"tester"}}}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	previousBase := webBaseURL
+	webBaseURL = server.URL
+	defer func() { webBaseURL = previousBase }()
+
+	fingerprint, err := netx.NewProxiedFingerprintClient(nil, netx.FingerprintOptions{Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fingerprint.Close()
+
+	client := clientWithTransport(&authRetryTransport{})
+	client.fingerprint = fingerprint
+	client.deviceUUID = "00000000-0000-4000-8000-000000000000"
+
+	captcha, err := client.FetchCaptcha(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if captcha.CaptchaKey != "key-1" || captcha.Image != "image-1" || captcha.ExpiresIn != 300 {
+		t.Fatalf("captcha = %#v", captcha)
+	}
+
+	info, err := client.LoginWithCaptcha(context.Background(), "user1", "pass1", captcha.CaptchaKey, "1234")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.UserID != "7" || info.Username != "tester" {
+		t.Fatalf("login info = %#v", info)
+	}
+	if captchaForm.Get("captcha_key") != "" || captchaForm.Get("username") != "" {
+		t.Fatalf("captcha request should not carry login fields: %#v", captchaForm)
+	}
+	if loginForm.Get("username") != "user1" || loginForm.Get("password") != "pass1" ||
+		loginForm.Get("captcha_key") != "key-1" || loginForm.Get("captcha") != "1234" {
+		t.Fatalf("login form = %#v", loginForm)
+	}
+	if !client.TokenValid() {
+		t.Fatal("token should be valid after login")
+	}
+}
+
+func cloneValues(values url.Values) url.Values {
+	cloned := make(url.Values, len(values))
+	for key, items := range values {
+		cloned[key] = append([]string(nil), items...)
+	}
+	return cloned
+}
+
+func TestLoginWithCaptchaRequiresCaptchaFields(t *testing.T) {
+	client := clientWithTransport(&fixtureTransport{})
+	_, err := client.LoginWithCaptcha(context.Background(), "user", "pass", "", "")
+	if !domain.IsKind(err, domain.KindInvalid) {
+		t.Fatalf("login error = %v, want invalid captcha error", err)
+	}
+}
+
+func TestEnsureLoginRequiresCaptcha(t *testing.T) {
+	client := clientWithTransport(&fixtureTransport{})
+	client.SetCredentials("user", "pass")
+	if err := client.EnsureLogin(context.Background()); !errors.Is(err, ErrCaptchaRequired) {
+		t.Fatalf("EnsureLogin error = %v, want ErrCaptchaRequired", err)
+	}
+
+	client.SetCredentials("", "")
+	if err := client.EnsureLogin(context.Background()); !errors.Is(err, ErrLoginRequired) {
+		t.Fatalf("EnsureLogin error = %v, want ErrLoginRequired", err)
+	}
+}
+
+func TestBrowseRejectedTokenRequiresCaptchaLogin(t *testing.T) {
+	loginAttempted := false
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		loginAttempted = true
+		http.Error(w, "unexpected login attempt", http.StatusInternalServerError)
 	}))
 	defer server.Close()
 
@@ -80,23 +166,41 @@ func TestBrowseRefreshesRejectedToken(t *testing.T) {
 	client.token = "stale-token"
 	client.authMu.Unlock()
 
-	movies, err := client.Browse(context.Background(), domain.BrowseOptions{
+	_, err = client.Browse(context.Background(), domain.BrowseOptions{
 		UseAccount: true, Main: []string{"m"}, Sort: "update", Order: "desc", Page: 1, Limit: 20,
 	})
-	if err != nil {
-		t.Fatal(err)
+	if !errors.Is(err, ErrCaptchaRequired) {
+		t.Fatalf("browse error = %v, want ErrCaptchaRequired", err)
 	}
-	if len(movies) != 1 || movies[0].Code != "SONE-001" {
-		t.Fatalf("movies = %#v", movies)
+	if transport.calls != 1 {
+		t.Fatalf("API calls = %d, want 1", transport.calls)
 	}
-	if credentials != "user1:pass1" {
-		t.Fatalf("login credentials = %q", credentials)
+	if loginAttempted {
+		t.Fatal("browse must not attempt an automatic login")
 	}
-	if transport.calls != 2 {
-		t.Fatalf("API calls = %d, want 2", transport.calls)
+	if token := client.accessToken(); token != "" {
+		t.Fatalf("rejected token = %q, want cleared", token)
 	}
-	if token := client.accessToken(); token != "tok-abc" {
-		t.Fatalf("token = %q", token)
+}
+
+func TestRequiresWebFallbackRecognizesAuthActions(t *testing.T) {
+	for _, scenario := range []struct {
+		action string
+		want   bool
+	}{
+		{action: "JWTVerificationError", want: true},
+		{action: "LoginRequired", want: true},
+		{action: "TokenExpired", want: true},
+		{action: "TokenInvalid", want: true},
+		{action: "Unauthorized", want: true},
+		{action: "AuthRequired", want: true},
+		{action: "TokenQuotaExceeded", want: false},
+		{action: "LoginRateLimited", want: false},
+		{action: "MovieNotFound", want: false},
+	} {
+		if got := requiresWebFallback(&APIError{Action: scenario.action}); got != scenario.want {
+			t.Fatalf("requiresWebFallback(%q) = %v, want %v", scenario.action, got, scenario.want)
+		}
 	}
 }
 
