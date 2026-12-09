@@ -469,11 +469,12 @@
   - 影响：同为可点击封面卡片，探索页点击可发现性弱。
   - 建议：补充统一悬停/焦点反馈，复用库卡片/演员卡交互约定。
 
-- [ ] **UI-18｜P3｜演员目录网格与骨架手写重复，且骨架表面样式与真实卡片不一致**
-  - 位置：`web/src/features/actors/catalog-page.tsx:67-84, 95`、对照 `components/movie/movie-grid-layout.tsx:3-8`、`components/movie/movie-grid-skeleton.tsx:6-22`
+- [x] **UI-18｜P3｜演员目录网格与骨架手写重复，且骨架表面样式与真实卡片不一致**
+  - 位置：`web/src/features/actors/actor-grid-layout.tsx:3`、`actor-grid-skeleton.tsx:5, 15`、`catalog-page.tsx:66, 77`
   - 问题：网格类名在骨架与结果两处完全重复；骨架卡片 `rounded-2xl border p-4`，真实卡片用 `SpotlightCard` + `bg-card`。
   - 影响：调整布局/断点时骨架与结果易不同步，加载观感不一致。
   - 建议：抽出 `ActorGrid`/`ActorCardSkeleton` 并复用，类似电影网格的共享组件。
+  - 修复：按电影网格约定新增 `ActorGridLayout` 与 `ActorGridSkeleton`/`ActorCardSkeleton`，`catalog-page` 的加载态与结果态改用共享组件；骨架卡补 `bg-card` 与 `h-full`，表面样式与真实 `ActorCard` 一致。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）通过；`fmt:check` 仅报告 10 个与本任务无关的既有文件。
 
 ---
 

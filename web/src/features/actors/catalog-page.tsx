@@ -6,10 +6,11 @@ import { ListPagination } from '@/components/list-pagination'
 import { OptionSelect } from '@/components/option-select'
 import { PageHeader } from '@/components/page-header'
 import { Input } from '@/components/ui/input'
-import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 import { totalPages } from '@/lib/pagination'
 import { ActorCard } from './actor-card'
+import { ActorGridLayout } from './actor-grid-layout'
+import { ActorGridSkeleton } from './actor-grid-skeleton'
 
 const FOLLOW_OPTIONS = [
   { value: 'all', label: '全部状态' },
@@ -62,24 +63,7 @@ export function ActorsCatalogPage({
         />
       </div>
       {catalog.isPending ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-          {Array.from({ length: ACTOR_PAGE_SIZE }).map((_, index) => (
-            <div key={index} className="flex flex-col gap-3 rounded-2xl border p-4">
-              <div className="flex items-start justify-between gap-2">
-                <Skeleton className="size-16 shrink-0 rounded-full" />
-                <Skeleton className="h-8 w-20 rounded-full" />
-              </div>
-              <div className="flex flex-col gap-2">
-                <Skeleton className="h-4 w-24" />
-                <Skeleton className="h-3 w-16" />
-                <div className="flex gap-1">
-                  <Skeleton className="h-5 w-12 rounded-full" />
-                  <Skeleton className="h-5 w-14 rounded-full" />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
+        <ActorGridSkeleton count={ACTOR_PAGE_SIZE} />
       ) : catalog.isError ? (
         <ErrorState
           message="无法读取演员，请检查后端服务后重试"
@@ -90,11 +74,11 @@ export function ActorsCatalogPage({
         <EmptyState title="没有匹配的演员" />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+          <ActorGridLayout>
             {items.map(actor => (
               <ActorCard key={actor.key} actor={actor} />
             ))}
-          </div>
+          </ActorGridLayout>
           <ListPagination
             page={page}
             totalPages={pageCount}
