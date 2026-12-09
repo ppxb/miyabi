@@ -235,11 +235,12 @@
   - 影响：每次带演员筛选的列表、演员详情、Emby 同步都扫 actors 全表，演员越多越慢。
   - 建议：为 name 建索引（大小写不敏感则统一归一化列），或改走 profile/match_key 关联。
 
-- [ ] **PERF-05｜P2｜任务列表对全部 scan 任务 payload 做 json_each，且 scan 任务永不清理**
+- [x] **PERF-05｜P2｜任务列表对全部 scan 任务 payload 做 json_each，且 scan 任务永不清理**
   - 位置：`internal/library/workflow.go:46-51`、`internal/maintenance/service.go:154-159`
   - 问题：`ListTasks` 每次都执行 `EXISTS (SELECT 1 FROM json_each('$.reused_tasks') refs JOIN tasks ...)`；`PruneTasks` 只清理 `KindScrape` 的 done/failed，scan 任务历史无界增长。
   - 影响：任务面板每次快照成本随历史线性上升，JSON 展开无法走索引。
   - 建议：为 scan 任务定义保留/归档策略；把 reused_tasks 引用关系落到独立表或列。
+  - 修复：两部分。①`ListTasks` 的“被复用活跃子任务所属 scan”查询增加 `status IN (done, failed)` 限定：queued/running 的 scan 已由前一条 active 查询（含按 `scan_task_id` 解析出的父 scan）覆盖，只有已结束的 scan 才需要通过 `json_each` 解析 payload；运行中（payload 可能因批量复用而很大、又被频繁改写）的任务不再在每次快照被解析，列表结果无可见变化。②`PruneTasks` 拆出通用 `pruneTasks(ctx, cutoff, scope)` 批删助手（每批 500，删除时重复同一 scope 与 cutoff 复查），原 scrape 规则不变，新增清理 `done` 的 scan 任务，保留：被任一 `offline_downloads.scan_task_id` 引用的 scan（离线投影对缺失 scan 会硬报错）、仍有 queued/running/failed 刮削子任务以其为 `scan_task_id` 的 scan（近期 failed 子任务在 scrape 清理中保留，因而父行保留；超期 failed 子任务先被第一趟删除，父行同一轮可删，首趟出错则 scan 趟不执行）、以及所有 failed scan（重试与待清理导出）。保留条件用两个非相关 `NOT IN` 子查询（`COALESCE(json_extract(payload,'$.scan_task_id'),0)` 防止 NULL 使 NOT IN 失效；消除逐候选全扫，review 实测 5 万 tasks + 2 万 downloads/500 候选从约 2.0s 降至 0.0035s），离线引用子查询一次物化；同一 scope 谓词在 DELETE 中重复使用。修改文件：`internal/library/workflow.go`、`internal/maintenance/service.go`；测试：`internal/maintenance/service_test.go` 原测试改名并覆盖 done 无引用 scan 删除、offline 引用保留、queued 子任务保留、近期 failed 子任务保留、failed/running scan 保留、done 子任务不保护父行，新增 `TestPruneTasksBatchesOldScans`（505 条跨批）。`go test ./internal/maintenance/ ./internal/library/... -count=1`、`go vet`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review：首轮指出 failed 子任务孤儿与 NOT EXISTS 逐行全扫（均已修复），复核确认 NOT IN 语义、子查询物化性能、COALESCE 必要性、failed 保护与测试覆盖成立。遗留：①未把 scan 自身 payload 的 `reused_tasks` 引用纳入保留条件：被复用子任务的数据由子任务本身及其 owner scan 保留，无数据错误；但若 done 复用方已超 30 天、owner 不在最近 20 条且没有活跃/失败子任务把 owner 带出，会失去 UI 上的一处重试入口（仅入口，且需扫描活动稀少才出现）；②“选择与删除之间状态变化”的竞态靠 DELETE 重复 scope 谓词兜底，无注入钩子难以单测；③保留条件依赖 `task_scan_workflow` 表达式索引的覆盖扫描（再按 type/status 过滤），未新增 `offline_downloads(scan_task_id)` 索引；每日一次运行且子查询已物化，未扩大改动；④scan 清理未处理 `scan_checkpoints` 之外的其它历史（依赖外键级联，已完成 scan 通常已无 checkpoint）。
 
 - [x] **PERF-06｜P2｜列表计数/筛选项缓存共用任务版本，任务进度使缓存不断失效**
   - 位置：`internal/library/library.go:544-549, 952-981`、`internal/tasks/bus.go:139-153`

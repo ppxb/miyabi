@@ -16,6 +16,8 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/metadatacache"
 	"github.com/ppxb/miyabi/internal/ent/movie"
+	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/task"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/logging"
@@ -146,21 +148,49 @@ func (service *Service) logFile() (string, os.FileInfo, error) {
 	return path, info, nil
 }
 
-// PruneTasks deletes finished scrape tasks last updated before cutoff in small
-// batches, so a large first prune does not hold the single SQLite writer for
-// long. Scan tasks are kept: offline downloads and task grouping reference
-// them for as long as their records live, and a failed scan also carries the
-// pending export cleanup. A task retried while a batch is being selected is
-// kept because the delete repeats the status and cutoff checks.
+// PruneTasks deletes finished scrape tasks and completed scans last updated
+// before cutoff in small batches, so a large first prune does not hold the
+// single SQLite writer for long. A task retried while a batch is being
+// selected is kept because the delete repeats the status and cutoff checks.
+// Completed scans are kept while an offline download or a metadata child still
+// references them, including failed children that can be retried; both views
+// load the scan workflow. Failed scans are kept for retry and pending export
+// cleanup.
 func (service *Service) PruneTasks(ctx context.Context, cutoff time.Time) (int, error) {
+	scrapes, err := service.pruneTasks(ctx, cutoff, task.And(
+		task.TypeEQ(tasks.KindScrape.String()),
+		task.StatusIn(task.StatusDone, task.StatusFailed),
+	))
+	if err != nil {
+		return scrapes, err
+	}
+	scans, err := service.pruneTasks(ctx, cutoff, task.And(
+		task.TypeEQ(tasks.KindScan.String()),
+		task.StatusEQ(task.StatusDone),
+		func(selector *sql.Selector) {
+			// Both subqueries are uncorrelated, so each batch computes them once
+			// instead of scanning the reference tables for every candidate.
+			// COALESCE keeps a payload without a scan ID from turning NOT IN
+			// into an all-NULL filter.
+			selector.Where(sql.ExprP(selector.C(task.FieldID)+" NOT IN (SELECT COALESCE("+
+				tasks.JSONExtract("payload", "scan_task_id")+", 0) FROM "+task.Table+
+				" WHERE type = ? AND status IN (?, ?, ?))",
+				string(tasks.KindScrape), string(task.StatusQueued), string(task.StatusRunning), string(task.StatusFailed)))
+			selector.Where(sql.ExprP(selector.C(task.FieldID) + " NOT IN (SELECT scan_task_id FROM " +
+				offlinedownload.Table + " WHERE scan_task_id != 0)"))
+		},
+	))
+	return scrapes + scans, err
+}
+
+// pruneTasks deletes rows matching scope in ID batches. The delete repeats the
+// scope predicate so rows changed after selection survive.
+func (service *Service) pruneTasks(ctx context.Context, cutoff time.Time, scope predicate.Task) (int, error) {
 	removed := 0
 	for {
 		ids, err := service.db.Task.Query().
-			Where(
-				task.TypeEQ(tasks.KindScrape.String()),
-				task.StatusIn(task.StatusDone, task.StatusFailed),
-				task.UpdatedAtLT(cutoff),
-			).
+			Where(scope).
+			Where(task.UpdatedAtLT(cutoff)).
 			Order(ent.Asc(task.FieldID)).
 			Limit(taskPruneBatchSize).
 			IDs(ctx)
@@ -171,12 +201,8 @@ func (service *Service) PruneTasks(ctx context.Context, cutoff time.Time) (int, 
 			return removed, nil
 		}
 		deleted, err := service.db.Task.Delete().
-			Where(
-				task.IDIn(ids...),
-				task.TypeEQ(tasks.KindScrape.String()),
-				task.StatusIn(task.StatusDone, task.StatusFailed),
-				task.UpdatedAtLT(cutoff),
-			).
+			Where(scope).
+			Where(task.IDIn(ids...), task.UpdatedAtLT(cutoff)).
 			Exec(ctx)
 		if err != nil {
 			return removed, fmt.Errorf("prune finished tasks: %w", err)

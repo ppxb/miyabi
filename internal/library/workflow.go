@@ -41,11 +41,16 @@ func (s *Service) ListTasks(ctx context.Context) ([]domain.TaskInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list active library tasks: %w", err)
 	}
-	// A recent scan may share work with a much older owner. Keep every active
-	// dependent scan visible, even after it falls outside the history page.
-	shared, err := database.Task.Query().Where(task.TypeEQ(string(tasks.KindScan)), func(s *sql.Selector) {
-		s.Where(sql.ExprP("EXISTS (SELECT 1 FROM json_each(" + s.C(task.FieldPayload) + ", '$.reused_tasks') refs JOIN tasks child ON child.id = refs.value WHERE child.status IN ('queued','running'))"))
-	}).IDs(ctx)
+	// A recent scan may share work with a much older owner. Keep every dependent
+	// scan visible, even after it falls outside the history page. Active scans
+	// are already listed above, so only finished ones need the payload scan;
+	// parsing a running scan's payload on every snapshot is what this avoids.
+	shared, err := database.Task.Query().Where(
+		task.TypeEQ(string(tasks.KindScan)),
+		task.StatusIn(task.StatusDone, task.StatusFailed),
+		func(s *sql.Selector) {
+			s.Where(sql.ExprP("EXISTS (SELECT 1 FROM json_each(" + s.C(task.FieldPayload) + ", '$.reused_tasks') refs JOIN tasks child ON child.id = refs.value WHERE child.status IN ('queued','running'))"))
+		}).IDs(ctx)
 	if err != nil {
 		return nil, err
 	}
