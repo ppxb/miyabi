@@ -76,8 +76,8 @@ type Drive struct {
 	closed bool
 
 	login         qrLogin
-	guangyaLogin  guangyaLogin
-	pikpakLogin   pikpakLogin
+	guangyaLogin  deviceLogin
+	pikpakLogin   deviceLogin
 	mountListener MountListener
 	media         mediaResolver
 	exportDir     func() string

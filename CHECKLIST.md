@@ -479,11 +479,12 @@
 
 ## 四、代码冗余
 
-- [ ] **DUP-01｜P1｜光雅与 PikPak 两套 QR/device 登录状态机逐行重复**
-  - 位置：`internal/drive/guangya_login.go:42-209`、`internal/drive/pikpak_login.go:42-212`
+- [x] **DUP-01｜P1｜光雅与 PikPak 两套 QR/device 登录状态机逐行重复**
+  - 位置：`internal/drive/device_login.go:16`、`internal/drive/guangya_login.go:21`、`internal/drive/pikpak_login.go:21`
   - 问题：`Begin/Status/poll/complete/accept/finish` 一一对应，均使用 `singleflight.Group` + `DoChan("status")`、`context.WithoutCancel` + 超时、终态缓存与 token 重试；仅 provider 命名、session 生命周期（2m vs 5m）与 PikPak 额外覆盖不同。
   - 影响：token 刷新、并发去重、终态缓存等规则任一侧修复需双改，漏改会使某个 provider 登录卡住或重复换 token。
   - 建议：抽出共享登录 session 状态机，provider 差异以配置/回调注入，两个入口只留薄封装。
+  - 修复：新增 `internal/drive/device_login.go` 共享状态机 `deviceLogin`（begin/status/poll/complete/accept/finish），`singleflight` 去重、`context.WithoutCancel` + 超时、终态缓存、已发 token 复用与 commit/closed 语义均与原实现一致；guangya/pikpak 入口仅保留未配置校验、默认生命周期（2m/5m）与 `guangyaDeviceLogin`/`pikpakDeviceLogin` 适配器（providerID、账号失败文案、PikPak `ShortURIComplete` 覆盖）。`Drive` 两字段改为共享 `deviceLogin`，原有登录测试无需改动。`go build ./...`、`go test ./internal/drive/...` 通过。
 
 - [x] **DUP-02｜P2｜ProjectJav 与 Sukebei 磁力客户端骨架几乎相同**
   - 位置：`internal/magnetsearch/client.go:28`、`internal/projectjav/client.go:26`、`internal/sukebei/client.go:24`
