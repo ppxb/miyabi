@@ -439,11 +439,12 @@
   - 影响：悬停光标不变、键盘焦点弱化。
   - 建议：优先改 `Button variant="ghost"`，否则统一补 `cursor-pointer focus-visible:ring-3 focus-visible:ring-ring/50`。
 
-- [ ] **UI-13｜P3｜提交中状态 Spinner 使用不一致**
+- [x] **UI-13｜P3｜提交中状态 Spinner 使用不一致**
   - 位置：`web/src/features/tasks/library-pause-button.tsx:12-15`、`library/movie-actions.tsx:137-139`、`tasks/task-toast-actions.tsx:44-52`、对照 `settings/emby-section.tsx:227-234`、`settings/data-section.tsx:137-141`、`components/confirm-dialog.tsx:56-58`
   - 问题：有的只替换文案为「提交中…」，有的 `Spinner + 稳定标签`。
   - 影响：忙碌态视觉语言不一致，文案式反馈不易察觉且按钮宽度跳动。
   - 建议：统一 `Spinner` + 原标签（或「提交中…」+ Spinner），保持宽度稳定。
+  - 修复：三处均改为 `{pending ? <Spinner data-icon="inline-start" /> : null}` + 原标签——「暂停全部/继续全部」「保存并重新刮削」「重试」，与设置页保存按钮及 `ConfirmDialog` 的既有约定一致；不再用「提交中…」替换文案，提交期间标签保持可读、按钮宽度不再随文案切换跳动。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过；`fmt:check` 仍只报告原有 10 个无关既有文件。遗留：无图标按钮进入提交态时左侧新增 16px Spinner 与间距，宽度会一次性增长约 20px（与 `ConfirmDialog` 现有行为一致），但无文案切换式跳动。
 
 - [x] **UI-14｜P3｜只有影片页提供「清除」筛选，演员/探索无重置入口**
   - 位置：`web/src/features/movies/filter-bar.tsx:113-118`（保留）、`discover/category-filters.tsx:17-22, 32, 108-118`、`actors/catalog-page.tsx:44-65`（评估不修）

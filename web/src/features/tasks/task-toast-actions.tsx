@@ -48,7 +48,8 @@ export function TaskToastActions({
           disabled={retry.isPending}
           onClick={() => retry.mutate(retryTaskID)}
         >
-          {retry.isPending ? '提交中…' : '重试'}
+          {retry.isPending ? <Spinner data-icon="inline-start" /> : null}
+          重试
         </Button>
       )}
       <Tooltip>

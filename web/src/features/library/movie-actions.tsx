@@ -8,6 +8,7 @@ import { fetchMpvLink } from '@/api/play'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu'
+import { Spinner } from '@/components/ui/spinner'
 import {
   Dialog,
   DialogContent,
@@ -135,7 +136,8 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
                 取消
               </Button>
               <Button type="submit" disabled={busy || !code.trim() || code.trim() === movie.code}>
-                {scrape.isPending ? '提交中…' : '保存并重新刮削'}
+                {scrape.isPending ? <Spinner data-icon="inline-start" /> : null}
+                保存并重新刮削
               </Button>
             </DialogFooter>
           </form>
