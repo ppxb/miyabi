@@ -157,10 +157,20 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       if (disposed) return
       const next = JSON.parse(event.data) as TaskChanges
       waitForActivity()
+      // The stream always opens with a full revision snapshot. With no stored
+      // baseline this is the app's first event: seed the baseline instead of
+      // refetching what the mount queries are already fetching.
+      const stored = revisionsRef.current
+      if (!stored) {
+        if (next.subscription_targets) {
+          queryClient.setQueryData(subscriptionKeys.targets('actor'), next.subscription_targets)
+        }
+        revisionsRef.current = next
+        return
+      }
       // Revisions reset to zero when the server restarts. A changed instance
       // means the stored counters are stale, so re-baseline (refetch all).
-      const stored = revisionsRef.current
-      const prev = stored?.instance === next.instance ? stored : undefined
+      const prev = stored.instance === next.instance ? stored : undefined
       const keys: QueryKey[] = []
       const libraryChanged = prev?.library !== next.library
       // Actor catalog and detail derive from library movies (counts, films, merges).

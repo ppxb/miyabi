@@ -308,11 +308,12 @@
 
 ### 2.2 前端
 
-- [ ] **PERF-17｜P2｜SSE 首个 changes 事件必然触发全量缓存失效**
+- [x] **PERF-17｜P2｜SSE 首个 changes 事件必然触发全量缓存失效**
   - 位置：`web/src/features/tasks/task-events.tsx:16-29, 136-153`
   - 问题：`revisionsRef` 初始为空，首个事件 `prev` 为 `undefined`，所有 revision 比较都判定为已变化，于是 `refreshLibrary()`（失效 library cards、pending、scrapeFailed、`actorKeys.all`）并同时失效 movieState/offline/subscription；重连后同样发生。
   - 影响：每次打开应用或 SSE 重连都把刚取回的数据再请求一遍，演员页连带刷新目录与详情，产生启动流量尖峰与列表抖动。
   - 建议：首个事件只建立 revision 基线；重连时用已保存 revision 对比，仅刷新真正变化的域。
+  - 修复：无已存基线时，首个 `changes` 事件（服务端每次连接都会下发的全量 revisions 快照）只写入 `revisionsRef`，并顺带写入随事件下发的 `subscription_targets` 快照，不再触发任何失效；已有基线时照旧按域比较，同实例重连保持安静，`instance` 变化（服务端重启）仍走全量重建。修改文件：`web/src/features/tasks/task-events.tsx`；同步更新 `web/tests/task-events.test.tsx` 中两条按旧行为断言的用例。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 216 用例）、`npm run build` 通过，`oxfmt --check` 对改动文件通过；补充首事件携带 `subscription_targets` 的测试。只读子代理 review 未发现严重逻辑错误。遗留：首事件不再兜底刷新，存在启动窗口——若某查询在基线建立前返回旧数据、期间又发生一次性变更（最典型为订阅关注/取关），该域可能陈旧到下一次同域 revision 或组件重挂载；挂载即失败的查询也不再被首事件兜底重试（全局 `retry: false`）。二者均为移除首事件全量失效的固有取舍。
 
 - [ ] **PERF-18｜P2｜影片筛选候选项一次性全量渲染，无虚拟化/上限**
   - 位置：`web/src/features/movies/filter-multi-select.tsx:43-64`
