@@ -8,6 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator
 } from '@/components/ui/breadcrumb'
+import { Button } from '@/components/ui/button'
 
 type DirectoryBreadcrumbsProps = {
   path?: { id: string; name: string }[]
@@ -30,7 +31,15 @@ export function DirectoryBreadcrumbs({
             <BreadcrumbPage>全部文件</BreadcrumbPage>
           ) : (
             <BreadcrumbLink
-              render={<button type="button" disabled={disabled} onClick={() => onNavigate('0')} />}
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={disabled}
+                  className="h-auto px-1 text-inherit"
+                  onClick={() => onNavigate('0')}
+                />
+              }
             >
               全部文件
             </BreadcrumbLink>
@@ -49,10 +58,11 @@ export function DirectoryBreadcrumbs({
                 ) : (
                   <BreadcrumbLink
                     render={
-                      <button
+                      <Button
                         type="button"
-                        className="max-w-40 min-w-0 truncate"
+                        variant="ghost"
                         disabled={disabled}
+                        className="h-auto max-w-40 min-w-0 truncate px-1 text-inherit"
                         onClick={() => onNavigate(directory.id)}
                       />
                     }

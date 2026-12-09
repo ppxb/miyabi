@@ -3,6 +3,7 @@ import { useState } from 'react'
 
 import type { PreviewImage } from '@/api/discover'
 import { MediaImage } from '@/components/media-image'
+import { Button } from '@/components/ui/button'
 import { MoviePreviewViewer } from './preview-viewer'
 
 export function MoviePreviews({ images }: { images: PreviewImage[] }) {
@@ -25,17 +26,18 @@ export function MoviePreviews({ images }: { images: PreviewImage[] }) {
       ) : (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
           {images.map((preview, index) => (
-            <button
+            <Button
               key={`${preview.original}:${index}`}
               type="button"
+              variant="ghost"
               onClick={() => openViewer(index)}
-              className="group relative aspect-video cursor-pointer overflow-hidden rounded-xl"
+              className="group relative aspect-video h-auto w-full overflow-hidden rounded-xl p-0"
             >
               <MediaImage source={preview.thumbnail || preview.original} width={320} className="object-cover" />
               <span className="absolute inset-0 hidden items-center justify-center bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100 sm:flex">
                 <Maximize2Icon className="size-5" />
               </span>
-            </button>
+            </Button>
           ))}
         </div>
       )}

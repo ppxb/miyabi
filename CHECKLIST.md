@@ -433,11 +433,12 @@
   - 影响：设置页体系内加载/错误态不一致，错误不在阅读顺序前部。
   - 建议：使用 `SettingsLoading rows={2}`，错误移到 `SettingRow` 之前。
 
-- [ ] **UI-12｜P3｜部分交互元素用原生 `<button>`，光标与焦点表现不统一**
+- [x] **UI-12｜P3｜部分交互元素用原生 `<button>`，光标与焦点表现不统一**
   - 位置：`web/src/features/subscriptions/actor-strip.tsx:47-53`、`web/src/features/settings/directory-breadcrumbs.tsx:32-36, 50-58`、对照 `components/ui/button.tsx:6`、`features/movie-detail/previews.tsx:32`
   - 问题：原生 button 无 `cursor-pointer`、无 `focus-visible:ring`；设计系统 Button 有；previews 又手写 cursor-pointer，形成三种写法。
   - 影响：悬停光标不变、键盘焦点弱化。
   - 建议：优先改 `Button variant="ghost"`，否则统一补 `cursor-pointer focus-visible:ring-3 focus-visible:ring-ring/50`。
+  - 修复：三处原生 `<button>` 全部替换为设计系统 `Button variant="ghost"`，删除手写 `outline-ring`/`cursor-pointer`。`actor-strip` 演员项以 `h-auto w-20 flex-col gap-2 rounded-xl p-1` 覆盖默认尺寸，保留 `aria-pressed`；`directory-breadcrumbs` 用 `BreadcrumbLink render={<Button …>}`，以 `h-auto px-1 text-inherit` 保持文字外观，禁用态复用 Button 的 `disabled:opacity-50`；`previews` 缩略图加 `h-auto w-full aspect-video p-0`。光标、`focus-visible:ring-3 ring-ring/50`、按压位移与禁用样式统一由设计系统提供。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过；`fmt:check` 仍只报告与本次改动前相同的 10 个既有文件（其中 actor-strip 为类名排序、previews 为既有 `MediaImage` 单行超宽，均非本次新增行）。遗留：previews 缩略图因 Button 自带 1px 透明边框与 `active:translate-y-px` 存在 1px 级视觉差异；面包屑 ghost 按钮新增悬停底色与 `px-1` 内边距，排列较原先略宽。
 
 - [x] **UI-13｜P3｜提交中状态 Spinner 使用不一致**
   - 位置：`web/src/features/tasks/library-pause-button.tsx:12-15`、`library/movie-actions.tsx:137-139`、`tasks/task-toast-actions.tsx:44-52`、对照 `settings/emby-section.tsx:227-234`、`settings/data-section.tsx:137-141`、`components/confirm-dialog.tsx:56-58`

@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 
 import type { SubscriptionItem } from '@/api/subscriptions'
 import { ActorAvatar } from '@/components/actor-avatar'
+import { Button } from '@/components/ui/button'
 import { cn } from 'cn'
 
 // One row of followed actors. A vertical wheel scrolls it sideways until an
@@ -44,12 +45,13 @@ export function ActorStrip({
       {actors.map(actor => {
         const selected = actor.id === selectedID
         return (
-          <button
+          <Button
             key={actor.id}
             type="button"
+            variant="ghost"
             title={actor.title}
             aria-pressed={selected}
-            className="flex w-20 shrink-0 flex-col items-center gap-2 rounded-xl p-1 outline-ring"
+            className="h-auto w-20 flex-col gap-2 rounded-xl p-1"
             onClick={() => onSelect(selected ? null : actor.id)}
           >
             <ActorAvatar
@@ -69,7 +71,7 @@ export function ActorStrip({
             >
               {actor.title}
             </span>
-          </button>
+          </Button>
         )
       })}
     </div>
