@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +76,16 @@ func (c *client) get(ctx context.Context, target string) ([]byte, error) {
 	if err := c.admit(ctx); err != nil {
 		return nil, err
 	}
+	req, err := c.request(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	return c.do(req)
+}
+
+// request builds the GET used for pages and images, carrying the source's
+// browser headers.
+func (c *client) request(ctx context.Context, target string) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return nil, err
@@ -83,7 +95,7 @@ func (c *client) get(ctx context.Context, target string) ([]byte, error) {
 	if strings.HasPrefix(target, c.base) {
 		req.Header.Set("Cookie", c.cookie)
 	}
-	return c.do(req)
+	return req, nil
 }
 
 // postJSON sends a JSON request body and reads a JSON response. The shared
@@ -154,24 +166,83 @@ func (c *client) doWith(req *http.Request, source string, maxBody int64, status 
 	return body, nil
 }
 
-func (c *client) Media(ctx context.Context, target string) (domain.Media, error) {
+// mediaTarget rejects image URLs outside the https hosts this source owns.
+func (c *client) mediaTarget(target string) error {
 	u, err := url.Parse(target)
 	if err != nil || u.Scheme != "https" || u.User != nil {
-		return domain.Media{}, domain.E(domain.KindInvalid, "无效的来源图片地址", err)
+		return domain.E(domain.KindInvalid, "无效的来源图片地址", err)
 	}
-	allowed := false
 	for _, host := range c.hosts {
 		if u.Hostname() == host || strings.HasSuffix(u.Hostname(), "."+host) {
-			allowed = true
-			break
+			return nil
 		}
 	}
-	if !allowed {
-		return domain.Media{}, domain.E(domain.KindInvalid, "图片地址不属于此来源", nil)
+	return domain.E(domain.KindInvalid, "图片地址不属于此来源", nil)
+}
+
+func (c *client) Media(ctx context.Context, target string) (domain.Media, error) {
+	if err := c.mediaTarget(target); err != nil {
+		return domain.Media{}, err
 	}
 	body, err := c.get(ctx, target)
 	if err != nil {
 		return domain.Media{}, err
 	}
 	return domain.Media{Body: body, ContentType: http.DetectContentType(body)}, nil
+}
+
+// mediaHeaderBytes bounds the prefix fetched for a dimension check: enough
+// for image.DecodeConfig, far below a typical cover.
+const mediaHeaderBytes = 256 << 10
+
+// MediaHeader streams an image's leading bytes so callers can check its
+// dimensions before paying for the full payload. complete reports that the
+// returned body is the whole image.
+func (c *client) MediaHeader(ctx context.Context, target string) (domain.Media, bool, error) {
+	if err := c.mediaTarget(target); err != nil {
+		return domain.Media{}, false, err
+	}
+	if err := c.admit(ctx); err != nil {
+		return domain.Media{}, false, err
+	}
+	req, err := c.request(ctx, target)
+	if err != nil {
+		return domain.Media{}, false, err
+	}
+	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", mediaHeaderBytes-1))
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return domain.Media{}, false, c.failed(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		statusErr := metadataStatus(resp)
+		if errors.Is(statusErr, metadata.ErrNotFound) {
+			return domain.Media{}, false, statusErr
+		}
+		return domain.Media{}, false, c.failed(statusErr)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, mediaHeaderBytes))
+	if err != nil {
+		return domain.Media{}, false, c.failed(err)
+	}
+	complete := resp.StatusCode == http.StatusOK && len(body) < mediaHeaderBytes
+	if resp.StatusCode == http.StatusPartialContent {
+		complete = partialComplete(resp.Header.Get("Content-Range"), int64(len(body)))
+	}
+	return domain.Media{Body: body, ContentType: http.DetectContentType(body)}, complete, nil
+}
+
+// partialComplete reports whether a 206 body covers the whole resource. A short
+// partial response must not be mistaken for a complete image.
+func partialComplete(contentRange string, bodyLen int64) bool {
+	span, total, ok := strings.Cut(strings.TrimPrefix(contentRange, "bytes "), "/")
+	if !ok || total == "*" || !strings.HasPrefix(span, "0-") {
+		return false
+	}
+	size, err := strconv.ParseInt(total, 10, 64)
+	if err != nil {
+		return false
+	}
+	return bodyLen >= size
 }

@@ -92,6 +92,41 @@ func (service *Service) checkpointArtwork(ctx context.Context, taskID int, input
 	return service.db.Task.UpdateOneID(taskID).SetPayload(encoded).Exec(ctx)
 }
 
+// imageHeaderer is implemented by metadata services that can fetch a
+// candidate's leading bytes before the full image.
+type imageHeaderer interface {
+	ImageHeader(context.Context, domain.ImageCandidate) (domain.Media, bool, error)
+}
+
+// coverHeader resolves the bytes needed to read a candidate's dimensions.
+// complete reports that media is the whole image; a prefix too short to decode
+// falls back to the full download so the optimization never rejects a usable
+// candidate.
+func (service *Service) coverHeader(ctx context.Context, candidate domain.ImageCandidate) (domain.Media, image.Config, bool, error) {
+	media, complete, err := service.coverMedia(ctx, candidate)
+	if err != nil {
+		return domain.Media{}, image.Config{}, false, err
+	}
+	config, _, err := image.DecodeConfig(bytes.NewReader(media.Body))
+	if err == nil || complete {
+		return media, config, complete, err
+	}
+	media, err = service.metadata.Image(ctx, candidate)
+	if err != nil {
+		return domain.Media{}, image.Config{}, false, err
+	}
+	config, _, err = image.DecodeConfig(bytes.NewReader(media.Body))
+	return media, config, true, err
+}
+
+func (service *Service) coverMedia(ctx context.Context, candidate domain.ImageCandidate) (domain.Media, bool, error) {
+	if source, ok := service.metadata.(imageHeaderer); ok {
+		return source.ImageHeader(ctx, candidate)
+	}
+	media, err := service.metadata.Image(ctx, candidate)
+	return media, true, err
+}
+
 // selectCover returns the first candidate in priority order that is large
 // enough for a poster, and otherwise the best usable candidate. Header
 // dimensions decide which candidates are worth decoding; the decoded size
@@ -112,12 +147,7 @@ func (service *Service) selectCover(ctx context.Context, candidates []domain.Ima
 			if candidate.Role != "cover" && candidate.Role != "poster" {
 				continue
 			}
-			media, err := service.metadata.Image(ctx, candidate)
-			if err != nil {
-				failures = append(failures, err)
-				continue
-			}
-			config, _, err := image.DecodeConfig(bytes.NewReader(media.Body))
+			media, config, complete, err := service.coverHeader(ctx, candidate)
 			if err != nil {
 				failures = append(failures, err)
 				continue
@@ -131,6 +161,13 @@ func (service *Service) selectCover(ctx context.Context, candidates []domain.Ima
 			pixels, authored, prefer := coverScore(candidate, fallback, bestPixels, bestAuthored)
 			if !prefer {
 				continue
+			}
+			if !complete {
+				media, err = service.metadata.Image(ctx, candidate)
+				if err != nil {
+					failures = append(failures, err)
+					continue
+				}
 			}
 			decoded, err := imaging.Decode(bytes.NewReader(media.Body), imaging.AutoOrientation(true))
 			if err != nil {

@@ -50,6 +50,10 @@ func (s *Avwho) Media(ctx context.Context, target string) (domain.Media, error) 
 	return s.client.Media(ctx, target)
 }
 
+func (s *Avwho) MediaHeader(ctx context.Context, target string) (domain.Media, bool, error) {
+	return s.client.MediaHeader(ctx, target)
+}
+
 type avwhoMovie struct {
 	Type              string          `json:"@type"`
 	Name              string          `json:"name"`

@@ -764,3 +764,66 @@ func TestConfirmedMissIsCachedAndSourceSettingsValidate(t *testing.T) {
 		t.Fatal("unknown source accepted")
 	}
 }
+
+type headerSourceStub struct {
+	sourceStub
+	media      domain.Media
+	complete   bool
+	err        error
+	calls      int
+	mediaCalls int
+}
+
+func (s *headerSourceStub) MediaHeader(context.Context, string) (domain.Media, bool, error) {
+	s.calls++
+	return s.media, s.complete, s.err
+}
+
+func (s *headerSourceStub) Media(context.Context, string) (domain.Media, error) {
+	s.mediaCalls++
+	return domain.Media{Body: []byte("full")}, nil
+}
+
+type fullSourceStub struct{ sourceStub }
+
+func (*fullSourceStub) Media(context.Context, string) (domain.Media, error) {
+	return domain.Media{Body: []byte("full")}, nil
+}
+
+func TestImageHeaderUsesPrefixCapableSources(t *testing.T) {
+	streaming := &headerSourceStub{sourceStub: sourceStub{id: "official"}, media: domain.Media{Body: []byte("prefix")}}
+	service := newTestService(t, streaming)
+	media, complete, err := service.ImageHeader(t.Context(), domain.ImageCandidate{Provider: "official", URL: "https://example.test/a.jpg"})
+	if err != nil || complete || string(media.Body) != "prefix" || streaming.calls != 1 || streaming.mediaCalls != 0 {
+		t.Fatalf("header = %q complete=%v calls=%d mediaCalls=%d err=%v", media.Body, complete, streaming.calls, streaming.mediaCalls, err)
+	}
+}
+
+// Sources without prefix support keep the old full-download behavior.
+func TestImageHeaderFallsBackToFullImage(t *testing.T) {
+	full := &fullSourceStub{sourceStub{id: "official"}}
+	service := newTestService(t, full)
+	media, complete, err := service.ImageHeader(t.Context(), domain.ImageCandidate{Provider: "official", URL: "https://example.test/a.jpg"})
+	if err != nil || !complete || string(media.Body) != "full" {
+		t.Fatalf("fallback = %q complete=%v err=%v", media.Body, complete, err)
+	}
+}
+
+// A refused range request must not drop a candidate the plain download can serve.
+func TestImageHeaderFallsBackWhenProbingFails(t *testing.T) {
+	streaming := &headerSourceStub{sourceStub: sourceStub{id: "official"}, err: errors.New("range rejected")}
+	service := newTestService(t, streaming)
+	media, complete, err := service.ImageHeader(t.Context(), domain.ImageCandidate{Provider: "official", URL: "https://example.test/a.jpg"})
+	if err != nil || !complete || string(media.Body) != "full" || streaming.mediaCalls != 1 {
+		t.Fatalf("fallback = %q complete=%v mediaCalls=%d err=%v", media.Body, complete, streaming.mediaCalls, err)
+	}
+}
+
+func TestImageHeaderKeepsNotFoundWithoutRedownload(t *testing.T) {
+	streaming := &headerSourceStub{sourceStub: sourceStub{id: "official"}, err: ErrNotFound}
+	service := newTestService(t, streaming)
+	_, _, err := service.ImageHeader(t.Context(), domain.ImageCandidate{Provider: "official", URL: "https://example.test/a.jpg"})
+	if !errors.Is(err, ErrNotFound) || streaming.mediaCalls != 0 {
+		t.Fatalf("err = %v, mediaCalls = %d", err, streaming.mediaCalls)
+	}
+}

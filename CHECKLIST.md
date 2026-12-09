@@ -295,11 +295,12 @@
   - 影响：异常大图导致瞬时高内存，批量导入时叠加。
   - 建议：解码前 `DecodeConfig` 检查尺寸并限制字节数（如 32MB/80MP），超限跳过并记录。
 
-- [ ] **PERF-15｜P3｜封面候选逐个下载完整图片后才判断尺寸**
+- [x] **PERF-15｜P3｜封面候选逐个下载完整图片后才判断尺寸**
   - 位置：`internal/library/scrape/artwork.go:101-161`
   - 问题：`selectCover` 循环内完整下载并解码直到找到优先尺寸。
   - 影响：候选多且尺寸不符时多次完整下载/解码，刮削延迟与带宽放大。
   - 建议：先流式读取头部 `DecodeConfig` 判断尺寸，命中后再下载完整图；限制候选数。
+  - 修复：metadata 层新增可选 `HeaderSource` 能力（`MediaHeader(ctx, url) (domain.Media, bool, error)`），`metadata.Service.ImageHeader` 对支持前缀的源做 256KB `Range: bytes=0-262143` 读取，`complete` 按 200 的 EOF 或 206 的 `Content-Range` 总大小判断；探测失败（非 404、非参数错误、未取消）回退完整 `Image`，兼容拒绝 Range 的 CDN；不支持该能力的源直接完整下载并标记完整。`providers.client` 统一实现：复用 `Media` 的 URL/主机校验与 UA/Referer/Cookie，只追加 Range；404→`metadata.ErrNotFound`，其余非 2xx 走源级冷却；嵌入 client 的源自动获得，Avwho/CodeAV/JavBus/R18 显式转发，JavDB/freejavbt 保持完整下载回退。scrape 的 `selectCover` 改为先取前缀 `DecodeConfig` 评分，只有值得完整解码（prefer）且不完整的候选才下载完整图；前缀不足以解码时回退完整下载，避免误拒可用候选；EXIF 两段评分与早停逻辑不变。修改文件：`internal/metadata/service.go`、`internal/metadata/providers/{http,avwho,codeav,javbus,r18}.go`、`internal/library/scrape/artwork.go`；测试：`internal/metadata/service_test.go`（前缀源、无能力源回退、探测失败回退、404 不重复下载）、`internal/metadata/providers/http_test.go`（Range 前缀与完整性、小图、206 截断/完整、404）、`internal/library/scrape/artwork_selection_test.go`（被拒候选不完整下载、完整前缀不二次下载、头部过短回退）。`go test ./internal/metadata/... ./internal/library/scrape/ -count=1`、`go vet ./internal/metadata/... ./internal/library/scrape/`、`go build ./...` 通过，`gofmt -l` 无输出。遗留：未加候选数硬上限——探测后每个被拒候选成本很小，且早停会在找到足够大的候选后结束本类遍历，硬上限可能误丢更优的后置海报；JavDB/freejavbt 仍完整下载（回退路径）；超过 256KB 的图片头（超大 EXIF）会回退完整下载，仅多一次前缀请求；206 缺少可解析 `Content-Range` 时按不完整处理（最坏多一次完整下载）。只读子代理 review 未发现阻断/高危问题，其提出的探测失败回退、短 206 误判完整、测试数据竞争与 206/回退用例缺口均已修复/补充。
 
 - [x] **PERF-16｜P3｜Emby 头像同步串行且固定 sleep 200ms**
   - 位置：`internal/emby/actors.go:159-200`

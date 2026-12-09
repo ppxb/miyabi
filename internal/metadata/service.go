@@ -31,6 +31,12 @@ type Source interface {
 	Policy() SourcePolicy
 }
 
+// HeaderSource is implemented by sources that can stream an image's leading
+// bytes for dimension checks before the full payload is downloaded.
+type HeaderSource interface {
+	MediaHeader(context.Context, string) (domain.Media, bool, error)
+}
+
 type Service struct {
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -497,6 +503,39 @@ func (s *Service) Image(ctx context.Context, candidate domain.ImageCandidate) (d
 	}
 	defer func() { <-s.capacity }()
 	return source.Media(ctx, candidate.URL)
+}
+
+// ImageHeader returns a candidate's leading bytes through the adapter that
+// owns its CDN. complete reports that media.Body is the whole image; adapters
+// without prefix support return the full image instead.
+func (s *Service) ImageHeader(ctx context.Context, candidate domain.ImageCandidate) (domain.Media, bool, error) {
+	source := s.sources[candidate.Provider]
+	if source == nil {
+		return domain.Media{}, false, domain.E(domain.KindInvalid, "未知的图片来源", nil)
+	}
+	headerSource, ok := source.(HeaderSource)
+	if !ok {
+		media, err := s.Image(ctx, candidate)
+		return media, true, err
+	}
+	media, complete, err := s.mediaHeader(ctx, headerSource, candidate.URL)
+	if err == nil || errors.Is(err, ErrNotFound) || domain.IsKind(err, domain.KindInvalid) || ctx.Err() != nil {
+		return media, complete, err
+	}
+	// A source may reject ranged requests where a plain download succeeds;
+	// fall back instead of dropping a usable candidate.
+	media, err = s.Image(ctx, candidate)
+	return media, true, err
+}
+
+func (s *Service) mediaHeader(ctx context.Context, source HeaderSource, target string) (domain.Media, bool, error) {
+	select {
+	case s.capacity <- struct{}{}:
+	case <-ctx.Done():
+		return domain.Media{}, false, ctx.Err()
+	}
+	defer func() { <-s.capacity }()
+	return source.MediaHeader(ctx, target)
 }
 
 func (s *Service) Close() {

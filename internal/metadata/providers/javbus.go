@@ -45,6 +45,10 @@ func (s *JavBus) Media(ctx context.Context, target string) (domain.Media, error)
 	return s.media.Media(ctx, target)
 }
 
+func (s *JavBus) MediaHeader(ctx context.Context, target string) (domain.Media, bool, error) {
+	return s.media.MediaHeader(ctx, target)
+}
+
 func (s *JavBus) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	code := codeid.Normalize(ref.Code)
 	if code == "" || !s.Supports(code) {

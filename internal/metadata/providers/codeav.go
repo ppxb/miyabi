@@ -35,6 +35,10 @@ func (s *CodeAV) Media(ctx context.Context, target string) (domain.Media, error)
 	return s.client.Media(ctx, target)
 }
 
+func (s *CodeAV) MediaHeader(ctx context.Context, target string) (domain.Media, bool, error) {
+	return s.client.MediaHeader(ctx, target)
+}
+
 func (s *CodeAV) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	code := codeid.Normalize(ref.Code)
 	if code == "" {

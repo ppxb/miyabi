@@ -365,3 +365,96 @@ func TestAuthoredPosterDoesNotRunCropOnPolicyChange(t *testing.T) {
 		t.Fatalf("authored poster changed: %+v", input)
 	}
 }
+
+type headerArtworkSource struct {
+	artworkSource
+	prefix  map[string]int
+	probed  []string
+	fetched []string
+}
+
+func (s *headerArtworkSource) ImageHeader(_ context.Context, candidate domain.ImageCandidate) (domain.Media, bool, error) {
+	s.probed = append(s.probed, candidate.URL)
+	body := s.artworkSource[candidate.URL]
+	if limit := s.prefix[candidate.URL]; limit > 0 && limit < len(body) {
+		return domain.Media{Body: body[:limit]}, false, nil
+	}
+	return domain.Media{Body: body}, true, nil
+}
+
+func (s *headerArtworkSource) Image(ctx context.Context, candidate domain.ImageCandidate) (domain.Media, error) {
+	s.fetched = append(s.fetched, candidate.URL)
+	return s.artworkSource.Image(ctx, candidate)
+}
+
+func artworkPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	if err := png.Encode(&buffer, image.NewRGBA(image.Rect(0, 0, width, height))); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+// Candidates whose probed header cannot win are not downloaded in full; the
+// selected candidate pays for the complete payload.
+func TestCoverSelectionProbesDimensionsBeforeFullDownload(t *testing.T) {
+	source := &headerArtworkSource{
+		artworkSource: artworkSource{
+			"cover":  artworkPNG(t, 1200, 1800),
+			"small":  artworkPNG(t, 300, 450),
+			"poster": artworkPNG(t, 600, 1000),
+		},
+		prefix: map[string]int{"cover": 33, "small": 33, "poster": 33},
+	}
+	service := &Service{metadata: source}
+	body, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
+		{Provider: "fanza", URL: "cover", Role: "cover"},
+		{Provider: "fanza", URL: "small", Role: "cover"},
+		{Provider: "fanza", URL: "poster", Role: "poster"},
+	}, domain.ZoneUnknown)
+	if err != nil || selected.URL != "poster" || !bytes.Equal(body, source.artworkSource["poster"]) {
+		t.Fatalf("selection: %+v %v", selected, err)
+	}
+	if !slices.Equal(source.probed, []string{"cover", "small", "poster"}) {
+		t.Fatalf("probed = %v", source.probed)
+	}
+	if !slices.Equal(source.fetched, []string{"cover", "poster"}) {
+		t.Fatalf("fetched = %v, want only candidates worth decoding", source.fetched)
+	}
+}
+
+// A complete header needs no second download.
+func TestCoverSelectionUsesCompleteHeaderWithoutRedownload(t *testing.T) {
+	source := &headerArtworkSource{artworkSource: artworkSource{"cover": artworkPNG(t, 600, 900)}}
+	service := &Service{metadata: source}
+	body, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
+		{Provider: "fanza", URL: "cover", Role: "cover"},
+	}, domain.ZoneUnknown)
+	if err != nil || selected.URL != "cover" || !bytes.Equal(body, source.artworkSource["cover"]) {
+		t.Fatalf("selection: %+v %v", selected, err)
+	}
+	if !slices.Equal(source.probed, []string{"cover"}) || len(source.fetched) != 0 {
+		t.Fatalf("probed=%v fetched=%v", source.probed, source.fetched)
+	}
+}
+
+// A prefix that ends before the dimension header falls back to the full image
+// instead of rejecting a usable candidate.
+func TestCoverSelectionFallsBackWhenHeaderIsIncomplete(t *testing.T) {
+	full := artworkPNG(t, 1200, 1800)
+	source := &headerArtworkSource{
+		artworkSource: artworkSource{"opaque": full},
+		prefix:        map[string]int{"opaque": 8},
+	}
+	service := &Service{metadata: source}
+	body, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
+		{Provider: "fanza", URL: "opaque", Role: "cover"},
+	}, domain.ZoneUnknown)
+	if err != nil || selected.URL != "opaque" || !bytes.Equal(body, full) {
+		t.Fatalf("selection: %+v %v", selected, err)
+	}
+	if !slices.Equal(source.fetched, []string{"opaque"}) {
+		t.Fatalf("fetched = %v, want one full download", source.fetched)
+	}
+}

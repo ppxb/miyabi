@@ -34,6 +34,10 @@ func (s *R18) Media(ctx context.Context, target string) (domain.Media, error) {
 	return s.client.Media(ctx, target)
 }
 
+func (s *R18) MediaHeader(ctx context.Context, target string) (domain.Media, bool, error) {
+	return s.client.MediaHeader(ctx, target)
+}
+
 type r18Named struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
