@@ -7,6 +7,7 @@ import { useRescrapeLibraryMovie, type LibraryMovie } from '@/api/library'
 import { fetchMpvLink } from '@/api/play'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
+import { Field, FieldError } from '@/components/ui/field'
 import { ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -29,6 +30,7 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
   const [correcting, setCorrecting] = useState(false)
   const [managingSubtitles, setManagingSubtitles] = useState(false)
   const [code, setCode] = useState(movie.code)
+  const [codeError, setCodeError] = useState<string | null>(null)
   const scrape = useRescrapeLibraryMovie(movie.id)
   const notifyScan = useNotifyScanTask()
   const busy = scrape.isPending
@@ -72,6 +74,7 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
           onClick={() => {
             scrape.reset()
             setCode(movie.code)
+            setCodeError(null)
             setCorrecting(true)
           }}
         >
@@ -109,8 +112,18 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
             className="space-y-6"
             onSubmit={event => {
               event.preventDefault()
-              if (busy || !code.trim() || code.trim() === movie.code) return
-              scrape.mutate(code.trim(), {
+              if (busy) return
+              const trimmed = code.trim()
+              if (!trimmed) {
+                setCodeError('番号不能为空')
+                return
+              }
+              if (trimmed === movie.code) {
+                setCodeError('番号未变化，无需保存')
+                return
+              }
+              setCodeError(null)
+              scrape.mutate(trimmed, {
                 onSuccess: task => {
                   setCorrecting(false)
                   notifyScan(task)
@@ -118,13 +131,20 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
               })
             }}
           >
-            <Input
-              value={code}
-              onChange={event => setCode(event.target.value)}
-              maxLength={120}
-              disabled={scrape.isPending}
-              autoFocus
-            />
+            <Field data-invalid={Boolean(codeError)}>
+              <Input
+                value={code}
+                onChange={event => {
+                  setCode(event.target.value)
+                  setCodeError(null)
+                }}
+                maxLength={120}
+                disabled={scrape.isPending}
+                aria-invalid={Boolean(codeError)}
+                autoFocus
+              />
+              {codeError ? <FieldError>{codeError}</FieldError> : null}
+            </Field>
             {scrape.error ? <InlineError>{describeApiError(scrape.error)}</InlineError> : null}
             <DialogFooter>
               <Button
@@ -135,7 +155,7 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
               >
                 取消
               </Button>
-              <Button type="submit" disabled={busy || !code.trim() || code.trim() === movie.code}>
+              <Button type="submit" disabled={busy}>
                 {scrape.isPending ? <Spinner data-icon="inline-start" /> : null}
                 保存并重新刮削
               </Button>

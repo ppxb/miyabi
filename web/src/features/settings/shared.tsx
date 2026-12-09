@@ -5,6 +5,7 @@ import {
   Field,
   FieldContent,
   FieldDescription,
+  FieldError,
   FieldGroup,
   FieldTitle
 } from '@/components/ui/field'
@@ -69,7 +70,8 @@ export function SettingRow({
   description,
   children,
   inline = false,
-  descriptionLoading = false
+  descriptionLoading = false,
+  error
 }: {
   title: string
   description: ReactNode
@@ -78,10 +80,13 @@ export function SettingRow({
   /** Show a skeleton instead of the description (it renders in a <p>, so a
    * block Skeleton can't be passed as the description itself). */
   descriptionLoading?: boolean
+  /** Inline validation message rendered under the control. */
+  error?: string | null
 }) {
   return (
     <Field
       orientation={inline ? 'horizontal' : 'responsive'}
+      data-invalid={Boolean(error)}
       className={cn('justify-between @md/field-group:gap-6', inline ? 'gap-4' : 'gap-3')}
     >
       <FieldContent>
@@ -92,7 +97,10 @@ export function SettingRow({
           <FieldDescription className="wrap-break-word">{description}</FieldDescription>
         )}
       </FieldContent>
-      <div className="max-w-full shrink-0">{children}</div>
+      <div className="max-w-full shrink-0">
+        {children}
+        {error ? <FieldError className="mt-1">{error}</FieldError> : null}
+      </div>
     </Field>
   )
 }

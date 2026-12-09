@@ -421,11 +421,12 @@
   - 影响：加载时无占位、内容出现时布局跳动；历史接口失败时货架直接消失且不可重试。
   - 建议：复用 `MovieShelfSection` 的骨架与 `InlineError + 重试` 模式。
 
-- [ ] **UI-10｜P2｜表单校验反馈存在三种风格**
+- [x] **UI-10｜P2｜表单校验反馈存在三种风格**
   - 位置：`web/src/features/settings/emby-section.tsx:92-99, 117-124`、`network-section.tsx:77-83`、`javdb-section.tsx:41-49`、`web/src/features/library/movie-actions.tsx:107-118, 127`、对照 `sources-section.tsx:393-403, 435-484`
   - 问题：设置页校验失败用 toast；存储源对话框用内联 `FieldError` + `aria-invalid`；纠正番号空值/未修改时直接 `return` 无提示。
   - 影响：反馈位置与持久性不一致，toast 易错过；静默返回让用户以为提交成功或按钮故障。
   - 建议：统一 `Field/FieldError` 内联校验；toast 仅用于服务端/变更失败；纠正番号补「番号未变化/不能为空」提示。
+  - 修复：`shared.tsx` 的 `SettingRow` 新增可选 `error`，以 `Field data-invalid` + `FieldError`（`role="alert"`）内联渲染在控件下方；Emby 服务器地址/API Key、网络代理地址改用内联校验并同步 `aria-invalid`，校验 toast 移除，toast 仅保留服务端/变更失败；JavDB 用户名/密码的跨字段约束改为表单级 `FieldError`，两输入同时标记 `aria-invalid`，保存按钮上方展示；「纠正番号」弹窗新增 `codeError`——空值提示「番号不能为空」、未修改提示「番号未变化，无需保存」，提交按钮仅在提交中禁用，静默 return 改为可见提示；启停开关切换时清空残留校验。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过；`fmt:check` 仍只报告原有 10 个无关既有文件。遗留：JavDB 成对约束为表单级提示，不挂在单个字段下方；纠正番号由「无效即禁用」改为「点击后提示」，按钮在空值/未修改时可点击。
 
 - [x] **UI-11｜P3｜JavDB 设置无加载骨架，错误提示位于操作按钮之后**
   - 位置：`web/src/features/settings/javdb-section.tsx:31-36, 65-104`、对照 `emby-section.tsx:39-52`、`network-section.tsx:28-42`、`download-section.tsx:46-51`

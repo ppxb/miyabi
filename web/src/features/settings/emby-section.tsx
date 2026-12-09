@@ -59,10 +59,28 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
   const testConfig = useTestEmbyConfig()
 
   const { initial, form, setForm, isDirty, updateField } = useSettingsForm(config, configToFormData)
+  const [errors, setErrors] = useState<{ server_url?: string; api_key?: string }>({})
 
   const disabled = updateConfig.isPending
 
+  function validate(): { server_url: string; api_key: string } | null {
+    const serverUrl = form.server_url.trim()
+    const apiKey = form.api_key.trim()
+    const nextErrors = {
+      server_url: serverUrl ? undefined : '请填写服务器地址',
+      api_key: apiKey ? undefined : '请填写 API Key'
+    }
+    setErrors(nextErrors)
+    if (nextErrors.server_url || nextErrors.api_key) return null
+    return { server_url: serverUrl, api_key: apiKey }
+  }
+
+  function clearError(field: 'server_url' | 'api_key') {
+    setErrors(previous => (previous[field] ? { ...previous, [field]: undefined } : previous))
+  }
+
   function handleToggle(checked: boolean) {
+    setErrors({})
     if (checked) {
       updateField('enabled', true)
       return
@@ -86,47 +104,26 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
   }
 
   function handleTest() {
-    const trimmedServerUrl = form.server_url.trim()
-    const trimmedKey = form.api_key.trim()
+    const values = validate()
+    if (!values) return
 
-    if (!trimmedServerUrl) {
-      toast.error('请填写 Emby 服务器地址')
-      return
-    }
-    if (!trimmedKey) {
-      toast.error('请填写 Emby API Key')
-      return
-    }
-
-    testConfig.mutate(
-      { server_url: trimmedServerUrl, api_key: trimmedKey },
-      {
-        onSuccess: data => {
-          toast.success('Emby 连接成功', {
-            description: `${data.server_name} (v${data.version})`
-          })
-        }
+    testConfig.mutate(values, {
+      onSuccess: data => {
+        toast.success('Emby 连接成功', {
+          description: `${data.server_name} (v${data.version})`
+        })
       }
-    )
+    })
   }
 
   function handleSave() {
-    const trimmedServerUrl = form.server_url.trim()
-    const trimmedKey = form.api_key.trim()
-
-    if (!trimmedServerUrl) {
-      toast.error('请填写服务器地址')
-      return
-    }
-    if (!trimmedKey) {
-      toast.error('请填写 API Key')
-      return
-    }
+    const values = validate()
+    if (!values) return
 
     const payload: EmbyConfig = {
       enabled: form.enabled,
-      server_url: trimmedServerUrl,
-      api_key: trimmedKey,
+      server_url: values.server_url,
+      api_key: values.api_key,
       media_path: form.media_path.trim(),
       sync_actors: form.sync_actors,
       public_url: form.public_url.trim()
@@ -166,13 +163,21 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
             />
           </SettingRow>
 
-          <SettingRow title="服务器地址" description="Emby 服务的完整地址，含协议与端口">
+          <SettingRow
+            title="服务器地址"
+            description="Emby 服务的完整地址，含协议与端口"
+            error={errors.server_url}
+          >
             <Input
               autoFocus={form.enabled && !initial.enabled}
               value={form.server_url}
               placeholder="http://192.168.1.100:8096"
               disabled={disabled}
-              onChange={e => updateField('server_url', e.target.value)}
+              aria-invalid={Boolean(errors.server_url)}
+              onChange={e => {
+                updateField('server_url', e.target.value)
+                clearError('server_url')
+              }}
             />
           </SettingRow>
 
@@ -188,13 +193,21 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
             />
           </SettingRow>
 
-          <SettingRow title="API Key" description="在 Emby 管理后台「高级」→「API 密钥」中生成">
+          <SettingRow
+            title="API Key"
+            description="在 Emby 管理后台「高级」→「API 密钥」中生成"
+            error={errors.api_key}
+          >
             <Input
               type="password"
               value={form.api_key}
               placeholder="填入 Emby API Key"
               disabled={disabled}
-              onChange={e => updateField('api_key', e.target.value)}
+              aria-invalid={Boolean(errors.api_key)}
+              onChange={e => {
+                updateField('api_key', e.target.value)
+                clearError('api_key')
+              }}
             />
           </SettingRow>
 

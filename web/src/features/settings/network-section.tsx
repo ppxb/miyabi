@@ -48,10 +48,12 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
   const inputRef = useRef<HTMLInputElement>(null)
 
   const { initial, form, setForm, isDirty, updateField } = useSettingsForm(config, configToFormData)
+  const [urlError, setUrlError] = useState<string | null>(null)
 
   const disabled = updateConfig.isPending
 
   function handleToggle(checked: boolean) {
+    setUrlError(null)
     if (checked) {
       updateField('enabled', true)
       return
@@ -77,10 +79,11 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
   function handleSave() {
     const normalized = normalizeProxyInput(form.url)
     if (!normalized) {
-      toast.error('请填写代理地址以开启服务')
+      setUrlError('请填写代理地址以开启服务')
       inputRef.current?.focus()
       return
     }
+    setUrlError(null)
 
     updateConfig.mutate(
       { enabled: form.enabled, url: normalized },
@@ -108,14 +111,22 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
 
       {form.enabled ? (
         <>
-          <SettingRow title="代理地址" description="支持 HTTP、HTTPS 与 SOCKS5 代理协议">
+          <SettingRow
+            title="代理地址"
+            description="支持 HTTP、HTTPS 与 SOCKS5 代理协议"
+            error={urlError}
+          >
             <Input
               ref={inputRef}
               autoFocus={!initial.enabled}
               value={form.url}
               placeholder="http://127.0.0.1:7890"
               disabled={disabled}
-              onChange={e => updateField('url', e.target.value)}
+              aria-invalid={Boolean(urlError)}
+              onChange={e => {
+                updateField('url', e.target.value)
+                setUrlError(null)
+              }}
             />
           </SettingRow>
 

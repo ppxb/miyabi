@@ -6,6 +6,7 @@ import { describeApiError } from '@/api/client'
 import { type JavDBConfig, useJavDBConfig, useUpdateJavDBConfig } from '@/api/javdb'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
+import { FieldError } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { SettingRow, SettingsActions, SettingsLoading, SettingsSection } from './shared'
@@ -50,15 +51,17 @@ export function JavDBSection() {
 function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => void }) {
   const updateConfig = useUpdateJavDBConfig()
   const { form, isDirty, updateField } = useSettingsForm(config, configToForm)
+  const [formError, setFormError] = useState<string | null>(null)
   const disabled = updateConfig.isPending
 
   function normalized(): JavDBConfig | null {
     const username = form.username.trim()
     const password = form.password.trim()
     if (!username !== !password) {
-      toast.error('JavDB 用户名和密码需同时填写')
+      setFormError('JavDB 用户名和密码需同时填写')
       return null
     }
+    setFormError(null)
     return { username, password }
   }
 
@@ -84,7 +87,11 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
           value={form.username}
           placeholder="请输入用户名"
           disabled={disabled}
-          onChange={event => updateField('username', event.target.value)}
+          aria-invalid={Boolean(formError)}
+          onChange={event => {
+            updateField('username', event.target.value)
+            setFormError(null)
+          }}
         />
       </SettingRow>
 
@@ -95,9 +102,15 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
           value={form.password}
           placeholder="请输入密码"
           disabled={disabled}
-          onChange={event => updateField('password', event.target.value)}
+          aria-invalid={Boolean(formError)}
+          onChange={event => {
+            updateField('password', event.target.value)
+            setFormError(null)
+          }}
         />
       </SettingRow>
+
+      {formError ? <FieldError>{formError}</FieldError> : null}
 
       <SettingsActions>
         <Button type="button" disabled={disabled || !isDirty} onClick={handleSave}>
