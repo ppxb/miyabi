@@ -427,11 +427,12 @@
   - 影响：反馈位置与持久性不一致，toast 易错过；静默返回让用户以为提交成功或按钮故障。
   - 建议：统一 `Field/FieldError` 内联校验；toast 仅用于服务端/变更失败；纠正番号补「番号未变化/不能为空」提示。
 
-- [ ] **UI-11｜P3｜JavDB 设置无加载骨架，错误提示位于操作按钮之后**
+- [x] **UI-11｜P3｜JavDB 设置无加载骨架，错误提示位于操作按钮之后**
   - 位置：`web/src/features/settings/javdb-section.tsx:31-36, 65-104`、对照 `emby-section.tsx:39-52`、`network-section.tsx:28-42`、`download-section.tsx:46-51`
   - 问题：加载时渲染空输入框；`InlineError` 在 `SettingsActions` 之后。
   - 影响：设置页体系内加载/错误态不一致，错误不在阅读顺序前部。
   - 建议：使用 `SettingsLoading rows={2}`，错误移到 `SettingRow` 之前。
+  - 结论（已解决，2026-12-09）：经核查，commit `32dab626`（refactor(web): reuse settings form in JavDB section）在拆出 `JavDBForm` 时已一并修复：`InlineError` 位于表单之前，加载态使用 `SettingsLoading rows={2}`，与 Emby/网络/下载设置结构一致（`javdb-section.tsx:33-45`，共享组件 `shared.tsx:24-42`）。当前代码已是建议形态，无需改动，仅补记清单。
 
 - [x] **UI-12｜P3｜部分交互元素用原生 `<button>`，光标与焦点表现不统一**
   - 位置：`web/src/features/subscriptions/actor-strip.tsx:47-53`、`web/src/features/settings/directory-breadcrumbs.tsx:32-36, 50-58`、对照 `components/ui/button.tsx:6`、`features/movie-detail/previews.tsx:32`
