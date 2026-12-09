@@ -1,10 +1,10 @@
-import { memo } from 'react'
+import { memo, useCallback } from 'react'
 
 import { useHistory } from '@/api/history'
 import { historyToCard } from '@/features/library/history-card'
-import { LibraryMovieCard } from '@/features/library/movie-card'
+import { EMPTY_MOVIES, LibraryMovieCard } from '@/features/library/movie-card'
 import { MovieShelf } from '@/features/library/movie-shelf'
-import { MovieShelfItem } from '@/features/library/movie-shelf-section'
+import { MovieShelfItem, MovieShelfSection } from '@/features/library/movie-shelf-section'
 
 export const ContinueWatching = memo(function ContinueWatching({
   onPlay
@@ -12,6 +12,24 @@ export const ContinueWatching = memo(function ContinueWatching({
   onPlay: (movieID: number) => void
 }) {
   const history = useHistory(1)
+  const { refetch } = history
+  const retry = useCallback(() => void refetch(), [refetch])
+
+  if (history.isPending || history.isError) {
+    return (
+      <MovieShelfSection
+        title="正在观看"
+        movies={EMPTY_MOVIES}
+        href="/history"
+        onPlay={onPlay}
+        isPending={history.isPending}
+        isError={history.isError}
+        onRetry={retry}
+        retrying={history.isFetching}
+      />
+    )
+  }
+
   const items = (history.data?.items ?? [])
     .filter(item => item.duration > 0 && item.position > 0 && item.position / item.duration < 0.95)
     .slice(0, 12)

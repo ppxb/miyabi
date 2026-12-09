@@ -415,11 +415,12 @@
   - 影响：同类首屏失败的严重度、占位与重试入口不一致；失败态残留分页控件。
   - 建议：无可用数据时改用 `ErrorState`，仅后台刷新失败用 `InlineError`；分页移入成功分支。
 
-- [ ] **UI-09｜P2｜「正在观看」货架无加载态与错误态**
+- [x] **UI-09｜P2｜「正在观看」货架无加载态与错误态**
   - 位置：`web/src/features/library/continue-watching.tsx:14-31`、`movie-shelf.tsx:18`、对照 `movie-shelf-section.tsx:40-60`
   - 问题：直接用 `useHistory(1)` 的 `data?.items ?? []`，不读 `isPending`/`isError`；`itemCount === 0` 时整块 `return null`。
   - 影响：加载时无占位、内容出现时布局跳动；历史接口失败时货架直接消失且不可重试。
   - 建议：复用 `MovieShelfSection` 的骨架与 `InlineError + 重试` 模式。
+  - 修复：`ContinueWatching` 读取 `history.isPending`/`isError`，两种状态直接渲染共享的 `MovieShelfSection`：加载为 4 张 `MovieCardSkeleton` 骨架，错误为「标题 + `InlineError`」并通过 `history.refetch` 重试；成功态保留原进度卡片过滤与渲染，空列表仍由 `MovieShelf` 的 `itemCount === 0` 隐藏。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过；`fmt:check` 仍只报告原有 10 个无关既有文件。遗留：错误态沿用 `MovieShelfSection` 的整块替换语义，后台刷新失败但已有缓存数据时也会显示错误块（与「最近加入」「高分影片」货架一致）。
 
 - [x] **UI-10｜P2｜表单校验反馈存在三种风格**
   - 位置：`web/src/features/settings/emby-section.tsx:92-99, 117-124`、`network-section.tsx:77-83`、`javdb-section.tsx:41-49`、`web/src/features/library/movie-actions.tsx:107-118, 127`、对照 `sources-section.tsx:393-403, 435-484`
