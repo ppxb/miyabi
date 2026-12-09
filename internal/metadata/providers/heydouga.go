@@ -172,12 +172,5 @@ func heydougaHost(host string) bool {
 }
 
 func heydougaImage(base, ref string) string {
-	if ref == "" {
-		return ""
-	}
-	u, err := url.Parse(htmlx.Absolute(base, ref))
-	if err != nil || u.Scheme != "https" || u.User != nil || !heydougaHost(u.Hostname()) {
-		return ""
-	}
-	return u.String()
+	return mediaURLString(base, ref, heydougaHost)
 }

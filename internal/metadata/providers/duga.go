@@ -194,12 +194,5 @@ func dugaHost(host string) bool {
 }
 
 func dugaImage(base, ref string) string {
-	if ref == "" {
-		return ""
-	}
-	u, err := url.Parse(htmlx.Absolute(base, ref))
-	if err != nil || u.Scheme != "https" || u.User != nil || !dugaHost(u.Hostname()) {
-		return ""
-	}
-	return u.String()
+	return mediaURLString(base, ref, dugaHost)
 }

@@ -153,16 +153,12 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 	return result, nil
 }
 
+func heyzoHost(host string) bool {
+	return host == "heyzo.com" || strings.HasSuffix(host, ".heyzo.com")
+}
+
 func heyzoURL(base, ref string) *url.URL {
-	if ref == "" {
-		return nil
-	}
-	u, err := url.Parse(htmlx.Absolute(base, ref))
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" ||
-		(u.Hostname() != "heyzo.com" && !strings.HasSuffix(u.Hostname(), ".heyzo.com")) {
-		return nil
-	}
-	return u
+	return mediaURL(base, ref, heyzoHost)
 }
 
 func heyzoImageURL(base, ref, productID, folder string) string {

@@ -497,11 +497,12 @@
   - 影响：同类行为在不同驱动下不一致，修改需跨文件同步。
   - 建议：收敛到 drive/pan 共享层。
 
-- [ ] **DUP-04｜P2｜6 个 provider 各自复制图片 URL 校验器且规则开始漂移**
-  - 位置：`internal/metadata/providers/caribbeancom.go:202, 207`、`dahlia.go:143, 148`、`duga.go:191, 195`、`heydouga.go:169, 173`、`heyzo.go:155`、`pacopacomama.go:152`
+- [x] **DUP-04｜P2｜6 个 provider 各自复制图片 URL 校验器且规则开始漂移**
+  - 位置：`internal/metadata/providers/urls.go:12`、`caribbeancom.go:208`、`dahlia.go:149`、`duga.go:196`、`heydouga.go:174`、`heyzo.go:156`、`pacopacomama.go:151`
   - 问题：共同骨架为 host 白名单 + `url.Parse` 校验 Scheme/User/Hostname；dahlia 额外清 `RawQuery`，heyzo/pacopacomama 额外校验 `Port()`。
   - 影响：新增图片安全约束时漏改一处即产生不一致的 URL 接受面。
   - 建议：providers 内共享校验函数，host 列表与严格项参数化。
+  - 修复：新增 `internal/metadata/providers/urls.go` 的 `mediaURL`/`mediaURLString`（空 ref 返回 nil；仅接受 https、无凭证、无显式端口、host 通过各 provider 白名单）；六处统一调用，dahlia 清 `RawQuery`、heyzo/pacopacomama 路径校验仍留在调用处。原 caribbean/duga/dahlia/heydouga 未校验端口，现统一收紧为拒绝显式端口（仅影响带端口的非法输入）。`go build ./...`、`go test ./internal/metadata/...` 通过。
 
 - [x] **DUP-05｜P2｜三处图片响应各自实现 ETag/304/缓存头流程**
   - 位置：`internal/api/actors.go:169`、`internal/api/discover.go:230`、`internal/api/movie.go:169`

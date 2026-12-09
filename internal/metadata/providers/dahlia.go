@@ -147,11 +147,8 @@ func dahliaHost(host string) bool {
 }
 
 func dahliaImage(base, ref string) string {
-	if ref == "" {
-		return ""
-	}
-	u, err := url.Parse(htmlx.Absolute(base, ref))
-	if err != nil || u.Scheme != "https" || u.User != nil || !dahliaHost(u.Hostname()) {
+	u := mediaURL(base, ref, dahliaHost)
+	if u == nil {
 		return ""
 	}
 	u.RawQuery = ""
