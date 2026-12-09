@@ -18,7 +18,6 @@ config.local.*
 /web/.vite/
 /web/.vitest/
 /web/.tanstack/
-/web/src/routeTree.gen.ts
 
 /.tmp/
 
