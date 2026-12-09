@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { SUBSCRIPTION_PAGE_SIZE, useActorFeed, useSubscriptions } from '@/api/subscriptions'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
-import { InlineError } from '@/components/error-state'
+import { ErrorState, InlineError } from '@/components/error-state'
 import { ListPagination } from '@/components/list-pagination'
 import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
@@ -64,37 +64,48 @@ export function SubscriptionsPage({
           />
           {feed.isPending ? (
             <MovieGridSkeleton count={SUBSCRIPTION_PAGE_SIZE} />
-          ) : feed.isError ? (
-            <InlineError onRetry={() => void feed.refetch()} retrying={feed.isFetching}>
-              演员新作加载失败
-            </InlineError>
-          ) : page === 1 && feedItems.length === 0 ? (
+          ) : feed.isError && feedItems.length === 0 ? (
+            <ErrorState
+              message="无法读取演员新作，请检查后端服务后重试"
+              onRetry={() => void feed.refetch()}
+              retrying={feed.isFetching}
+            />
+          ) : feedItems.length === 0 ? (
             <EmptyState
               title={selectedID === null ? '关注的演员暂时没有新作' : '这位演员暂时没有新作'}
             />
           ) : (
-            <MovieGridLayout>
-              {feedItems.map(item => (
-                <DiscoverMovieCard
-                  key={item.id}
-                  movie={{
-                    id: item.target_id,
-                    code: item.code,
-                    title: item.title,
-                    cover: item.cover,
-                    rating: 0,
-                    release_date: item.release_date ?? ''
-                  }}
-                />
-              ))}
-            </MovieGridLayout>
+            <>
+              {feed.isError ? (
+                <InlineError onRetry={() => void feed.refetch()} retrying={feed.isFetching}>
+                  演员新作刷新失败
+                </InlineError>
+              ) : null}
+              <MovieGridLayout>
+                {feedItems.map(item => (
+                  <DiscoverMovieCard
+                    key={item.id}
+                    movie={{
+                      id: item.target_id,
+                      code: item.code,
+                      title: item.title,
+                      cover: item.cover,
+                      rating: 0,
+                      release_date: item.release_date ?? ''
+                    }}
+                  />
+                ))}
+              </MovieGridLayout>
+              <ListPagination
+                page={page}
+                totalPages={pageCount}
+                disabled={feed.isFetching}
+                onPageChange={next =>
+                  onSearchChange({ ...search, page: next > 1 ? next : undefined })
+                }
+              />
+            </>
           )}
-          <ListPagination
-            page={page}
-            totalPages={pageCount}
-            disabled={feed.isFetching}
-            onPageChange={next => onSearchChange({ ...search, page: next > 1 ? next : undefined })}
-          />
         </>
       )}
     </AppPage>

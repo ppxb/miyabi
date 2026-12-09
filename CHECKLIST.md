@@ -409,11 +409,12 @@
   - 影响：小屏上读屏/键盘用户只能听到无名称按钮，无法判断方向。
   - 建议：在 Button 上加 `aria-label="上一页"/"下一页"`，文字仅视觉隐藏。
 
-- [ ] **UI-08｜P2｜关注页首屏错误用 InlineError 且失败时仍渲染分页**
+- [x] **UI-08｜P2｜关注页首屏错误用 InlineError 且失败时仍渲染分页**
   - 位置：`web/src/features/subscriptions/page.tsx:67-72, 94-99`、对照 `movies/page.tsx:54-63`、`actors/catalog-page.tsx:66-92`、`discover/browse-results.tsx:18-35`
   - 问题：`feed.isError` 只渲染一行 `InlineError`；`ListPagination` 在条件块外继续渲染。其他主列表页首屏失败均走整块 `ErrorState`。
   - 影响：同类首屏失败的严重度、占位与重试入口不一致；失败态残留分页控件。
   - 建议：无可用数据时改用 `ErrorState`，仅后台刷新失败用 `InlineError`；分页移入成功分支。
+  - 修复：`feed.isError` 且无可用数据时改用整块 `ErrorState`（「无法读取演员新作，请检查后端服务后重试」+ 重试按钮，对齐影片/演员页）；已有缓存数据时保留网格，仅在网格上方渲染「演员新作刷新失败」`InlineError`；`ListPagination` 移入有数据的成功分支，加载/错误/空态不再残留分页；空态判断由 `page === 1` 改为任意页无数据即显示。`npm run typecheck`、`npm run lint`、`npm test`（39 文件 215 用例）、`npm run build` 通过；`fmt:check` 仍只报告原有 10 个无关既有文件。遗留：演员横条（`actors` 查询）失败仍用 `InlineError`，因其是次要筛选控件而非列表主体；第 2 页及以后若无数据，现在显示空态且无分页入口（与影片/演员页一致）。
 
 - [x] **UI-09｜P2｜「正在观看」货架无加载态与错误态**
   - 位置：`web/src/features/library/continue-watching.tsx:14-31`、`movie-shelf.tsx:18`、对照 `movie-shelf-section.tsx:40-60`
