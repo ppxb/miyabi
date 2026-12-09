@@ -27,7 +27,7 @@ export function DiscoverPage({
   return (
     <AppPage>
       <PageHeader title="探索" description="浏览最新发行、即将发行和分类内容" />
-      <div className="min-w-0 space-y-6">
+      <div className="flex min-w-0 flex-1 flex-col gap-6">
         <Tabs value={view} onValueChange={value => setView(value as DiscoverView)}>
           <TabsList>
             <TabsTrigger value="released">最新发行</TabsTrigger>

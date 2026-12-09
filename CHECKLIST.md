@@ -451,11 +451,12 @@
   - 影响：同样筛选交互行为不可预期。
   - 建议：复用 ghost + `XIcon` 清除模式，或筛选条统一提供「重置」。
 
-- [ ] **UI-15｜P3｜页面级 EmptyState 的 fill 使用不一致**
-  - 位置：`web/src/features/movies/page.tsx:62-63`、`actors/catalog-page.tsx:91-92`、`discover/browse-results.tsx:34-35`、`subscriptions/page.tsx:51-59, 73-76`、对照 `history/page.tsx:62-63`、`library/page.tsx:91-116`
+- [x] **UI-15｜P3｜页面级 EmptyState 的 fill 使用不一致**
+  - 位置：`web/src/components/empty-state.tsx:9-10, 29`、`features/discover/page.tsx:30`、`discover/browse-results.tsx:33`、对照 `history/page.tsx:61`、`library/page.tsx:92`
   - 问题：历史/媒体库用 `<EmptyState fill>`（`flex-1 py-12`），影片/演员/探索/关注用默认（`min-h-60` 顶部对齐）。
   - 影响：整页无数据时高度与垂直位置不同，长页面留白差异明显。
   - 建议：页面级空状态统一 `fill`，可在 page 变体下默认开启。
+  - 修复：移除 `fill` prop，page 变体固定为 `min-h-60 flex-1 flex-col … py-12`（`min-h-60` 保底，非 flex 容器如影片详情弹窗内行为不变）；历史/媒体库删除多余的 `fill`。探索页容器改为 `flex flex-1 flex-col gap-6`，`BrowseResults` 外层加 `flex-1`，打通到空状态的 flex 链，使探索页空状态同样铺满剩余高度。`typecheck`、`lint`、`test`（39 文件 215 用例）、`build` 通过；`fmt:check` 仍只报告原有 10 个未触碰的既有文件（含此前已在列表中的 `discover/page.tsx`）。遗留：极矮视口下 page 空状态保持 15rem 最小高度，可能比原先 fill 版本多出轻微滚动。
 
 - [x] **UI-16｜P3｜封面覆盖层混用硬编码颜色与语义 token**
   - 位置：`web/src/styles/globals.css:15-20, 181-187`、`components/movie/movie-cover-overlay.tsx:35, 38-40`、`features/library/movie-card.tsx:69, 81`

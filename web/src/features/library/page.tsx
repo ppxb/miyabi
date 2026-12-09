@@ -90,7 +90,6 @@ function LibraryEmptyState({ source }: { source?: LibrarySource }) {
 
   return (
     <EmptyState
-      fill
       title={
         !source
           ? '在设置 → 源管理中添加并登录存储源后，扫描入库'

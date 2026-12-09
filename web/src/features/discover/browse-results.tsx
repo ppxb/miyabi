@@ -30,7 +30,7 @@ export function BrowseResults({
   }
   const items = movies.data?.movies ?? []
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-1 flex-col gap-6">
       {items.length === 0 && params.page === 1 ? (
         <EmptyState title="暂无内容" />
       ) : (

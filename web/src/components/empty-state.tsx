@@ -6,10 +6,9 @@ type EmptyStateProps = {
   emoji?: string
   title: string
   actions?: ReactNode
-  /** page: centered page-level empty; inline: compact section-level empty. */
+  /** page: centered page-level empty that fills any remaining flex space;
+   * inline: compact section-level empty. */
   variant?: 'page' | 'inline'
-  /** Stretch a page-level empty state to fill the remaining flex space. */
-  fill?: boolean
   className?: string
 }
 
@@ -18,7 +17,6 @@ export function EmptyState({
   title,
   actions,
   variant = 'page',
-  fill = false,
   className
 }: EmptyStateProps) {
   const inline = variant === 'inline'
@@ -28,8 +26,7 @@ export function EmptyState({
         'flex w-full',
         inline
           ? 'items-start gap-2 text-left'
-          : 'min-h-60 flex-col items-center justify-center gap-3 text-center',
-        !inline && fill && 'min-h-0 flex-1 py-12',
+          : 'min-h-60 flex-1 flex-col items-center justify-center gap-3 py-12 text-center',
         className
       )}
     >
