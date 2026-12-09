@@ -19,5 +19,9 @@ func (MetadataCache) Fields() []ent.Field {
 }
 
 func (MetadataCache) Indexes() []ent.Index {
-	return []ent.Index{index.Fields("provider", "code").Unique()}
+	return []ent.Index{
+		index.Fields("provider", "code").Unique(),
+		// The cache pruner finds expired rows through this index.
+		index.Fields("expires_at"),
+	}
 }

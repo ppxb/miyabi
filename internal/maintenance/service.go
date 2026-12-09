@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/metadatacache"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/task"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
@@ -34,6 +35,9 @@ const statsTTL = 30 * time.Second
 // taskPruneBatchSize caps each delete so a large first prune does not hold the
 // single SQLite writer for long.
 const taskPruneBatchSize = 500
+
+// metadataCachePruneBatchSize caps each cache delete for the same reason.
+const metadataCachePruneBatchSize = 500
 
 // artworkReferenceBatchSize caps each artwork reference query. References are
 // accumulated into one retained set, so paging bounds the peak row slice, not
@@ -179,6 +183,39 @@ func (service *Service) PruneTasks(ctx context.Context, cutoff time.Time) (int, 
 		}
 		removed += deleted
 		if len(ids) < taskPruneBatchSize {
+			return removed, nil
+		}
+		if err := ctx.Err(); err != nil {
+			return removed, err
+		}
+	}
+}
+
+// PruneExpiredMetadataCache deletes cache rows that can no longer be served.
+// Each delete repeats the expiry check, so a row refreshed between selection
+// and deletion survives.
+func (service *Service) PruneExpiredMetadataCache(ctx context.Context, now time.Time) (int, error) {
+	removed := 0
+	for {
+		ids, err := service.db.MetadataCache.Query().
+			Where(metadatacache.ExpiresAtLT(now)).
+			Order(ent.Asc(metadatacache.FieldExpiresAt)).
+			Limit(metadataCachePruneBatchSize).
+			IDs(ctx)
+		if err != nil {
+			return removed, fmt.Errorf("query expired metadata cache rows: %w", err)
+		}
+		if len(ids) == 0 {
+			return removed, nil
+		}
+		deleted, err := service.db.MetadataCache.Delete().
+			Where(metadatacache.IDIn(ids...), metadatacache.ExpiresAtLT(now)).
+			Exec(ctx)
+		if err != nil {
+			return removed, fmt.Errorf("prune expired metadata cache rows: %w", err)
+		}
+		removed += deleted
+		if len(ids) < metadataCachePruneBatchSize {
 			return removed, nil
 		}
 		if err := ctx.Err(); err != nil {

@@ -51,6 +51,8 @@ const (
 	// Finished tasks older than the retention window are pruned daily.
 	taskRetention     = 30 * 24 * time.Hour
 	taskPruneInterval = 24 * time.Hour
+	// Expired metadata cache rows are pruned daily.
+	metadataCachePruneInterval = 24 * time.Hour
 	// Bound a remote offline submission after detaching from its caller.
 	offlineSubmitTimeout = 2 * time.Minute
 )
@@ -387,6 +389,18 @@ func (a *App) Run(ctx context.Context) error {
 			}
 			if removed > 0 {
 				a.logger.InfoContext(ctx, "pruned finished tasks", "count", removed)
+			}
+			return nil
+		})
+	})
+	workers.Go(func() {
+		tasks.RunPeriodic(ctx, a.logger, "prune expired metadata cache", metadataCachePruneInterval, nil, func(ctx context.Context) error {
+			removed, err := a.maintenance.PruneExpiredMetadataCache(ctx, time.Now())
+			if err != nil {
+				return err
+			}
+			if removed > 0 {
+				a.logger.InfoContext(ctx, "pruned expired metadata cache", "count", removed)
 			}
 			return nil
 		})

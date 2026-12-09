@@ -277,11 +277,12 @@
   - 影响：每次满页浏览多一次上游请求与 rate limiter 延迟，首屏变慢。
   - 建议：优先使用上游总数/下一页标记；或由前端按游标触发下一页，不阻塞当前页。
 
-- [ ] **PERF-12｜P3｜MetadataCache 过期行无清理路径（待确认）**
+- [x] **PERF-12｜P3｜MetadataCache 过期行无清理路径（待确认）**
   - 位置：`internal/metadata/service.go:459-462`、`internal/ent/schema/metadatacache.go`
   - 问题：写入只 upsert 并设 `expires_at`；本次范围内未发现按 `expires_at` 删除的路径，也无该列索引。
   - 影响：缓存表随抓取过的番号单调增长，磁盘持续膨胀。
   - 建议：增加按 `expires_at` 的定期清理，或限制表大小并建索引。
+  - 修复：`metadata_caches` 新增 `expires_at` 普通索引；`internal/maintenance` 新增 `PruneExpiredMetadataCache(ctx, now)`：每批按 `expires_at` 升序选 500 个已过期 ID（走覆盖索引），再按 ID + 重复过期条件删除，累计实际删除数，短批/空批/ctx 取消即停；删除条件重复校验，选行后被刷新延期的行会保留。`internal/app/app.go` 新增每日周期任务（24h，启动即跑一次）并在删除数 >0 时记日志。ent 重新生成仅新增 `metadatacache_expires_at` 索引；`Schema.Create` 会在旧库启动时自动补建。修改文件：`internal/ent/schema/metadatacache.go`、`internal/ent/migrate/schema.go`（生成）、`internal/maintenance/service.go`、`internal/maintenance/service_test.go`、`internal/app/app.go`；新增 `internal/database/metadata_cache_indexes_test.go`。测试：过期行删除/未过期保留/二次幂等、501 行跨批清理、旧库重开后索引补建且清理查询计划使用该索引。`go test ./internal/database/ ./internal/maintenance/ ./internal/app/ ./internal/metadata/ -count=1`、`go vet ./internal/database/ ./internal/maintenance/ ./internal/app/`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review 发现的“`ORDER BY id` 使 SQLite 放弃 `expires_at` 索引、退回全表扫描”已修正为按 `expires_at` 排序，并补查询计划回归测试。遗留：①截止时间在选行前捕获，`expires_at` 恰等于该时刻的行留到下一轮（对读者已是过期，无正确性影响）；②清理周期 24h，两次清理之间过期行仍占用空间（为旧行为设定了上限）；③`prefetchLayer` 仍按 code 批量读取包含已过期行，仅由读取侧过期判断过滤，未改动（清理后规模受控）；④索引使每次缓存 upsert 多维护一项，首次升级启动建索引有一次写锁成本（Atlas 直接 `CREATE INDEX`，不重建表）。
 
 - [x] **PERF-13｜P3｜缩略图清扫在请求 goroutine 内同步执行**
   - 位置：`internal/image/cache.go:289-293`、`internal/image/maintenance.go:79-153`

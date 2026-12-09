@@ -229,6 +229,11 @@ var (
 				Unique:  true,
 				Columns: []*schema.Column{MetadataCachesColumns[1], MetadataCachesColumns[2]},
 			},
+			{
+				Name:    "metadatacache_expires_at",
+				Unique:  false,
+				Columns: []*schema.Column{MetadataCachesColumns[4]},
+			},
 		},
 	}
 	// MoviesColumns holds the columns for the "movies" table.

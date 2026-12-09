@@ -413,3 +413,51 @@ func TestPruneTasksDeletesOnlyOldFinishedScrapes(t *testing.T) {
 		}
 	}
 }
+
+func TestPruneExpiredMetadataCacheDeletesOnlyExpiredRows(t *testing.T) {
+	service := dataFixture(t)
+	ctx := t.Context()
+	now := time.Now()
+	create := func(provider, code string, expires time.Time) {
+		t.Helper()
+		if err := service.db.MetadataCache.Create().SetProvider(provider).SetCode(code).SetExpiresAt(expires).Exec(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	create("fanza", "ABP-001", now.Add(-time.Minute))
+	create("javdb", "ABP-001", now.Add(-time.Hour))
+	create("fanza", "ABP-002", now.Add(time.Hour))
+
+	removed, err := service.PruneExpiredMetadataCache(ctx, now)
+	if err != nil || removed != 2 {
+		t.Fatalf("removed=%d err=%v, want 2", removed, err)
+	}
+	remaining := service.db.MetadataCache.Query().AllX(ctx)
+	if len(remaining) != 1 || remaining[0].Provider != "fanza" || remaining[0].Code != "ABP-002" {
+		t.Fatalf("remaining = %+v, want only the unexpired row", remaining)
+	}
+	if removed, err := service.PruneExpiredMetadataCache(ctx, now); err != nil || removed != 0 {
+		t.Fatalf("second prune removed=%d err=%v, want 0", removed, err)
+	}
+}
+
+func TestPruneExpiredMetadataCacheDrainsMultipleBatches(t *testing.T) {
+	service := dataFixture(t)
+	ctx := t.Context()
+	now := time.Now()
+	builders := make([]*ent.MetadataCacheCreate, metadataCachePruneBatchSize+1)
+	for i := range builders {
+		builders[i] = service.db.MetadataCache.Create().
+			SetProvider("fanza").SetCode(fmt.Sprintf("ABP-%03d", i)).SetExpiresAt(now.Add(-time.Minute))
+	}
+	if err := service.db.MetadataCache.CreateBulk(builders...).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := service.PruneExpiredMetadataCache(ctx, now)
+	if err != nil || removed != metadataCachePruneBatchSize+1 {
+		t.Fatalf("removed=%d err=%v, want %d", removed, err, metadataCachePruneBatchSize+1)
+	}
+	if count := service.db.MetadataCache.Query().CountX(ctx); count != 0 {
+		t.Fatalf("%d expired rows survived", count)
+	}
+}
