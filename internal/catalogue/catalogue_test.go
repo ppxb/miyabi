@@ -211,7 +211,7 @@ func (p *pagedBrowseProvider) FetchMedia(context.Context, string) (domain.Media,
 	return domain.Media{}, nil
 }
 
-func TestServiceBrowsePageKeepsPageOffsetAndReportsHasMore(t *testing.T) {
+func TestServiceBrowsePageReportsHasMoreFromFullPage(t *testing.T) {
 	provider := &pagedBrowseProvider{pages: map[int][]domain.Movie{
 		1: {{ID: "movie-1", Code: "ABP-001"}, {ID: "movie-2", Code: "ABP-002"}},
 		2: {{ID: "movie-3", Code: "ABP-003"}, {ID: "movie-4", Code: "ABP-004"}},
@@ -226,20 +226,26 @@ func TestServiceBrowsePageKeepsPageOffsetAndReportsHasMore(t *testing.T) {
 	if len(first.Movies) != 2 || !first.HasMore {
 		t.Fatalf("first page = %#v, want two movies and has_more", first)
 	}
-	if len(provider.calls) != 2 || provider.calls[0].Page != 1 || provider.calls[0].Limit != 2 ||
-		provider.calls[1].Page != 2 || provider.calls[1].Limit != 2 {
+	if len(provider.calls) != 1 || provider.calls[0].Page != 1 || provider.calls[0].Limit != 2 {
 		t.Fatalf("unexpected browse calls: %#v", provider.calls)
 	}
 
+	// A full page keeps has_more even when it is the last one; the follow-up
+	// request then returns an empty page instead of probing ahead.
 	second, err := service.BrowsePage(t.Context(), domain.BrowseOptions{Page: 2, Limit: 2, Sort: "hit", Order: "desc"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(second.Movies) != 2 || second.HasMore {
-		t.Fatalf("second page = %#v, want two movies and no more", second)
+	if len(second.Movies) != 2 || !second.HasMore || len(provider.calls) != 2 {
+		t.Fatalf("second page = %#v, calls = %#v", second, provider.calls)
 	}
-	if len(provider.calls) != 3 || provider.calls[2].Page != 3 || provider.calls[2].Limit != 2 {
-		t.Fatalf("unexpected page-2 calls: %#v", provider.calls)
+
+	last, err := service.BrowsePage(t.Context(), domain.BrowseOptions{Page: 3, Limit: 2, Sort: "hit", Order: "desc"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(last.Movies) != 0 || last.HasMore || len(provider.calls) != 3 {
+		t.Fatalf("last page = %#v, calls = %#v", last, provider.calls)
 	}
 
 	partialProvider := &pagedBrowseProvider{pages: map[int][]domain.Movie{

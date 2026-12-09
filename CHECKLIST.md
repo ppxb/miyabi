@@ -271,11 +271,12 @@
   - 影响：不必要的传输与内存开销，随文件数增长。
   - 建议：`SELECT DISTINCT parent_id`（GroupBy 或原生 SQL），或只查本次需要判断的目录集合。
 
-- [ ] **PERF-11｜P3｜浏览满页时同步请求下一页仅为判断 HasMore**
+- [x] **PERF-11｜P3｜浏览满页时同步请求下一页仅为判断 HasMore**
   - 位置：`internal/catalogue/service.go:212-229`
   - 问题：当前页满时 `nextOptions.Page++` 再 `Browse` 一次。
   - 影响：每次满页浏览多一次上游请求与 rate limiter 延迟，首屏变慢。
   - 建议：优先使用上游总数/下一页标记；或由前端按游标触发下一页，不阻塞当前页。
+  - 修复：`BrowsePage` 不再在满页时同步请求下一页，直接返回 `HasMore: options.Limit > 0 && len(movies) == options.Limit`。依据：仓库消费的 JavDB 浏览响应（`wireMoviesData`）只含 `movies`，无总数/下一页标记，精确判定只能多打一次上游；删除探针后完整翻页的总上游调用数不增反减，满页响应不再多付一次 RTT + rate limiter 等待。修改文件：`internal/catalogue/service.go`、`internal/catalogue/types.go`、`internal/catalogue/catalogue_test.go`；测试 `TestServiceBrowsePageReportsHasMoreFromFullPage` 覆盖满页不探测（严格断言仅 1 次调用）、恰为末页的满页仍为 true、空页 false、不满页 false。`go test ./internal/catalogue/ ./internal/api/ -count=1`、`go vet ./internal/catalogue/ ./internal/api/`、`go build ./...` 通过，`gofmt -l` 无输出。只读子代理 review 未发现契约破坏（唯一生产消费方 `internal/api/discover.go`，前端仅用 `has_more` 控制“下一页”按钮）；并确认仓库内无未解析的总数/下一页字段。遗留/取舍：①总数恰为页大小整数倍时，“下一页”会落到一个空页——前端对 page>1 空页只渲染空白网格与可用“上一页”的分页，无“暂无内容”提示，属轻微 UX 粗糙（修复需调整前端空态与分页组合，超出本项范围，未做；不能简单复用 page 1 的空态分支，否则分页会一起消失）；②删除的探针原本顺带预热下一页的 1 分钟列表缓存，现在下一页在用户点击时才实时请求（总调用数不增）；③`options.Limit > 0` 保护在真实链路不可达（`javdb.Browse` 已先拒绝非正数），保留为契约自证。
 
 - [x] **PERF-12｜P3｜MetadataCache 过期行无清理路径（待确认）**
   - 位置：`internal/metadata/service.go:459-462`、`internal/ent/schema/metadatacache.go`

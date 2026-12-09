@@ -207,25 +207,17 @@ func (service *Service) Browse(
 	return projectMovies(ctx, movies), nil
 }
 
-// BrowsePage returns one browse page and checks the next page only when the
-// current page is full, keeping the requested page size as the page offset.
+// BrowsePage returns one browse page. The JavDB response consumed here carries
+// no total or next-page flag, so a full page is reported as having more instead
+// of probing the next page: that extra upstream request and rate-limiter wait
+// would delay every full page. Following has_more may therefore land on one
+// empty page when the total is an exact multiple of the page size.
 func (service *Service) BrowsePage(ctx context.Context, options domain.BrowseOptions) (MoviePage, error) {
 	movies, err := service.Browse(ctx, options)
 	if err != nil {
 		return MoviePage{}, err
 	}
-	page := MoviePage{Movies: movies}
-	if len(movies) < options.Limit {
-		return page, nil
-	}
-	nextOptions := options
-	nextOptions.Page++
-	next, err := service.Browse(ctx, nextOptions)
-	if err != nil {
-		return MoviePage{}, err
-	}
-	page.HasMore = len(next) > 0
-	return page, nil
+	return MoviePage{Movies: movies, HasMore: options.Limit > 0 && len(movies) == options.Limit}, nil
 }
 
 func (service *Service) CatalogueDetail(ctx context.Context, movieID string) (domain.MovieDetail, error) {
