@@ -9,7 +9,7 @@ type SettingsState = {
 export const useSettingsStore = create<SettingsState>()(
   persist(
     set => ({
-      nsfwMode: true,
+      nsfwMode: false,
       setNsfwMode: nsfwMode => set({ nsfwMode })
     }),
     {
