@@ -38,15 +38,20 @@ export function savePlaybackProgress(
   fileID: string,
   position: number,
   duration: number,
-  settings?: PlaybackSettings
+  settings?: PlaybackSettings,
+  options?: { keepalive?: boolean }
 ) {
-  return apiPost('/api/play/progress', {
-    movie_id: movieID,
-    file_id: fileID,
-    position,
-    duration,
-    settings
-  })
+  return apiPost(
+    '/api/play/progress',
+    {
+      movie_id: movieID,
+      file_id: fileID,
+      position,
+      duration,
+      settings
+    },
+    options
+  )
 }
 
 const options = {

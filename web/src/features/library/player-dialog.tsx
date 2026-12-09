@@ -11,7 +11,9 @@ import {
   type ReactNode,
   type RefObject
 } from 'react'
+import { toast } from 'sonner'
 
+import { describeApiError } from '@/api/client'
 import { useLibraryMovie } from '@/api/library'
 import { refreshCardBadges } from '@/api/history'
 import { savePlaybackProgress, usePlayQualities } from '@/api/play'
@@ -37,6 +39,10 @@ type PlayerControls = {
 
 // A playhead snapshot to re-apply after the media element remounts on a switch.
 type PendingSeek = { time: number; rate: number; paused: boolean }
+
+function progressToastID(movieID: number, fileID: string) {
+  return `playback-progress-${movieID}-${fileID}`
+}
 
 export function LibraryPlayerBody({
   movieId,
@@ -280,6 +286,17 @@ function PlaybackSync({
     duration: number
     playbackRate: number
   } | null>(null)
+  // Keep retrying after a failed save even while playback is paused.
+  const saveFailed = useRef(false)
+  const saveRetryDelay = useRef(5000)
+  const saveRetryAt = useRef(0)
+  // Serialize saves so a slow request cannot overwrite a newer position.
+  const saveInFlight = useRef(false)
+  const queuedSave = useRef<{
+    fileID: string
+    movieID: number
+    options?: { keepalive?: boolean }
+  } | null>(null)
 
   // Expose the live player so the parent can snapshot the playhead before it
   // swaps rendition (the media element remounts and would otherwise reset to 0).
@@ -292,6 +309,9 @@ function PlaybackSync({
 
   useEffect(() => {
     if (fileID) lastProgress.current = null
+    saveFailed.current = false
+    saveRetryDelay.current = 5000
+    saveRetryAt.current = 0
     const sync = () => {
       const { currentTime, duration, playbackRate } = player.state
       if (!(currentTime > 0) || !(duration > 0)) return
@@ -304,35 +324,74 @@ function PlaybackSync({
   // Single source of truth for persisting progress and settings. As an effect
   // event it reads the current player state, quality and subtitle at call time
   // while keeping a stable identity for the heartbeat.
-  const saveProgress = useEffectEvent(async (targetFileID = fileID, targetMovieID = movieId) => {
-    if (!targetFileID) return
-    try {
-      const live = player.state
-      const snapshot =
-        live.duration > 0
-          ? {
-              currentTime: live.currentTime,
-              duration: live.duration,
-              playbackRate: live.playbackRate
-            }
-          : lastProgress.current
-      if (!snapshot || !(snapshot.currentTime > 0) || !(snapshot.duration > 0)) return
-      await savePlaybackProgress(
-        targetMovieID,
-        targetFileID,
-        snapshot.currentTime,
-        snapshot.duration,
-        {
-          rate: snapshot.playbackRate,
-          ...(quality ? { quality } : {}),
-          ...(subtitle ? { subtitle } : {}),
-          ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
+  const saveProgress = useEffectEvent(
+    async (
+      targetFileID = fileID,
+      targetMovieID = movieId,
+      options?: { keepalive?: boolean }
+    ): Promise<boolean> => {
+      if (!targetFileID) return true
+      if (saveInFlight.current) {
+        // Collapse rapid updates into one follow-up save that reads the latest
+        // player state after the current request settles.
+        queuedSave.current = { fileID: targetFileID, movieID: targetMovieID, options }
+        return true
+      }
+      saveInFlight.current = true
+      const toastID = progressToastID(targetMovieID, targetFileID)
+      try {
+        const live = player.state
+        const snapshot =
+          live.duration > 0
+            ? {
+                currentTime: live.currentTime,
+                duration: live.duration,
+                playbackRate: live.playbackRate
+              }
+            : lastProgress.current
+        if (!snapshot || !(snapshot.currentTime > 0) || !(snapshot.duration > 0)) return true
+        await savePlaybackProgress(
+          targetMovieID,
+          targetFileID,
+          snapshot.currentTime,
+          snapshot.duration,
+          {
+            rate: snapshot.playbackRate,
+            ...(quality ? { quality } : {}),
+            ...(subtitle ? { subtitle } : {}),
+            ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
+          },
+          options
+        )
+        saveFailed.current = false
+        saveRetryDelay.current = 5000
+        saveRetryAt.current = 0
+        toast.dismiss(toastID)
+        return true
+      } catch (error) {
+        const firstFailure = !saveFailed.current
+        saveFailed.current = true
+        const delay = saveRetryDelay.current
+        saveRetryAt.current = Date.now() + delay
+        saveRetryDelay.current = Math.min(delay * 2, 60_000)
+        if (firstFailure) {
+          toast.error('播放进度保存失败', {
+            id: toastID,
+            description: describeApiError(error),
+            duration: 8000
+          })
         }
-      )
-    } catch {
-      // The player can be torn down before this cleanup runs.
+        return false
+      } finally {
+        saveInFlight.current = false
+        const queued = queuedSave.current
+        if (queued) {
+          queuedSave.current = null
+          void saveProgress(queued.fileID, queued.movieID, queued.options)
+        }
+      }
     }
-  })
+  )
 
   // Restore the saved position and speed once the media is ready.
   useEffect(() => {
@@ -384,15 +443,32 @@ function PlaybackSync({
   useEffect(() => {
     if (!fileID) return
     const timer = setInterval(() => {
-      if (!player.state.paused) void saveProgress(fileID, movieId)
+      // While paused, retry a failed save with backoff; while playing, the
+      // regular heartbeat already carries the latest position.
+      if (!player.state.paused || (saveFailed.current && Date.now() >= saveRetryAt.current)) {
+        void saveProgress(fileID, movieId)
+      }
     }, 5000)
     return () => {
       clearInterval(timer)
-      // Refresh only after the progress POST settles; otherwise an active
-      // ContinueWatching query can refetch before the server sees the write.
-      void saveProgress(fileID, movieId).finally(() => void refreshCardBadges(queryClient))
+      // The request outlives a closing page; refresh badges after the
+      // progress POST settles, as established behavior.
+      void saveProgress(fileID, movieId, { keepalive: true }).finally(() => {
+        void refreshCardBadges(queryClient)
+      })
     }
   }, [fileID, movieId, player, queryClient])
+
+  // React cleanup does not run when a tab is closed or navigated away from, so
+  // send the final progress with fetch keepalive on pagehide as well.
+  useEffect(() => {
+    if (!fileID) return
+    const saveOnPageHide = () => {
+      void saveProgress(fileID, movieId, { keepalive: true })
+    }
+    window.addEventListener('pagehide', saveOnPageHide)
+    return () => window.removeEventListener('pagehide', saveOnPageHide)
+  }, [fileID, movieId])
 
   useEffect(() => {
     if (!paused) return

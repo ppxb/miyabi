@@ -192,11 +192,14 @@
   - 影响：在第 2/3 页清空后停在空页，没有分页可点，只能改 URL 或后退。
   - 建议：清空成功后导航回 `/history`（第一页），或空状态提供「回到第一页」并允许 `page > 1` 时渲染分页。
 
-- [ ] **FLOW-28｜P3｜播放进度保存失败被吞，关闭播放器时进度可能静默丢失**
+- [x] **FLOW-28｜P3｜播放进度保存失败被吞，关闭播放器时进度可能静默丢失**
   - 位置：`web/src/features/library/player-dialog.tsx:307-335, 384-395`
   - 问题：心跳与清理阶段调用进度保存时未处理 rejected promise，错误不进入 toast 或状态。
   - 影响：网络抖动或会话失效时，用户以为已记住位置，下次打开回到旧进度。
   - 建议：保存失败至少提示一次并保留待重试进度；关闭/离开页面时用 `keepalive` 或 `sendBeacon` 提高成功率。
+  - 修复：`saveProgress` 统一返回保存结果，失败时保留 `lastProgress` 并在暂停状态按 5s 起、指数退避至 60s 的间隔重试；仅首次失败通过固定 sonner toast id `playback-progress-<movieId>-<fileId>` 提示，成功保存后自动关闭；保存请求串行化并合并等待中的更新，避免慢请求覆盖较新进度。播放器清理和 `pagehide` 均以 `keepalive: true` 发送最终进度，`apiPost` 增加可选 `keepalive` 透传。修改文件：`web/src/features/library/player-dialog.tsx`、`web/src/api/play.ts`、`web/src/api/client.ts`、`web/tests/client.test.ts`、`web/tests/play-progress.test.ts`。
+  - 测试：`web/tests/client.test.ts` 新增 `keepalive` 传递断言，`web/tests/play-progress.test.ts` 覆盖请求体与 `keepalive` 透传；`pnpm --dir web typecheck`、`pnpm --dir web lint`、`pnpm --dir web test`（40 文件 218 用例）、`pnpm --dir web build` 通过（仅有原有 chunk 体积提示）。
+  - 遗留：`keepalive` 受浏览器支持及约 64KB 请求体限制；页面被系统强杀或长期离线时仍可能丢失，属浏览器侧边界；`PlaybackSync` 的 toast/退避状态机暂无组件级测试（仓库测试环境为 node，无 DOM 渲染器），本次由 typecheck/lint 与 API 层单测覆盖。
 
 - [ ] **FLOW-29｜P3｜保存源配置整表 PUT，并发写入可能互相覆盖（待确认）**
   - 位置：`web/src/features/settings/sources-section.tsx:84-123`

@@ -1,0 +1,38 @@
+import assert from 'node:assert/strict'
+import { test, vi } from 'vitest'
+
+import { savePlaybackProgress } from '@/api/play'
+
+test('playback progress saves the latest settings and forwards keepalive', async () => {
+  let request: { path: string; body: unknown; keepalive: boolean | undefined } | undefined
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    assert.ok(init)
+    request = {
+      path: String(path),
+      body: JSON.parse(String(init.body)),
+      keepalive: init.keepalive
+    }
+    return new Response('{}')
+  })
+
+  await savePlaybackProgress(
+    7,
+    'file-1',
+    12.5,
+    100,
+    { rate: 1.5, quality: '1080p' },
+    { keepalive: true }
+  )
+
+  assert.deepEqual(request, {
+    path: '/api/play/progress',
+    body: {
+      movie_id: 7,
+      file_id: 'file-1',
+      position: 12.5,
+      duration: 100,
+      settings: { rate: 1.5, quality: '1080p' }
+    },
+    keepalive: true
+  })
+})
