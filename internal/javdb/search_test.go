@@ -14,7 +14,7 @@ func TestBuildSearchParams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if params.Get("q") != "ABP-123" || params.Get("type") != "movie" {
+	if params.Get("q") != "ABP-123" {
 		t.Fatalf("params = %v", params)
 	}
 	if params.Get("page") != "2" || params.Get("limit") != "20" {
@@ -50,7 +50,7 @@ func TestSearchRequiresAccount(t *testing.T) {
 
 func TestSearchUsesSearchEndpoint(t *testing.T) {
 	transport := &fixtureTransport{responses: map[string][]byte{
-		"/api/v2/search": fixtureFile(t, "search.json"),
+		"/api/v1/advanced_search": fixtureFile(t, "search.json"),
 	}}
 	client := clientWithTransport(transport)
 	client.RestoreSession("tok-123", time.Time{})
@@ -66,9 +66,8 @@ func TestSearchUsesSearchEndpoint(t *testing.T) {
 		t.Fatalf("calls = %#v", transport.calls)
 	}
 	call := transport.calls[0]
-	if call.path != "/api/v2/search" || call.params.Get("q") != "ABP-123" ||
-		call.params.Get("page") != "2" || call.params.Get("type") != "movie" ||
-		call.params.Get("limit") != "20" {
+	if call.path != "/api/v1/advanced_search" || call.params.Get("q") != "ABP-123" ||
+		call.params.Get("page") != "2" || call.params.Get("limit") != "20" {
 		t.Fatalf("path=%q params=%v", call.path, call.params)
 	}
 }

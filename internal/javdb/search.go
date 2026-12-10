@@ -24,7 +24,7 @@ func (c *Client) Search(ctx context.Context, keyword string, options domain.Sear
 		return nil, err
 	}
 	var data wireMoviesData
-	if err := c.getJSONWithAuth(ctx, "/api/v2/search", params, &data); err != nil {
+	if err := c.getJSONWithAuth(ctx, "/api/v1/advanced_search", params, &data); err != nil {
 		return nil, err
 	}
 	return moviesFromWire(ctx, data.Movies)
@@ -39,10 +39,11 @@ func buildSearchParams(keyword string, options domain.SearchOptions) (url.Values
 		options.Page = 1
 	}
 
+	// advanced_search keeps single-character CJK queries working; /api/v2/search
+	// returns no movies for queries such as "母".
 	params := url.Values{
 		"q":    {keyword},
 		"page": {strconv.Itoa(options.Page)},
-		"type": {"movie"},
 	}
 	if options.Limit > 0 {
 		params.Set("limit", strconv.Itoa(options.Limit))
