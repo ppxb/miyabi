@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/catalogue"
@@ -48,8 +50,20 @@ type discoverBrowseQuery struct {
 	Limit      int      `form:"limit,default=20" binding:"min=1,max=100"`
 }
 
+type discoverSearchQuery struct {
+	Q     string `form:"q" binding:"required,max=200"`
+	Page  int    `form:"page,default=1" binding:"min=1"`
+	Limit int    `form:"limit,default=20" binding:"min=1,max=100"`
+}
+
 type discoverTagsQuery struct {
 	Zone string `form:"zone,default=censored"`
+}
+
+// movieSearcher is optional on CatalogueManager so test doubles that do not
+// exercise search keep their minimal shape, matching the tags handler.
+type movieSearcher interface {
+	SearchPage(context.Context, string, domain.SearchOptions) (catalogue.MoviePage, error)
 }
 
 func (q discoverBrowseQuery) validate() error {
@@ -146,6 +160,35 @@ func discoverBrowseHandler(discover CatalogueManager) gin.HandlerFunc {
 			Order:      query.Order,
 			Page:       query.Page,
 			Limit:      query.Limit,
+		})
+		if err != nil {
+			respond(c, nil, err)
+			return
+		}
+		trimBrowseMovies(page.Movies)
+		respond(c, page, nil)
+	}
+}
+
+func discoverSearchHandler(discover CatalogueManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		query, ok := bindQuery[discoverSearchQuery](c)
+		if !ok {
+			return
+		}
+		keyword := strings.TrimSpace(query.Q)
+		if keyword == "" {
+			c.Error(badRequest(errors.New("搜索关键词不能为空")))
+			return
+		}
+		searcher, ok := discover.(movieSearcher)
+		if !ok {
+			respond(c, nil, domain.E(domain.KindUnexpected, "JavDB 搜索不可用", nil))
+			return
+		}
+		page, err := searcher.SearchPage(c.Request.Context(), keyword, domain.SearchOptions{
+			Page:  query.Page,
+			Limit: query.Limit,
 		})
 		if err != nil {
 			respond(c, nil, err)

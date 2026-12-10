@@ -66,6 +66,7 @@ type MovieStateItem struct {
 // JavDBClient supplies the JavDB catalogue data used by the application.
 type JavDBClient interface {
 	Close()
+	Search(context.Context, string, domain.SearchOptions) ([]domain.Movie, error)
 	Browse(context.Context, domain.BrowseOptions) ([]domain.Movie, error)
 	MovieDetail(context.Context, string) (domain.MovieDetail, error)
 	FetchMedia(context.Context, string) (domain.Media, error)

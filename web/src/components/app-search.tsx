@@ -207,7 +207,7 @@ export function SearchDialog({
     >
       <Command shouldFilter={false} vimBindings={false}>
         <CommandInput
-          placeholder="输入番号、影片名或演员进行搜索"
+          placeholder="输入番号、影片名或演员进行本地搜索"
           value={query}
           onValueChange={setQuery}
         />

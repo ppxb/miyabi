@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as DiscoverRouteImport } from './routes/discover'
 import { Route as HistoryRouteImport } from './routes/history'
 import { Route as MoviesRouteImport } from './routes/movies'
+import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SubscriptionsRouteImport } from './routes/subscriptions'
 import { Route as ActorsIndexRouteImport } from './routes/actors.index'
@@ -44,6 +45,11 @@ const HistoryRoute = HistoryRouteImport.update({
 const MoviesRoute = MoviesRouteImport.update({
   id: '/movies',
   path: '/movies',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SearchRoute = SearchRouteImport.update({
+  id: '/search',
+  path: '/search',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -112,6 +118,7 @@ export interface FileRoutesByFullPath {
   '/discover': typeof DiscoverRoute
   '/history': typeof HistoryRoute
   '/movies': typeof MoviesRoute
+  '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
   '/subscriptions': typeof SubscriptionsRoute
   '/actors/$key': typeof ActorsKeyRoute
@@ -130,6 +137,7 @@ export interface FileRoutesByTo {
   '/discover': typeof DiscoverRoute
   '/history': typeof HistoryRoute
   '/movies': typeof MoviesRoute
+  '/search': typeof SearchRoute
   '/subscriptions': typeof SubscriptionsRoute
   '/actors/$key': typeof ActorsKeyRoute
   '/settings/data': typeof SettingsDataRoute
@@ -148,6 +156,7 @@ export interface FileRoutesById {
   '/discover': typeof DiscoverRoute
   '/history': typeof HistoryRoute
   '/movies': typeof MoviesRoute
+  '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
   '/subscriptions': typeof SubscriptionsRoute
   '/actors/$key': typeof ActorsKeyRoute
@@ -168,6 +177,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/history'
     | '/movies'
+    | '/search'
     | '/settings'
     | '/subscriptions'
     | '/actors/$key'
@@ -186,6 +196,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/history'
     | '/movies'
+    | '/search'
     | '/subscriptions'
     | '/actors/$key'
     | '/settings/data'
@@ -203,6 +214,7 @@ export interface FileRouteTypes {
     | '/discover'
     | '/history'
     | '/movies'
+    | '/search'
     | '/settings'
     | '/subscriptions'
     | '/actors/$key'
@@ -222,6 +234,7 @@ export interface RootRouteChildren {
   DiscoverRoute: typeof DiscoverRoute
   HistoryRoute: typeof HistoryRoute
   MoviesRoute: typeof MoviesRoute
+  SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRouteWithChildren
   SubscriptionsRoute: typeof SubscriptionsRoute
   ActorsKeyRoute: typeof ActorsKeyRoute
@@ -256,6 +269,13 @@ declare module '@tanstack/react-router' {
       path: '/movies'
       fullPath: '/movies'
       preLoaderRoute: typeof MoviesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/search': {
+      id: '/search'
+      path: '/search'
+      fullPath: '/search'
+      preLoaderRoute: typeof SearchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -376,6 +396,7 @@ const rootRouteChildren: RootRouteChildren = {
   DiscoverRoute: DiscoverRoute,
   HistoryRoute: HistoryRoute,
   MoviesRoute: MoviesRoute,
+  SearchRoute: SearchRoute,
   SettingsRoute: SettingsRouteWithChildren,
   SubscriptionsRoute: SubscriptionsRoute,
   ActorsKeyRoute: ActorsKeyRoute,

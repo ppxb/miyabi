@@ -21,7 +21,7 @@ import (
 const AccountSettingKey = "javdb.account"
 
 // ErrLoginRequired is returned when category browsing needs an account.
-var ErrLoginRequired = domain.E(domain.KindUnauthorized, "JavDB 分类浏览需要登录，请先在「设置 → JavDB 账号」登录", nil)
+var ErrLoginRequired = domain.E(domain.KindUnauthorized, "JavDB 需要登录，请先在「设置 → JavDB 账号」登录", nil)
 
 // ErrCaptchaRequired is returned when an account is configured but a fresh
 // login is needed because the previous token is absent or expired.

@@ -5,6 +5,7 @@ import {
   CompassIcon,
   FilmIcon,
   HistoryIcon,
+  SearchIcon,
   SettingsIcon,
   UsersIcon,
   type LucideIcon
@@ -20,7 +21,15 @@ import {
 type AppNavItem = {
   label: string
   icon: LucideIcon
-  to: '/' | '/movies' | '/actors' | '/history' | '/discover' | '/subscriptions' | '/settings'
+  to:
+    | '/'
+    | '/movies'
+    | '/actors'
+    | '/history'
+    | '/discover'
+    | '/search'
+    | '/subscriptions'
+    | '/settings'
 }
 
 export const APP_NAV_ITEMS: readonly AppNavItem[] = [
@@ -29,6 +38,7 @@ export const APP_NAV_ITEMS: readonly AppNavItem[] = [
   { label: '演员', icon: UsersIcon, to: '/actors' },
   { label: '关注', icon: BookmarkIcon, to: '/subscriptions' },
   { label: '探索', icon: CompassIcon, to: '/discover' },
+  { label: '搜索', icon: SearchIcon, to: '/search' },
   { label: '观看历史', icon: HistoryIcon, to: '/history' },
   { label: '设置', icon: SettingsIcon, to: '/settings' }
 ]

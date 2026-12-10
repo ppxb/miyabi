@@ -164,6 +164,32 @@ export function useDiscoverMovies(params: BrowseMoviesParams) {
   return useQuery(discoverMoviesOptions(params))
 }
 
+export type JavDBSearchParams = {
+  q: string
+  page: number
+  limit?: number
+}
+
+export function useJavDBSearch(params: JavDBSearchParams) {
+  return useQuery({
+    queryKey: discoverKeys.search(params),
+    queryFn: ({ signal }) =>
+      apiGet<DiscoverMoviePage>(
+        '/api/discover/search',
+        { q: params.q, page: params.page, limit: params.limit },
+        signal
+      ),
+    enabled: params.q.length > 0,
+    // Keep the previous page while paging, but never show another keyword's
+    // empty result as placeholder data.
+    placeholderData: (previousData, previousQuery) => {
+      const previous = previousQuery?.queryKey[2] as JavDBSearchParams | undefined
+      return previous?.q === params.q ? previousData : undefined
+    },
+    staleTime: 60_000
+  })
+}
+
 export function useDiscoverTags(zone: Zone) {
   return useQuery({
     queryKey: discoverKeys.tags(zone),

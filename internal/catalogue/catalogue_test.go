@@ -192,11 +192,17 @@ func TestMovieStatesUsesSourceIDBeforeCatalogueSpelling(t *testing.T) {
 }
 
 type pagedBrowseProvider struct {
-	pages map[int][]domain.Movie
-	calls []domain.BrowseOptions
+	pages       map[int][]domain.Movie
+	calls       []domain.BrowseOptions
+	searchCalls []domain.SearchOptions
 }
 
 func (p *pagedBrowseProvider) Close() {}
+
+func (p *pagedBrowseProvider) Search(_ context.Context, _ string, options domain.SearchOptions) ([]domain.Movie, error) {
+	p.searchCalls = append(p.searchCalls, options)
+	return p.pages[options.Page], nil
+}
 
 func (p *pagedBrowseProvider) Browse(_ context.Context, options domain.BrowseOptions) ([]domain.Movie, error) {
 	p.calls = append(p.calls, options)
@@ -258,6 +264,36 @@ func TestServiceBrowsePageReportsHasMoreFromFullPage(t *testing.T) {
 	}
 	if len(partial.Movies) != 1 || partial.HasMore || len(partialProvider.calls) != 1 {
 		t.Fatalf("partial page = %#v, calls = %#v", partial, partialProvider.calls)
+	}
+}
+
+func TestServiceSearchPageReportsHasMoreFromFullPage(t *testing.T) {
+	provider := &pagedBrowseProvider{pages: map[int][]domain.Movie{
+		1: {{ID: "movie-1", Code: "ABP-001"}, {ID: "movie-2", Code: "ABP-002"}},
+	}}
+	service := newService(nil, provider, nil, nil, nil)
+
+	page, err := service.SearchPage(t.Context(), "ABP", domain.SearchOptions{Page: 1, Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Movies) != 2 || !page.HasMore {
+		t.Fatalf("page = %#v, want two movies and has_more", page)
+	}
+	if len(provider.searchCalls) != 1 || provider.searchCalls[0].Page != 1 || provider.searchCalls[0].Limit != 2 {
+		t.Fatalf("unexpected search calls: %#v", provider.searchCalls)
+	}
+
+	partial := &pagedBrowseProvider{pages: map[int][]domain.Movie{
+		1: {{ID: "movie-1", Code: "ABP-001"}},
+	}}
+	partialPage, err := newService(nil, partial, nil, nil, nil).
+		SearchPage(t.Context(), "ABP", domain.SearchOptions{Page: 1, Limit: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(partialPage.Movies) != 1 || partialPage.HasMore {
+		t.Fatalf("partial page = %#v", partialPage)
 	}
 }
 
