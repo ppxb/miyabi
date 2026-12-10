@@ -18,6 +18,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/embynotification"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/metadatacache"
@@ -50,6 +51,7 @@ const (
 	TypeActorAlias       = "ActorAlias"
 	TypeActorImage       = "ActorImage"
 	TypeActorProfile     = "ActorProfile"
+	TypeActorWork        = "ActorWork"
 	TypeEmbyNotification = "EmbyNotification"
 	TypeFile             = "File"
 	TypeMetadataCache    = "MetadataCache"
@@ -4187,6 +4189,422 @@ func (m *ActorProfileMutation) ResetEdge(name string) error {
 		return nil
 	}
 	return fmt.Errorf("unknown ActorProfile edge %s", name)
+}
+
+// ActorWorkMutation represents an operation that mutates the ActorWork nodes in the graph.
+type ActorWorkMutation struct {
+	config
+	op                       Op
+	typ                      string
+	id                       *int
+	actor_subscription_id    *int
+	addactor_subscription_id *int
+	movie_target_id          *string
+	clearedFields            map[string]struct{}
+	done                     bool
+	oldValue                 func(context.Context) (*ActorWork, error)
+	predicates               []predicate.ActorWork
+}
+
+var _ ent.Mutation = (*ActorWorkMutation)(nil)
+
+// actorworkOption allows management of the mutation configuration using functional options.
+type actorworkOption func(*ActorWorkMutation)
+
+// newActorWorkMutation creates new mutation for the ActorWork entity.
+func newActorWorkMutation(c config, op Op, opts ...actorworkOption) *ActorWorkMutation {
+	m := &ActorWorkMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeActorWork,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withActorWorkID sets the ID field of the mutation.
+func withActorWorkID(id int) actorworkOption {
+	return func(m *ActorWorkMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ActorWork
+		)
+		m.oldValue = func(ctx context.Context) (*ActorWork, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ActorWork.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withActorWork sets the old ActorWork of the mutation.
+func withActorWork(node *ActorWork) actorworkOption {
+	return func(m *ActorWorkMutation) {
+		m.oldValue = func(context.Context) (*ActorWork, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ActorWorkMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ActorWorkMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ActorWorkMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ActorWorkMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ActorWork.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetActorSubscriptionID sets the "actor_subscription_id" field.
+func (m *ActorWorkMutation) SetActorSubscriptionID(i int) {
+	m.actor_subscription_id = &i
+	m.addactor_subscription_id = nil
+}
+
+// ActorSubscriptionID returns the value of the "actor_subscription_id" field in the mutation.
+func (m *ActorWorkMutation) ActorSubscriptionID() (r int, exists bool) {
+	v := m.actor_subscription_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldActorSubscriptionID returns the old "actor_subscription_id" field's value of the ActorWork entity.
+// If the ActorWork object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorWorkMutation) OldActorSubscriptionID(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldActorSubscriptionID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldActorSubscriptionID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldActorSubscriptionID: %w", err)
+	}
+	return oldValue.ActorSubscriptionID, nil
+}
+
+// AddActorSubscriptionID adds i to the "actor_subscription_id" field.
+func (m *ActorWorkMutation) AddActorSubscriptionID(i int) {
+	if m.addactor_subscription_id != nil {
+		*m.addactor_subscription_id += i
+	} else {
+		m.addactor_subscription_id = &i
+	}
+}
+
+// AddedActorSubscriptionID returns the value that was added to the "actor_subscription_id" field in this mutation.
+func (m *ActorWorkMutation) AddedActorSubscriptionID() (r int, exists bool) {
+	v := m.addactor_subscription_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetActorSubscriptionID resets all changes to the "actor_subscription_id" field.
+func (m *ActorWorkMutation) ResetActorSubscriptionID() {
+	m.actor_subscription_id = nil
+	m.addactor_subscription_id = nil
+}
+
+// SetMovieTargetID sets the "movie_target_id" field.
+func (m *ActorWorkMutation) SetMovieTargetID(s string) {
+	m.movie_target_id = &s
+}
+
+// MovieTargetID returns the value of the "movie_target_id" field in the mutation.
+func (m *ActorWorkMutation) MovieTargetID() (r string, exists bool) {
+	v := m.movie_target_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldMovieTargetID returns the old "movie_target_id" field's value of the ActorWork entity.
+// If the ActorWork object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorWorkMutation) OldMovieTargetID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldMovieTargetID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldMovieTargetID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldMovieTargetID: %w", err)
+	}
+	return oldValue.MovieTargetID, nil
+}
+
+// ResetMovieTargetID resets all changes to the "movie_target_id" field.
+func (m *ActorWorkMutation) ResetMovieTargetID() {
+	m.movie_target_id = nil
+}
+
+// Where appends a list predicates to the ActorWorkMutation builder.
+func (m *ActorWorkMutation) Where(ps ...predicate.ActorWork) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ActorWorkMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ActorWorkMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ActorWork, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ActorWorkMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ActorWorkMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ActorWork).
+func (m *ActorWorkMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ActorWorkMutation) Fields() []string {
+	fields := make([]string, 0, 2)
+	if m.actor_subscription_id != nil {
+		fields = append(fields, actorwork.FieldActorSubscriptionID)
+	}
+	if m.movie_target_id != nil {
+		fields = append(fields, actorwork.FieldMovieTargetID)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ActorWorkMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case actorwork.FieldActorSubscriptionID:
+		return m.ActorSubscriptionID()
+	case actorwork.FieldMovieTargetID:
+		return m.MovieTargetID()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ActorWorkMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case actorwork.FieldActorSubscriptionID:
+		return m.OldActorSubscriptionID(ctx)
+	case actorwork.FieldMovieTargetID:
+		return m.OldMovieTargetID(ctx)
+	}
+	return nil, fmt.Errorf("unknown ActorWork field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ActorWorkMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case actorwork.FieldActorSubscriptionID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetActorSubscriptionID(v)
+		return nil
+	case actorwork.FieldMovieTargetID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetMovieTargetID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ActorWork field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ActorWorkMutation) AddedFields() []string {
+	var fields []string
+	if m.addactor_subscription_id != nil {
+		fields = append(fields, actorwork.FieldActorSubscriptionID)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ActorWorkMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case actorwork.FieldActorSubscriptionID:
+		return m.AddedActorSubscriptionID()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ActorWorkMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case actorwork.FieldActorSubscriptionID:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddActorSubscriptionID(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ActorWork numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ActorWorkMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ActorWorkMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ActorWorkMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ActorWork nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ActorWorkMutation) ResetField(name string) error {
+	switch name {
+	case actorwork.FieldActorSubscriptionID:
+		m.ResetActorSubscriptionID()
+		return nil
+	case actorwork.FieldMovieTargetID:
+		m.ResetMovieTargetID()
+		return nil
+	}
+	return fmt.Errorf("unknown ActorWork field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ActorWorkMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ActorWorkMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ActorWorkMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ActorWorkMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ActorWorkMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ActorWorkMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ActorWorkMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown ActorWork unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ActorWorkMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown ActorWork edge %s", name)
 }
 
 // EmbyNotificationMutation represents an operation that mutates the EmbyNotification nodes in the graph.
@@ -12630,32 +13048,35 @@ func (m *StorageSourceMutation) ResetEdge(name string) error {
 // SubscriptionMutation represents an operation that mutates the Subscription nodes in the graph.
 type SubscriptionMutation struct {
 	config
-	op              Op
-	typ             string
-	id              *int
-	created_at      *time.Time
-	updated_at      *time.Time
-	kind            *subscription.Kind
-	target_id       *string
-	fanza_id        *string
-	javdb_id        *string
-	code            *string
-	title           *string
-	cover           *string
-	release_date    *string
-	origin_id       *int
-	addorigin_id    *int
-	status          *subscription.Status
-	cursor          *string
-	next_check_at   *time.Time
-	last_checked_at *time.Time
-	checks          *int
-	addchecks       *int
-	error           *string
-	clearedFields   map[string]struct{}
-	done            bool
-	oldValue        func(context.Context) (*Subscription, error)
-	predicates      []predicate.Subscription
+	op               Op
+	typ              string
+	id               *int
+	created_at       *time.Time
+	updated_at       *time.Time
+	kind             *subscription.Kind
+	target_id        *string
+	fanza_id         *string
+	javdb_id         *string
+	code             *string
+	title            *string
+	cover            *string
+	release_date     *string
+	origin_id        *int
+	addorigin_id     *int
+	status           *subscription.Status
+	cursor           *string
+	next_check_at    *time.Time
+	last_checked_at  *time.Time
+	checks           *int
+	addchecks        *int
+	backfill_page    *int
+	addbackfill_page *int
+	backfill_done    *bool
+	error            *string
+	clearedFields    map[string]struct{}
+	done             bool
+	oldValue         func(context.Context) (*Subscription, error)
+	predicates       []predicate.Subscription
 }
 
 var _ ent.Mutation = (*SubscriptionMutation)(nil)
@@ -13412,6 +13833,98 @@ func (m *SubscriptionMutation) ResetChecks() {
 	m.addchecks = nil
 }
 
+// SetBackfillPage sets the "backfill_page" field.
+func (m *SubscriptionMutation) SetBackfillPage(i int) {
+	m.backfill_page = &i
+	m.addbackfill_page = nil
+}
+
+// BackfillPage returns the value of the "backfill_page" field in the mutation.
+func (m *SubscriptionMutation) BackfillPage() (r int, exists bool) {
+	v := m.backfill_page
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBackfillPage returns the old "backfill_page" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldBackfillPage(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBackfillPage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBackfillPage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBackfillPage: %w", err)
+	}
+	return oldValue.BackfillPage, nil
+}
+
+// AddBackfillPage adds i to the "backfill_page" field.
+func (m *SubscriptionMutation) AddBackfillPage(i int) {
+	if m.addbackfill_page != nil {
+		*m.addbackfill_page += i
+	} else {
+		m.addbackfill_page = &i
+	}
+}
+
+// AddedBackfillPage returns the value that was added to the "backfill_page" field in this mutation.
+func (m *SubscriptionMutation) AddedBackfillPage() (r int, exists bool) {
+	v := m.addbackfill_page
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetBackfillPage resets all changes to the "backfill_page" field.
+func (m *SubscriptionMutation) ResetBackfillPage() {
+	m.backfill_page = nil
+	m.addbackfill_page = nil
+}
+
+// SetBackfillDone sets the "backfill_done" field.
+func (m *SubscriptionMutation) SetBackfillDone(b bool) {
+	m.backfill_done = &b
+}
+
+// BackfillDone returns the value of the "backfill_done" field in the mutation.
+func (m *SubscriptionMutation) BackfillDone() (r bool, exists bool) {
+	v := m.backfill_done
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBackfillDone returns the old "backfill_done" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldBackfillDone(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBackfillDone is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBackfillDone requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBackfillDone: %w", err)
+	}
+	return oldValue.BackfillDone, nil
+}
+
+// ResetBackfillDone resets all changes to the "backfill_done" field.
+func (m *SubscriptionMutation) ResetBackfillDone() {
+	m.backfill_done = nil
+}
+
 // SetError sets the "error" field.
 func (m *SubscriptionMutation) SetError(s string) {
 	m.error = &s
@@ -13495,7 +14008,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 19)
 	if m.created_at != nil {
 		fields = append(fields, subscription.FieldCreatedAt)
 	}
@@ -13544,6 +14057,12 @@ func (m *SubscriptionMutation) Fields() []string {
 	if m.checks != nil {
 		fields = append(fields, subscription.FieldChecks)
 	}
+	if m.backfill_page != nil {
+		fields = append(fields, subscription.FieldBackfillPage)
+	}
+	if m.backfill_done != nil {
+		fields = append(fields, subscription.FieldBackfillDone)
+	}
 	if m.error != nil {
 		fields = append(fields, subscription.FieldError)
 	}
@@ -13587,6 +14106,10 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.LastCheckedAt()
 	case subscription.FieldChecks:
 		return m.Checks()
+	case subscription.FieldBackfillPage:
+		return m.BackfillPage()
+	case subscription.FieldBackfillDone:
+		return m.BackfillDone()
 	case subscription.FieldError:
 		return m.Error()
 	}
@@ -13630,6 +14153,10 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldLastCheckedAt(ctx)
 	case subscription.FieldChecks:
 		return m.OldChecks(ctx)
+	case subscription.FieldBackfillPage:
+		return m.OldBackfillPage(ctx)
+	case subscription.FieldBackfillDone:
+		return m.OldBackfillDone(ctx)
 	case subscription.FieldError:
 		return m.OldError(ctx)
 	}
@@ -13753,6 +14280,20 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetChecks(v)
 		return nil
+	case subscription.FieldBackfillPage:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBackfillPage(v)
+		return nil
+	case subscription.FieldBackfillDone:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBackfillDone(v)
+		return nil
 	case subscription.FieldError:
 		v, ok := value.(string)
 		if !ok {
@@ -13774,6 +14315,9 @@ func (m *SubscriptionMutation) AddedFields() []string {
 	if m.addchecks != nil {
 		fields = append(fields, subscription.FieldChecks)
 	}
+	if m.addbackfill_page != nil {
+		fields = append(fields, subscription.FieldBackfillPage)
+	}
 	return fields
 }
 
@@ -13786,6 +14330,8 @@ func (m *SubscriptionMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedOriginID()
 	case subscription.FieldChecks:
 		return m.AddedChecks()
+	case subscription.FieldBackfillPage:
+		return m.AddedBackfillPage()
 	}
 	return nil, false
 }
@@ -13808,6 +14354,13 @@ func (m *SubscriptionMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddChecks(v)
+		return nil
+	case subscription.FieldBackfillPage:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddBackfillPage(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Subscription numeric field %s", name)
@@ -13910,6 +14463,12 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldChecks:
 		m.ResetChecks()
+		return nil
+	case subscription.FieldBackfillPage:
+		m.ResetBackfillPage()
+		return nil
+	case subscription.FieldBackfillDone:
+		m.ResetBackfillDone()
 		return nil
 	case subscription.FieldError:
 		m.ResetError()

@@ -46,6 +46,10 @@ const (
 	FieldLastCheckedAt = "last_checked_at"
 	// FieldChecks holds the string denoting the checks field in the database.
 	FieldChecks = "checks"
+	// FieldBackfillPage holds the string denoting the backfill_page field in the database.
+	FieldBackfillPage = "backfill_page"
+	// FieldBackfillDone holds the string denoting the backfill_done field in the database.
+	FieldBackfillDone = "backfill_done"
 	// FieldError holds the string denoting the error field in the database.
 	FieldError = "error"
 	// Table holds the table name of the subscription in the database.
@@ -71,6 +75,8 @@ var Columns = []string{
 	FieldNextCheckAt,
 	FieldLastCheckedAt,
 	FieldChecks,
+	FieldBackfillPage,
+	FieldBackfillDone,
 	FieldError,
 }
 
@@ -111,6 +117,12 @@ var (
 	DefaultChecks int
 	// ChecksValidator is a validator for the "checks" field. It is called by the builders before save.
 	ChecksValidator func(int) error
+	// DefaultBackfillPage holds the default value on creation for the "backfill_page" field.
+	DefaultBackfillPage int
+	// BackfillPageValidator is a validator for the "backfill_page" field. It is called by the builders before save.
+	BackfillPageValidator func(int) error
+	// DefaultBackfillDone holds the default value on creation for the "backfill_done" field.
+	DefaultBackfillDone bool
 )
 
 // Kind defines the type for the "kind" enum field.
@@ -254,6 +266,16 @@ func ByLastCheckedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByChecks orders the results by the checks field.
 func ByChecks(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldChecks, opts...).ToFunc()
+}
+
+// ByBackfillPage orders the results by the backfill_page field.
+func ByBackfillPage(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBackfillPage, opts...).ToFunc()
+}
+
+// ByBackfillDone orders the results by the backfill_done field.
+func ByBackfillDone(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBackfillDone, opts...).ToFunc()
 }
 
 // ByError orders the results by the error field.

@@ -1,0 +1,272 @@
+package monitor
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+
+	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/actorwork"
+	"github.com/ppxb/miyabi/internal/ent/subscription"
+)
+
+func backfillMovies(prefix string, count int) []domain.Movie {
+	movies := make([]domain.Movie, count)
+	for i := range count {
+		code := fmt.Sprintf("%s-%03d", prefix, i)
+		movies[i] = domain.Movie{ID: code, Code: code, Title: code, ReleaseDate: "2020-01-01"}
+	}
+	return movies
+}
+
+func (f fixture) actorSubscription(t *testing.T) *ent.Subscription {
+	t.Helper()
+	record, err := f.client.Subscription.Query().
+		Where(subscription.KindEQ(subscription.KindActor)).Only(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
+}
+
+func TestBackfillImportsActorCatalogueInPages(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.identities["act"] = ActorIdentity{Key: "act", Name: "act", Names: []string{"act"},
+		FanzaID: "fanza-act", JavdbID: "javdb-act"}
+	f.fanza.works["fanza-act"] = backfillMovies("BACK", 45)
+	if _, err := f.service.AddActor(ctx, "act"); err != nil {
+		t.Fatal(err)
+	}
+	// The first check fixes the source and takes the baseline; the old works
+	// must not be tracked by it.
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if feed, err := f.service.ActorFeed(ctx, 0, 1, 100); err != nil || len(feed) != 0 {
+		t.Fatalf("the first check must not import the back catalogue: %d %v", len(feed), err)
+	}
+
+	for range 2 {
+		if err := f.service.Backfill(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	feed, err := f.service.ActorFeed(ctx, 0, 1, 100)
+	if err != nil || len(feed) != 45 {
+		t.Fatalf("backfill feed = %d, %v; want the whole catalogue", len(feed), err)
+	}
+	record := f.actorSubscription(t)
+	if record.BackfillPage != 2 || !record.BackfillDone {
+		t.Fatalf("backfill progress = page %d done %v, want page 2 done", record.BackfillPage, record.BackfillDone)
+	}
+	// A finished subscription is no longer selected.
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBackfillWaitsForFirstCheck(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.identities["act"] = ActorIdentity{Key: "act", Name: "act", Names: []string{"act"},
+		FanzaID: "fanza-act", JavdbID: "javdb-act"}
+	f.fanza.works["fanza-act"] = backfillMovies("BACK", 3)
+	if _, err := f.service.AddActor(ctx, "act"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if feed, err := f.service.ActorFeed(ctx, 0, 1, 10); err != nil || len(feed) != 0 {
+		t.Fatalf("backfill must wait for the first check: %d %v", len(feed), err)
+	}
+	if record := f.actorSubscription(t); record.BackfillPage != 0 || record.BackfillDone {
+		t.Fatalf("progress moved before the first check: page %d done %v", record.BackfillPage, record.BackfillDone)
+	}
+}
+
+func TestBackfillAdvancesJavdbPages(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.paginate = true
+	f.discover.actorMovies["act"] = backfillMovies("BACK", 45)
+	if _, err := f.service.AddActor(ctx, "act"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.service.Backfill(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if f.discover.lastPage != 2 {
+		t.Fatalf("backfill browsed page %d, want page 2", f.discover.lastPage)
+	}
+	if feed, err := f.service.ActorFeed(ctx, 0, 1, 100); err != nil || len(feed) != 45 {
+		t.Fatalf("backfill feed = %d, %v; want the whole catalogue", len(feed), err)
+	}
+}
+
+func TestBackfillRotatesBetweenActors(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.actorMovies["act-a"] = backfillMovies("A", 2)
+	f.discover.actorMovies["act-b"] = backfillMovies("B", 2)
+	for _, key := range []string{"act-a", "act-b"} {
+		if _, err := f.service.AddActor(ctx, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	done := func() int {
+		records, err := f.client.Subscription.Query().
+			Where(subscription.KindEQ(subscription.KindActor), subscription.BackfillDoneEQ(true)).All(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(records)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := done(); got != 1 {
+		t.Fatalf("one page finished %d actors, want exactly one", got)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := done(); got != 2 {
+		t.Fatalf("two pages finished %d actors, want both", got)
+	}
+}
+
+func TestRemoveTransfersWorkListedInAnotherCatalogue(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	shared := domain.Movie{ID: "shared", Code: "SHARED-001", ReleaseDate: "2020-01-01"}
+	f.discover.actorMovies["act-a"] = []domain.Movie{
+		{ID: "a-only", Code: "A-ONLY", ReleaseDate: "2020-01-01"}, shared,
+	}
+	f.discover.actorMovies["act-b"] = []domain.Movie{
+		{ID: "b-only", Code: "B-ONLY", ReleaseDate: "2020-01-01"}, shared,
+	}
+	first, err := f.service.AddActor(ctx, "act-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.service.AddActor(ctx, "act-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// The shared work fell out of the bounded cursor seen list, as old
+	// backfilled works do; only the catalogue index still knows about it.
+	if err := f.client.Subscription.UpdateOneID(second.ID).
+		SetCursor(`{"initialized":true,"seen_movie_ids":["b-only"]}`).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.service.Backfill(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count, err := f.client.ActorWork.Query().
+		Where(actorwork.ActorSubscriptionID(second.ID), actorwork.MovieTargetID("shared")).
+		Count(ctx); err != nil || count != 1 {
+		t.Fatalf("shared work missing from the second catalogue index: count=%d err=%v", count, err)
+	}
+
+	if err := f.service.Remove(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	feed, err := f.service.ActorFeed(ctx, 0, 1, 10)
+	if err != nil || len(feed) != 2 {
+		t.Fatalf("feed after unfollow = %d, %v; want the shared and the other actor's work", len(feed), err)
+	}
+	var transferred *Item
+	for index := range feed {
+		switch feed[index].TargetID {
+		case "a-only":
+			t.Fatal("a work no other actor lists must be deleted")
+		case "shared":
+			transferred = &feed[index]
+		}
+	}
+	if transferred == nil || transferred.OriginID == nil || *transferred.OriginID != second.ID {
+		t.Fatalf("shared work must move to the other actor: %#v", transferred)
+	}
+	if count, err := f.client.ActorWork.Query().
+		Where(actorwork.ActorSubscriptionID(first.ID)).Count(ctx); err != nil || count != 0 {
+		t.Fatalf("unfollowed actor's catalogue rows = %d, %v; want 0", count, err)
+	}
+}
+
+func TestRemoveIgnoresCatalogueRowsOfMissingActors(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.actorMovies["act"] = backfillMovies("W", 1)
+	actor, err := f.service.AddActor(ctx, "act")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A stale row left by a deleted actor must not keep the work alive.
+	if err := f.client.ActorWork.Create().
+		SetActorSubscriptionID(9999).SetMovieTargetID("W-000").Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Remove(ctx, actor.ID); err != nil {
+		t.Fatal(err)
+	}
+	if feed, err := f.service.ActorFeed(ctx, 0, 1, 10); err != nil || len(feed) != 0 {
+		t.Fatalf("a missing actor must not own the work: %d %v", len(feed), err)
+	}
+	if count, err := f.client.ActorWork.Query().
+		Where(actorwork.ActorSubscriptionID(actor.ID)).Count(ctx); err != nil || count != 0 {
+		t.Fatalf("removed actor's catalogue rows = %d, %v; want 0", count, err)
+	}
+}
+
+func TestRemoveClearsCatalogueRowsWithoutWorks(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	actor, err := f.service.AddActor(ctx, "act")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.client.ActorWork.Create().
+		SetActorSubscriptionID(actor.ID).SetMovieTargetID("old").Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Remove(ctx, actor.ID); err != nil {
+		t.Fatal(err)
+	}
+	if count, err := f.client.ActorWork.Query().
+		Where(actorwork.ActorSubscriptionID(actor.ID)).Count(ctx); err != nil || count != 0 {
+		t.Fatalf("catalogue rows after removing an actor without works = %d, %v; want 0", count, err)
+	}
+}
+
+func TestBackfillFailureKeepsThePageQueued(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.actorMovies["act"] = backfillMovies("BACK", 3)
+	if _, err := f.service.AddActor(ctx, "act"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.discover.browseErr = errors.New("upstream down")
+	if err := f.service.Backfill(ctx); err == nil {
+		t.Fatal("a failed page must surface an error")
+	}
+	if record := f.actorSubscription(t); record.BackfillPage != 0 || record.BackfillDone {
+		t.Fatalf("a failed page advanced progress: page %d done %v", record.BackfillPage, record.BackfillDone)
+	}
+}

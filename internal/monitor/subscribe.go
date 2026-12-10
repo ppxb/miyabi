@@ -7,6 +7,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 )
 
@@ -95,7 +96,8 @@ func (service *Service) Update(ctx context.Context, id int, opts UpdateOptions) 
 
 // Remove deletes a subscription; a missing ID surfaces as not found. A work is
 // recorded once under the first actor that found it, so each work of a removed
-// actor moves to another followed actor who has seen it, or is deleted.
+// actor moves to another followed actor whose cursor saw it or whose catalogue
+// index lists it, or is deleted.
 func (service *Service) Remove(ctx context.Context, id int) error {
 	if err := ent.WithTx(ctx, service.database, func(tx *ent.Tx) error {
 		works, err := tx.Subscription.Query().Where(subscription.OriginIDEQ(id)).All(ctx)
@@ -109,13 +111,32 @@ func (service *Service) Remove(ctx context.Context, id int) error {
 				return err
 			}
 			seenBy := make(map[string]int)
+			owners := make(map[int]bool, len(others))
 			for _, other := range others {
+				owners[other.ID] = true
 				cursor, err := decodeCursor(other.Cursor)
 				if err != nil {
 					return fmt.Errorf("decode subscription %d cursor: %w", other.ID, err)
 				}
 				for _, movieID := range cursor.SeenMovieIDs {
 					seenBy[movieID] = other.ID
+				}
+			}
+			// The catalogue index knows which actors list each work, including
+			// backfilled works, which never enter a cursor.
+			targetIDs := make([]string, len(works))
+			for index, work := range works {
+				targetIDs[index] = work.TargetID
+			}
+			indexed, err := tx.ActorWork.Query().
+				Where(actorwork.ActorSubscriptionIDNEQ(id), actorwork.MovieTargetIDIn(targetIDs...)).
+				All(ctx)
+			if err != nil {
+				return fmt.Errorf("query actor work owners: %w", err)
+			}
+			for _, row := range indexed {
+				if owners[row.ActorSubscriptionID] {
+					seenBy[row.MovieTargetID] = row.ActorSubscriptionID
 				}
 			}
 			for _, work := range works {
@@ -128,6 +149,9 @@ func (service *Service) Remove(ctx context.Context, id int) error {
 					return err
 				}
 			}
+		}
+		if _, err := tx.ActorWork.Delete().Where(actorwork.ActorSubscriptionID(id)).Exec(ctx); err != nil {
+			return err
 		}
 		return tx.Subscription.DeleteOneID(id).Exec(ctx)
 	}); err != nil {

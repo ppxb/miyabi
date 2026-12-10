@@ -10,6 +10,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/embynotification"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/metadatacache"
@@ -144,6 +145,16 @@ func init() {
 	actorprofileDescEnrichedProviders := actorprofileFields[17].Descriptor()
 	// actorprofile.DefaultEnrichedProviders holds the default value on creation for the enriched_providers field.
 	actorprofile.DefaultEnrichedProviders = actorprofileDescEnrichedProviders.Default.(string)
+	actorworkFields := schema.ActorWork{}.Fields()
+	_ = actorworkFields
+	// actorworkDescActorSubscriptionID is the schema descriptor for actor_subscription_id field.
+	actorworkDescActorSubscriptionID := actorworkFields[0].Descriptor()
+	// actorwork.ActorSubscriptionIDValidator is a validator for the "actor_subscription_id" field. It is called by the builders before save.
+	actorwork.ActorSubscriptionIDValidator = actorworkDescActorSubscriptionID.Validators[0].(func(int) error)
+	// actorworkDescMovieTargetID is the schema descriptor for movie_target_id field.
+	actorworkDescMovieTargetID := actorworkFields[1].Descriptor()
+	// actorwork.MovieTargetIDValidator is a validator for the "movie_target_id" field. It is called by the builders before save.
+	actorwork.MovieTargetIDValidator = actorworkDescMovieTargetID.Validators[0].(func(string) error)
 	embynotificationMixin := schema.EmbyNotification{}.Mixin()
 	embynotificationMixinFields0 := embynotificationMixin[0].Fields()
 	_ = embynotificationMixinFields0
@@ -510,6 +521,16 @@ func init() {
 	subscription.DefaultChecks = subscriptionDescChecks.Default.(int)
 	// subscription.ChecksValidator is a validator for the "checks" field. It is called by the builders before save.
 	subscription.ChecksValidator = subscriptionDescChecks.Validators[0].(func(int) error)
+	// subscriptionDescBackfillPage is the schema descriptor for backfill_page field.
+	subscriptionDescBackfillPage := subscriptionFields[14].Descriptor()
+	// subscription.DefaultBackfillPage holds the default value on creation for the backfill_page field.
+	subscription.DefaultBackfillPage = subscriptionDescBackfillPage.Default.(int)
+	// subscription.BackfillPageValidator is a validator for the "backfill_page" field. It is called by the builders before save.
+	subscription.BackfillPageValidator = subscriptionDescBackfillPage.Validators[0].(func(int) error)
+	// subscriptionDescBackfillDone is the schema descriptor for backfill_done field.
+	subscriptionDescBackfillDone := subscriptionFields[15].Descriptor()
+	// subscription.DefaultBackfillDone holds the default value on creation for the backfill_done field.
+	subscription.DefaultBackfillDone = subscriptionDescBackfillDone.Default.(bool)
 	subtitleMixin := schema.Subtitle{}.Mixin()
 	subtitleMixinFields0 := subtitleMixin[0].Fields()
 	_ = subtitleMixinFields0

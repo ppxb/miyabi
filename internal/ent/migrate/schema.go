@@ -157,6 +157,30 @@ var (
 			},
 		},
 	}
+	// ActorWorksColumns holds the columns for the "actor_works" table.
+	ActorWorksColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "actor_subscription_id", Type: field.TypeInt},
+		{Name: "movie_target_id", Type: field.TypeString},
+	}
+	// ActorWorksTable holds the schema information for the "actor_works" table.
+	ActorWorksTable = &schema.Table{
+		Name:       "actor_works",
+		Columns:    ActorWorksColumns,
+		PrimaryKey: []*schema.Column{ActorWorksColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "actorwork_actor_subscription_id_movie_target_id",
+				Unique:  true,
+				Columns: []*schema.Column{ActorWorksColumns[1], ActorWorksColumns[2]},
+			},
+			{
+				Name:    "actorwork_movie_target_id",
+				Unique:  false,
+				Columns: []*schema.Column{ActorWorksColumns[2]},
+			},
+		},
+	}
 	// EmbyNotificationsColumns holds the columns for the "emby_notifications" table.
 	EmbyNotificationsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -459,6 +483,8 @@ var (
 		{Name: "next_check_at", Type: field.TypeTime, Nullable: true},
 		{Name: "last_checked_at", Type: field.TypeTime, Nullable: true},
 		{Name: "checks", Type: field.TypeInt, Default: 0},
+		{Name: "backfill_page", Type: field.TypeInt, Default: 0},
+		{Name: "backfill_done", Type: field.TypeBool, Default: false},
 		{Name: "error", Type: field.TypeString, Nullable: true},
 	}
 	// SubscriptionsTable holds the schema information for the "subscriptions" table.
@@ -695,6 +721,7 @@ var (
 		ActorAliasTable,
 		ActorImagesTable,
 		ActorProfilesTable,
+		ActorWorksTable,
 		EmbyNotificationsTable,
 		FilesTable,
 		MetadataCachesTable,

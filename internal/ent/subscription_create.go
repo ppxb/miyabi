@@ -238,6 +238,34 @@ func (_c *SubscriptionCreate) SetNillableChecks(v *int) *SubscriptionCreate {
 	return _c
 }
 
+// SetBackfillPage sets the "backfill_page" field.
+func (_c *SubscriptionCreate) SetBackfillPage(v int) *SubscriptionCreate {
+	_c.mutation.SetBackfillPage(v)
+	return _c
+}
+
+// SetNillableBackfillPage sets the "backfill_page" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableBackfillPage(v *int) *SubscriptionCreate {
+	if v != nil {
+		_c.SetBackfillPage(*v)
+	}
+	return _c
+}
+
+// SetBackfillDone sets the "backfill_done" field.
+func (_c *SubscriptionCreate) SetBackfillDone(v bool) *SubscriptionCreate {
+	_c.mutation.SetBackfillDone(v)
+	return _c
+}
+
+// SetNillableBackfillDone sets the "backfill_done" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableBackfillDone(v *bool) *SubscriptionCreate {
+	if v != nil {
+		_c.SetBackfillDone(*v)
+	}
+	return _c
+}
+
 // SetError sets the "error" field.
 func (_c *SubscriptionCreate) SetError(v string) *SubscriptionCreate {
 	_c.mutation.SetError(v)
@@ -335,6 +363,14 @@ func (_c *SubscriptionCreate) defaults() {
 		v := subscription.DefaultChecks
 		_c.mutation.SetChecks(v)
 	}
+	if _, ok := _c.mutation.BackfillPage(); !ok {
+		v := subscription.DefaultBackfillPage
+		_c.mutation.SetBackfillPage(v)
+	}
+	if _, ok := _c.mutation.BackfillDone(); !ok {
+		v := subscription.DefaultBackfillDone
+		_c.mutation.SetBackfillDone(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -397,6 +433,17 @@ func (_c *SubscriptionCreate) check() error {
 		if err := subscription.ChecksValidator(v); err != nil {
 			return &ValidationError{Name: "checks", err: fmt.Errorf(`ent: validator failed for field "Subscription.checks": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.BackfillPage(); !ok {
+		return &ValidationError{Name: "backfill_page", err: errors.New(`ent: missing required field "Subscription.backfill_page"`)}
+	}
+	if v, ok := _c.mutation.BackfillPage(); ok {
+		if err := subscription.BackfillPageValidator(v); err != nil {
+			return &ValidationError{Name: "backfill_page", err: fmt.Errorf(`ent: validator failed for field "Subscription.backfill_page": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.BackfillDone(); !ok {
+		return &ValidationError{Name: "backfill_done", err: errors.New(`ent: missing required field "Subscription.backfill_done"`)}
 	}
 	return nil
 }
@@ -488,6 +535,14 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Checks(); ok {
 		_spec.SetField(subscription.FieldChecks, field.TypeInt, value)
 		_node.Checks = value
+	}
+	if value, ok := _c.mutation.BackfillPage(); ok {
+		_spec.SetField(subscription.FieldBackfillPage, field.TypeInt, value)
+		_node.BackfillPage = value
+	}
+	if value, ok := _c.mutation.BackfillDone(); ok {
+		_spec.SetField(subscription.FieldBackfillDone, field.TypeBool, value)
+		_node.BackfillDone = value
 	}
 	if value, ok := _c.mutation.Error(); ok {
 		_spec.SetField(subscription.FieldError, field.TypeString, value)
@@ -752,6 +807,36 @@ func (u *SubscriptionUpsert) UpdateChecks() *SubscriptionUpsert {
 // AddChecks adds v to the "checks" field.
 func (u *SubscriptionUpsert) AddChecks(v int) *SubscriptionUpsert {
 	u.Add(subscription.FieldChecks, v)
+	return u
+}
+
+// SetBackfillPage sets the "backfill_page" field.
+func (u *SubscriptionUpsert) SetBackfillPage(v int) *SubscriptionUpsert {
+	u.Set(subscription.FieldBackfillPage, v)
+	return u
+}
+
+// UpdateBackfillPage sets the "backfill_page" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateBackfillPage() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldBackfillPage)
+	return u
+}
+
+// AddBackfillPage adds v to the "backfill_page" field.
+func (u *SubscriptionUpsert) AddBackfillPage(v int) *SubscriptionUpsert {
+	u.Add(subscription.FieldBackfillPage, v)
+	return u
+}
+
+// SetBackfillDone sets the "backfill_done" field.
+func (u *SubscriptionUpsert) SetBackfillDone(v bool) *SubscriptionUpsert {
+	u.Set(subscription.FieldBackfillDone, v)
+	return u
+}
+
+// UpdateBackfillDone sets the "backfill_done" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateBackfillDone() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldBackfillDone)
 	return u
 }
 
@@ -1060,6 +1145,41 @@ func (u *SubscriptionUpsertOne) AddChecks(v int) *SubscriptionUpsertOne {
 func (u *SubscriptionUpsertOne) UpdateChecks() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateChecks()
+	})
+}
+
+// SetBackfillPage sets the "backfill_page" field.
+func (u *SubscriptionUpsertOne) SetBackfillPage(v int) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetBackfillPage(v)
+	})
+}
+
+// AddBackfillPage adds v to the "backfill_page" field.
+func (u *SubscriptionUpsertOne) AddBackfillPage(v int) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.AddBackfillPage(v)
+	})
+}
+
+// UpdateBackfillPage sets the "backfill_page" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateBackfillPage() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateBackfillPage()
+	})
+}
+
+// SetBackfillDone sets the "backfill_done" field.
+func (u *SubscriptionUpsertOne) SetBackfillDone(v bool) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetBackfillDone(v)
+	})
+}
+
+// UpdateBackfillDone sets the "backfill_done" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateBackfillDone() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateBackfillDone()
 	})
 }
 
@@ -1537,6 +1657,41 @@ func (u *SubscriptionUpsertBulk) AddChecks(v int) *SubscriptionUpsertBulk {
 func (u *SubscriptionUpsertBulk) UpdateChecks() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateChecks()
+	})
+}
+
+// SetBackfillPage sets the "backfill_page" field.
+func (u *SubscriptionUpsertBulk) SetBackfillPage(v int) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetBackfillPage(v)
+	})
+}
+
+// AddBackfillPage adds v to the "backfill_page" field.
+func (u *SubscriptionUpsertBulk) AddBackfillPage(v int) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.AddBackfillPage(v)
+	})
+}
+
+// UpdateBackfillPage sets the "backfill_page" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateBackfillPage() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateBackfillPage()
+	})
+}
+
+// SetBackfillDone sets the "backfill_done" field.
+func (u *SubscriptionUpsertBulk) SetBackfillDone(v bool) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetBackfillDone(v)
+	})
+}
+
+// UpdateBackfillDone sets the "backfill_done" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateBackfillDone() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateBackfillDone()
 	})
 }
 

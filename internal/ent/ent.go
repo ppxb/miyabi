@@ -16,6 +16,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/embynotification"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/metadatacache"
@@ -95,6 +96,7 @@ func checkColumn(t, c string) error {
 			actoralias.Table:       actoralias.ValidColumn,
 			actorimage.Table:       actorimage.ValidColumn,
 			actorprofile.Table:     actorprofile.ValidColumn,
+			actorwork.Table:        actorwork.ValidColumn,
 			embynotification.Table: embynotification.ValidColumn,
 			file.Table:             file.ValidColumn,
 			metadatacache.Table:    metadatacache.ValidColumn,

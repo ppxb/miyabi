@@ -10,8 +10,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
-// fanzaWorksLimit is one search page; an actress releases far fewer works
-// between two daily checks.
+// fanzaWorksLimit is one search page.
 const fanzaWorksLimit = 40
 
 // fanzaCard is the part of a FANZA product a works listing needs.
@@ -37,7 +36,7 @@ func (s *FANZA) ResolveActress(ctx context.Context, names []string) (string, err
 		if want == "" {
 			continue
 		}
-		cards, err := s.cards(ctx, "", name)
+		cards, _, err := s.cards(ctx, "", name, 0)
 		if err != nil {
 			return "", err
 		}
@@ -63,9 +62,16 @@ func (s *FANZA) ResolveActress(ctx context.Context, names []string) (string, err
 // ActressWorks lists an actress's newest works by release date, including
 // announced ones. Movie IDs are catalogue codes.
 func (s *FANZA) ActressWorks(ctx context.Context, actressID string) ([]domain.Movie, error) {
-	cards, err := s.cards(ctx, actressID, "")
+	movies, _, err := s.ActressWorksPage(ctx, actressID, 0)
+	return movies, err
+}
+
+// ActressWorksPage lists one page of an actress's works, newest first, and
+// reports whether another page follows.
+func (s *FANZA) ActressWorksPage(ctx context.Context, actressID string, offset int) ([]domain.Movie, bool, error) {
+	cards, hasMore, err := s.cards(ctx, actressID, "", offset)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	movies := make([]domain.Movie, 0, len(cards))
 	for _, card := range cards {
@@ -79,12 +85,13 @@ func (s *FANZA) ActressWorks(ctx context.Context, actressID string) ([]domain.Mo
 			ReleaseDate: fanzaReleaseDate(card.MakerReleasedAt, card.DeliveryStartDate),
 		})
 	}
-	return movies, nil
+	return movies, hasMore, nil
 }
 
 // cards searches FANZA newest first, by actress id or by keyword, and loads
-// the listed products in one batched request.
-func (s *FANZA) cards(ctx context.Context, actressID, keyword string) ([]fanzaCard, error) {
+// the listed products in one batched request. It reports whether a full page
+// came back, so callers can continue with the next offset.
+func (s *FANZA) cards(ctx context.Context, actressID, keyword string, offset int) ([]fanzaCard, bool, error) {
 	declarations, filter := "$keyword: String!", ""
 	variables := map[string]any{"keyword": keyword}
 	if actressID != "" {
@@ -93,25 +100,29 @@ func (s *FANZA) cards(ctx context.Context, actressID, keyword string) ([]fanzaCa
 		variables["actress"] = actressID
 	}
 	query := fmt.Sprintf(`query ActressSearch(%s) {
-  legacySearchPPV(limit: %d, offset: 0, sort: RELEASE_DATE, queryWord: $keyword, %s
+  legacySearchPPV(limit: %d, offset: %d, sort: RELEASE_DATE, queryWord: $keyword, %s
     includeExplicit: true, excludeUndelivered: false) {
-    result { contents { id } }
+    result { contents { id } pageInfo { hasNext } }
   }
-}`, declarations, fanzaWorksLimit, filter)
+}`, declarations, fanzaWorksLimit, offset, filter)
 	var response struct {
 		Search *struct {
-			Result *struct{ Contents []struct{ ID string } }
+			Result *struct {
+				Contents []struct{ ID string }
+				Page     *struct{ HasNext bool } `json:"pageInfo"`
+			}
 		} `json:"legacySearchPPV"`
 	}
 	if err := s.graphQL(ctx, query, variables, &response); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	if response.Search == nil || response.Search.Result == nil {
-		return nil, fmt.Errorf("FANZA 未返回完整检索结果")
+	if response.Search == nil || response.Search.Result == nil || response.Search.Result.Page == nil {
+		return nil, false, fmt.Errorf("FANZA 未返回完整检索结果")
 	}
 	contents := response.Search.Result.Contents
+	hasMore := response.Search.Result.Page.HasNext
 	if len(contents) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	var declared, selections []string
 	variables = make(map[string]any, len(contents))
@@ -126,7 +137,7 @@ func (s *FANZA) cards(ctx context.Context, actressID, keyword string) ([]fanzaCa
 	var products map[string]*fanzaCard
 	batch := "query ActressWorks(" + strings.Join(declared, ",") + ") {" + strings.Join(selections, " ") + "}"
 	if err := s.graphQL(ctx, batch, variables, &products); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	cards := make([]fanzaCard, 0, len(contents))
 	for i := range contents {
@@ -135,7 +146,7 @@ func (s *FANZA) cards(ctx context.Context, actressID, keyword string) ([]fanzaCa
 			cards = append(cards, *card)
 		}
 	}
-	return cards, nil
+	return cards, hasMore, nil
 }
 
 // fanzaNameMatches compares a normalized name with a FANZA actress name and

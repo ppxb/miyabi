@@ -18,6 +18,9 @@ type ActorImage func(*sql.Selector)
 // ActorProfile is the predicate function for actorprofile builders.
 type ActorProfile func(*sql.Selector)
 
+// ActorWork is the predicate function for actorwork builders.
+type ActorWork func(*sql.Selector)
+
 // EmbyNotification is the predicate function for embynotification builders.
 type EmbyNotification func(*sql.Selector)
 

@@ -15,6 +15,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 )
@@ -178,7 +179,11 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 	default:
 		follow := tx.Subscription.UpdateOneID(canonicalFollow.ID)
 		updateFollow := false
-		if canonicalFollow.FanzaID == "" && mergedFollow.FanzaID != "" {
+		if canonicalFollow.FanzaID == "" && mergedFollow.FanzaID != "" && canonicalFollow.Checks == 0 {
+			// A follow that already checked through its existing source keeps
+			// it: FANZA and JavDB page offsets and movie ids are not
+			// interchangeable, so injecting FANZA mid-import would skip pages
+			// and duplicate works.
 			follow.SetFanzaID(mergedFollow.FanzaID)
 			updateFollow = true
 		}
@@ -190,6 +195,42 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 			if err := follow.Exec(ctx); err != nil {
 				return err
 			}
+		}
+		// Move the merged follow's catalogue to the surviving follow, dropping
+		// pairs the canonical follow already lists.
+		canonicalWorks, err := tx.ActorWork.Query().
+			Where(actorwork.ActorSubscriptionID(canonicalFollow.ID)).
+			Select(actorwork.FieldMovieTargetID).All(ctx)
+		if err != nil {
+			return err
+		}
+		known := make(map[string]bool, len(canonicalWorks))
+		for _, row := range canonicalWorks {
+			known[row.MovieTargetID] = true
+		}
+		mergedWorks, err := tx.ActorWork.Query().
+			Where(actorwork.ActorSubscriptionID(mergedFollow.ID)).All(ctx)
+		if err != nil {
+			return err
+		}
+		var duplicates []string
+		for _, row := range mergedWorks {
+			if known[row.MovieTargetID] {
+				duplicates = append(duplicates, row.MovieTargetID)
+			}
+		}
+		if len(duplicates) > 0 {
+			if _, err := tx.ActorWork.Delete().Where(
+				actorwork.ActorSubscriptionID(mergedFollow.ID),
+				actorwork.MovieTargetIDIn(duplicates...),
+			).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		if err := tx.ActorWork.Update().
+			Where(actorwork.ActorSubscriptionID(mergedFollow.ID)).
+			SetActorSubscriptionID(canonicalFollow.ID).Exec(ctx); err != nil {
+			return err
 		}
 		// Movies discovered by the merged follow keep their origin row.
 		if err := tx.Subscription.Update().
@@ -699,6 +740,9 @@ func (s *Service) clearAndRelinkActors(ctx context.Context, batchSize int) error
 		return err
 	}
 	if _, err := tx.ActorImage.Delete().Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.ActorWork.Delete().Exec(ctx); err != nil {
 		return err
 	}
 	if _, err := tx.Subscription.Delete().

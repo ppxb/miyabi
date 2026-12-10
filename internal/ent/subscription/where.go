@@ -124,6 +124,16 @@ func Checks(v int) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldChecks, v))
 }
 
+// BackfillPage applies equality check predicate on the "backfill_page" field. It's identical to BackfillPageEQ.
+func BackfillPage(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldBackfillPage, v))
+}
+
+// BackfillDone applies equality check predicate on the "backfill_done" field. It's identical to BackfillDoneEQ.
+func BackfillDone(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldBackfillDone, v))
+}
+
 // Error applies equality check predicate on the "error" field. It's identical to ErrorEQ.
 func Error(v string) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldError, v))
@@ -957,6 +967,56 @@ func ChecksLT(v int) predicate.Subscription {
 // ChecksLTE applies the LTE predicate on the "checks" field.
 func ChecksLTE(v int) predicate.Subscription {
 	return predicate.Subscription(sql.FieldLTE(FieldChecks, v))
+}
+
+// BackfillPageEQ applies the EQ predicate on the "backfill_page" field.
+func BackfillPageEQ(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldBackfillPage, v))
+}
+
+// BackfillPageNEQ applies the NEQ predicate on the "backfill_page" field.
+func BackfillPageNEQ(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldBackfillPage, v))
+}
+
+// BackfillPageIn applies the In predicate on the "backfill_page" field.
+func BackfillPageIn(vs ...int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldBackfillPage, vs...))
+}
+
+// BackfillPageNotIn applies the NotIn predicate on the "backfill_page" field.
+func BackfillPageNotIn(vs ...int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldBackfillPage, vs...))
+}
+
+// BackfillPageGT applies the GT predicate on the "backfill_page" field.
+func BackfillPageGT(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldBackfillPage, v))
+}
+
+// BackfillPageGTE applies the GTE predicate on the "backfill_page" field.
+func BackfillPageGTE(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldBackfillPage, v))
+}
+
+// BackfillPageLT applies the LT predicate on the "backfill_page" field.
+func BackfillPageLT(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldBackfillPage, v))
+}
+
+// BackfillPageLTE applies the LTE predicate on the "backfill_page" field.
+func BackfillPageLTE(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldBackfillPage, v))
+}
+
+// BackfillDoneEQ applies the EQ predicate on the "backfill_done" field.
+func BackfillDoneEQ(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldBackfillDone, v))
+}
+
+// BackfillDoneNEQ applies the NEQ predicate on the "backfill_done" field.
+func BackfillDoneNEQ(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldBackfillDone, v))
 }
 
 // ErrorEQ applies the EQ predicate on the "error" field.

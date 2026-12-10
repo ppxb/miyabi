@@ -1,6 +1,7 @@
 package providers
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -12,7 +13,16 @@ func fanzaSearchResult(ids ...string) any {
 	for i, id := range ids {
 		contents[i] = map[string]any{"id": id}
 	}
-	return map[string]any{"data": map[string]any{"legacySearchPPV": map[string]any{"result": map[string]any{"contents": contents}}}}
+	return map[string]any{"data": map[string]any{"legacySearchPPV": map[string]any{"result": map[string]any{
+		"contents": contents,
+		"pageInfo": map[string]any{"hasNext": false},
+	}}}}
+}
+
+func fanzaSearchPage(hasNext bool, ids ...string) any {
+	result := fanzaSearchResult(ids...)
+	result.(map[string]any)["data"].(map[string]any)["legacySearchPPV"].(map[string]any)["result"].(map[string]any)["pageInfo"] = map[string]any{"hasNext": hasNext}
+	return result
 }
 
 func TestFANZAResolvesActressByCurrentOrFormerName(t *testing.T) {
@@ -75,6 +85,53 @@ func TestFANZAListsActressWorksNewestFirst(t *testing.T) {
 	}
 	if m := movies[0]; m.ID != "SNOS-535" || m.Code != "SNOS-535" || m.Title != "Title" || m.Cover != "large.jpg" || m.ReleaseDate != "2026-12-21" {
 		t.Fatalf("mapped work: %+v", m)
+	}
+}
+
+func TestFANZAActressWorksPageUsesOffsetAndReportsMore(t *testing.T) {
+	full := make([]string, fanzaWorksLimit)
+	for i := range full {
+		full[i] = fmt.Sprintf("p%d", i)
+	}
+	s := testFANZA(t, func(r fanzaRequest) any {
+		if strings.Contains(r.Query, "query ActressSearch") {
+			if !strings.Contains(r.Query, "offset: 80") {
+				t.Errorf("works page must pass the offset: %s", r.Query)
+			}
+			return fanzaSearchPage(true, full...)
+		}
+		return map[string]any{"data": map[string]any{
+			"m0": map[string]any{"id": "p0", "makerContentId": "A-1"},
+		}}
+	})
+	movies, hasMore, err := s.ActressWorksPage(t.Context(), "1044864", 80)
+	if err != nil || !hasMore || len(movies) != 1 {
+		t.Fatalf("full page: movies=%d hasMore=%v err=%v", len(movies), hasMore, err)
+	}
+
+	// pageInfo is authoritative: a full last page reports no next page.
+	last := testFANZA(t, func(r fanzaRequest) any {
+		if strings.Contains(r.Query, "query ActressSearch") {
+			return fanzaSearchPage(false, full...)
+		}
+		return map[string]any{"data": map[string]any{
+			"m0": map[string]any{"id": "p0", "makerContentId": "A-1"},
+		}}
+	})
+	if _, hasMore, err := last.ActressWorksPage(t.Context(), "1044864", 0); err != nil || hasMore {
+		t.Fatalf("last full page: hasMore=%v err=%v, want the last page", hasMore, err)
+	}
+
+	short := testFANZA(t, func(r fanzaRequest) any {
+		if strings.Contains(r.Query, "query ActressSearch") {
+			return fanzaSearchResult("p0")
+		}
+		return map[string]any{"data": map[string]any{
+			"m0": map[string]any{"id": "p0", "makerContentId": "A-1"},
+		}}
+	})
+	if _, hasMore, err := short.ActressWorksPage(t.Context(), "1044864", 0); err != nil || hasMore {
+		t.Fatalf("short page: hasMore=%v err=%v, want the last page", hasMore, err)
 	}
 }
 

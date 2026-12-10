@@ -18,6 +18,10 @@ type mockDiscoverer struct {
 	mu          sync.Mutex
 	actorMovies map[string][]domain.Movie
 	browseErr   error
+	// paginate slices actorMovies by Page/Limit; backfill tests need it to
+	// observe real page advancement.
+	paginate bool
+	lastPage int
 }
 
 func newMockDiscoverer() *mockDiscoverer {
@@ -36,7 +40,20 @@ func (m *mockDiscoverer) BrowseMovies(_ context.Context, options domain.BrowseOp
 	if m.browseErr != nil {
 		return nil, m.browseErr
 	}
-	return m.actorMovies[options.EntityID], nil
+	m.lastPage = options.Page
+	movies := m.actorMovies[options.EntityID]
+	if !m.paginate || options.Limit <= 0 {
+		return movies, nil
+	}
+	start := (options.Page - 1) * options.Limit
+	if start >= len(movies) {
+		return nil, nil
+	}
+	end := start + options.Limit
+	if end > len(movies) {
+		end = len(movies)
+	}
+	return movies[start:end], nil
 }
 
 // mockFANZA knows the actresses in ids by name and lists works by actress id.
@@ -65,6 +82,20 @@ func (m *mockFANZA) ActressWorks(_ context.Context, id string) ([]domain.Movie, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.works[id], nil
+}
+
+func (m *mockFANZA) ActressWorksPage(_ context.Context, id string, offset int) ([]domain.Movie, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	works := m.works[id]
+	if offset >= len(works) {
+		return nil, false, nil
+	}
+	end := offset + actorFeedPageSize
+	if end > len(works) {
+		end = len(works)
+	}
+	return works[offset:end], end < len(works), nil
 }
 
 type fixture struct {

@@ -98,6 +98,9 @@ type Discoverer interface {
 type ActressSource interface {
 	ResolveActress(ctx context.Context, names []string) (string, error)
 	ActressWorks(ctx context.Context, actressID string) ([]domain.Movie, error)
+	// ActressWorksPage lists one page of an actress's works and reports
+	// whether another page follows.
+	ActressWorksPage(ctx context.Context, actressID string, offset int) ([]domain.Movie, bool, error)
 }
 
 // ActorIdentity is a library actor as following needs it.

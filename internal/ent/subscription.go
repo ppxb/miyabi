@@ -49,6 +49,10 @@ type Subscription struct {
 	LastCheckedAt *time.Time `json:"last_checked_at,omitempty"`
 	// Checks holds the value of the "checks" field.
 	Checks int `json:"checks,omitempty"`
+	// BackfillPage holds the value of the "backfill_page" field.
+	BackfillPage int `json:"backfill_page,omitempty"`
+	// BackfillDone holds the value of the "backfill_done" field.
+	BackfillDone bool `json:"backfill_done,omitempty"`
 	// Error holds the value of the "error" field.
 	Error        *string `json:"error,omitempty"`
 	selectValues sql.SelectValues
@@ -59,7 +63,9 @@ func (*Subscription) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case subscription.FieldID, subscription.FieldOriginID, subscription.FieldChecks:
+		case subscription.FieldBackfillDone:
+			values[i] = new(sql.NullBool)
+		case subscription.FieldID, subscription.FieldOriginID, subscription.FieldChecks, subscription.FieldBackfillPage:
 			values[i] = new(sql.NullInt64)
 		case subscription.FieldKind, subscription.FieldTargetID, subscription.FieldFanzaID, subscription.FieldJavdbID, subscription.FieldCode, subscription.FieldTitle, subscription.FieldCover, subscription.FieldReleaseDate, subscription.FieldStatus, subscription.FieldCursor, subscription.FieldError:
 			values[i] = new(sql.NullString)
@@ -185,6 +191,18 @@ func (_m *Subscription) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Checks = int(value.Int64)
 			}
+		case subscription.FieldBackfillPage:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field backfill_page", values[i])
+			} else if value.Valid {
+				_m.BackfillPage = int(value.Int64)
+			}
+		case subscription.FieldBackfillDone:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field backfill_done", values[i])
+			} else if value.Valid {
+				_m.BackfillDone = value.Bool
+			}
 		case subscription.FieldError:
 			if value, ok := values[i].(*sql.NullString); !ok {
 				return fmt.Errorf("unexpected type %T for field error", values[i])
@@ -281,6 +299,12 @@ func (_m *Subscription) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("checks=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Checks))
+	builder.WriteString(", ")
+	builder.WriteString("backfill_page=")
+	builder.WriteString(fmt.Sprintf("%v", _m.BackfillPage))
+	builder.WriteString(", ")
+	builder.WriteString("backfill_done=")
+	builder.WriteString(fmt.Sprintf("%v", _m.BackfillDone))
 	builder.WriteString(", ")
 	if v := _m.Error; v != nil {
 		builder.WriteString("error=")

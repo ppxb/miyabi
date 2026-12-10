@@ -22,6 +22,8 @@ type Tx struct {
 	ActorImage *ActorImageClient
 	// ActorProfile is the client for interacting with the ActorProfile builders.
 	ActorProfile *ActorProfileClient
+	// ActorWork is the client for interacting with the ActorWork builders.
+	ActorWork *ActorWorkClient
 	// EmbyNotification is the client for interacting with the EmbyNotification builders.
 	EmbyNotification *EmbyNotificationClient
 	// File is the client for interacting with the File builders.
@@ -187,6 +189,7 @@ func (tx *Tx) init() {
 	tx.ActorAlias = NewActorAliasClient(tx.config)
 	tx.ActorImage = NewActorImageClient(tx.config)
 	tx.ActorProfile = NewActorProfileClient(tx.config)
+	tx.ActorWork = NewActorWorkClient(tx.config)
 	tx.EmbyNotification = NewEmbyNotificationClient(tx.config)
 	tx.File = NewFileClient(tx.config)
 	tx.MetadataCache = NewMetadataCacheClient(tx.config)

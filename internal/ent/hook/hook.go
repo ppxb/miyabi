@@ -57,6 +57,18 @@ func (f ActorProfileFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ActorProfileMutation", m)
 }
 
+// The ActorWorkFunc type is an adapter to allow the use of ordinary
+// function as ActorWork mutator.
+type ActorWorkFunc func(context.Context, *ent.ActorWorkMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ActorWorkFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ActorWorkMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ActorWorkMutation", m)
+}
+
 // The EmbyNotificationFunc type is an adapter to allow the use of ordinary
 // function as EmbyNotification mutator.
 type EmbyNotificationFunc func(context.Context, *ent.EmbyNotificationMutation) (ent.Value, error)

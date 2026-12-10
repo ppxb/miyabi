@@ -78,15 +78,19 @@ func (service *Service) actorWorks(ctx context.Context, fanzaID, javdbID string)
 	return movies, nil
 }
 
-// spawnMovie records one new work of an actor subscription. Failures are
-// logged and returned so the caller keeps the work unseen for a retry; one bad
-// title must not stop the actor check.
+// spawnMovie records one new work of an actor subscription and adds it to the
+// actor's catalogue index. Failures are logged and returned so the caller
+// keeps the work unseen for a retry; one bad title must not stop the actor
+// check.
 func (service *Service) spawnMovie(ctx context.Context, origin *ent.Subscription, movie domain.Movie) error {
 	summary := domain.MovieSummary{ID: movie.ID, Code: movie.Code, Title: movie.Title, Cover: movie.Cover, ReleaseDate: movie.ReleaseDate}
 	opts := AddMovieOptions{OriginID: &origin.ID}
 	if _, err := service.addMovie(ctx, summary, opts); err != nil {
 		slog.WarnContext(ctx, "actor subscription could not track a work", "actor", origin.Title, "code", movie.Code, "error", err)
 		return fmt.Errorf("track actor work %s: %w", movie.Code, err)
+	}
+	if err := service.recordActorWork(ctx, origin.ID, movie.ID); err != nil {
+		return err
 	}
 	return nil
 }

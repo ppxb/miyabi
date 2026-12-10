@@ -53,6 +53,13 @@ func (Subscription) Fields() []ent.Field {
 		field.Int("checks").
 			NonNegative().
 			Default(0),
+		// Backfill progress for actor subscriptions: the next upstream page to
+		// import, and whether the whole catalogue has been recorded.
+		field.Int("backfill_page").
+			NonNegative().
+			Default(0),
+		field.Bool("backfill_done").
+			Default(false),
 		field.String("error").
 			Optional().
 			Nillable(),
