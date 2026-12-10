@@ -8,7 +8,7 @@ export type ReleaseStatus = 'unknown' | 'released' | 'upcoming'
 export const ZONES = ['censored', 'uncensored', 'fc2', 'western', 'anime'] as const
 export type Zone = (typeof ZONES)[number]
 
-export const MAIN_CATEGORIES = ['p', 'm', 'c', 's', 'i', 'v'] as const
+export const MAIN_CATEGORIES = ['p', 'z', 'k', 'm', 'c', 's', 'i', 'v'] as const
 export type MainCategory = (typeof MAIN_CATEGORIES)[number]
 
 export function isZone(value: unknown): value is Zone {

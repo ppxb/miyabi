@@ -53,7 +53,7 @@ const (
 var movieZones = []Zone{ZoneCensored, ZoneUncensored, ZoneWestern, ZoneFC2, ZoneAnime}
 
 // mainCategories lists the JavDB main-category filter codes.
-var mainCategories = []string{"p", "m", "c", "s", "i", "v"}
+var mainCategories = []string{"p", "z", "k", "m", "c", "s", "i", "v"}
 
 // IsMovieZone reports whether value is a supported movie zone.
 func IsMovieZone(value string) bool {
