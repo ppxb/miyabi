@@ -79,12 +79,21 @@ func (c *Client) SetCredentials(username, password string) {
 	username = strings.TrimSpace(username)
 	password = strings.TrimSpace(password)
 	c.authMu.Lock()
-	if c.username != username || c.password != password {
+	changed := c.username != username || c.password != password
+	cleared := ""
+	if changed && c.token != "" {
+		cleared = c.token
+	}
+	if changed {
 		c.token = ""
 		c.tokenExpiresAt = time.Time{}
 	}
 	c.username, c.password = username, password
+	invalid := c.onSessionInvalid
 	c.authMu.Unlock()
+	if cleared != "" && invalid != nil {
+		invalid(cleared)
+	}
 }
 
 // Credentials returns the stored account.
@@ -103,11 +112,20 @@ func (c *Client) accessToken() string {
 // invalidateToken clears the cached token only when it still matches the
 // rejected token, so a concurrent successful login is not discarded.
 func (c *Client) invalidateToken(token string) {
+	if token == "" {
+		return
+	}
 	c.authMu.Lock()
-	defer c.authMu.Unlock()
-	if c.token == token {
-		c.token = ""
-		c.tokenExpiresAt = time.Time{}
+	if c.token != token {
+		c.authMu.Unlock()
+		return
+	}
+	c.token = ""
+	c.tokenExpiresAt = time.Time{}
+	invalid := c.onSessionInvalid
+	c.authMu.Unlock()
+	if invalid != nil {
+		invalid(token)
 	}
 }
 
@@ -120,6 +138,37 @@ func (c *Client) TokenValid() bool {
 		return false
 	}
 	return c.tokenExpiresAt.IsZero() || time.Now().Before(c.tokenExpiresAt)
+}
+
+// SessionSnapshot returns the account and bearer token together so callers can
+// persist a consistent pair. It must never be logged or exposed through API
+// responses.
+func (c *Client) SessionSnapshot() (string, string, time.Time) {
+	c.authMu.RLock()
+	defer c.authMu.RUnlock()
+	return c.username, c.token, c.tokenExpiresAt
+}
+
+// RestoreSession loads a persisted bearer token. An expired token is ignored.
+func (c *Client) RestoreSession(token string, expiresAt time.Time) {
+	if token == "" {
+		return
+	}
+	if !expiresAt.IsZero() && !time.Now().Before(expiresAt) {
+		return
+	}
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	c.token = token
+	c.tokenExpiresAt = expiresAt
+}
+
+// SetSessionInvalidator registers a callback invoked with the rejected token
+// after JavDB clears it. It must be set once during startup.
+func (c *Client) SetSessionInvalidator(invalid func(token string)) {
+	c.authMu.Lock()
+	defer c.authMu.Unlock()
+	c.onSessionInvalid = invalid
 }
 
 // EnsureLogin reports whether a usable token is present. It never performs a

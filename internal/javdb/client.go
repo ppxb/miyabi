@@ -44,6 +44,8 @@ type Client struct {
 	password       string
 	token          string
 	tokenExpiresAt time.Time
+	// onSessionInvalid persists the loss of a rejected token; set once at startup.
+	onSessionInvalid func(token string)
 }
 
 func New(options Options) (*Client, error) {

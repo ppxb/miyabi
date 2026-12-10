@@ -20,6 +20,7 @@ import (
 const (
 	javdbDeviceSetting  = "javdb.device_uuid"
 	javdbAccountSetting = javdb.AccountSettingKey
+	javdbSessionSetting = "javdb.session"
 )
 
 // Service combines JavDB catalogue data with Miyabi's local library and workflow state.
@@ -45,6 +46,8 @@ type Service struct {
 	tags    *responseCache[[]domain.TagCategory]
 
 	// The concrete client backs the optional account settings; nil for test stubs.
+	// sessionMu serializes persisted-token writes against logins and 401 clears.
+	sessionMu    sync.Mutex
 	accountMu    sync.RWMutex
 	javdbAccount *javdb.Client
 	javdbConfig  javdb.Config
@@ -96,6 +99,10 @@ func New(
 	service := newService(db, client, supplement, local, sukebei, magnetSources...)
 	service.javdbAccount = client
 	service.javdbConfig = account
+	client.SetSessionInvalidator(service.invalidateJavDBSession)
+	if err := service.restoreJavDBSession(ctx, account, client); err != nil {
+		return nil, err
+	}
 	if err := service.restoreMagnetSettings(ctx); err != nil {
 		return nil, err
 	}
@@ -123,6 +130,10 @@ func NewWithClients(
 	if accountClient, ok := primary.(*javdb.Client); ok {
 		accountClient.SetCredentials(account.Username, account.Password)
 		service.javdbAccount = accountClient
+		accountClient.SetSessionInvalidator(service.invalidateJavDBSession)
+		if err := service.restoreJavDBSession(ctx, account, accountClient); err != nil {
+			return nil, err
+		}
 	}
 	if err := service.restoreMagnetSettings(ctx); err != nil {
 		return nil, err

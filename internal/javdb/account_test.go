@@ -162,9 +162,13 @@ func TestBrowseRejectedTokenRequiresCaptchaLogin(t *testing.T) {
 	client.fingerprint = fingerprint
 	client.deviceUUID = "00000000-0000-4000-8000-000000000000"
 	client.SetCredentials("user1", "pass1")
-	client.authMu.Lock()
-	client.token = "stale-token"
-	client.authMu.Unlock()
+	client.RestoreSession("stale-token", time.Now().Add(time.Hour))
+	invalidations := 0
+	cleared := ""
+	client.SetSessionInvalidator(func(token string) {
+		invalidations++
+		cleared = token
+	})
 
 	_, err = client.Browse(context.Background(), domain.BrowseOptions{
 		UseAccount: true, Main: []string{"m"}, Sort: "update", Order: "desc", Page: 1, Limit: 20,
@@ -180,6 +184,56 @@ func TestBrowseRejectedTokenRequiresCaptchaLogin(t *testing.T) {
 	}
 	if token := client.accessToken(); token != "" {
 		t.Fatalf("rejected token = %q, want cleared", token)
+	}
+	if invalidations != 1 || cleared != "stale-token" {
+		t.Fatalf("session invalidations = %d (token %q), want 1 (stale-token)", invalidations, cleared)
+	}
+}
+
+func TestRestoreSessionHonorsExpiry(t *testing.T) {
+	client := clientWithTransport(&fixtureTransport{})
+	client.SetCredentials("user", "pass")
+	expiresAt := time.Now().Add(time.Hour)
+	client.RestoreSession("tok-1", expiresAt)
+	if !client.TokenValid() {
+		t.Fatal("unexpired token should be restored")
+	}
+	if username, token, gotExpiry := client.SessionSnapshot(); username != "user" || token != "tok-1" || !gotExpiry.Equal(expiresAt) {
+		t.Fatalf("session = %q, %q, %v", username, token, gotExpiry)
+	}
+
+	expired := clientWithTransport(&fixtureTransport{})
+	expired.RestoreSession("tok-2", time.Now().Add(-time.Minute))
+	if expired.TokenValid() {
+		t.Fatal("expired token must be ignored")
+	}
+	if _, token, _ := expired.SessionSnapshot(); token != "" {
+		t.Fatalf("expired token = %q, want empty", token)
+	}
+}
+
+func TestCredentialChangeClearsSession(t *testing.T) {
+	client := clientWithTransport(&fixtureTransport{})
+	client.SetCredentials("user1", "pass1")
+	client.RestoreSession("tok-1", time.Now().Add(time.Hour))
+	invalidations := 0
+	cleared := ""
+	client.SetSessionInvalidator(func(token string) {
+		invalidations++
+		cleared = token
+	})
+
+	client.SetCredentials("user2", "pass2")
+	if client.TokenValid() {
+		t.Fatal("token should be cleared after credentials change")
+	}
+	if invalidations != 1 || cleared != "tok-1" {
+		t.Fatalf("session invalidations = %d (token %q), want 1 (tok-1)", invalidations, cleared)
+	}
+
+	client.SetCredentials("user2", "pass2")
+	if invalidations != 1 {
+		t.Fatalf("unchanged credentials must not notify again, got %d", invalidations)
 	}
 }
 
