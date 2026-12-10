@@ -35,9 +35,12 @@ export function CategoryFilters({
   const categories = (taxonomy.data ?? []).filter(
     item => item.id !== MAIN_CATEGORY && !UNSUPPORTED_CATEGORIES.has(item.id)
   )
-  const selectedCategory = categories.find(item => item.id === categoryID) ?? categories[0]
+  const selectedCategory = categories.find(item => item.id === categoryID)
   const effectiveCategoryID = selectedCategory?.id ?? ''
-  const categoryItems = categories.map(category => ({ value: category.id, label: category.name }))
+  const categoryItems = [
+    { value: 'all', label: '全部分类' },
+    ...categories.map(category => ({ value: category.id, label: category.name }))
+  ]
   const tagItems = [
     { value: 'all', label: '全部标签' },
     ...(selectedCategory?.tags ?? []).map(tag => ({ value: tag.id, label: tag.name }))
@@ -71,12 +74,16 @@ export function CategoryFilters({
       ) : (
         <>
           <OptionSelect
-            value={effectiveCategoryID}
+            value={effectiveCategoryID || 'all'}
             options={categoryItems}
             className="w-full sm:w-48"
-            placeholder="选择分类"
             align="start"
-            onChange={value => updateCategory({ categoryID: value, tagID: '' })}
+            onChange={value =>
+              updateCategory({
+                categoryID: value === 'all' ? '' : value,
+                tagID: ''
+              })
+            }
             onClear={() => updateCategory({ categoryID: '', tagID: '' })}
           />
           <OptionSelect
