@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type SubmitEvent } from 'react'
 import { Link } from '@tanstack/react-router'
 import { KeyRoundIcon } from 'lucide-react'
 
@@ -72,7 +72,7 @@ function JavDBSearchForm({
 }) {
   const [query, setQuery] = useState(keyword)
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault()
     const next = query.trim()
     if (!next || disabled) return
