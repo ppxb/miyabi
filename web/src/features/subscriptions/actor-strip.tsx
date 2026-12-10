@@ -51,14 +51,14 @@ export function ActorStrip({
             variant="ghost"
             title={actor.title}
             aria-pressed={selected}
-            className="h-auto w-20 flex-col gap-2 rounded-xl p-1"
+            className="h-auto w-20 flex-col gap-2 rounded-xl p-2"
             onClick={() => onSelect(selected ? null : actor.id)}
           >
             <ActorAvatar
               name={actor.title}
               avatar={actor.cover}
               className={cn(
-                'size-16 ring-2 ring-offset-2 ring-offset-background transition',
+                'size-14 ring-2 ring-offset-2 ring-offset-background transition',
                 selected ? 'ring-primary' : 'ring-transparent'
               )}
               fallback={<UserRoundIcon className="size-6" />}

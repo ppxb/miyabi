@@ -191,7 +191,7 @@ export function useAddSubscription() {
       await refreshActorLists(queryClient)
       invalidateFollowedActorCatalogs(queryClient)
       toast.success(`已关注 ${item.title}`, {
-        description: '正在后台检查新作；之后每天检查一次。'
+        description: '正在后台检查作品；之后每天检查一次。'
       })
     },
     meta: { errorTitle: '关注失败' }

@@ -26,20 +26,22 @@ export function SubscriptionsPage({
   search: SubscriptionsSearch
   onSearchChange: (search: SubscriptionsSearch) => void
 }) {
-  const selectedID = search.actorID ?? null
   const page = search.page ?? 1
   const actors = useSubscriptions('actor', 1, ACTOR_LIMIT)
+  // Open on the first followed actor's works; the strip keeps that actor
+  // active until another one is picked.
+  const selectedID = search.actorID ?? actors.data?.[0]?.id ?? null
   const feed = useActorFeed(selectedID, page)
   const feedItems = feed.data?.items ?? []
   const pageCount = totalPages(feed.data?.total, feed.data?.limit ?? SUBSCRIPTION_PAGE_SIZE)
 
   return (
     <AppPage>
-      <PageHeader title="关注" description="追踪演员新作" />
+      <PageHeader title="关注" description="追踪演员作品" />
       {actors.isPending ? (
         <div className="flex gap-4 overflow-hidden pb-2">
           {Array.from({ length: 8 }, (_, index) => (
-            <Skeleton key={index} className="size-16 shrink-0 rounded-full" />
+            <Skeleton key={index} className="size-14 shrink-0 rounded-full" />
           ))}
         </div>
       ) : actors.isError ? (
@@ -66,19 +68,19 @@ export function SubscriptionsPage({
             <MovieGridSkeleton count={SUBSCRIPTION_PAGE_SIZE} />
           ) : feed.isError && feedItems.length === 0 ? (
             <ErrorState
-              message="无法读取演员新作，请检查后端服务后重试"
+              message="无法读取演员作品，请检查后端服务后重试"
               onRetry={() => void feed.refetch()}
               retrying={feed.isFetching}
             />
           ) : feedItems.length === 0 ? (
             <EmptyState
-              title={selectedID === null ? '关注的演员暂时没有新作' : '这位演员暂时没有新作'}
+              title={selectedID === null ? '关注的演员暂时没有作品' : '这位演员暂时没有作品'}
             />
           ) : (
             <>
               {feed.isError ? (
                 <InlineError onRetry={() => void feed.refetch()} retrying={feed.isFetching}>
-                  演员新作刷新失败
+                  演员作品刷新失败
                 </InlineError>
               ) : null}
               <MovieGridLayout>
