@@ -174,7 +174,7 @@ func TestRemoveTransfersWorkListedInAnotherCatalogue(t *testing.T) {
 		}
 	}
 	if count, err := f.client.ActorWork.Query().
-		Where(actorwork.ActorSubscriptionID(second.ID), actorwork.MovieTargetID("shared")).
+		Where(actorwork.ActorSubscriptionID(second.ID), actorwork.MovieTargetID("SHARED-001")).
 		Count(ctx); err != nil || count != 1 {
 		t.Fatalf("shared work missing from the second catalogue index: count=%d err=%v", count, err)
 	}
@@ -250,6 +250,180 @@ func TestRemoveClearsCatalogueRowsWithoutWorks(t *testing.T) {
 	if count, err := f.client.ActorWork.Query().
 		Where(actorwork.ActorSubscriptionID(actor.ID)).Count(ctx); err != nil || count != 0 {
 		t.Fatalf("catalogue rows after removing an actor without works = %d, %v; want 0", count, err)
+	}
+}
+
+func TestCrossSourceWorkSharesOneSubscription(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.identities["fanza-actor"] = ActorIdentity{Key: "fanza-actor", Name: "FANZA Actor",
+		Names: []string{"FANZA Actor"}, FanzaID: "fanza-1", JavdbID: "javdb-1"}
+	f.fanza.works["fanza-1"] = []domain.Movie{
+		{ID: "ABC-001", Code: "ABC-001", Title: "Shared", ReleaseDate: "2020-01-01"},
+	}
+	f.discover.actorMovies["javdb-actor"] = []domain.Movie{
+		{ID: "javdb-abc", Code: "abc-001", Title: "Shared", ReleaseDate: "2020-01-01"},
+	}
+
+	followed, err := f.service.AddActor(ctx, "fanza-actor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	other, err := f.service.AddActor(ctx, "javdb-actor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	movies, err := f.client.Subscription.Query().
+		Where(subscription.KindEQ(subscription.KindMovie)).All(ctx)
+	if err != nil || len(movies) != 1 {
+		t.Fatalf("cross-source subscriptions = %d, %v; want one row per work", len(movies), err)
+	}
+	if movie := movies[0]; movie.TargetID != "ABC-001" || movie.WorkKey == nil || *movie.WorkKey != "ABC-001" {
+		t.Fatalf("kept row = target %q work key %v, want the FANZA row", movie.TargetID, movie.WorkKey)
+	}
+
+	if err := f.service.Remove(ctx, followed.ID); err != nil {
+		t.Fatal(err)
+	}
+	feed, err := f.service.ActorFeed(ctx, 0, 1, 10)
+	if err != nil || len(feed) != 1 {
+		t.Fatalf("shared work lost after unfollow: %d %v", len(feed), err)
+	}
+	if feed[0].OriginID == nil || *feed[0].OriginID != other.ID {
+		t.Fatalf("shared work origin = %v, want the JavDB actor %d", feed[0].OriginID, other.ID)
+	}
+}
+
+func TestCrossSourceWorkJavdbFirst(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.identities["fanza-actor"] = ActorIdentity{Key: "fanza-actor", Name: "FANZA Actor",
+		Names: []string{"FANZA Actor"}, FanzaID: "fanza-1", JavdbID: "javdb-1"}
+	f.fanza.works["fanza-1"] = []domain.Movie{
+		{ID: "ABC-001", Code: "ABC-001", Title: "Shared", ReleaseDate: "2020-01-01"},
+	}
+	f.discover.actorMovies["javdb-actor"] = []domain.Movie{
+		{ID: "javdb-abc", Code: "abc-001", Title: "Shared", ReleaseDate: "2020-01-01"},
+	}
+
+	other, err := f.service.AddActor(ctx, "javdb-actor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	followed, err := f.service.AddActor(ctx, "fanza-actor")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	movies, err := f.client.Subscription.Query().
+		Where(subscription.KindEQ(subscription.KindMovie)).All(ctx)
+	if err != nil || len(movies) != 1 {
+		t.Fatalf("cross-source subscriptions = %d, %v; want one row per work", len(movies), err)
+	}
+	if movie := movies[0]; movie.TargetID != "javdb-abc" || movie.WorkKey == nil || *movie.WorkKey != "ABC-001" {
+		t.Fatalf("kept row = target %q work key %v, want the JavDB row", movie.TargetID, movie.WorkKey)
+	}
+
+	if err := f.service.Remove(ctx, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	feed, err := f.service.ActorFeed(ctx, 0, 1, 10)
+	if err != nil || len(feed) != 1 {
+		t.Fatalf("shared work lost after unfollow: %d %v", len(feed), err)
+	}
+	if feed[0].OriginID == nil || *feed[0].OriginID != followed.ID {
+		t.Fatalf("shared work origin = %v, want the FANZA actor %d", feed[0].OriginID, followed.ID)
+	}
+}
+
+func TestBackfillReusesMovieRowWithoutWorkKey(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	actor, err := f.service.AddActor(ctx, "act")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The row predates the work key and is still owned by the actor, so the
+	// orphan cleanup keeps it.
+	legacy, err := f.client.Subscription.Create().
+		SetKind(subscription.KindMovie).SetTargetID("legacy-1").SetCode("").SetOriginID(actor.ID).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.discover.actorMovies["act"] = []domain.Movie{
+		{ID: "legacy-1", Code: "LEGACY-001", Title: "Legacy", ReleaseDate: "2020-01-01"},
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	movies, err := f.client.Subscription.Query().
+		Where(subscription.KindEQ(subscription.KindMovie)).All(ctx)
+	if err != nil || len(movies) != 1 || movies[0].ID != legacy.ID {
+		t.Fatalf("a row without a work key must be reused: %d %v", len(movies), err)
+	}
+	if count, err := f.client.ActorWork.Query().
+		Where(actorwork.ActorSubscriptionID(actor.ID), actorwork.MovieTargetID("LEGACY-001")).
+		Count(ctx); err != nil || count != 1 {
+		t.Fatalf("catalogue index for the reused work = %d, %v; want 1", count, err)
+	}
+}
+
+func TestRemoveTransfersWorkWithoutCode(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	first, err := f.service.AddActor(ctx, "act-a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.service.AddActor(ctx, "act-b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.client.Subscription.Create().
+		SetKind(subscription.KindMovie).SetTargetID("legacy-1").SetCode("").SetOriginID(first.ID).
+		Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// A row written before the work key existed is keyed by the source id.
+	if err := f.client.ActorWork.Create().
+		SetActorSubscriptionID(second.ID).SetMovieTargetID("legacy-1").Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Remove(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	feed, err := f.service.ActorFeed(ctx, 0, 1, 10)
+	if err != nil || len(feed) != 1 {
+		t.Fatalf("a code-less work listed by another actor was lost: %d %v", len(feed), err)
+	}
+	if feed[0].OriginID == nil || *feed[0].OriginID != second.ID {
+		t.Fatalf("code-less work origin = %v, want the other actor %d", feed[0].OriginID, second.ID)
 	}
 }
 

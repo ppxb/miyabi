@@ -69,6 +69,11 @@ func TargetID(v string) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldTargetID, v))
 }
 
+// WorkKey applies equality check predicate on the "work_key" field. It's identical to WorkKeyEQ.
+func WorkKey(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldWorkKey, v))
+}
+
 // FanzaID applies equality check predicate on the "fanza_id" field. It's identical to FanzaIDEQ.
 func FanzaID(v string) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldFanzaID, v))
@@ -302,6 +307,81 @@ func TargetIDEqualFold(v string) predicate.Subscription {
 // TargetIDContainsFold applies the ContainsFold predicate on the "target_id" field.
 func TargetIDContainsFold(v string) predicate.Subscription {
 	return predicate.Subscription(sql.FieldContainsFold(FieldTargetID, v))
+}
+
+// WorkKeyEQ applies the EQ predicate on the "work_key" field.
+func WorkKeyEQ(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldWorkKey, v))
+}
+
+// WorkKeyNEQ applies the NEQ predicate on the "work_key" field.
+func WorkKeyNEQ(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldWorkKey, v))
+}
+
+// WorkKeyIn applies the In predicate on the "work_key" field.
+func WorkKeyIn(vs ...string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldWorkKey, vs...))
+}
+
+// WorkKeyNotIn applies the NotIn predicate on the "work_key" field.
+func WorkKeyNotIn(vs ...string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldWorkKey, vs...))
+}
+
+// WorkKeyGT applies the GT predicate on the "work_key" field.
+func WorkKeyGT(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldWorkKey, v))
+}
+
+// WorkKeyGTE applies the GTE predicate on the "work_key" field.
+func WorkKeyGTE(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldWorkKey, v))
+}
+
+// WorkKeyLT applies the LT predicate on the "work_key" field.
+func WorkKeyLT(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldWorkKey, v))
+}
+
+// WorkKeyLTE applies the LTE predicate on the "work_key" field.
+func WorkKeyLTE(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldWorkKey, v))
+}
+
+// WorkKeyContains applies the Contains predicate on the "work_key" field.
+func WorkKeyContains(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldContains(FieldWorkKey, v))
+}
+
+// WorkKeyHasPrefix applies the HasPrefix predicate on the "work_key" field.
+func WorkKeyHasPrefix(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldHasPrefix(FieldWorkKey, v))
+}
+
+// WorkKeyHasSuffix applies the HasSuffix predicate on the "work_key" field.
+func WorkKeyHasSuffix(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldHasSuffix(FieldWorkKey, v))
+}
+
+// WorkKeyIsNil applies the IsNil predicate on the "work_key" field.
+func WorkKeyIsNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldIsNull(FieldWorkKey))
+}
+
+// WorkKeyNotNil applies the NotNil predicate on the "work_key" field.
+func WorkKeyNotNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotNull(FieldWorkKey))
+}
+
+// WorkKeyEqualFold applies the EqualFold predicate on the "work_key" field.
+func WorkKeyEqualFold(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEqualFold(FieldWorkKey, v))
+}
+
+// WorkKeyContainsFold applies the ContainsFold predicate on the "work_key" field.
+func WorkKeyContainsFold(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldContainsFold(FieldWorkKey, v))
 }
 
 // FanzaIDEQ applies the EQ predicate on the "fanza_id" field.

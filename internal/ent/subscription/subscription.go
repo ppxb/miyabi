@@ -22,6 +22,8 @@ const (
 	FieldKind = "kind"
 	// FieldTargetID holds the string denoting the target_id field in the database.
 	FieldTargetID = "target_id"
+	// FieldWorkKey holds the string denoting the work_key field in the database.
+	FieldWorkKey = "work_key"
 	// FieldFanzaID holds the string denoting the fanza_id field in the database.
 	FieldFanzaID = "fanza_id"
 	// FieldJavdbID holds the string denoting the javdb_id field in the database.
@@ -63,6 +65,7 @@ var Columns = []string{
 	FieldUpdatedAt,
 	FieldKind,
 	FieldTargetID,
+	FieldWorkKey,
 	FieldFanzaID,
 	FieldJavdbID,
 	FieldCode,
@@ -206,6 +209,11 @@ func ByKind(opts ...sql.OrderTermOption) OrderOption {
 // ByTargetID orders the results by the target_id field.
 func ByTargetID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTargetID, opts...).ToFunc()
+}
+
+// ByWorkKey orders the results by the work_key field.
+func ByWorkKey(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldWorkKey, opts...).ToFunc()
 }
 
 // ByFanzaID orders the results by the fanza_id field.

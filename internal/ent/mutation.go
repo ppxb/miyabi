@@ -13055,6 +13055,7 @@ type SubscriptionMutation struct {
 	updated_at       *time.Time
 	kind             *subscription.Kind
 	target_id        *string
+	work_key         *string
 	fanza_id         *string
 	javdb_id         *string
 	code             *string
@@ -13319,6 +13320,55 @@ func (m *SubscriptionMutation) OldTargetID(ctx context.Context) (v string, err e
 // ResetTargetID resets all changes to the "target_id" field.
 func (m *SubscriptionMutation) ResetTargetID() {
 	m.target_id = nil
+}
+
+// SetWorkKey sets the "work_key" field.
+func (m *SubscriptionMutation) SetWorkKey(s string) {
+	m.work_key = &s
+}
+
+// WorkKey returns the value of the "work_key" field in the mutation.
+func (m *SubscriptionMutation) WorkKey() (r string, exists bool) {
+	v := m.work_key
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkKey returns the old "work_key" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldWorkKey(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkKey is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkKey requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkKey: %w", err)
+	}
+	return oldValue.WorkKey, nil
+}
+
+// ClearWorkKey clears the value of the "work_key" field.
+func (m *SubscriptionMutation) ClearWorkKey() {
+	m.work_key = nil
+	m.clearedFields[subscription.FieldWorkKey] = struct{}{}
+}
+
+// WorkKeyCleared returns if the "work_key" field was cleared in this mutation.
+func (m *SubscriptionMutation) WorkKeyCleared() bool {
+	_, ok := m.clearedFields[subscription.FieldWorkKey]
+	return ok
+}
+
+// ResetWorkKey resets all changes to the "work_key" field.
+func (m *SubscriptionMutation) ResetWorkKey() {
+	m.work_key = nil
+	delete(m.clearedFields, subscription.FieldWorkKey)
 }
 
 // SetFanzaID sets the "fanza_id" field.
@@ -14008,7 +14058,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 19)
+	fields := make([]string, 0, 20)
 	if m.created_at != nil {
 		fields = append(fields, subscription.FieldCreatedAt)
 	}
@@ -14020,6 +14070,9 @@ func (m *SubscriptionMutation) Fields() []string {
 	}
 	if m.target_id != nil {
 		fields = append(fields, subscription.FieldTargetID)
+	}
+	if m.work_key != nil {
+		fields = append(fields, subscription.FieldWorkKey)
 	}
 	if m.fanza_id != nil {
 		fields = append(fields, subscription.FieldFanzaID)
@@ -14082,6 +14135,8 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.Kind()
 	case subscription.FieldTargetID:
 		return m.TargetID()
+	case subscription.FieldWorkKey:
+		return m.WorkKey()
 	case subscription.FieldFanzaID:
 		return m.FanzaID()
 	case subscription.FieldJavdbID:
@@ -14129,6 +14184,8 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldKind(ctx)
 	case subscription.FieldTargetID:
 		return m.OldTargetID(ctx)
+	case subscription.FieldWorkKey:
+		return m.OldWorkKey(ctx)
 	case subscription.FieldFanzaID:
 		return m.OldFanzaID(ctx)
 	case subscription.FieldJavdbID:
@@ -14195,6 +14252,13 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTargetID(v)
+		return nil
+	case subscription.FieldWorkKey:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkKey(v)
 		return nil
 	case subscription.FieldFanzaID:
 		v, ok := value.(string)
@@ -14370,6 +14434,9 @@ func (m *SubscriptionMutation) AddField(name string, value ent.Value) error {
 // mutation.
 func (m *SubscriptionMutation) ClearedFields() []string {
 	var fields []string
+	if m.FieldCleared(subscription.FieldWorkKey) {
+		fields = append(fields, subscription.FieldWorkKey)
+	}
 	if m.FieldCleared(subscription.FieldOriginID) {
 		fields = append(fields, subscription.FieldOriginID)
 	}
@@ -14396,6 +14463,9 @@ func (m *SubscriptionMutation) FieldCleared(name string) bool {
 // error if the field is not defined in the schema.
 func (m *SubscriptionMutation) ClearField(name string) error {
 	switch name {
+	case subscription.FieldWorkKey:
+		m.ClearWorkKey()
+		return nil
 	case subscription.FieldOriginID:
 		m.ClearOriginID()
 		return nil
@@ -14427,6 +14497,9 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldTargetID:
 		m.ResetTargetID()
+		return nil
+	case subscription.FieldWorkKey:
+		m.ResetWorkKey()
 		return nil
 	case subscription.FieldFanzaID:
 		m.ResetFanzaID()

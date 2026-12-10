@@ -17,6 +17,8 @@ func (ActorWork) Fields() []ent.Field {
 	return []ent.Field{
 		field.Int("actor_subscription_id").
 			Positive(),
+		// The subscription work key (normalized catalogue number), so a work
+		// shared across FANZA and JavDB links to one entry.
 		field.String("movie_target_id").
 			NotEmpty(),
 	}

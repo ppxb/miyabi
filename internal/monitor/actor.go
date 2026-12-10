@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
@@ -89,7 +90,7 @@ func (service *Service) spawnMovie(ctx context.Context, origin *ent.Subscription
 		slog.WarnContext(ctx, "actor subscription could not track a work", "actor", origin.Title, "code", movie.Code, "error", err)
 		return fmt.Errorf("track actor work %s: %w", movie.Code, err)
 	}
-	if err := service.recordActorWork(ctx, origin.ID, movie.ID); err != nil {
+	if err := service.recordActorWork(ctx, origin.ID, codeid.Normalize(movie.Code)); err != nil {
 		return err
 	}
 	return nil

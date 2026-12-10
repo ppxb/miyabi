@@ -62,6 +62,26 @@ func (_u *SubscriptionUpdate) SetNillableTargetID(v *string) *SubscriptionUpdate
 	return _u
 }
 
+// SetWorkKey sets the "work_key" field.
+func (_u *SubscriptionUpdate) SetWorkKey(v string) *SubscriptionUpdate {
+	_u.mutation.SetWorkKey(v)
+	return _u
+}
+
+// SetNillableWorkKey sets the "work_key" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableWorkKey(v *string) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetWorkKey(*v)
+	}
+	return _u
+}
+
+// ClearWorkKey clears the value of the "work_key" field.
+func (_u *SubscriptionUpdate) ClearWorkKey() *SubscriptionUpdate {
+	_u.mutation.ClearWorkKey()
+	return _u
+}
+
 // SetFanzaID sets the "fanza_id" field.
 func (_u *SubscriptionUpdate) SetFanzaID(v string) *SubscriptionUpdate {
 	_u.mutation.SetFanzaID(v)
@@ -409,6 +429,12 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.TargetID(); ok {
 		_spec.SetField(subscription.FieldTargetID, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.WorkKey(); ok {
+		_spec.SetField(subscription.FieldWorkKey, field.TypeString, value)
+	}
+	if _u.mutation.WorkKeyCleared() {
+		_spec.ClearField(subscription.FieldWorkKey, field.TypeString)
+	}
 	if value, ok := _u.mutation.FanzaID(); ok {
 		_spec.SetField(subscription.FieldFanzaID, field.TypeString, value)
 	}
@@ -526,6 +552,26 @@ func (_u *SubscriptionUpdateOne) SetNillableTargetID(v *string) *SubscriptionUpd
 	if v != nil {
 		_u.SetTargetID(*v)
 	}
+	return _u
+}
+
+// SetWorkKey sets the "work_key" field.
+func (_u *SubscriptionUpdateOne) SetWorkKey(v string) *SubscriptionUpdateOne {
+	_u.mutation.SetWorkKey(v)
+	return _u
+}
+
+// SetNillableWorkKey sets the "work_key" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableWorkKey(v *string) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetWorkKey(*v)
+	}
+	return _u
+}
+
+// ClearWorkKey clears the value of the "work_key" field.
+func (_u *SubscriptionUpdateOne) ClearWorkKey() *SubscriptionUpdateOne {
+	_u.mutation.ClearWorkKey()
 	return _u
 }
 
@@ -905,6 +951,12 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if value, ok := _u.mutation.TargetID(); ok {
 		_spec.SetField(subscription.FieldTargetID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.WorkKey(); ok {
+		_spec.SetField(subscription.FieldWorkKey, field.TypeString, value)
+	}
+	if _u.mutation.WorkKeyCleared() {
+		_spec.ClearField(subscription.FieldWorkKey, field.TypeString)
 	}
 	if value, ok := _u.mutation.FanzaID(); ok {
 		_spec.SetField(subscription.FieldFanzaID, field.TypeString, value)

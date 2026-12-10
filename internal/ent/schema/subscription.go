@@ -20,9 +20,16 @@ func (Subscription) Fields() []ent.Field {
 		field.Enum("kind").
 			Values("movie", "actor").
 			Default("movie"),
-		// target_id is the library actor key for actors and the code for movies.
+		// target_id is the library actor key for actors and the source movie id
+		// for movies (a catalogue code on FANZA, JavDB's own id on JavDB).
 		field.String("target_id").
 			NotEmpty(),
+		// work_key is the normalized catalogue number of a movie subscription.
+		// It is the cross-source identity: FANZA and JavDB list the same work
+		// under different target ids. Actor subscriptions leave it NULL.
+		field.String("work_key").
+			Optional().
+			Nillable(),
 		// The ids an actor's new works are listed by: FANZA first, JavDB as fallback.
 		field.String("fanza_id").
 			Default(""),
@@ -69,6 +76,7 @@ func (Subscription) Fields() []ent.Field {
 func (Subscription) Indexes() []ent.Index {
 	return []ent.Index{
 		index.Fields("kind", "target_id").Unique(),
+		index.Fields("kind", "work_key").Unique(),
 		index.Fields("status", "next_check_at"),
 		// Actor feeds page by release date; id breaks ties and keeps the order stable.
 		index.Fields("kind", "release_date", "id"),

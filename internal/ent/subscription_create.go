@@ -70,6 +70,20 @@ func (_c *SubscriptionCreate) SetTargetID(v string) *SubscriptionCreate {
 	return _c
 }
 
+// SetWorkKey sets the "work_key" field.
+func (_c *SubscriptionCreate) SetWorkKey(v string) *SubscriptionCreate {
+	_c.mutation.SetWorkKey(v)
+	return _c
+}
+
+// SetNillableWorkKey sets the "work_key" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableWorkKey(v *string) *SubscriptionCreate {
+	if v != nil {
+		_c.SetWorkKey(*v)
+	}
+	return _c
+}
+
 // SetFanzaID sets the "fanza_id" field.
 func (_c *SubscriptionCreate) SetFanzaID(v string) *SubscriptionCreate {
 	_c.mutation.SetFanzaID(v)
@@ -488,6 +502,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 		_spec.SetField(subscription.FieldTargetID, field.TypeString, value)
 		_node.TargetID = value
 	}
+	if value, ok := _c.mutation.WorkKey(); ok {
+		_spec.SetField(subscription.FieldWorkKey, field.TypeString, value)
+		_node.WorkKey = &value
+	}
 	if value, ok := _c.mutation.FanzaID(); ok {
 		_spec.SetField(subscription.FieldFanzaID, field.TypeString, value)
 		_node.FanzaID = value
@@ -633,6 +651,24 @@ func (u *SubscriptionUpsert) SetTargetID(v string) *SubscriptionUpsert {
 // UpdateTargetID sets the "target_id" field to the value that was provided on create.
 func (u *SubscriptionUpsert) UpdateTargetID() *SubscriptionUpsert {
 	u.SetExcluded(subscription.FieldTargetID)
+	return u
+}
+
+// SetWorkKey sets the "work_key" field.
+func (u *SubscriptionUpsert) SetWorkKey(v string) *SubscriptionUpsert {
+	u.Set(subscription.FieldWorkKey, v)
+	return u
+}
+
+// UpdateWorkKey sets the "work_key" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateWorkKey() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldWorkKey)
+	return u
+}
+
+// ClearWorkKey clears the value of the "work_key" field.
+func (u *SubscriptionUpsert) ClearWorkKey() *SubscriptionUpsert {
+	u.SetNull(subscription.FieldWorkKey)
 	return u
 }
 
@@ -942,6 +978,27 @@ func (u *SubscriptionUpsertOne) SetTargetID(v string) *SubscriptionUpsertOne {
 func (u *SubscriptionUpsertOne) UpdateTargetID() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateTargetID()
+	})
+}
+
+// SetWorkKey sets the "work_key" field.
+func (u *SubscriptionUpsertOne) SetWorkKey(v string) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetWorkKey(v)
+	})
+}
+
+// UpdateWorkKey sets the "work_key" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateWorkKey() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateWorkKey()
+	})
+}
+
+// ClearWorkKey clears the value of the "work_key" field.
+func (u *SubscriptionUpsertOne) ClearWorkKey() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearWorkKey()
 	})
 }
 
@@ -1454,6 +1511,27 @@ func (u *SubscriptionUpsertBulk) SetTargetID(v string) *SubscriptionUpsertBulk {
 func (u *SubscriptionUpsertBulk) UpdateTargetID() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateTargetID()
+	})
+}
+
+// SetWorkKey sets the "work_key" field.
+func (u *SubscriptionUpsertBulk) SetWorkKey(v string) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetWorkKey(v)
+	})
+}
+
+// UpdateWorkKey sets the "work_key" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateWorkKey() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateWorkKey()
+	})
+}
+
+// ClearWorkKey clears the value of the "work_key" field.
+func (u *SubscriptionUpsertBulk) ClearWorkKey() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearWorkKey()
 	})
 }
 
