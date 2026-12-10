@@ -122,7 +122,7 @@ func TestBackfillRotatesBetweenActors(t *testing.T) {
 	}
 	done := func() int {
 		records, err := f.client.Subscription.Query().
-			Where(subscription.KindEQ(subscription.KindActor), subscription.BackfillDoneEQ(true)).All(ctx)
+			Where(subscription.KindEQ(subscription.KindActor), subscription.JavdbBackfillDoneEQ(true)).All(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -345,8 +345,8 @@ func TestCrossSourceWorkJavdbFirst(t *testing.T) {
 	if err != nil || len(movies) != 1 {
 		t.Fatalf("cross-source subscriptions = %d, %v; want one row per work", len(movies), err)
 	}
-	if movie := movies[0]; movie.TargetID != "javdb-abc" || movie.WorkKey == nil || *movie.WorkKey != "ABC-001" {
-		t.Fatalf("kept row = target %q work key %v, want the JavDB row", movie.TargetID, movie.WorkKey)
+	if movie := movies[0]; movie.TargetID != "ABC-001" || movie.WorkKey == nil || *movie.WorkKey != "ABC-001" {
+		t.Fatalf("kept row = target %q work key %v, want the FANZA row", movie.TargetID, movie.WorkKey)
 	}
 
 	if err := f.service.Remove(ctx, other.ID); err != nil {

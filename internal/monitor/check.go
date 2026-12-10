@@ -138,16 +138,36 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 	if err != nil {
 		return service.deferCheck(ctx, record, now, err)
 	}
-	// Source resolution is attempted once per subscription, independent of the
-	// cursor: a retry after a partially failed first check must keep the source
-	// that check already used.
-	fanzaID, javdbID, err := service.resolveActorSources(ctx, record, record.Checks == 0)
+	// JavDB is an optional supplement and is skipped entirely when the account
+	// is not logged in. Its id lookup runs once, independent of the cursor.
+	resolvedJavdbID, javdbResolved, javdbErr := service.resolveJavdbSource(ctx, record, record.JavdbID)
+	if javdbErr != nil {
+		slog.WarnContext(ctx, "resolve JavDB actor id failed; checking without JavDB", "actor", record.Title, "error", javdbErr)
+	}
+	// Source resolution is independent of the cursor. A missing FANZA id is
+	// retried on later checks; a resolved JavDB id is reused.
+	fanzaID, javdbID, err := service.resolveActorSources(ctx, record, resolvedJavdbID)
 	if err != nil {
+		// Keep the one-time JavDB lookup result even when another source fails,
+		// so an hourly retry does not repeat the authenticated search.
+		if resolvedJavdbID != record.JavdbID || javdbResolved != record.JavdbResolved {
+			if updateErr := record.Update().SetJavdbID(resolvedJavdbID).SetJavdbResolved(javdbResolved).Exec(ctx); updateErr != nil && !ent.IsNotFound(updateErr) {
+				slog.WarnContext(ctx, "persist JavDB actor id after source resolution failure", "subscription", record.ID, "error", updateErr)
+			}
+		}
 		return service.deferCheck(ctx, record, now, err)
 	}
-	if fanzaID != record.FanzaID || javdbID != record.JavdbID {
-		if err := record.Update().SetFanzaID(fanzaID).SetJavdbID(javdbID).Exec(ctx); err != nil && !ent.IsNotFound(err) {
-			return service.deferCheck(ctx, record, now, fmt.Errorf("update actor subscription %d sources: %w", record.ID, err))
+	if fanzaID != record.FanzaID || javdbID != record.JavdbID || javdbResolved != record.JavdbResolved {
+		update := record.Update().SetFanzaID(fanzaID).SetJavdbID(javdbID).SetJavdbResolved(javdbResolved)
+		if record.FanzaID == "" && fanzaID != "" && record.BackfillDone {
+			// The old single-source worker marked a JavDB-only catalogue done;
+			// a newly resolved FANZA id makes the FANZA backfill due again.
+			update = update.SetBackfillDone(false).SetBackfillPage(0)
+		}
+		if err := update.Exec(ctx); err != nil && !ent.IsNotFound(err) {
+			// The resolved ids are still usable for this check; the next check
+			// retries persisting the cache flag.
+			slog.WarnContext(ctx, "update actor subscription sources failed", "subscription", record.ID, "error", err)
 		}
 	}
 	movies, err := service.actorWorks(ctx, fanzaID, javdbID)
@@ -157,10 +177,11 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 	today := now.Format(dateLayout)
 	var spawnErrors []error
 	spawn := func(movie domain.Movie) {
-		if err := service.spawnMovie(ctx, record, movie); err != nil {
+		if err := service.spawnMovie(ctx, record, movie, movieSource(movie)); err != nil {
 			spawnErrors = append(spawnErrors, err)
 		}
 	}
+	var spawnList []domain.Movie
 	if !cursor.Initialized {
 		// First check: take the page as the baseline and track works released
 		// since the follow right away, without replaying the back catalogue.
@@ -169,14 +190,27 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 		cursor = snapshotCursor(movies, today)
 		for _, movie := range movies {
 			if movie.ReleaseDate == "" || movie.ReleaseDate >= since {
-				spawn(movie)
+				spawnList = append(spawnList, movie)
 			}
 		}
 	} else {
-		for _, movie := range cursor.newWorks(movies) {
-			spawn(movie)
-		}
+		spawnList = cursor.newWorks(movies)
 		cursor = cursor.advance(movies, today)
+	}
+	spawned := make(map[string]bool, len(spawnList))
+	for _, movie := range spawnList {
+		spawned[cursorMovieKey(movie)] = true
+		spawn(movie)
+	}
+	// Works already seen under a JavDB listing still need FANZA's fields when
+	// FANZA now lists them; promotion only updates an existing row.
+	for _, movie := range movies {
+		if movieSource(movie) != "fanza" || spawned[cursorMovieKey(movie)] {
+			continue
+		}
+		if err := service.promoteFanza(ctx, movie); err != nil {
+			spawnErrors = append(spawnErrors, err)
+		}
 	}
 	update := record.Update().SetLastCheckedAt(now).SetNextCheckAt(nextDaily(now, checkTime)).
 		AddChecks(1).ClearError()
@@ -197,14 +231,43 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 	return nil
 }
 
+// resolveJavdbSource resolves an actor's JavDB id once, only while the
+// optional account is logged in. Without the account JavDB stays disabled; the
+// lookup is retried on a later check so a fresh login starts the supplement.
+func (service *Service) resolveJavdbSource(ctx context.Context, record *ent.Subscription, javdbID string) (string, bool, error) {
+	if javdbID != "" {
+		return javdbID, true, nil
+	}
+	if record.JavdbResolved {
+		return "", true, nil
+	}
+	if service.actorIDResolver == nil || !service.actorIDResolver.JavdbAvailable(ctx) {
+		return "", false, nil
+	}
+	identity, err := service.actors(ctx, record.TargetID)
+	if err != nil {
+		return "", false, err
+	}
+	if identity.JavdbID != "" {
+		return identity.JavdbID, true, nil
+	}
+	resolved, available, err := service.actorIDResolver.ResolveActorID(ctx, identity.Names)
+	if err != nil {
+		return "", false, err
+	}
+	if !available {
+		return "", false, nil
+	}
+	return resolved, true, nil
+}
+
 // resolveActorSources resolves the ids an actor's works are listed by. The
-// library actor supplies the source ids and name spellings known locally;
-// FANZA is asked by name only on the first check attempt, so a subscription
-// that started on JavDB never switches sources and mixes their id namespaces,
-// not even when that first check failed halfway and is retried.
-func (service *Service) resolveActorSources(ctx context.Context, record *ent.Subscription, first bool) (fanzaID, javdbID string, err error) {
-	fanzaID, javdbID = record.FanzaID, record.JavdbID
-	if fanzaID != "" || (!first && javdbID != "") {
+// library actor supplies the source ids known locally; a missing FANZA id is
+// retried by name on later checks, and a resolved JavDB id is reused. Work-key
+// deduplication makes it safe to add the second source later.
+func (service *Service) resolveActorSources(ctx context.Context, record *ent.Subscription, currentJavdbID string) (fanzaID, javdbID string, err error) {
+	fanzaID, javdbID = record.FanzaID, currentJavdbID
+	if fanzaID != "" {
 		return fanzaID, javdbID, nil
 	}
 	identity, lookupErr := service.actors(ctx, record.TargetID)
@@ -231,7 +294,7 @@ func (service *Service) resolveActorSources(ctx context.Context, record *ent.Sub
 		return "", javdbID, nil
 	}
 	if resolved == "" && javdbID == "" {
-		return "", "", domain.E(domain.KindInvalid, "FANZA 和 JavDB 都找不到这位演员，无法追踪新作", nil)
+		return "", "", domain.E(domain.KindInvalid, "FANZA 和 JavDB 都找不到这位演员（JavDB 可能需要登录），无法追踪新作", nil)
 	}
 	return resolved, javdbID, nil
 }

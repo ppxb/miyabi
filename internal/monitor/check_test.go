@@ -136,7 +136,7 @@ func TestActorSubscriptionRetriesFailedWorks(t *testing.T) {
 		t.Fatalf("the failed work must be retried exactly once: %#v", feed)
 	}
 	seen := mustDecodeCursor(t, f.client.Subscription.GetX(ctx, actor.ID).Cursor).SeenMovieIDs
-	if !slices.Contains(seen, "act-new") || !slices.Contains(seen, "act-bad") {
+	if !slices.Contains(seen, "NEW-1") || !slices.Contains(seen, "BAD-1") {
 		t.Fatalf("the retry must mark the whole page seen: %v", seen)
 	}
 }
@@ -179,12 +179,12 @@ func TestFirstActorCheckRetriesFailedWorks(t *testing.T) {
 		t.Fatalf("the failed work must be retried exactly once: %#v", feed)
 	}
 	seen := mustDecodeCursor(t, f.client.Subscription.GetX(ctx, actor.ID).Cursor).SeenMovieIDs
-	if !slices.Contains(seen, "act-one") || !slices.Contains(seen, "act-two") {
+	if !slices.Contains(seen, "ONE-1") || !slices.Contains(seen, "TWO-1") {
 		t.Fatalf("the completed baseline must mark the page seen: %v", seen)
 	}
 }
 
-func TestFirstCheckFailureKeepsTheResolvedSource(t *testing.T) {
+func TestFirstCheckRetryAddsFANZASource(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	today := time.Now().Format(dateLayout)
 	f.fanza.resolveErr = errors.New("FANZA unreachable")
@@ -204,8 +204,8 @@ func TestFirstCheckFailureKeepsTheResolvedSource(t *testing.T) {
 		t.Fatalf("first-check spawn failure must surface: %v", err)
 	}
 
-	// FANZA becomes resolvable before the retry: the first attempt already
-	// spawned a JavDB work, so switching sources would mix id namespaces.
+	// FANZA becomes resolvable before the retry; work-key dedupe makes adding
+	// the second source safe even though JavDB spawned works first.
 	f.fanza.resolveErr = nil
 	f.fanza.ids["河北彩花"] = "1044864"
 	f.fanza.works["1044864"] = []domain.Movie{{ID: "SNOS-535", Code: "SNOS-535", ReleaseDate: today}}
@@ -214,16 +214,16 @@ func TestFirstCheckFailureKeepsTheResolvedSource(t *testing.T) {
 	if err := f.service.Check(ctx); err != nil {
 		t.Fatalf("retry check: %v", err)
 	}
-	if record := f.client.Subscription.GetX(ctx, actor.ID); record.FanzaID != "" {
-		t.Fatalf("a retried first check must keep its JavDB source: %+v", record)
+	if record := f.client.Subscription.GetX(ctx, actor.ID); record.FanzaID != "1044864" {
+		t.Fatalf("the retry must add the FANZA source: %+v", record)
 	}
 	targets := map[string]bool{}
 	feed, _ := f.service.ActorFeed(ctx, actor.ID, 1, 10)
 	for _, item := range feed {
 		targets[item.TargetID] = true
 	}
-	if len(feed) != 2 || !targets["NEW-001"] || !targets["NEW-002"] {
-		t.Fatalf("the failed JavDB work must be retried without mixing a FANZA work: %#v", feed)
+	if len(feed) != 3 || !targets["NEW-001"] || !targets["NEW-002"] || !targets["SNOS-535"] {
+		t.Fatalf("the retry must keep JavDB works and add the FANZA work: %#v", feed)
 	}
 }
 
@@ -309,7 +309,6 @@ func TestActorSubscriptionZeroInitialWorksSpawnsFirstWorks(t *testing.T) {
 
 func TestCheckListsWorksOnFANZAFirst(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
-	f.discover.browseErr = errors.New("JavDB must not be asked")
 	f.identities["7"] = ActorIdentity{Name: "河北彩花", Names: []string{"河北彩花", "河北彩伽"}, JavdbID: "ZY5eq"}
 	f.fanza.ids["河北彩伽"] = "1044864"
 	f.fanza.works["1044864"] = []domain.Movie{{ID: "SNOS-535", Code: "SNOS-535", ReleaseDate: "2099-12-21"}}
@@ -391,7 +390,7 @@ func TestCheckKeepsSubscriptionsWhenTheActorLookupFails(t *testing.T) {
 	}
 }
 
-func TestCheckFallsBackToJavDBWhenFANZAFails(t *testing.T) {
+func TestCheckFallsBackToJavDBThenAddsFANZA(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	f.fanza.resolveErr = errors.New("FANZA unreachable")
 	f.discover.actorMovies["ZY5eq"] = []domain.Movie{{ID: "NEW-001", Code: "NEW-001", ReleaseDate: "2099-01-01"}}
@@ -406,8 +405,8 @@ func TestCheckFallsBackToJavDBWhenFANZAFails(t *testing.T) {
 	if record := f.client.Subscription.GetX(ctx, actor.ID); record.FanzaID != "" || record.JavdbID != "ZY5eq" {
 		t.Fatalf("the check must keep using JavDB: %+v", record)
 	}
-	// FANZA becoming resolvable must not switch an established JavDB baseline:
-	// the two sources use different work-id namespaces.
+	// FANZA becoming resolvable on a later check adds the second source; the
+	// shared work key keeps both listings on one row.
 	f.fanza.resolveErr = nil
 	f.fanza.ids["河北彩花"] = "1044864"
 	f.discover.actorMovies["ZY5eq"] = []domain.Movie{
@@ -418,8 +417,8 @@ func TestCheckFallsBackToJavDBWhenFANZAFails(t *testing.T) {
 	if err := f.service.Check(ctx); err != nil {
 		t.Fatalf("the check must keep using JavDB: %v", err)
 	}
-	if record := f.client.Subscription.GetX(ctx, actor.ID); record.FanzaID != "" {
-		t.Fatalf("a JavDB-based subscription must not switch sources: %+v", record)
+	if record := f.client.Subscription.GetX(ctx, actor.ID); record.FanzaID != "1044864" {
+		t.Fatalf("the retry must add the resolved FANZA source: %+v", record)
 	}
 	if feed, _ := f.service.ActorFeed(ctx, actor.ID, 1, 10); len(feed) != 2 {
 		t.Fatalf("the new JavDB work must be tracked once: %#v", feed)

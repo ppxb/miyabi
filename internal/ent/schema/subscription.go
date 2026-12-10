@@ -61,11 +61,21 @@ func (Subscription) Fields() []ent.Field {
 			NonNegative().
 			Default(0),
 		// Backfill progress for actor subscriptions: the next upstream page to
-		// import, and whether the whole catalogue has been recorded.
+		// import, and whether the whole catalogue has been recorded. FANZA is
+		// imported first; the JavDB fields track the supplementary web pass.
 		field.Int("backfill_page").
 			NonNegative().
 			Default(0),
 		field.Bool("backfill_done").
+			Default(false),
+		field.Int("javdb_backfill_page").
+			NonNegative().
+			Default(0),
+		field.Bool("javdb_backfill_done").
+			Default(false),
+		// javdb_resolved records that the JavDB actor id lookup was attempted
+		// while the account was logged in; an empty id then means no match.
+		field.Bool("javdb_resolved").
 			Default(false),
 		field.String("error").
 			Optional().

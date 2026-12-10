@@ -486,6 +486,9 @@ var (
 		{Name: "checks", Type: field.TypeInt, Default: 0},
 		{Name: "backfill_page", Type: field.TypeInt, Default: 0},
 		{Name: "backfill_done", Type: field.TypeBool, Default: false},
+		{Name: "javdb_backfill_page", Type: field.TypeInt, Default: 0},
+		{Name: "javdb_backfill_done", Type: field.TypeBool, Default: false},
+		{Name: "javdb_resolved", Type: field.TypeBool, Default: false},
 		{Name: "error", Type: field.TypeString, Nullable: true},
 	}
 	// SubscriptionsTable holds the schema information for the "subscriptions" table.

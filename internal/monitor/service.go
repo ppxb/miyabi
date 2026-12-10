@@ -89,9 +89,17 @@ type Item struct {
 	UpdatedAt     time.Time           `json:"updated_at"`
 }
 
-// Discoverer browses JavDB, the fallback source of an actor's works.
+// Discoverer reads an actor's works from JavDB's public web actor pages. The
+// App API stays reserved for user-initiated catalogue calls.
 type Discoverer interface {
-	BrowseMovies(ctx context.Context, options domain.BrowseOptions) ([]domain.Movie, error)
+	ActorWorksPage(ctx context.Context, actorID string, page int) ([]domain.Movie, bool, error)
+}
+
+// ActorIDResolver resolves a library actor's JavDB id and reports whether the
+// optional JavDB account is logged in.
+type ActorIDResolver interface {
+	JavdbAvailable(ctx context.Context) bool
+	ResolveActorID(ctx context.Context, names []string) (string, bool, error)
 }
 
 // ActressSource lists an actress's works on FANZA, the primary source.
@@ -119,15 +127,22 @@ type ActorLookup func(ctx context.Context, key string) (ActorIdentity, error)
 // daily schedule and records new ones as movie subscriptions for display.
 // Downloading stays a manual action.
 type Service struct {
-	database *ent.Client
-	discover Discoverer
-	fanza    ActressSource
-	actors   ActorLookup
-	tasks    *tasks.Service
+	database        *ent.Client
+	discover        Discoverer
+	fanza           ActressSource
+	actors          ActorLookup
+	actorIDResolver ActorIDResolver
+	tasks           *tasks.Service
 }
 
 func New(database *ent.Client, discover Discoverer, fanza ActressSource, actors ActorLookup, taskSvc *tasks.Service) *Service {
 	return &Service{database: database, discover: discover, fanza: fanza, actors: actors, tasks: taskSvc}
+}
+
+// SetActorIDResolver wires the optional JavDB account used to resolve an
+// actor's JavDB id once. A nil resolver keeps JavDB disabled.
+func (service *Service) SetActorIDResolver(resolver ActorIDResolver) {
+	service.actorIDResolver = resolver
 }
 
 func (service *Service) Config(ctx context.Context) (Config, error) {

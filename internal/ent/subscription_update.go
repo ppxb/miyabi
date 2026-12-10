@@ -317,6 +317,55 @@ func (_u *SubscriptionUpdate) SetNillableBackfillDone(v *bool) *SubscriptionUpda
 	return _u
 }
 
+// SetJavdbBackfillPage sets the "javdb_backfill_page" field.
+func (_u *SubscriptionUpdate) SetJavdbBackfillPage(v int) *SubscriptionUpdate {
+	_u.mutation.ResetJavdbBackfillPage()
+	_u.mutation.SetJavdbBackfillPage(v)
+	return _u
+}
+
+// SetNillableJavdbBackfillPage sets the "javdb_backfill_page" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableJavdbBackfillPage(v *int) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetJavdbBackfillPage(*v)
+	}
+	return _u
+}
+
+// AddJavdbBackfillPage adds value to the "javdb_backfill_page" field.
+func (_u *SubscriptionUpdate) AddJavdbBackfillPage(v int) *SubscriptionUpdate {
+	_u.mutation.AddJavdbBackfillPage(v)
+	return _u
+}
+
+// SetJavdbBackfillDone sets the "javdb_backfill_done" field.
+func (_u *SubscriptionUpdate) SetJavdbBackfillDone(v bool) *SubscriptionUpdate {
+	_u.mutation.SetJavdbBackfillDone(v)
+	return _u
+}
+
+// SetNillableJavdbBackfillDone sets the "javdb_backfill_done" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableJavdbBackfillDone(v *bool) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetJavdbBackfillDone(*v)
+	}
+	return _u
+}
+
+// SetJavdbResolved sets the "javdb_resolved" field.
+func (_u *SubscriptionUpdate) SetJavdbResolved(v bool) *SubscriptionUpdate {
+	_u.mutation.SetJavdbResolved(v)
+	return _u
+}
+
+// SetNillableJavdbResolved sets the "javdb_resolved" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableJavdbResolved(v *bool) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetJavdbResolved(*v)
+	}
+	return _u
+}
+
 // SetError sets the "error" field.
 func (_u *SubscriptionUpdate) SetError(v string) *SubscriptionUpdate {
 	_u.mutation.SetError(v)
@@ -403,6 +452,11 @@ func (_u *SubscriptionUpdate) check() error {
 	if v, ok := _u.mutation.BackfillPage(); ok {
 		if err := subscription.BackfillPageValidator(v); err != nil {
 			return &ValidationError{Name: "backfill_page", err: fmt.Errorf(`ent: validator failed for field "Subscription.backfill_page": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.JavdbBackfillPage(); ok {
+		if err := subscription.JavdbBackfillPageValidator(v); err != nil {
+			return &ValidationError{Name: "javdb_backfill_page", err: fmt.Errorf(`ent: validator failed for field "Subscription.javdb_backfill_page": %w`, err)}
 		}
 	}
 	return nil
@@ -494,6 +548,18 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.BackfillDone(); ok {
 		_spec.SetField(subscription.FieldBackfillDone, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.JavdbBackfillPage(); ok {
+		_spec.SetField(subscription.FieldJavdbBackfillPage, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedJavdbBackfillPage(); ok {
+		_spec.AddField(subscription.FieldJavdbBackfillPage, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.JavdbBackfillDone(); ok {
+		_spec.SetField(subscription.FieldJavdbBackfillDone, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.JavdbResolved(); ok {
+		_spec.SetField(subscription.FieldJavdbResolved, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Error(); ok {
 		_spec.SetField(subscription.FieldError, field.TypeString, value)
@@ -810,6 +876,55 @@ func (_u *SubscriptionUpdateOne) SetNillableBackfillDone(v *bool) *SubscriptionU
 	return _u
 }
 
+// SetJavdbBackfillPage sets the "javdb_backfill_page" field.
+func (_u *SubscriptionUpdateOne) SetJavdbBackfillPage(v int) *SubscriptionUpdateOne {
+	_u.mutation.ResetJavdbBackfillPage()
+	_u.mutation.SetJavdbBackfillPage(v)
+	return _u
+}
+
+// SetNillableJavdbBackfillPage sets the "javdb_backfill_page" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableJavdbBackfillPage(v *int) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetJavdbBackfillPage(*v)
+	}
+	return _u
+}
+
+// AddJavdbBackfillPage adds value to the "javdb_backfill_page" field.
+func (_u *SubscriptionUpdateOne) AddJavdbBackfillPage(v int) *SubscriptionUpdateOne {
+	_u.mutation.AddJavdbBackfillPage(v)
+	return _u
+}
+
+// SetJavdbBackfillDone sets the "javdb_backfill_done" field.
+func (_u *SubscriptionUpdateOne) SetJavdbBackfillDone(v bool) *SubscriptionUpdateOne {
+	_u.mutation.SetJavdbBackfillDone(v)
+	return _u
+}
+
+// SetNillableJavdbBackfillDone sets the "javdb_backfill_done" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableJavdbBackfillDone(v *bool) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetJavdbBackfillDone(*v)
+	}
+	return _u
+}
+
+// SetJavdbResolved sets the "javdb_resolved" field.
+func (_u *SubscriptionUpdateOne) SetJavdbResolved(v bool) *SubscriptionUpdateOne {
+	_u.mutation.SetJavdbResolved(v)
+	return _u
+}
+
+// SetNillableJavdbResolved sets the "javdb_resolved" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableJavdbResolved(v *bool) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetJavdbResolved(*v)
+	}
+	return _u
+}
+
 // SetError sets the "error" field.
 func (_u *SubscriptionUpdateOne) SetError(v string) *SubscriptionUpdateOne {
 	_u.mutation.SetError(v)
@@ -909,6 +1024,11 @@ func (_u *SubscriptionUpdateOne) check() error {
 	if v, ok := _u.mutation.BackfillPage(); ok {
 		if err := subscription.BackfillPageValidator(v); err != nil {
 			return &ValidationError{Name: "backfill_page", err: fmt.Errorf(`ent: validator failed for field "Subscription.backfill_page": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.JavdbBackfillPage(); ok {
+		if err := subscription.JavdbBackfillPageValidator(v); err != nil {
+			return &ValidationError{Name: "javdb_backfill_page", err: fmt.Errorf(`ent: validator failed for field "Subscription.javdb_backfill_page": %w`, err)}
 		}
 	}
 	return nil
@@ -1017,6 +1137,18 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if value, ok := _u.mutation.BackfillDone(); ok {
 		_spec.SetField(subscription.FieldBackfillDone, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.JavdbBackfillPage(); ok {
+		_spec.SetField(subscription.FieldJavdbBackfillPage, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedJavdbBackfillPage(); ok {
+		_spec.AddField(subscription.FieldJavdbBackfillPage, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.JavdbBackfillDone(); ok {
+		_spec.SetField(subscription.FieldJavdbBackfillDone, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.JavdbResolved(); ok {
+		_spec.SetField(subscription.FieldJavdbResolved, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.Error(); ok {
 		_spec.SetField(subscription.FieldError, field.TypeString, value)

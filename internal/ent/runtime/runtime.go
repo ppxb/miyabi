@@ -531,6 +531,20 @@ func init() {
 	subscriptionDescBackfillDone := subscriptionFields[16].Descriptor()
 	// subscription.DefaultBackfillDone holds the default value on creation for the backfill_done field.
 	subscription.DefaultBackfillDone = subscriptionDescBackfillDone.Default.(bool)
+	// subscriptionDescJavdbBackfillPage is the schema descriptor for javdb_backfill_page field.
+	subscriptionDescJavdbBackfillPage := subscriptionFields[17].Descriptor()
+	// subscription.DefaultJavdbBackfillPage holds the default value on creation for the javdb_backfill_page field.
+	subscription.DefaultJavdbBackfillPage = subscriptionDescJavdbBackfillPage.Default.(int)
+	// subscription.JavdbBackfillPageValidator is a validator for the "javdb_backfill_page" field. It is called by the builders before save.
+	subscription.JavdbBackfillPageValidator = subscriptionDescJavdbBackfillPage.Validators[0].(func(int) error)
+	// subscriptionDescJavdbBackfillDone is the schema descriptor for javdb_backfill_done field.
+	subscriptionDescJavdbBackfillDone := subscriptionFields[18].Descriptor()
+	// subscription.DefaultJavdbBackfillDone holds the default value on creation for the javdb_backfill_done field.
+	subscription.DefaultJavdbBackfillDone = subscriptionDescJavdbBackfillDone.Default.(bool)
+	// subscriptionDescJavdbResolved is the schema descriptor for javdb_resolved field.
+	subscriptionDescJavdbResolved := subscriptionFields[19].Descriptor()
+	// subscription.DefaultJavdbResolved holds the default value on creation for the javdb_resolved field.
+	subscription.DefaultJavdbResolved = subscriptionDescJavdbResolved.Default.(bool)
 	subtitleMixin := schema.Subtitle{}.Mixin()
 	subtitleMixinFields0 := subtitleMixin[0].Fields()
 	_ = subtitleMixinFields0

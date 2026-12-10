@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -20,8 +21,9 @@ type mockDiscoverer struct {
 	browseErr   error
 	// paginate slices actorMovies by Page/Limit; backfill tests need it to
 	// observe real page advancement.
-	paginate bool
-	lastPage int
+	paginate  bool
+	lastPage  int
+	actorPage int
 }
 
 func newMockDiscoverer() *mockDiscoverer {
@@ -34,26 +36,66 @@ func (f fixture) addMovie(ctx context.Context, movieID string, opts AddMovieOpti
 		Cover: "https://example.com/cover.jpg", ReleaseDate: "2026-10-01"}, opts)
 }
 
-func (m *mockDiscoverer) BrowseMovies(_ context.Context, options domain.BrowseOptions) ([]domain.Movie, error) {
+func (m *mockDiscoverer) ActorWorksPage(_ context.Context, actorID string, page int) ([]domain.Movie, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.actorPage++
 	if m.browseErr != nil {
-		return nil, m.browseErr
+		return nil, false, m.browseErr
 	}
-	m.lastPage = options.Page
-	movies := m.actorMovies[options.EntityID]
-	if !m.paginate || options.Limit <= 0 {
-		return movies, nil
+	m.lastPage = page
+	movies := m.actorMovies[actorID]
+	if !m.paginate {
+		return movies, false, nil
 	}
-	start := (options.Page - 1) * options.Limit
+	start := (page - 1) * actorFeedPageSize
 	if start >= len(movies) {
-		return nil, nil
+		return nil, false, nil
 	}
-	end := start + options.Limit
+	end := start + actorFeedPageSize
 	if end > len(movies) {
 		end = len(movies)
 	}
-	return movies[start:end], nil
+	return movies[start:end], end < len(movies), nil
+}
+
+// mockResolver stands in for the optional JavDB account.
+type mockResolver struct {
+	mu        sync.Mutex
+	available bool
+	ids       map[string]string
+	calls     int
+}
+
+func (m *mockResolver) JavdbAvailable(context.Context) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.available
+}
+
+func (m *mockResolver) ResolveActorID(_ context.Context, names []string) (string, bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.calls++
+	if !m.available {
+		return "", false, nil
+	}
+	for _, name := range names {
+		if id := m.ids[compactActorName(name)]; id != "" {
+			return id, true, nil
+		}
+	}
+	return "", true, nil
+}
+
+func (m *mockResolver) callCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.calls
+}
+
+func compactActorName(name string) string {
+	return strings.ToLower(strings.Join(strings.Fields(name), ""))
 }
 
 // mockFANZA knows the actresses in ids by name and lists works by actress id.
@@ -62,6 +104,7 @@ type mockFANZA struct {
 	ids        map[string]string
 	works      map[string][]domain.Movie
 	resolveErr error
+	worksErr   error
 }
 
 func (m *mockFANZA) ResolveActress(_ context.Context, names []string) (string, error) {
@@ -81,12 +124,18 @@ func (m *mockFANZA) ResolveActress(_ context.Context, names []string) (string, e
 func (m *mockFANZA) ActressWorks(_ context.Context, id string) ([]domain.Movie, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.worksErr != nil {
+		return nil, m.worksErr
+	}
 	return m.works[id], nil
 }
 
 func (m *mockFANZA) ActressWorksPage(_ context.Context, id string, offset int) ([]domain.Movie, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.worksErr != nil {
+		return nil, false, m.worksErr
+	}
 	works := m.works[id]
 	if offset >= len(works) {
 		return nil, false, nil
@@ -102,6 +151,7 @@ type fixture struct {
 	service  *Service
 	discover *mockDiscoverer
 	fanza    *mockFANZA
+	resolver *mockResolver
 	// identities overrides the default library actor, named by its key and
 	// browsed on JavDB under the same id.
 	identities map[string]ActorIdentity
@@ -119,8 +169,9 @@ func newFixture(t *testing.T) fixture {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	f := fixture{discover: newMockDiscoverer(), identities: map[string]ActorIdentity{}, lookupErrors: map[string]error{},
-		fanza: &mockFANZA{ids: map[string]string{}, works: map[string][]domain.Movie{}},
-		tasks: tasks.NewService(store.Client, tasks.NewRegistry()), client: store.Client}
+		fanza:    &mockFANZA{ids: map[string]string{}, works: map[string][]domain.Movie{}},
+		resolver: &mockResolver{available: true, ids: map[string]string{}},
+		tasks:    tasks.NewService(store.Client, tasks.NewRegistry()), client: store.Client}
 	lookup := func(_ context.Context, key string) (ActorIdentity, error) {
 		if lookupErr := f.lookupErrors[key]; lookupErr != nil {
 			return ActorIdentity{}, lookupErr
@@ -134,6 +185,7 @@ func newFixture(t *testing.T) fixture {
 		return ActorIdentity{Key: key, Name: key, Names: []string{key}, JavdbID: key}, nil
 	}
 	f.service = New(store.Client, f.discover, f.fanza, lookup, f.tasks)
+	f.service.SetActorIDResolver(f.resolver)
 	return f
 }
 

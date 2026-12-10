@@ -139,6 +139,21 @@ func BackfillDone(v bool) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldBackfillDone, v))
 }
 
+// JavdbBackfillPage applies equality check predicate on the "javdb_backfill_page" field. It's identical to JavdbBackfillPageEQ.
+func JavdbBackfillPage(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldJavdbBackfillPage, v))
+}
+
+// JavdbBackfillDone applies equality check predicate on the "javdb_backfill_done" field. It's identical to JavdbBackfillDoneEQ.
+func JavdbBackfillDone(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldJavdbBackfillDone, v))
+}
+
+// JavdbResolved applies equality check predicate on the "javdb_resolved" field. It's identical to JavdbResolvedEQ.
+func JavdbResolved(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldJavdbResolved, v))
+}
+
 // Error applies equality check predicate on the "error" field. It's identical to ErrorEQ.
 func Error(v string) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldError, v))
@@ -1097,6 +1112,66 @@ func BackfillDoneEQ(v bool) predicate.Subscription {
 // BackfillDoneNEQ applies the NEQ predicate on the "backfill_done" field.
 func BackfillDoneNEQ(v bool) predicate.Subscription {
 	return predicate.Subscription(sql.FieldNEQ(FieldBackfillDone, v))
+}
+
+// JavdbBackfillPageEQ applies the EQ predicate on the "javdb_backfill_page" field.
+func JavdbBackfillPageEQ(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldJavdbBackfillPage, v))
+}
+
+// JavdbBackfillPageNEQ applies the NEQ predicate on the "javdb_backfill_page" field.
+func JavdbBackfillPageNEQ(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldJavdbBackfillPage, v))
+}
+
+// JavdbBackfillPageIn applies the In predicate on the "javdb_backfill_page" field.
+func JavdbBackfillPageIn(vs ...int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldJavdbBackfillPage, vs...))
+}
+
+// JavdbBackfillPageNotIn applies the NotIn predicate on the "javdb_backfill_page" field.
+func JavdbBackfillPageNotIn(vs ...int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldJavdbBackfillPage, vs...))
+}
+
+// JavdbBackfillPageGT applies the GT predicate on the "javdb_backfill_page" field.
+func JavdbBackfillPageGT(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldJavdbBackfillPage, v))
+}
+
+// JavdbBackfillPageGTE applies the GTE predicate on the "javdb_backfill_page" field.
+func JavdbBackfillPageGTE(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldJavdbBackfillPage, v))
+}
+
+// JavdbBackfillPageLT applies the LT predicate on the "javdb_backfill_page" field.
+func JavdbBackfillPageLT(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldJavdbBackfillPage, v))
+}
+
+// JavdbBackfillPageLTE applies the LTE predicate on the "javdb_backfill_page" field.
+func JavdbBackfillPageLTE(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldJavdbBackfillPage, v))
+}
+
+// JavdbBackfillDoneEQ applies the EQ predicate on the "javdb_backfill_done" field.
+func JavdbBackfillDoneEQ(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldJavdbBackfillDone, v))
+}
+
+// JavdbBackfillDoneNEQ applies the NEQ predicate on the "javdb_backfill_done" field.
+func JavdbBackfillDoneNEQ(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldJavdbBackfillDone, v))
+}
+
+// JavdbResolvedEQ applies the EQ predicate on the "javdb_resolved" field.
+func JavdbResolvedEQ(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldJavdbResolved, v))
+}
+
+// JavdbResolvedNEQ applies the NEQ predicate on the "javdb_resolved" field.
+func JavdbResolvedNEQ(v bool) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldJavdbResolved, v))
 }
 
 // ErrorEQ applies the EQ predicate on the "error" field.

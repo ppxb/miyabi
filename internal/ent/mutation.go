@@ -13048,36 +13048,40 @@ func (m *StorageSourceMutation) ResetEdge(name string) error {
 // SubscriptionMutation represents an operation that mutates the Subscription nodes in the graph.
 type SubscriptionMutation struct {
 	config
-	op               Op
-	typ              string
-	id               *int
-	created_at       *time.Time
-	updated_at       *time.Time
-	kind             *subscription.Kind
-	target_id        *string
-	work_key         *string
-	fanza_id         *string
-	javdb_id         *string
-	code             *string
-	title            *string
-	cover            *string
-	release_date     *string
-	origin_id        *int
-	addorigin_id     *int
-	status           *subscription.Status
-	cursor           *string
-	next_check_at    *time.Time
-	last_checked_at  *time.Time
-	checks           *int
-	addchecks        *int
-	backfill_page    *int
-	addbackfill_page *int
-	backfill_done    *bool
-	error            *string
-	clearedFields    map[string]struct{}
-	done             bool
-	oldValue         func(context.Context) (*Subscription, error)
-	predicates       []predicate.Subscription
+	op                     Op
+	typ                    string
+	id                     *int
+	created_at             *time.Time
+	updated_at             *time.Time
+	kind                   *subscription.Kind
+	target_id              *string
+	work_key               *string
+	fanza_id               *string
+	javdb_id               *string
+	code                   *string
+	title                  *string
+	cover                  *string
+	release_date           *string
+	origin_id              *int
+	addorigin_id           *int
+	status                 *subscription.Status
+	cursor                 *string
+	next_check_at          *time.Time
+	last_checked_at        *time.Time
+	checks                 *int
+	addchecks              *int
+	backfill_page          *int
+	addbackfill_page       *int
+	backfill_done          *bool
+	javdb_backfill_page    *int
+	addjavdb_backfill_page *int
+	javdb_backfill_done    *bool
+	javdb_resolved         *bool
+	error                  *string
+	clearedFields          map[string]struct{}
+	done                   bool
+	oldValue               func(context.Context) (*Subscription, error)
+	predicates             []predicate.Subscription
 }
 
 var _ ent.Mutation = (*SubscriptionMutation)(nil)
@@ -13975,6 +13979,134 @@ func (m *SubscriptionMutation) ResetBackfillDone() {
 	m.backfill_done = nil
 }
 
+// SetJavdbBackfillPage sets the "javdb_backfill_page" field.
+func (m *SubscriptionMutation) SetJavdbBackfillPage(i int) {
+	m.javdb_backfill_page = &i
+	m.addjavdb_backfill_page = nil
+}
+
+// JavdbBackfillPage returns the value of the "javdb_backfill_page" field in the mutation.
+func (m *SubscriptionMutation) JavdbBackfillPage() (r int, exists bool) {
+	v := m.javdb_backfill_page
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldJavdbBackfillPage returns the old "javdb_backfill_page" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldJavdbBackfillPage(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldJavdbBackfillPage is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldJavdbBackfillPage requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldJavdbBackfillPage: %w", err)
+	}
+	return oldValue.JavdbBackfillPage, nil
+}
+
+// AddJavdbBackfillPage adds i to the "javdb_backfill_page" field.
+func (m *SubscriptionMutation) AddJavdbBackfillPage(i int) {
+	if m.addjavdb_backfill_page != nil {
+		*m.addjavdb_backfill_page += i
+	} else {
+		m.addjavdb_backfill_page = &i
+	}
+}
+
+// AddedJavdbBackfillPage returns the value that was added to the "javdb_backfill_page" field in this mutation.
+func (m *SubscriptionMutation) AddedJavdbBackfillPage() (r int, exists bool) {
+	v := m.addjavdb_backfill_page
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetJavdbBackfillPage resets all changes to the "javdb_backfill_page" field.
+func (m *SubscriptionMutation) ResetJavdbBackfillPage() {
+	m.javdb_backfill_page = nil
+	m.addjavdb_backfill_page = nil
+}
+
+// SetJavdbBackfillDone sets the "javdb_backfill_done" field.
+func (m *SubscriptionMutation) SetJavdbBackfillDone(b bool) {
+	m.javdb_backfill_done = &b
+}
+
+// JavdbBackfillDone returns the value of the "javdb_backfill_done" field in the mutation.
+func (m *SubscriptionMutation) JavdbBackfillDone() (r bool, exists bool) {
+	v := m.javdb_backfill_done
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldJavdbBackfillDone returns the old "javdb_backfill_done" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldJavdbBackfillDone(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldJavdbBackfillDone is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldJavdbBackfillDone requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldJavdbBackfillDone: %w", err)
+	}
+	return oldValue.JavdbBackfillDone, nil
+}
+
+// ResetJavdbBackfillDone resets all changes to the "javdb_backfill_done" field.
+func (m *SubscriptionMutation) ResetJavdbBackfillDone() {
+	m.javdb_backfill_done = nil
+}
+
+// SetJavdbResolved sets the "javdb_resolved" field.
+func (m *SubscriptionMutation) SetJavdbResolved(b bool) {
+	m.javdb_resolved = &b
+}
+
+// JavdbResolved returns the value of the "javdb_resolved" field in the mutation.
+func (m *SubscriptionMutation) JavdbResolved() (r bool, exists bool) {
+	v := m.javdb_resolved
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldJavdbResolved returns the old "javdb_resolved" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldJavdbResolved(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldJavdbResolved is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldJavdbResolved requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldJavdbResolved: %w", err)
+	}
+	return oldValue.JavdbResolved, nil
+}
+
+// ResetJavdbResolved resets all changes to the "javdb_resolved" field.
+func (m *SubscriptionMutation) ResetJavdbResolved() {
+	m.javdb_resolved = nil
+}
+
 // SetError sets the "error" field.
 func (m *SubscriptionMutation) SetError(s string) {
 	m.error = &s
@@ -14058,7 +14190,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 20)
+	fields := make([]string, 0, 23)
 	if m.created_at != nil {
 		fields = append(fields, subscription.FieldCreatedAt)
 	}
@@ -14116,6 +14248,15 @@ func (m *SubscriptionMutation) Fields() []string {
 	if m.backfill_done != nil {
 		fields = append(fields, subscription.FieldBackfillDone)
 	}
+	if m.javdb_backfill_page != nil {
+		fields = append(fields, subscription.FieldJavdbBackfillPage)
+	}
+	if m.javdb_backfill_done != nil {
+		fields = append(fields, subscription.FieldJavdbBackfillDone)
+	}
+	if m.javdb_resolved != nil {
+		fields = append(fields, subscription.FieldJavdbResolved)
+	}
 	if m.error != nil {
 		fields = append(fields, subscription.FieldError)
 	}
@@ -14165,6 +14306,12 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.BackfillPage()
 	case subscription.FieldBackfillDone:
 		return m.BackfillDone()
+	case subscription.FieldJavdbBackfillPage:
+		return m.JavdbBackfillPage()
+	case subscription.FieldJavdbBackfillDone:
+		return m.JavdbBackfillDone()
+	case subscription.FieldJavdbResolved:
+		return m.JavdbResolved()
 	case subscription.FieldError:
 		return m.Error()
 	}
@@ -14214,6 +14361,12 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldBackfillPage(ctx)
 	case subscription.FieldBackfillDone:
 		return m.OldBackfillDone(ctx)
+	case subscription.FieldJavdbBackfillPage:
+		return m.OldJavdbBackfillPage(ctx)
+	case subscription.FieldJavdbBackfillDone:
+		return m.OldJavdbBackfillDone(ctx)
+	case subscription.FieldJavdbResolved:
+		return m.OldJavdbResolved(ctx)
 	case subscription.FieldError:
 		return m.OldError(ctx)
 	}
@@ -14358,6 +14511,27 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetBackfillDone(v)
 		return nil
+	case subscription.FieldJavdbBackfillPage:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetJavdbBackfillPage(v)
+		return nil
+	case subscription.FieldJavdbBackfillDone:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetJavdbBackfillDone(v)
+		return nil
+	case subscription.FieldJavdbResolved:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetJavdbResolved(v)
+		return nil
 	case subscription.FieldError:
 		v, ok := value.(string)
 		if !ok {
@@ -14382,6 +14556,9 @@ func (m *SubscriptionMutation) AddedFields() []string {
 	if m.addbackfill_page != nil {
 		fields = append(fields, subscription.FieldBackfillPage)
 	}
+	if m.addjavdb_backfill_page != nil {
+		fields = append(fields, subscription.FieldJavdbBackfillPage)
+	}
 	return fields
 }
 
@@ -14396,6 +14573,8 @@ func (m *SubscriptionMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedChecks()
 	case subscription.FieldBackfillPage:
 		return m.AddedBackfillPage()
+	case subscription.FieldJavdbBackfillPage:
+		return m.AddedJavdbBackfillPage()
 	}
 	return nil, false
 }
@@ -14425,6 +14604,13 @@ func (m *SubscriptionMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddBackfillPage(v)
+		return nil
+	case subscription.FieldJavdbBackfillPage:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddJavdbBackfillPage(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Subscription numeric field %s", name)
@@ -14542,6 +14728,15 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldBackfillDone:
 		m.ResetBackfillDone()
+		return nil
+	case subscription.FieldJavdbBackfillPage:
+		m.ResetJavdbBackfillPage()
+		return nil
+	case subscription.FieldJavdbBackfillDone:
+		m.ResetJavdbBackfillDone()
+		return nil
+	case subscription.FieldJavdbResolved:
+		m.ResetJavdbResolved()
 		return nil
 	case subscription.FieldError:
 		m.ResetError()

@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -59,33 +60,100 @@ func (service *Service) AddActor(ctx context.Context, actorKey string) (Item, er
 	return subscriptionItem(record), nil
 }
 
-// actorWorks lists an actor's newest works from FANZA, or from JavDB when the
-// actor has no FANZA id.
+// actorWorks lists FANZA and JavDB pages, merges them with FANZA priority, and
+// treats one successful source as a successful check. JavDB is skipped unless
+// its optional account is logged in.
 func (service *Service) actorWorks(ctx context.Context, fanzaID, javdbID string) ([]domain.Movie, error) {
+	if fanzaID == "" && javdbID == "" {
+		return nil, domain.E(domain.KindInvalid, "没有可用的影片来源", nil)
+	}
+	var fanzaMovies, javdbMovies []domain.Movie
+	var errs []error
+	sources, successes := 0, 0
 	if fanzaID != "" {
+		sources++
 		movies, err := service.fanza.ActressWorks(ctx, fanzaID)
 		if err != nil {
-			return nil, fmt.Errorf("list FANZA actress %s works: %w", fanzaID, err)
+			errs = append(errs, fmt.Errorf("list FANZA actress %s works: %w", fanzaID, err))
+		} else {
+			for index := range movies {
+				if len(movies[index].Sources) == 0 {
+					movies[index].Sources = []domain.SourceID{{Provider: "fanza", ID: movies[index].ID}}
+				}
+			}
+			fanzaMovies, successes = movies, successes+1
 		}
-		return movies, nil
 	}
-	movies, err := service.discover.BrowseMovies(ctx, domain.BrowseOptions{
-		EntityType: domain.EntityActor, EntityID: javdbID,
-		Sort: "release", Order: "desc", Page: 1, Limit: actorFeedPageSize,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("browse JavDB actor %s works: %w", javdbID, err)
+	javdbAvailable := javdbID != "" && service.actorIDResolver != nil && service.actorIDResolver.JavdbAvailable(ctx)
+	if javdbAvailable {
+		sources++
+		movies, hasMore, err := service.discover.ActorWorksPage(ctx, javdbID, 1)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("list JavDB actor %s works: %w", javdbID, err))
+		} else {
+			if len(movies) == 0 && hasMore {
+				slog.WarnContext(ctx, "JavDB actor page had no importable works", "actor_id", javdbID)
+			}
+			javdbMovies, successes = movies, successes+1
+		}
 	}
-	return movies, nil
+	if sources == 0 {
+		return nil, domain.E(domain.KindInvalid, "JavDB 未登录且没有 FANZA 来源，无法追踪新作", nil)
+	}
+	if successes == 0 {
+		return nil, errors.Join(errs...)
+	}
+	if len(errs) > 0 {
+		slog.WarnContext(ctx, "actor check used one source", "fanza_id", fanzaID, "javdb_id", javdbID, "errors", errors.Join(errs...))
+	}
+	return mergeActorWorks(fanzaMovies, javdbMovies), nil
+}
+
+// mergeActorWorks combines the two listings. FANZA is authoritative: a work
+// present in both keeps FANZA's fields. JavDB items without a catalogue number
+// are dropped because they cannot be deduplicated across sources.
+func mergeActorWorks(fanzaMovies, javdbMovies []domain.Movie) []domain.Movie {
+	merged := make([]domain.Movie, 0, len(fanzaMovies)+len(javdbMovies))
+	seen := make(map[string]bool, len(fanzaMovies)+len(javdbMovies))
+	add := func(movie domain.Movie, requireCode bool) {
+		key := codeid.Normalize(movie.Code)
+		if key == "" {
+			if requireCode {
+				return
+			}
+			key = movie.ID
+		}
+		if key == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		merged = append(merged, movie)
+	}
+	for _, movie := range fanzaMovies {
+		add(movie, false)
+	}
+	for _, movie := range javdbMovies {
+		add(movie, true)
+	}
+	return merged
+}
+
+func movieSource(movie domain.Movie) string {
+	for _, source := range movie.Sources {
+		if source.Provider == "fanza" || source.Provider == "javdb" {
+			return source.Provider
+		}
+	}
+	return ""
 }
 
 // spawnMovie records one new work of an actor subscription and adds it to the
 // actor's catalogue index. Failures are logged and returned so the caller
 // keeps the work unseen for a retry; one bad title must not stop the actor
 // check.
-func (service *Service) spawnMovie(ctx context.Context, origin *ent.Subscription, movie domain.Movie) error {
+func (service *Service) spawnMovie(ctx context.Context, origin *ent.Subscription, movie domain.Movie, source string) error {
 	summary := domain.MovieSummary{ID: movie.ID, Code: movie.Code, Title: movie.Title, Cover: movie.Cover, ReleaseDate: movie.ReleaseDate}
-	opts := AddMovieOptions{OriginID: &origin.ID}
+	opts := AddMovieOptions{OriginID: &origin.ID, Source: source}
 	if _, err := service.addMovie(ctx, summary, opts); err != nil {
 		slog.WarnContext(ctx, "actor subscription could not track a work", "actor", origin.Title, "code", movie.Code, "error", err)
 		return fmt.Errorf("track actor work %s: %w", movie.Code, err)

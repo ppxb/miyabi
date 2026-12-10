@@ -18,11 +18,11 @@ type observedDiscoverer struct {
 	before func(kind, id string) error
 }
 
-func (d observedDiscoverer) BrowseMovies(ctx context.Context, options domain.BrowseOptions) ([]domain.Movie, error) {
-	if err := d.before("actor", options.EntityID); err != nil {
-		return nil, err
+func (d observedDiscoverer) ActorWorksPage(ctx context.Context, actorID string, page int) ([]domain.Movie, bool, error) {
+	if err := d.before("actor", actorID); err != nil {
+		return nil, false, err
 	}
-	return d.Discoverer.BrowseMovies(ctx, options)
+	return d.Discoverer.ActorWorksPage(ctx, actorID, page)
 }
 
 func TestCheckDrainsDuePagesWithoutRepeatingFailures(t *testing.T) {

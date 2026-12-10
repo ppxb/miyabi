@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
@@ -45,6 +46,17 @@ func snapshotCursor(movies []domain.Movie, today string) ActorCursor {
 	return ActorCursor{Initialized: true}.advance(movies, today)
 }
 
+// cursorMovieKey is the cross-source seen identity. FANZA ids are catalogue
+// codes; JavDB ids are opaque, so the normalized code keeps one work from
+// counting as two when both sources list it. Code-less works fall back to the
+// source id.
+func cursorMovieKey(movie domain.Movie) string {
+	if key := codeid.Normalize(movie.Code); key != "" {
+		return key
+	}
+	return movie.ID
+}
+
 // newWorks returns unseen works that are not older than the watermark minus
 // the backfill tolerance.
 func (cursor ActorCursor) newWorks(movies []domain.Movie) []domain.Movie {
@@ -58,7 +70,8 @@ func (cursor ActorCursor) newWorks(movies []domain.Movie) []domain.Movie {
 	}
 	var result []domain.Movie
 	for _, movie := range movies {
-		if seen[movie.ID] || (threshold != "" && movie.ReleaseDate != "" && movie.ReleaseDate < threshold) {
+		key := cursorMovieKey(movie)
+		if seen[key] || (threshold != "" && movie.ReleaseDate != "" && movie.ReleaseDate < threshold) {
 			continue
 		}
 		result = append(result, movie)
@@ -77,9 +90,10 @@ func (cursor ActorCursor) advance(movies []domain.Movie, today string) ActorCurs
 	// Pages list newest first; append oldest first so trimming drops old IDs.
 	for i := len(movies) - 1; i >= 0; i-- {
 		movie := movies[i]
-		if !seen[movie.ID] {
-			seen[movie.ID] = true
-			cursor.SeenMovieIDs = append(cursor.SeenMovieIDs, movie.ID)
+		key := cursorMovieKey(movie)
+		if !seen[key] {
+			seen[key] = true
+			cursor.SeenMovieIDs = append(cursor.SeenMovieIDs, key)
 		}
 		if movie.ReleaseDate != "" && movie.ReleaseDate <= today && movie.ReleaseDate > cursor.LatestReleaseDate {
 			cursor.LatestReleaseDate = movie.ReleaseDate
