@@ -3,7 +3,6 @@ package emby
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"errors"
 	"image"
 	"image/png"
@@ -350,12 +349,11 @@ func TestAvatarSyncRepairsBrokenImagesAndPreservesHealthyOrUnverifiableImages(t 
 			if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "image/png" {
 				t.Error("incorrect avatar upload")
 			}
-			encoded, _ := io.ReadAll(r.Body)
-			decoded, err := base64.StdEncoding.DecodeString(string(encoded))
-			if err != nil || !bytes.Equal(decoded, body.Bytes()) {
-				t.Error("upload contains encoded CDN bytes")
+			uploaded, _ := io.ReadAll(r.Body)
+			if !bytes.Equal(uploaded, body.Bytes()) {
+				t.Error("upload body differs from avatar bytes")
 			}
-			if _, err := png.Decode(bytes.NewReader(decoded)); err != nil {
+			if _, err := png.Decode(bytes.NewReader(uploaded)); err != nil {
 				t.Error(err)
 			}
 			uploadsMu.Lock()

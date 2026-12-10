@@ -3,7 +3,6 @@ package emby
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -131,6 +130,6 @@ func (c *embyClient) uploadAvatar(ctx context.Context, cfg Config, personID stri
 	if personID == "" || len(image.Body) == 0 {
 		return nil
 	}
-	body := strings.NewReader(base64.StdEncoding.EncodeToString(image.Body))
+	body := bytes.NewReader(image.Body)
 	return c.request(ctx, cfg, http.MethodPost, "/Items/"+url.PathEscape(personID)+"/Images/Primary", body, image.ContentType, nil)
 }

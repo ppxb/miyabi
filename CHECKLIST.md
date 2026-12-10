@@ -131,11 +131,14 @@
   - 影响：用户替换/新增的海报、背景图与同前缀 STRM 会实际丢失，与 `RemoveMovieExport`「unknown files are preserved」的注释承诺相反。
   - 建议：删除图片前用缓存/数据库中的内容或哈希确认来源，无法确认则保留；STRM 仅按精确生成名并在有 marker 时删除；改号清理同样校验 marker；补自定义 poster 与额外 strm 测试。
 
-- [ ] **FLOW-18｜P2｜Emby 头像上传先 base64 再发送（待确认）**
+- [x] **FLOW-18｜P2｜Emby 头像上传误用 base64 编码请求体**
   - 位置：`internal/emby/client.go:130-135`
   - 问题：请求体为 `base64.StdEncoding.EncodeToString(image.Body)`，但 `Content-Type` 仍是图片类型；仓库测试按 base64 文本断言，未验证服务端行为。
   - 影响：Emby/Jellyfin `POST /Items/{id}/Images/Primary` 通常接收原始图片二进制；若服务端不支持 base64，头像解析失败或存成损坏图片，而接口返回 204 时日志仍显示成功。
   - 建议：改为直接发送 `image.Body` 并保留图片 Content-Type；用 httptest 校验请求体等于原图；若确需 base64，应在接口约定中确认并注明。
+  - 修复：`internal/emby/client.go` 的 `uploadAvatar` 改为 `bytes.NewReader(image.Body)`，直接发送原始图片二进制并保留 `image.ContentType`，移除 `encoding/base64` 编码与 import。
+  - 测试：`internal/emby/client_test.go` 与 `internal/emby/actors_test.go` 的上传断言从 base64 文本改为原始字节 + 图片 `Content-Type`，保留 `png.Decode` 校验；`go test ./internal/emby/ -count=1`、`go vet ./internal/emby` 通过。
+  - 遗留：httptest 仅验证客户端请求格式，未在真实 Emby/Jellyfin 实例上验证头像落库；公开 API 契约为原始二进制，若特定旧版本确需 base64，再按版本分支处理。
 
 - [ ] **FLOW-19｜P2｜目录内唯一字幕回退分配给所有媒体**
   - 位置：`internal/library/scan/local.go:326-340, 164`、`internal/library/scan/local_ingest.go:309-313, 323-327`
