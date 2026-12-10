@@ -219,11 +219,15 @@ func parseWebMovieDetail(raw []byte, movieID string) (domain.MovieDetail, error)
 }
 
 func webMovieID(href string) string {
-	parsed, err := url.Parse(href)
-	if err != nil {
+	parsed, err := url.Parse(strings.TrimSpace(href))
+	if err != nil || !strings.HasPrefix(parsed.Path, "/v/") {
 		return ""
 	}
-	return strings.TrimPrefix(parsed.Path, "/v/")
+	id := strings.TrimPrefix(parsed.Path, "/v/")
+	if id == "" || id == "." || id == ".." || strings.Contains(id, "/") {
+		return ""
+	}
+	return id
 }
 
 func webRating(text string) float64 {

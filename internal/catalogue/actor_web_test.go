@@ -11,14 +11,52 @@ import (
 	"github.com/ppxb/miyabi/internal/javdb"
 )
 
-func TestMatchActorIDUsesTheMostFrequentNameMatch(t *testing.T) {
+func TestMatchActorIDRejectsAmbiguousName(t *testing.T) {
 	movies := []domain.Movie{
 		{Actors: []domain.Actor{{ID: "A", Name: "ひなの花音"}, {ID: "B", Name: "Other"}}},
 		{Actors: []domain.Actor{{ID: "A", Name: "ひなの 花音"}}},
 		{Actors: []domain.Actor{{ID: "C", Name: "ひなの花音"}}},
 	}
-	if got := matchActorID(movies, []string{"ひなの花音"}); got != "A" {
-		t.Fatalf("matchActorID = %q, want A", got)
+	id, err := matchActorID(movies, []string{"ひなの花音"})
+	if !domain.IsKind(err, domain.KindConflict) || id != "" {
+		t.Fatalf("matchActorID = %q err=%v, want a conflict", id, err)
+	}
+}
+
+func TestMatchActorIDNormalizesAliasesAndWidth(t *testing.T) {
+	movies := []domain.Movie{
+		{Actors: []domain.Actor{{ID: "A", Name: "河北彩花（河北彩伽）"}}},
+		{Actors: []domain.Actor{{ID: "B", Name: "ＡＢＣ　１２３"}}},
+	}
+	if id, err := matchActorID(movies[:1], []string{"河北彩花"}); err != nil || id != "A" {
+		t.Fatalf("alias match = %q err=%v, want A", id, err)
+	}
+	if id, err := matchActorID(movies[1:], []string{"abc 123"}); err != nil || id != "B" {
+		t.Fatalf("width match = %q err=%v, want B", id, err)
+	}
+}
+
+func TestResolveActorIDSearchesEveryName(t *testing.T) {
+	client := &actorSearchClient{movies: []domain.Movie{{ID: "movie-1"}}}
+	service := searchService(t, client)
+	if _, _, err := service.ResolveActorID(context.Background(), []string{"First", "Second"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(client.keywords) != 2 || client.keywords[0] != "First" || client.keywords[1] != "Second" {
+		t.Fatalf("searched names = %v, want both aliases", client.keywords)
+	}
+}
+
+func TestResolveActorIDNoMatchIsRetryable(t *testing.T) {
+	service := searchService(t, &actorSearchClient{
+		movies: []domain.Movie{{ID: "movie-1"}},
+	})
+	id, available, err := service.ResolveActorID(context.Background(), []string{"Example"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if available || id != "" {
+		t.Fatalf("no-match resolver = %q available=%v, want a retryable miss", id, available)
 	}
 }
 
@@ -79,11 +117,13 @@ type actorSearchClient struct {
 	movies    []domain.Movie
 	detail    domain.MovieDetail
 	detailErr error
+	keywords  []string
 }
 
 func (*actorSearchClient) Close() {}
 
-func (c *actorSearchClient) Search(context.Context, string, domain.SearchOptions) ([]domain.Movie, error) {
+func (c *actorSearchClient) Search(_ context.Context, keyword string, _ domain.SearchOptions) ([]domain.Movie, error) {
+	c.keywords = append(c.keywords, keyword)
 	return c.movies, nil
 }
 

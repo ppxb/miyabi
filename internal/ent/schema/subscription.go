@@ -73,8 +73,9 @@ func (Subscription) Fields() []ent.Field {
 			Default(0),
 		field.Bool("javdb_backfill_done").
 			Default(false),
-		// javdb_resolved records that the JavDB actor id lookup was attempted
-		// while the account was logged in; an empty id then means no match.
+		// javdb_resolved records that a non-empty JavDB actor id has been
+		// confirmed. A miss is not cached, so a later check can retry a
+		// delayed or ambiguous lookup.
 		field.Bool("javdb_resolved").
 			Default(false),
 		field.String("error").

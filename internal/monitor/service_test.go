@@ -24,6 +24,8 @@ type mockDiscoverer struct {
 	paginate  bool
 	lastPage  int
 	actorPage int
+	// emptyMorePage returns an empty page that still advertises another page.
+	emptyMorePage int
 }
 
 func newMockDiscoverer() *mockDiscoverer {
@@ -44,6 +46,9 @@ func (m *mockDiscoverer) ActorWorksPage(_ context.Context, actorID string, page 
 		return nil, false, m.browseErr
 	}
 	m.lastPage = page
+	if m.emptyMorePage == page {
+		return nil, true, nil
+	}
 	movies := m.actorMovies[actorID]
 	if !m.paginate {
 		return movies, false, nil
@@ -85,7 +90,7 @@ func (m *mockResolver) ResolveActorID(_ context.Context, names []string) (string
 			return id, true, nil
 		}
 	}
-	return "", true, nil
+	return "", false, nil
 }
 
 func (m *mockResolver) callCount() int {

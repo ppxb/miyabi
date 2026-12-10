@@ -139,7 +139,8 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 		return service.deferCheck(ctx, record, now, err)
 	}
 	// JavDB is an optional supplement and is skipped entirely when the account
-	// is not logged in. Its id lookup runs once, independent of the cursor.
+	// is not logged in. Its id lookup is independent of the cursor and only a
+	// confirmed non-empty id is cached.
 	resolvedJavdbID, javdbResolved, javdbErr := service.resolveJavdbSource(ctx, record, record.JavdbID)
 	if javdbErr != nil {
 		slog.WarnContext(ctx, "resolve JavDB actor id failed; checking without JavDB", "actor", record.Title, "error", javdbErr)
@@ -159,9 +160,10 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 	}
 	if fanzaID != record.FanzaID || javdbID != record.JavdbID || javdbResolved != record.JavdbResolved {
 		update := record.Update().SetFanzaID(fanzaID).SetJavdbID(javdbID).SetJavdbResolved(javdbResolved)
-		if record.FanzaID == "" && fanzaID != "" && record.BackfillDone {
-			// The old single-source worker marked a JavDB-only catalogue done;
-			// a newly resolved FANZA id makes the FANZA backfill due again.
+		if record.FanzaID == "" && fanzaID != "" {
+			// backfill_page belonged to the old JavDB-only worker. When FANZA
+			// becomes available its catalogue starts at page zero, whether or
+			// not the old JavDB backfill had finished.
 			update = update.SetBackfillDone(false).SetBackfillPage(0)
 		}
 		if err := update.Exec(ctx); err != nil && !ent.IsNotFound(err) {
@@ -231,15 +233,13 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 	return nil
 }
 
-// resolveJavdbSource resolves an actor's JavDB id once, only while the
-// optional account is logged in. Without the account JavDB stays disabled; the
-// lookup is retried on a later check so a fresh login starts the supplement.
+// resolveJavdbSource resolves an actor's JavDB id, only while the optional
+// account is logged in. Only a non-empty id is cached; an unmatched lookup is
+// retried on a later check so a delayed JavDB index does not disable the
+// supplement permanently.
 func (service *Service) resolveJavdbSource(ctx context.Context, record *ent.Subscription, javdbID string) (string, bool, error) {
 	if javdbID != "" {
 		return javdbID, true, nil
-	}
-	if record.JavdbResolved {
-		return "", true, nil
 	}
 	if service.actorIDResolver == nil || !service.actorIDResolver.JavdbAvailable(ctx) {
 		return "", false, nil

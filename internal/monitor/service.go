@@ -95,8 +95,9 @@ type Discoverer interface {
 	ActorWorksPage(ctx context.Context, actorID string, page int) ([]domain.Movie, bool, error)
 }
 
-// ActorIDResolver resolves a library actor's JavDB id and reports whether the
-// optional JavDB account is logged in.
+// ActorIDResolver resolves a library actor's JavDB id. ResolveActorID reports
+// false when no id was confirmed (the account is unavailable or the lookup was
+// ambiguous or empty), so a later check can retry it.
 type ActorIDResolver interface {
 	JavdbAvailable(ctx context.Context) bool
 	ResolveActorID(ctx context.Context, names []string) (string, bool, error)

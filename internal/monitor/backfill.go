@@ -65,12 +65,10 @@ func (service *Service) backfillJavdb(ctx context.Context, record *ent.Subscript
 		service.touchBackfill(ctx, record)
 		return fmt.Errorf("backfill JavDB actor %s page %d: %w", record.Title, page, err)
 	}
-	if len(movies) == 0 {
-		if hasMore {
-			slog.WarnContext(ctx, "JavDB actor page had no importable works", "actor", record.Title, "page", page)
-		}
-		// An empty page ends the walk even if a stale next link remains.
-		hasMore = false
+	if len(movies) == 0 && hasMore {
+		// Do not end the catalogue on a page the parser could not import:
+		// advance to the next page and let the walk finish naturally.
+		slog.WarnContext(ctx, "JavDB actor page had no importable works; continuing", "actor", record.Title, "page", page)
 	}
 	update := record.Update().SetJavdbBackfillPage(page)
 	if !hasMore {

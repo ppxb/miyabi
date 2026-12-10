@@ -444,3 +444,35 @@ func TestBackfillFailureKeepsThePageQueued(t *testing.T) {
 		t.Fatalf("a failed page advanced progress: page %d done %v", record.BackfillPage, record.BackfillDone)
 	}
 }
+
+func TestBackfillContinuesPastEmptyJavDBPage(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.paginate = true
+	f.discover.emptyMorePage = 1
+	f.discover.actorMovies["act"] = backfillMovies("BACK", 45)
+	if _, err := f.service.AddActor(ctx, "act"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record := f.actorSubscription(t)
+	if record.JavdbBackfillDone || record.JavdbBackfillPage != 1 {
+		t.Fatalf("an empty page with more pages ended the walk: page=%d done=%v",
+			record.JavdbBackfillPage, record.JavdbBackfillDone)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record = f.actorSubscription(t)
+	if !record.JavdbBackfillDone || record.JavdbBackfillPage != 2 {
+		t.Fatalf("the next page did not finish the walk: page=%d done=%v",
+			record.JavdbBackfillPage, record.JavdbBackfillDone)
+	}
+	if feed, err := f.service.ActorFeed(ctx, 0, 1, 100); err != nil || len(feed) != 5 {
+		t.Fatalf("works imported after the empty page = %d, %v; want 5", len(feed), err)
+	}
+}

@@ -326,3 +326,97 @@ func TestBackfillSkipsJavDBWhenLoggedOut(t *testing.T) {
 		t.Fatalf("JavDB backfill ran while logged out: count=%d err=%v", count, err)
 	}
 }
+
+func TestCheckRetriesJavdbLookupAfterNoMatch(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.identities["act"] = ActorIdentity{Key: "act", Name: "Example", Names: []string{"Example"}, FanzaID: "fanza-act"}
+	f.fanza.works["fanza-act"] = []domain.Movie{
+		{ID: "A-1", Code: "A-1", Title: "FANZA", ReleaseDate: "2099-01-01"},
+	}
+	actor, err := f.service.AddActor(ctx, "act")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record := f.client.Subscription.GetX(ctx, actor.ID)
+	if record.JavdbID != "" || record.JavdbResolved {
+		t.Fatalf("a missed lookup must not be cached: id=%q resolved=%v", record.JavdbID, record.JavdbResolved)
+	}
+	if calls := f.resolver.callCount(); calls != 1 {
+		t.Fatalf("first lookup calls = %d, want 1", calls)
+	}
+
+	f.resolver.ids[compactActorName("Example")] = "jav-resolved"
+	f.discover.actorMovies["jav-resolved"] = []domain.Movie{
+		{ID: "jav-only", Code: "JONLY-1", Title: "JavDB", ReleaseDate: "2099-01-01",
+			Sources: []domain.SourceID{{Provider: "javdb", ID: "jav-only"}}},
+	}
+	f.forceDue(t, actor.ID)
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record = f.client.Subscription.GetX(ctx, actor.ID)
+	if record.JavdbID != "jav-resolved" || !record.JavdbResolved {
+		t.Fatalf("a later lookup was not retried: id=%q resolved=%v", record.JavdbID, record.JavdbResolved)
+	}
+	if calls := f.resolver.callCount(); calls != 2 {
+		t.Fatalf("retry lookup calls = %d, want 2", calls)
+	}
+}
+
+func TestFANZAResolutionResetsInProgressJavDBBackfill(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.identities["act"] = ActorIdentity{Key: "act", Name: "Act", Names: []string{"Act"}, JavdbID: "javdb-act"}
+	f.discover.actorMovies["javdb-act"] = backfillMovies("JAVDB", 1)
+	actor, err := f.service.AddActor(ctx, "act")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate an old single-source worker that was partway through the JavDB
+	// backfill when the library actor gained a FANZA id.
+	if err := f.client.Subscription.UpdateOneID(actor.ID).SetBackfillPage(3).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	f.identities["act"] = ActorIdentity{Key: "act", Name: "Act", Names: []string{"Act"},
+		FanzaID: "fanza-act", JavdbID: "javdb-act"}
+	f.fanza.works["fanza-act"] = backfillMovies("FANZA", 1)
+	f.forceDue(t, actor.ID)
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record := f.actorSubscription(t)
+	if record.FanzaID != "fanza-act" || record.BackfillDone || record.BackfillPage != 0 {
+		t.Fatalf("in-progress JavDB backfill was not reset: fanza=%q done=%v page=%d",
+			record.FanzaID, record.BackfillDone, record.BackfillPage)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	feed, err := f.service.ActorFeed(ctx, 0, 1, 10)
+	if err != nil || len(feed) != 1 || feed[0].TargetID != "FANZA-000" {
+		t.Fatalf("FANZA backfill after resolution = %#v, %v", feed, err)
+	}
+}
+
+func TestFANZAOverlayKeepsExistingFieldsWhenFANZAIsEmpty(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	item, err := f.addMovie(ctx, "jav-abc", AddMovieOptions{Source: "javdb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.addMovie(ctx,
+		domain.MovieSummary{ID: "MOCK-jav-abc", Code: "MOCK-jav-abc"},
+		AddMovieOptions{Source: "fanza"}); err != nil {
+		t.Fatal(err)
+	}
+	record := f.client.Subscription.GetX(ctx, item.ID)
+	if record.Title != "Mock jav-abc" || record.Cover == "" || record.ReleaseDate != "2026-10-01" {
+		t.Fatalf("empty FANZA fields overwrote the JavDB row: %+v", record)
+	}
+}

@@ -11,7 +11,7 @@ import (
 )
 
 func TestParseActorWorksPage(t *testing.T) {
-	movies, hasMore, err := parseActorWorksPage(webFixture(t, "actor_page.html"))
+	movies, hasMore, err := parseActorWorksPage(webFixture(t, "actor_page.html"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestParseActorWorksPage(t *testing.T) {
 }
 
 func TestParseActorWorksPageLastPage(t *testing.T) {
-	movies, hasMore, err := parseActorWorksPage(webFixture(t, "actor_page_last.html"))
+	movies, hasMore, err := parseActorWorksPage(webFixture(t, "actor_page_last.html"), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +47,26 @@ func TestParseActorWorksPageLastPage(t *testing.T) {
 }
 
 func TestParseActorWorksPageRejectsUnexpectedLayout(t *testing.T) {
-	if _, _, err := parseActorWorksPage([]byte("<html><body>changed</body></html>")); err == nil {
+	if _, _, err := parseActorWorksPage([]byte("<html><body>changed</body></html>"), 1); err == nil {
 		t.Fatal("a page without a movie list must surface a layout error")
+	}
+}
+
+func TestParseActorWorksPageRejectsCardsWithoutBoxes(t *testing.T) {
+	body := []byte(`<html><body><div class="movie-list"><div class="item">
+		<span>changed</span>
+	</div></div></body></html>`)
+	if _, _, err := parseActorWorksPage(body, 1); err == nil {
+		t.Fatal("cards without movie boxes must surface a layout error")
+	}
+}
+
+func TestParseActorWorksPageRejectsCardsWithoutMovieLinks(t *testing.T) {
+	body := []byte(`<html><body><div class="movie-list"><div class="item">
+		<a class="box" href="/actors/other"><div class="video-title"><strong>ABC-001</strong> Wrong link</div></a>
+	</div></div></body></html>`)
+	if _, _, err := parseActorWorksPage(body, 1); err == nil {
+		t.Fatal("cards without /v/ links must surface a layout error")
 	}
 }
 
@@ -56,7 +74,7 @@ func TestParseActorWorksPageSkipsCodeLessOnlyPage(t *testing.T) {
 	body := []byte(`<html><body><div class="movie-list"><div class="item">
 		<a href="/v/noCode" class="box" title="No code"><div class="video-title">No code</div></a>
 	</div></div></body></html>`)
-	movies, hasMore, err := parseActorWorksPage(body)
+	movies, hasMore, err := parseActorWorksPage(body, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,8 +83,46 @@ func TestParseActorWorksPageSkipsCodeLessOnlyPage(t *testing.T) {
 	}
 }
 
+func TestParseActorWorksPageIgnoresDisabledNextLink(t *testing.T) {
+	body := []byte(`<html><body><div class="movie-list"><div class="item">
+		<a href="/v/RkZeDD" class="box" title="T"><div class="video-title"><strong>IPOK-046</strong> T</div></a>
+	</div></div>
+	<a class="pagination-next" disabled href="/actors/kzx6?page=2">下一頁</a>
+	</body></html>`)
+	movies, hasMore, err := parseActorWorksPage(body, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(movies) != 1 || hasMore {
+		t.Fatalf("movies = %d hasMore = %v, want a finished last page", len(movies), hasMore)
+	}
+}
+
+func TestWebMovieIDRequiresMoviePath(t *testing.T) {
+	for _, test := range []struct {
+		href string
+		want string
+	}{
+		{"/v/RkZeDD", "RkZeDD"},
+		{"https://javdb.com/v/RkZeDD?x=1", "RkZeDD"},
+		{"/actors/other", ""},
+		{"/v/", ""},
+		{"/v/RkZeDD/", ""},
+	} {
+		if got := webMovieID(test.href); got != test.want {
+			t.Fatalf("webMovieID(%q) = %q, want %q", test.href, got, test.want)
+		}
+	}
+}
+
+func TestActorWorksPageRejectsInvalidActorID(t *testing.T) {
+	if _, _, err := (&Client{}).ActorWorksPage(context.Background(), "../other", 1); err == nil {
+		t.Fatal("an invalid actor id must be rejected before fetching")
+	}
+}
+
 func TestActorWorksPageFetchesWebPage(t *testing.T) {
-	page := webFixture(t, "actor_page.html")
+	page := webFixture(t, "actor_page_last.html")
 	var gotPath, gotPage string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
@@ -94,7 +150,7 @@ func TestActorWorksPageFetchesWebPage(t *testing.T) {
 	if gotPath != "/actors/kzx6" || gotPage != "2" {
 		t.Fatalf("request = %s?page=%s", gotPath, gotPage)
 	}
-	if len(movies) != 1 || !hasMore {
+	if len(movies) != 1 || hasMore {
 		t.Fatalf("movies = %d hasMore = %v", len(movies), hasMore)
 	}
 }

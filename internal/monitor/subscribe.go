@@ -69,9 +69,21 @@ func (service *Service) applyFanzaData(ctx context.Context, existing *ent.Subscr
 	if err != nil {
 		return Item{}, fmt.Errorf("check FANZA target id for work %s: %w", workKey, err)
 	}
-	update := existing.Update().SetCode(summary.Code).SetTitle(summary.Title).
-		SetCover(summary.Cover).SetReleaseDate(summary.ReleaseDate)
-	if !targetTaken {
+	// Prefer FANZA's fields but never replace known data with an empty value.
+	update := existing.Update()
+	if summary.Code != "" {
+		update = update.SetCode(summary.Code)
+	}
+	if summary.Title != "" {
+		update = update.SetTitle(summary.Title)
+	}
+	if summary.Cover != "" {
+		update = update.SetCover(summary.Cover)
+	}
+	if summary.ReleaseDate != "" {
+		update = update.SetReleaseDate(summary.ReleaseDate)
+	}
+	if !targetTaken && summary.ID != "" {
 		update = update.SetTargetID(summary.ID)
 	}
 	updated, err := update.Save(ctx)
