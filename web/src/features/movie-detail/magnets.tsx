@@ -153,7 +153,7 @@ export function MovieMagnets({
           磁力加载失败
         </InlineError>
       ) : query.data.length === 0 ? (
-        <p className="text-sm text-muted-foreground">暂无可用磁力。</p>
+        <p className="text-sm text-muted-foreground">暂无可用磁力</p>
       ) : (
         <div className="space-y-4">
           {query.data.map(magnet => (
