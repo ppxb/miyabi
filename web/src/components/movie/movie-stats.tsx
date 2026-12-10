@@ -2,6 +2,10 @@ import { CalendarIcon, ClockIcon, StarIcon } from 'lucide-react'
 
 import { StatList, type StatItem } from '@/components/stat-list'
 
+function formatRating(rating: number): string {
+  return Number.isInteger(rating) ? String(rating) : rating.toFixed(1)
+}
+
 /** Movie stats strip shared by the movie detail hero and the player info. */
 export function MovieStats({
   movie
@@ -25,8 +29,8 @@ export function MovieStats({
     value:
       movie.rating > 0
         ? movie.rating_max
-          ? `${movie.rating.toFixed(1)} / ${movie.rating_max}`
-          : movie.rating.toFixed(1)
+          ? `${formatRating(movie.rating)} / ${movie.rating_max}`
+          : formatRating(movie.rating)
         : '暂无评分',
     icon: StarIcon
   })
