@@ -107,17 +107,18 @@ func TestResolveSpecsFallsBackToHLS(t *testing.T) {
 			return []pan.PlaySource{
 				{URL: "https://cdn.example/1080.m3u8", Height: 1080, Definition: 1},
 				{URL: "https://cdn.example/2160.m3u8", Height: 2160, Definition: 100},
+				{URL: "https://cdn.example/720.m3u8", Height: 720, Definition: 100},
+				{URL: "https://cdn.example/360.m3u8", Height: 360, Definition: 100},
 			}, nil
 		},
 	}, "acct", "file", "pick", "ua")
-	if err != nil || len(specs) != 2 {
+	if err != nil || len(specs) != 4 {
 		t.Fatalf("specs=%+v err=%v", specs, err)
 	}
-	if specs[0].mediaType != "application/x-mpegurl" || !specs[0].playlist || specs[0].label != "1080p" {
-		t.Fatalf("unexpected first spec: %+v", specs[0])
-	}
-	if specs[1].label != "原画 · 2160p" || !specs[1].playlist {
-		t.Fatalf("unexpected original spec: %+v", specs[1])
+	for index, want := range []string{"1080p", "2160p", "720p", "360p"} {
+		if specs[index].mediaType != "application/x-mpegurl" || !specs[index].playlist || specs[index].label != want {
+			t.Fatalf("unexpected spec %d: %+v", index, specs[index])
+		}
 	}
 }
 

@@ -375,10 +375,9 @@ func (service *Service) resolveSpecs(ctx context.Context, sess drive.MediaSessio
 func hlsSpecs(sources []pan.PlaySource) []mediaSpec {
 	specs := make([]mediaSpec, 0, len(sources))
 	for _, item := range sources {
+		// HLS is only the transcode fallback. The direct download branch above
+		// is the only true original source, so renditions show their resolution.
 		label := fmt.Sprintf("%dp", item.Height)
-		if item.Definition == 100 {
-			label = "原画 · " + label
-		}
 		specs = append(specs, mediaSpec{address: item.URL, mediaType: "application/x-mpegurl", label: label, playlist: true})
 	}
 	return specs

@@ -84,13 +84,8 @@ export function LibraryPlayerBody({
   const subtitleOffset = offsetChoice ?? savedSettings?.subtitle_offset ?? 0
   const subtitleTracks = subtitles.data ?? []
 
-  const qualityOptions = useMemo(() => {
-    const options = [{ value: 'direct', label: '原画' }]
-    for (const item of qualities.data?.sources ?? []) {
-      options.push({ value: item.src, label: item.label })
-    }
-    return options
-  }, [qualities.data])
+  const directSource = playback.data?.sources?.find(item => item.type === 'video/mp4')
+  const originalSource = directSource ?? playback.data?.sources?.[0]
 
   // Wait for the rendition list before mounting when a non-original rendition is
   // restored, so we start on it instead of the original then remounting.
@@ -99,11 +94,22 @@ export function LibraryPlayerBody({
   const matchedSource = needsQualities
     ? qualities.data?.sources.find(item => item.label === effectiveLabel)
     : undefined
-  const originalSource =
-    playback.data?.sources?.find(item => item.label.startsWith('原画')) ??
-    playback.data?.sources?.[0]
   const source = matchedSource ?? originalSource
-  const qualityValue = matchedSource?.src ?? 'direct'
+  const qualityValue =
+    matchedSource?.src ??
+    (directSource ? 'direct' : (qualities.data?.sources?.[0]?.src ?? originalSource?.src ?? ''))
+  const qualityOptions = useMemo(() => {
+    const options = (qualities.data?.sources ?? []).map(item => ({
+      value: item.src,
+      label: item.label
+    }))
+    if (directSource) {
+      options.unshift({ value: 'direct', label: '原画' })
+    } else if (options.length === 0 && originalSource) {
+      options.push({ value: originalSource.src, label: originalSource.label })
+    }
+    return options
+  }, [directSource, originalSource, qualities.data])
   // Persist the rendition only once the list resolved. A saved rendition the
   // list no longer offers is replaced by the original, so later opens stop
   // waiting for the list. While the list is pending or failed, omit it so the
@@ -112,7 +118,9 @@ export function LibraryPlayerBody({
     ? qualities.data
       ? (matchedSource?.label ?? 'direct')
       : undefined
-    : 'direct'
+    : directSource
+      ? 'direct'
+      : (originalSource?.label ?? 'direct')
 
   const handleQualityChange = (value: string) => {
     if (value === qualityValue) return
