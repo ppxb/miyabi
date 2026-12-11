@@ -67,6 +67,28 @@ func TestAggregatorDeduplicationAndMerging(t *testing.T) {
 	}
 }
 
+func TestAggregatorSortsUncensoredAndCrackedFirst(t *testing.T) {
+	source := &stubSource{name: domain.MagnetSourceJavBus, magnets: []domain.Magnet{
+		{Hash: "1111111111111111111111111111111111111111", Name: "SSIS-001 4K", Size: 10000, Sources: []string{domain.MagnetSourceJavBus}},
+		{Hash: "2222222222222222222222222222222222222222", Name: "SSIS-001 中文字幕", Size: 9000, HasSubtitle: true, Sources: []string{domain.MagnetSourceJavBus}},
+		{Hash: "3333333333333333333333333333333333333333", Name: "SSIS-001-UC 4K", Size: 1000, Sources: []string{domain.MagnetSourceJavBus}},
+		{Hash: "4444444444444444444444444444444444444444", Name: "SSIS-001.Leaked.720p", Size: 2000, Sources: []string{domain.MagnetSourceJavBus}},
+	}}
+	results, err := NewAggregator([]Source{source}, time.Second).Find(t.Context(), domain.MovieRef{Code: "SSIS-001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 4 {
+		t.Fatalf("magnets = %d, want 4", len(results))
+	}
+	if !IsUncensored(results[0]) || !IsUncensored(results[1]) || IsUncensored(results[2]) || IsUncensored(results[3]) {
+		t.Fatalf("uncensored/cracked magnets are not first: %+v", results)
+	}
+	if !HasSubtitle(results[2]) || !IsHD(results[3]) {
+		t.Fatalf("remaining priority changed: %+v", results)
+	}
+}
+
 func TestAggregatorMarksInferredTags(t *testing.T) {
 	src := &stubSource{name: domain.MagnetSourceJavBus, magnets: []domain.Magnet{
 		{Hash: "3333333333333333333333333333333333333333", Name: "SSIS-001-C 4K", Sources: []string{domain.MagnetSourceJavBus}},

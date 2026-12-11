@@ -172,8 +172,14 @@ func (a *Aggregator) FindDetailed(ctx context.Context, ref domain.MovieRef) ([]d
 		result = append(result, *item)
 	}
 
-	// 字幕 > 高清 > 体积 > 文件数; JavDB-listed first on ties, then newest.
+	// 无码/破解 > 字幕 > 高清 > 体积 > 文件数; JavDB-listed first on ties, then newest.
 	slices.SortStableFunc(result, func(a, b domain.Magnet) int {
+		if ua, ub := IsUncensored(a), IsUncensored(b); ua != ub {
+			if ua {
+				return -1
+			}
+			return 1
+		}
 		if sa, sb := HasSubtitle(a), HasSubtitle(b); sa != sb {
 			if sa {
 				return -1
