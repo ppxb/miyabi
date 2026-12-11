@@ -21,6 +21,7 @@ export function historyToCard(item: WatchHistoryItem): HistoryCard {
       rating: item.rating ?? 0,
       actors: item.actors ?? [],
       source: item.source,
+      file_sources: item.file_sources,
       has_subtitle: item.has_subtitle
     },
     progress

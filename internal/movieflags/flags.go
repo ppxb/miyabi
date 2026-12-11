@@ -3,6 +3,7 @@ package movieflags
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	subtitlemeta "github.com/ppxb/miyabi/internal/domain/subtitle"
@@ -15,7 +16,11 @@ import (
 // Flags holds the per-movie display flags derived from indexed files and online
 // subtitle tracks.
 type Flags struct {
-	Source        map[int]string
+	// Source is the legacy single badge. Guangya wins when several providers carry
+	// the same movie, matching the historical badge behaviour.
+	Source map[int]string
+	// Sources lists every mounted provider carrying a file for the movie.
+	Sources       map[int][]string
 	HasSubtitle   map[int]bool
 	HasUncensored map[int]bool
 	HasCracked    map[int]bool
@@ -27,6 +32,7 @@ type Flags struct {
 func Load(ctx context.Context, db *ent.Client, movieIDs []int, providers map[string]string, mounted map[[2]string]bool) (Flags, error) {
 	flags := Flags{
 		Source:        make(map[int]string, len(movieIDs)),
+		Sources:       make(map[int][]string, len(movieIDs)),
 		HasSubtitle:   make(map[int]bool, len(movieIDs)),
 		HasUncensored: make(map[int]bool, len(movieIDs)),
 		HasCracked:    make(map[int]bool, len(movieIDs)),
@@ -54,6 +60,9 @@ func Load(ctx context.Context, db *ent.Client, movieIDs []int, providers map[str
 			if flags.Source[id] != "guangya" {
 				flags.Source[id] = provider
 			}
+			if !slices.Contains(flags.Sources[id], provider) {
+				flags.Sources[id] = append(flags.Sources[id], provider)
+			}
 		}
 		if subtitlemeta.HasChineseSubtitle(record.Name) {
 			flags.HasSubtitle[id] = true
@@ -65,6 +74,9 @@ func Load(ctx context.Context, db *ent.Client, movieIDs []int, providers map[str
 		if inferred.HasCracked {
 			flags.HasCracked[id] = true
 		}
+	}
+	for id := range flags.Sources {
+		slices.Sort(flags.Sources[id])
 	}
 	tracks, err := db.Subtitle.Query().
 		Where(subtitle.MovieIDIn(movieIDs...)).

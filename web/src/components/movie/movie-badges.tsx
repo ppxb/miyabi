@@ -35,16 +35,22 @@ export function LibraryMovieBadges({
 }: {
   movie: {
     source?: string
+    file_sources?: string[]
     has_subtitle?: boolean
     has_uncensored?: boolean
     has_cracked?: boolean
   }
 }) {
+  const providers = Array.from(
+    new Set(movie.file_sources?.length ? movie.file_sources : movie.source ? [movie.source] : [])
+  ).filter(isPanProvider)
   return (
     <>
-      {movie.source && isPanProvider(movie.source) ? (
-        <Badge variant="frosted">{providerLabel(movie.source)}</Badge>
-      ) : null}
+      {providers.map(provider => (
+        <Badge key={provider} variant="frosted">
+          {providerLabel(provider)}
+        </Badge>
+      ))}
       {movie.has_subtitle ? <Badge variant="frosted">中文</Badge> : null}
       {movie.has_uncensored || movie.has_cracked ? <Badge variant="frosted">无码</Badge> : null}
     </>

@@ -18,6 +18,7 @@ type MovieDetail struct {
 	LibraryID    int                `json:"library_id"`
 	ScrapeStatus movie.ScrapeStatus `json:"scrape_status"`
 	Source       string             `json:"source,omitempty"`
+	FileSources  []string           `json:"file_sources,omitempty"`
 }
 
 // Movie reads saved metadata within the same scope as the library list. Opening
@@ -96,6 +97,7 @@ func (s *Service) Movie(ctx context.Context, id int) (MovieDetail, error) {
 		return MovieDetail{}, err
 	}
 	detail.Source = flags.Source[record.ID]
+	detail.FileSources = flags.Sources[record.ID]
 	detail.HasSubtitle = flags.HasSubtitle[record.ID]
 	detail.HasUncensored = flags.HasUncensored[record.ID]
 	detail.HasCracked = flags.HasCracked[record.ID]

@@ -59,6 +59,45 @@ func TestLocalStreamResolvesSTRMWrapper(t *testing.T) {
 	}
 }
 
+func TestStartMovieFallsBackToNextLocalFile(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "present.mp4"), []byte("video-bytes"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	film := store.Client.Movie.Create().SetCode("ABP-003").SaveX(ctx)
+	store.Client.File.Create().SetFileID("local-missing").SetName("ABP-003.mp4").SetSize(100).
+		SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).
+		SetPath("missing.mp4").SetMovieID(film.ID).ExecX(ctx)
+	store.Client.File.Create().SetFileID("local-present").SetName("ABP-003.mp4").SetSize(11).
+		SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).
+		SetPath("present.mp4").SetMovieID(film.ID).ExecX(ctx)
+
+	service := New(store.Client, nil, time.Minute, func(context.Context) ([]string, error) {
+		return []string{root}, nil
+	})
+
+	pb, err := service.StartMovie(ctx, film.ID, "")
+	if err != nil {
+		t.Fatalf("start playback with missing largest file: %v", err)
+	}
+	if pb.FileID != "local-present" {
+		t.Fatalf("played file = %q, want local-present", pb.FileID)
+	}
+
+	pf, err := service.PrimaryFile(ctx, film.ID)
+	if err != nil || pf.FileID != "local-present" {
+		t.Fatalf("primary file = %+v, %v", pf, err)
+	}
+}
+
 func TestStartMoviePlaysLocalFile(t *testing.T) {
 	ctx := t.Context()
 	store, err := database.Open(ctx, t.TempDir())

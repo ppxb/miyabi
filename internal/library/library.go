@@ -82,8 +82,10 @@ type Movie struct {
 	Actors       []Entity           `json:"actors"`
 	Tags         []Tag              `json:"tags"`
 	ScrapeStatus movie.ScrapeStatus `json:"scrape_status"`
-	// Source marks movies that have at least one file in a 115 cloud source.
+	// Source marks the primary cloud provider badge for compatibility.
 	Source string `json:"source,omitempty"`
+	// FileSources lists every mounted cloud provider that has a file for the movie.
+	FileSources []string `json:"file_sources,omitempty"`
 	// HasSubtitle marks movies whose file or indexed subtitle names indicate a
 	// Chinese-subtitle release.
 	HasSubtitle bool `json:"has_subtitle"`
@@ -740,6 +742,9 @@ func (s *Service) markFileFlags(ctx context.Context, movies []Movie, sources []d
 	for i := range movies {
 		if source, ok := flags.Source[movies[i].ID]; ok {
 			movies[i].Source = source
+		}
+		if sources, ok := flags.Sources[movies[i].ID]; ok {
+			movies[i].FileSources = sources
 		}
 		if flags.HasSubtitle[movies[i].ID] {
 			movies[i].HasSubtitle = true

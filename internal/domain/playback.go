@@ -44,6 +44,7 @@ type WatchHistoryItem struct {
 	Rating      float64   `json:"rating"`
 	Actors      []Actor   `json:"actors"`
 	Source      string    `json:"source,omitempty"`
+	FileSources []string  `json:"file_sources,omitempty"`
 	HasSubtitle bool      `json:"has_subtitle"`
 	WatchedAt   time.Time `json:"watched_at"`
 	Position    float64   `json:"position"`

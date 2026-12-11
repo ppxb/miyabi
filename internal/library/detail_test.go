@@ -1,6 +1,7 @@
 package library
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,8 +24,8 @@ func TestDetailSourceRequiresMountedAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if detail.Source != "" {
-		t.Fatalf("unmounted source badge = %q", detail.Source)
+	if detail.Source != "" || len(detail.FileSources) != 0 {
+		t.Fatalf("unmounted source badge = %q, sources = %v", detail.Source, detail.FileSources)
 	}
 	if !detail.HasUncensored {
 		t.Fatal("file flag missing")
@@ -76,8 +77,8 @@ func TestSavedDetailNeedsNoJavDBAndKeepsSourceIdentities(t *testing.T) {
 	if detail.Rating != 8.4 || detail.RatingSource != "fanza" || detail.RatingMax != 10 || detail.Actors[0].Provider != "fanza" || detail.Maker.Provider != "fanza" {
 		t.Fatalf("source identity lost: %+v", detail)
 	}
-	if detail.Source != "115" {
-		t.Fatalf("detail source badge = %q", detail.Source)
+	if detail.Source != "115" || !slices.Equal(detail.FileSources, []string{"115"}) {
+		t.Fatalf("detail source badge = %q, sources = %v", detail.Source, detail.FileSources)
 	}
 	if detail.Cover != "/api/library/artwork/full" || len(detail.PreviewImages) != 2 || !strings.Contains(detail.PreviewImages[0].Original, "/previews/0?v=") {
 		t.Fatalf("wrong artwork projection: %+v", detail)

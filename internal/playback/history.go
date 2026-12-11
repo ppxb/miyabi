@@ -200,7 +200,7 @@ func (service *Service) History(ctx context.Context, page int) (domain.WatchHist
 		result.Items = append(result.Items, domain.WatchHistoryItem{
 			MovieID: item.ID, Code: item.Code, Title: item.Title, Cover: item.Cover, Poster: item.Poster,
 			Rating: item.Rating10,
-			Actors: actors, Source: flags.Source[record.MovieID], HasSubtitle: flags.HasSubtitle[record.MovieID],
+			Actors: actors, Source: flags.Source[record.MovieID], FileSources: flags.Sources[record.MovieID], HasSubtitle: flags.HasSubtitle[record.MovieID],
 			WatchedAt: record.WatchedAt, Position: record.Position, Duration: record.Duration,
 		})
 	}

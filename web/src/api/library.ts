@@ -48,6 +48,7 @@ export type LibraryMovie = {
   tags: Array<{ id: number; provider: string; source_id: string; name: string }>
   scrape_status: ScrapeStatus
   source?: string
+  file_sources?: string[]
   has_subtitle?: boolean
   has_uncensored?: boolean
   has_cracked?: boolean
@@ -87,6 +88,7 @@ export type LibraryMovieDetail = Omit<DiscoverMovieDetail, 'release_status'> & {
   library_id: number
   scrape_status: LibraryMovie['scrape_status']
   source?: string
+  file_sources?: string[]
 }
 
 export function useLibraryMovie(id: number) {

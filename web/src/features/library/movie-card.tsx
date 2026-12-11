@@ -19,6 +19,7 @@ export type LibraryMovieCardData = {
   rating: number
   actors: Array<{ name: string }>
   source?: string
+  file_sources?: string[]
   has_subtitle?: boolean
   has_uncensored?: boolean
   has_cracked?: boolean

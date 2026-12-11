@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -379,11 +380,13 @@ func TestLibraryOrdersByCreatedAtAndFlagsCloudSource(t *testing.T) {
 	}
 	for _, movie := range page.Movies {
 		wantSource := ""
+		wantSources := []string(nil)
 		if movie.ID == highUpload || movie.ID == lowUpload {
 			wantSource = "115"
+			wantSources = []string{"115"}
 		}
-		if movie.Source != wantSource {
-			t.Fatalf("movie %d source = %q, want %q", movie.ID, movie.Source, wantSource)
+		if movie.Source != wantSource || !slices.Equal(movie.FileSources, wantSources) {
+			t.Fatalf("movie %d source = %q, sources = %v, want %q / %v", movie.ID, movie.Source, movie.FileSources, wantSource, wantSources)
 		}
 	}
 }
