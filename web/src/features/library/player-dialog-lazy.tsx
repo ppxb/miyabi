@@ -52,6 +52,7 @@ function LibraryPlayerDialogShell({ movieId, onClose }: { movieId: number; onClo
           <LibraryPlayerBody
             key={movieId}
             movieId={movieId}
+            open={open}
             surfaceRef={surfaceRef}
             playback={playback}
           />

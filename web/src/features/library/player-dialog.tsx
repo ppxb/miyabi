@@ -46,10 +46,12 @@ function progressToastID(movieID: number, fileID: string) {
 
 export function LibraryPlayerBody({
   movieId,
+  open,
   surfaceRef,
   playback
 }: {
   movieId: number
+  open: boolean
   surfaceRef: RefObject<HTMLDivElement | null>
   playback: UseQueryResult<Playback>
 }) {
@@ -205,6 +207,7 @@ export function LibraryPlayerBody({
               ) : null}
               <PlaybackSync
                 movieId={movieId}
+                open={open}
                 fileID={playback.data?.file_id}
                 resume={playback.data?.resume}
                 sourceKey={qualityValue}
@@ -242,6 +245,7 @@ export function LibraryPlayerBody({
 
 function PlaybackSync({
   movieId,
+  open,
   fileID,
   resume,
   sourceKey,
@@ -252,6 +256,7 @@ function PlaybackSync({
   pendingSeekRef
 }: {
   movieId: number
+  open: boolean
   fileID?: string
   resume?: PlaybackResume
   sourceKey: string
@@ -267,6 +272,11 @@ function PlaybackSync({
   // currentTime no longer re-renders this component on every frame. Only the
   // low-frequency paused/duration/rate values are subscribed.
   const player = usePlayer()
+  // Pause before the dialog's exit animation starts so video decoding does not
+  // compete with the closing transition.
+  useEffect(() => {
+    if (!open) player.pause()
+  }, [open, player])
   const paused = usePlayer(state => state.paused)
   const duration = usePlayer(state => state.duration)
   const playbackRate = usePlayer(state => state.playbackRate)
