@@ -233,22 +233,27 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+  }
+
+  :where(:not(.media-skin, .media-skin *)) {
     scrollbar-color: var(--scrollbar-thumb) transparent;
     scrollbar-width: thin;
   }
 
-  *::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
+  @supports not (scrollbar-width: thin) {
+    :where(:not(.media-skin, .media-skin *))::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
 
-  *::-webkit-scrollbar-thumb {
-    background-color: var(--scrollbar-thumb);
-    border-radius: 4px;
-  }
+    :where(:not(.media-skin, .media-skin *))::-webkit-scrollbar-thumb {
+      background-color: var(--scrollbar-thumb);
+      border-radius: 4px;
+    }
 
-  *::-webkit-scrollbar-thumb:hover {
-    background-color: var(--scrollbar-thumb-hover);
+    :where(:not(.media-skin, .media-skin *))::-webkit-scrollbar-thumb:hover {
+      background-color: var(--scrollbar-thumb-hover);
+    }
   }
 
   body {
@@ -282,14 +287,7 @@
 }
 
 @utility font-media {
-  font-family: var(
-    --media-font-family,
-    'Inter Variable',
-    Inter,
-    ui-sans-serif,
-    system-ui,
-    sans-serif
-  );
+  font-family: var(--media-font-family, var(--font-sans));
 }
 
 @custom-variant media-high-contrast {

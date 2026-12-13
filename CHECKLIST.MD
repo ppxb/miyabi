@@ -123,7 +123,7 @@
 - **解决方案**：
   - 区分 `toast.warning`/`toast.error` 与清空图标；日志改 `font-mono` 并修复错误副标题与 pending 关窗守卫；MPV 补充 Windows 说明并降级卸载按钮为 `outline`；存储源卡片展示停用徽章；磁力卡截断/隐藏 tracker；仅在播放器弹窗首次打开时聚焦 `.media-skin`；字幕负偏移过滤无效 cue。
 
-### `[UI-012]` [P2] `globals.css` 全局通配滚动条规则冲突并覆写播放器皮肤，字体回退引用未安装字体
+### `[UI-012]` [P2] [已完成] `globals.css` 全局通配滚动条规则冲突并覆写播放器皮肤，字体回退引用未安装字体
 - **定位**：`web/src/styles/globals.css:234-252, 284-293`
 - **问题**：
   - L234-252 在 `*` 上同时声明标准 `scrollbar-width: thin; scrollbar-color: ...` 与 `*::-webkit-scrollbar`：现代 Chromium(121+)/Firefox 中标准属性会使整个 `::-webkit-scrollbar` 块失效，且 `*` 会覆盖 VideoJS `.media-skin` 内部滚动菜单的 `--media-scrollbar-thumb-color`。
