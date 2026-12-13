@@ -12,28 +12,58 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
+// FolderPlaceholder describes a movie folder registered as a deferred file index.
+type FolderPlaceholder struct {
+	MovieID    int
+	ParentID   string
+	FolderID   string
+	Name       string
+	FolderPath string
+	UploadTime int64
+}
+
 // CreateFolderPlaceholder registers a movie folder as a deferred file index.
 // The folder row keeps the movie visible in the library until playback or
 // export resolves its contents.
 func CreateFolderPlaceholder(ctx context.Context, tx *ent.Tx, source domain.LibrarySource, movieID int, parentID, folderID, name, folderPath, scanID string, uploadTime int64) error {
-	if err := tx.File.Create().
-		SetFileID(folderID).
-		SetParentID(parentID).
-		SetName(name).
-		SetSize(0).
-		SetAccountID(source.AccountID).
-		SetRootID(source.Directory.ID).
-		SetPath(folderPath).
-		SetUploadTime(uploadTime).
-		SetIsFolder(true).
-		SetScanID(scanID).
-		SetMovieID(movieID).
+	return CreateFolderPlaceholders(ctx, tx, source, scanID, []FolderPlaceholder{{
+		MovieID:    movieID,
+		ParentID:   parentID,
+		FolderID:   folderID,
+		Name:       name,
+		FolderPath: folderPath,
+		UploadTime: uploadTime,
+	}})
+}
+
+// CreateFolderPlaceholders registers a batch of movie folders as deferred file
+// indexes in a single statement.
+func CreateFolderPlaceholders(ctx context.Context, tx *ent.Tx, source domain.LibrarySource, scanID string, folders []FolderPlaceholder) error {
+	if len(folders) == 0 {
+		return nil
+	}
+	builders := make([]*ent.FileCreate, len(folders))
+	for i, folder := range folders {
+		builders[i] = tx.File.Create().
+			SetFileID(folder.FolderID).
+			SetParentID(folder.ParentID).
+			SetName(folder.Name).
+			SetSize(0).
+			SetAccountID(source.AccountID).
+			SetRootID(source.Directory.ID).
+			SetPath(folder.FolderPath).
+			SetUploadTime(folder.UploadTime).
+			SetIsFolder(true).
+			SetScanID(scanID).
+			SetMovieID(folder.MovieID)
+	}
+	if err := tx.File.CreateBulk(builders...).
 		OnConflictColumns(file.FieldFileID).
 		UpdateNewValues().
 		UpdateMovieID().
 		UpdateIsFolder().
 		Exec(ctx); err != nil {
-		return fmt.Errorf("create movie folder placeholder: %w", err)
+		return fmt.Errorf("create movie folder placeholders: %w", err)
 	}
 	return nil
 }

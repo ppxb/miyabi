@@ -26,7 +26,7 @@
 
 1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、`CONS-002`（PikPak 404/200/403 错分）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
-3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、`PERF-003`（云盘目录模式逐文件夹写事务）、`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）、`PERF-005`（PikPak 单例污染与缓存无界泄漏）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
+3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）、`PERF-005`（PikPak 单例污染与缓存无界泄漏）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
 ---
@@ -158,7 +158,7 @@
   - 将 `Cache.artwork` 改为支持 context 取消的读写锁语义：写入/对账持共享读锁，仅 `Prune` 持独占写锁；
   - 将 `checkpointArtwork` 中纯 CPU 图像解码/裁剪/编码移出锁外（仅落盘至任务 payload 更新持共享锁），缩短 `reconcile` 持锁区间。
 
-### `[PERF-003]` [P0] 云盘目录模式 `catalogFolder` 逐文件夹开独立 SQLite 写事务与 SSE 广播
+### `[PERF-003]` [P0] [已完成] 云盘目录模式 `catalogFolder` 逐文件夹开独立 SQLite 写事务与 SSE 广播
 - **定位**：`internal/library/scan/catalog.go:164-171, 228-255`（`scanRun.catalogDirectory`、`scanRun.catalogFolder`）
 - **问题**：
   - 每发现一个番号目录就立即调 `catalogFolder` 执行一次完整 `r.withCommit`（源锁 + `Queue.Lock` + SQLite `BEGIN IMMEDIATE` 事务：单查 `Movie.Exist` + 单条 `indexMovies` + 单条 `CreateFolderPlaceholder`）并立刻发布 `ChangeLibrary` SSE（对比同文件 L208-224 散落视频已按每 100 条分批提交）。
