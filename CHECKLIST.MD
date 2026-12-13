@@ -27,7 +27,7 @@
 1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、`CONS-002`（PikPak 404/200/403 错分）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
 3. **重度并发与性能卡顿**：`PERF-001`（`metadata.Service` 8 槽饿死与假取消）、`PERF-002`（`image.Cache.artwork` 独占锁串联全库）、`PERF-003`（云盘目录模式逐文件夹写事务）、`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）、`PERF-005`（PikPak 单例污染与缓存无界泄漏）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
-4. **阻断性界面交互**：`UI-002`（播放器小屏竖排侧栏压扁视频区）。
+4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
 ---
 
@@ -40,7 +40,7 @@
 - **解决方案**：
   - 为播放遮罩补充 `group-focus-visible:opacity-100`。
 
-### `[UI-002]` [P0] 播放器弹窗在小屏垂直布局下侧栏挤压甚至压扁视频区域
+### `[UI-002]` [P0] [已完成] 播放器弹窗在小屏垂直布局下侧栏挤压甚至压扁视频区域
 - **定位**：`web/src/features/library/player-dialog.tsx:168-172, 245-249`、`web/src/features/library/player-dialog-lazy.tsx:46-49, 68`（`LibraryPlayerBody`、`LibraryPlayerDialogShell`）
 - **问题**：
   - 外层 `DialogContent` 在 `< lg` 下为 `flex flex-col` 固定视口高度，视频容器（`player-dialog.tsx:171`）缺失 `min-h-0`（同模块骨架屏 `player-dialog-lazy.tsx:68` 已加）。

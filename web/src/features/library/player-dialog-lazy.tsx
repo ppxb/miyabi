@@ -65,11 +65,11 @@ function LibraryPlayerDialogShell({ movieId, onClose }: { movieId: number; onClo
 function PlayerDialogSkeleton() {
   return (
     <>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-2 bg-black text-sm text-white/70">
+      <div className="flex aspect-video max-h-[55%] w-full shrink-0 flex-col items-center justify-center gap-2 bg-black text-sm text-white/70 lg:aspect-auto lg:max-h-none lg:min-h-0 lg:w-auto lg:min-w-0 lg:flex-1">
         <Spinner />
         正在加载播放器
       </div>
-      <aside className="min-w-0 shrink-0 border-t bg-background p-5 lg:w-[26rem] lg:border-t-0 lg:border-l">
+      <aside className="min-h-0 min-w-0 flex-1 overflow-hidden border-t bg-background p-5 lg:w-[26rem] lg:flex-none lg:border-t-0 lg:border-l">
         <div className="space-y-4" aria-hidden>
           <div className="space-y-2">
             <div className="flex gap-1.5">

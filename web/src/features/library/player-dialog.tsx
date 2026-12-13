@@ -168,13 +168,13 @@ export function LibraryPlayerBody({
       <div
         ref={surfaceRef}
         tabIndex={-1}
-        className="relative flex min-w-0 flex-1 items-center justify-center bg-black outline-none"
+        className="relative flex aspect-video max-h-[55%] w-full shrink-0 items-center justify-center bg-black outline-none lg:aspect-auto lg:max-h-none lg:min-h-0 lg:w-auto lg:min-w-0 lg:flex-1"
       >
         {source && !error && !waitingQuality ? (
           <I18nProvider locale="zh-CN">
             <VideoPlayer title={title}>
               <VideoSkin
-                className="aspect-video w-full [font-family:var(--font-sans)] [--media-font-family:var(--font-sans)]"
+                className="aspect-video max-h-full w-full [font-family:var(--font-sans)] [--media-font-family:var(--font-sans)]"
                 qualityOptions={qualityOptions}
                 qualityValue={qualityValue}
                 onQualityChange={handleQualityChange}
@@ -243,7 +243,7 @@ export function LibraryPlayerBody({
         )}
       </div>
       <aside
-        className="scroll-fade-y min-w-0 shrink-0 overflow-y-auto border-t bg-background p-5 lg:w-[26rem] lg:border-t-0 lg:border-l"
+        className="scroll-fade-y min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain border-t bg-background p-5 lg:w-[26rem] lg:flex-none lg:border-t-0 lg:border-l"
       >
         <MovieInfo movieId={movieId} />
       </aside>
