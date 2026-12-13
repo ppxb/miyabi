@@ -93,13 +93,13 @@
   - `requestedView === 'category' && javdb.isPending` 时暂缓渲染 `BrowseResults` 并展示网格骨架，同时根据 `categoryAvailable` 调整页面副标题；
   - 首页在 `library.isPending` 时展示紧凑加载态，待确认 `total > 0` 后再挂载货架（空库直接呈现 `LibraryEmptyState`），并将「查看全部」降级为默认大小的 `variant="outline"`、左右滚动箭头按钮统一为默认 `size="icon"` 与其高度对齐。
 
-### `[UI-009]` [P2] 演员卡片字号与骨架屏失配、详情页图集不可放大且 URL 未编码
-- **定位**：`web/src/features/actors/actor-card.tsx:44`、`web/src/features/actors/actor-grid-skeleton.tsx:23`、`web/src/features/actors/detail-page.tsx:81, 150, 162, 180-195`
+### `[UI-009]` [P2] [已完成] 演员卡片骨架屏高度失配、详情页多余骨架行、来源名未映射与图集 URL 未编码
+- **定位**：`web/src/features/actors/actor-grid-skeleton.tsx:15-31`、`web/src/features/actors/detail-page.tsx:81, 150, 162, 187`
 - **问题**：
-  - 5 列网格中 `actor-card.tsx:44` 姓名用 `text-2xl`（24px）易截断，而骨架屏 `h-4`（16px）高度失配引起跳动；`detail-page.tsx:81` 骨架屏多渲染了一行真实页面不存在的占位条。
-  - `detail-page.tsx:180-195` 演员图集静默截断 12 张且无法点击查看大图；L187 `/api/actors/${actor.key}/image/${index}` 未对 `actor.key` 做 `encodeURIComponent`；L150/162 直接显示原始 `provider` 字符串未做名称映射。
+  - 演员卡片骨架屏姓名占位仅 `h-4`、副标题 `h-3` 且关注按钮占位偏宽，与真实卡片（`text-2xl` 姓名、`text-[15px]` 作品数、正方形图标按钮）高度与布局失配引起跳动；`detail-page.tsx:81` 骨架屏多渲染了一行真实页面不存在的占位条。
+  - `detail-page.tsx:187` `/api/actors/${actor.key}/image/${index}` 未对 `actor.key` 做 `encodeURIComponent`；L150/162 直接显示原始 `provider` 字符串未做名称映射（注：图集按产品需求不提供点击放大查看）。
 - **解决方案**：
-  - 演员姓名收敛为 `text-base`/`text-lg` 对齐骨架高度并删去多余骨架行；图集路径加 `encodeURIComponent` 并接入 `MoviePreviewViewer` 支持放大；来源名统一做映射。
+  - 将 `ActorCardSkeleton` 高度与间距对齐真实 `ActorCard`，删除详情页 L81 多余骨架行；详情页用 `actorSourceNames`/`sourceNames` 映射来源名，并给 `actor.key` 补充 `encodeURIComponent`。
 
 ### `[UI-010]` [P2] 多处表单/分页/导航存在无障碍与移动端细节缺陷
 - **定位**：`web/src/features/access-gate/access-gate.tsx:65-75`、`web/src/components/overflow-tooltip.tsx:10-29`、`web/src/components/ui/pagination.tsx:7-45, 50, 69`、`web/src/components/ui/sidebar.tsx:188-191`、`web/src/components/ui/breadcrumb.tsx:8`、`web/src/features/discover/javdb-search-page.tsx:43, 64-94, 106`、`web/src/features/library/movie-actions.tsx:135`、`web/src/features/settings/javdb-section.tsx:258`、`web/src/features/settings/data-section.tsx:65-74, 85-95`

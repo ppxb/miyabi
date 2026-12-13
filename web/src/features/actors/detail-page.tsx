@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 
 import { useActorDetail } from '@/api/actors'
+import { actorSourceNames, sourceNames } from '@/api/metadata'
 import { ActorAvatar } from '@/components/actor-avatar'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
@@ -78,7 +79,6 @@ export function ActorDetailPage({
     return (
       <AppPage>
         <PageBackButton fallback="/actors" />
-        <Skeleton className="h-4 w-24" />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
           <Skeleton className="size-32 rounded-full" />
           <div className="flex flex-col gap-2">
@@ -147,7 +147,11 @@ export function ActorDetailPage({
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>{actor.movie_count} 部作品</span>
             {actor.sources.map(source => (
-              <Badge key={`${source.provider}:${source.source_id}`}>{source.provider}</Badge>
+              <Badge key={`${source.provider}:${source.source_id}`}>
+                {actorSourceNames[source.provider] ??
+                  sourceNames[source.provider] ??
+                  source.provider}
+              </Badge>
             ))}
             {sourceLinks.length ? (
               <>
@@ -159,7 +163,9 @@ export function ActorDetailPage({
                     nativeButton={false}
                     render={<a href={link.url} target="_blank" rel="noreferrer" />}
                   >
-                    {link.provider || '资料来源'}
+                    {actorSourceNames[link.provider] ??
+                      sourceNames[link.provider] ??
+                      (link.provider || '资料来源')}
                     <ExternalLinkIcon data-icon="inline-end" />
                   </Button>
                 ))}
@@ -184,7 +190,7 @@ export function ActorDetailPage({
             {Array.from({ length: Math.min(actor.image_count, 12) }).map((_, index) => (
               <div key={index} className="aspect-3/4 w-full overflow-hidden rounded-lg">
                 <MediaImage
-                  source={`/api/actors/${actor.key}/image/${index}`}
+                  source={`/api/actors/${encodeURIComponent(actor.key)}/image/${index}`}
                   alt={`${actor.name} ${index + 1}`}
                   className="object-cover"
                 />
