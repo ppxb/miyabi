@@ -78,7 +78,7 @@ export function LibraryMovieCardView({
               </>
             }
           />
-          <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100">
+          <span className="pointer-events-none absolute inset-0 grid place-items-center opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
             <span className="grid size-12 place-items-center rounded-full bg-cover-play text-cover-play-foreground">
               <PlayIcon className="size-6 fill-current" />
             </span>

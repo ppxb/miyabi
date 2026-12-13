@@ -13,35 +13,32 @@
 
 | 维度 | 编号前缀 | P0 | P1 | P2 | 合计 |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| 一、UI（界面、交互、响应式、无障碍、视觉） | `UI-*` | 2 | 6 | 4 | **12** |
+| 一、UI（界面、交互、响应式、无障碍、视觉） | `UI-*` | 1 | 6 | 5 | **12** |
 | 二、性能（并发、锁、查询、缓存、渲染、网络） | `PERF-*` | 6 | 11 | 1 | **18** |
 | 三、一致性（契约、多源语义、API、交互规范） | `CONS-*` | 4 | 8 | 2 | **14** |
 | 四、无效冗余（死代码、重复实现、未清理脚手架） | `RED-*` | 0 | 4 | 4 | **8** |
 | 五、过度设计（过重抽象、接口污染、微文件碎片） | `OVER-*` | 0 | 4 | 3 | **7** |
 | 六、过度兜底（吞错、宽泛降级、僵尸重试、错配） | `FALL-*` | 4 | 7 | 0 | **11** |
 | 七、流程统一性（全链路闭环、状态机、基础设施收口） | `FLOW-*` | 3 | 10 | 0 | **13** |
-| **总计** | — | **19** | **50** | **14** | **83** |
+| **总计** | — | **18** | **50** | **15** | **83** |
 
 ### 优先修复路线（P0 速览）
 
 1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、`CONS-002`（PikPak 404/200/403 错分）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
 3. **重度并发与性能卡顿**：`PERF-001`（`metadata.Service` 8 槽饿死与假取消）、`PERF-002`（`image.Cache.artwork` 独占锁串联全库）、`PERF-003`（云盘目录模式逐文件夹写事务）、`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）、`PERF-005`（PikPak 单例污染与缓存无界泄漏）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
-4. **阻断性界面交互**：`UI-001`（媒体库卡片管理操作仅藏于右键菜单）、`UI-002`（播放器小屏竖排侧栏压扁视频区）。
+4. **阻断性界面交互**：`UI-002`（播放器小屏竖排侧栏压扁视频区）。
 
 ---
 
 ## 一、UI（界面交互、视觉对比度、响应式、无障碍）
 
-### `[UI-001]` [P0] 媒体库卡片所有管理操作完全藏于右键菜单，触屏与键盘不可达
-- **定位**：`web/src/features/library/movie-card.tsx:47-89`、`web/src/features/library/movie-actions.tsx:28-96`（`LibraryMovieCardView`、`LibraryMovieActions`）
+### `[UI-001]` [P2] [已完成] 媒体库卡片播放遮罩缺少键盘聚焦显隐样式
+- **定位**：`web/src/features/library/movie-card.tsx:81`（`LibraryMovieCardView`）
 - **问题**：
-  - 「查看详情」「字幕下载」「使用 MPV 播放」「纠正番号」「重新刮削」5 个核心功能全部仅存在于 `<ContextMenuContent>` 中，卡片上无任何可见的「更多操作」触发按钮。
-  - 移动端/平板触屏用户难以发现且易与系统长按菜单冲突；键盘聚焦卡片按 Enter/Space 只能触发 `onPlay`，完全无法操作上述功能。
-  - `movie-card.tsx:81` 播放遮罩仅写 `group-hover:opacity-100`，缺少 `group-focus-visible:opacity-100`。
+  - `movie-card.tsx:81` 播放图标遮罩仅设置了 `group-hover:opacity-100`，缺少 `group-focus-visible:opacity-100`，键盘 Tab 聚焦卡片时无对应的播放遮罩反馈（注：PC 端右键菜单与移动端长按菜单为刻意交互设计，保持现状不变）。
 - **解决方案**：
-  - 在卡片角落添加低干扰「更多操作（`...`）」`DropdownMenu` 按钮，与右键菜单复用同一份菜单项配置；
-  - 播放遮罩补充 `group-focus-visible:opacity-100`。
+  - 为播放遮罩补充 `group-focus-visible:opacity-100`。
 
 ### `[UI-002]` [P0] 播放器弹窗在小屏垂直布局下侧栏挤压甚至压扁视频区域
 - **定位**：`web/src/features/library/player-dialog.tsx:168-172, 245-249`、`web/src/features/library/player-dialog-lazy.tsx:46-49, 68`（`LibraryPlayerBody`、`LibraryPlayerDialogShell`）
