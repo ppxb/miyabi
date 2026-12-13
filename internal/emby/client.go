@@ -106,8 +106,15 @@ func (c *embyClient) persons(ctx context.Context, cfg Config) ([]personItem, err
 	return people, nil
 }
 
+func (p personItem) primaryTag() string {
+	if p.PrimaryImageTag != "" {
+		return p.PrimaryImageTag
+	}
+	return p.ImageTags["Primary"]
+}
+
 func (c *embyClient) hasValidAvatar(ctx context.Context, cfg Config, person personItem) (bool, error) {
-	if person.PrimaryImageTag == "" && person.ImageTags["Primary"] == "" {
+	if person.primaryTag() == "" {
 		return false, nil
 	}
 	var images []struct {

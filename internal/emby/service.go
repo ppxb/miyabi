@@ -33,6 +33,7 @@ type Service struct {
 	wg                sync.WaitGroup
 	exportMgr         *export.Manager
 	updateMu          sync.Mutex
+	rewriteCancel     context.CancelFunc // guarded by updateMu
 	scheduleLocalScan func(context.Context) error
 }
 
@@ -94,6 +95,9 @@ func NewService(ctx context.Context, db *ent.Client, initial Config, deps Depend
 // Close makes a final delivery attempt; outstanding updates remain in the database.
 func (s *Service) Close() {
 	s.cancel()
+	// Let any update already starting a rewrite register it before Wait.
+	s.updateMu.Lock()
+	s.updateMu.Unlock()
 	s.actors.close()
 	s.wg.Wait()
 }
@@ -122,8 +126,7 @@ func (s *Service) UpdateConfig(ctx context.Context, cfg Config) error {
 	if cfg.PublicURL == "" {
 		cfg.PublicURL = s.defaultPublicURL
 	}
-	oldPublicURL := s.cfg.PublicURL
-	oldLocalDir := s.cfg.LocalDir
+	oldServerURL := s.cfg.ServerURL
 	token := s.exportMgr.Config().STRMToken
 	s.mu.Unlock()
 
@@ -139,17 +142,17 @@ func (s *Service) UpdateConfig(ctx context.Context, cfg Config) error {
 	s.cfg = cfg
 	exportMgr := s.exportMgr
 	s.mu.Unlock()
-	s.actors.reconfigure()
+	s.actors.reconfigure(oldServerURL != cfg.ServerURL)
 
 	if exportMgr != nil && cfg.LocalDir != "" {
-		exportMgr.Set(export.Config{
+		next := export.Config{
 			EmbyDir:   cfg.LocalDir,
 			PublicURL: cfg.PublicURL,
 			STRMToken: token,
-		})
-	}
-	if exportMgr != nil && (oldPublicURL != cfg.PublicURL || oldLocalDir != cfg.LocalDir) {
-		s.startSTRMRewrite(exportMgr)
+		}
+		if next != exportMgr.Config() {
+			s.startSTRMRewrite(exportMgr, next)
+		}
 	}
 
 	if cfg.Enabled && cfg.IsSyncActors() {
@@ -166,24 +169,40 @@ func (s *Service) UpdateConfig(ctx context.Context, cfg Config) error {
 
 // StartStartupSTRMRewrite uses the shared manager's current configuration.
 func (s *Service) StartStartupSTRMRewrite() {
-	s.mu.RLock()
-	mgr := s.exportMgr
-	s.mu.RUnlock()
-	if mgr != nil {
-		s.startSTRMRewrite(mgr)
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	if s.exportMgr != nil && s.rewriteCancel == nil {
+		s.startSTRMRewrite(s.exportMgr, s.exportMgr.Config())
 	}
 }
 
-func (s *Service) startSTRMRewrite(mgr *export.Manager) {
+// Callers hold updateMu. Cancel before Set waits for the previous directory
+// walk to release the export lock at its next cancellation point.
+func (s *Service) startSTRMRewrite(mgr *export.Manager, cfg export.Config) {
+	if s.ctx.Err() != nil {
+		return
+	}
+	if s.rewriteCancel != nil {
+		s.rewriteCancel()
+	}
+	if mgr.Config() != cfg {
+		mgr.Set(cfg)
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	s.rewriteCancel = cancel
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		count, err := mgr.RewriteSTRM(s.ctx)
-		if err != nil && !errors.Is(err, context.Canceled) {
+		defer cancel()
+		count, err := mgr.RewriteSTRM(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
 			slog.Error("failed to rewrite STRM files", "error", err)
 		} else if count > 0 {
 			slog.Info("rewrote STRM files", "count", count)
-			if err := s.NotifyUpdated(s.ctx, mgr.Config().EmbyDir); err != nil {
+			if err := s.NotifyUpdated(ctx, cfg.EmbyDir); err != nil && !errors.Is(err, context.Canceled) {
 				slog.Error("persist Emby notification", "error", err)
 			}
 		}

@@ -49,6 +49,49 @@ func TestConstructorRestoresExportConfigAndInjectsScanScheduler(t *testing.T) {
 	}
 }
 
+func TestUpdateConfigCancelsRewriteBeforeWaitingForExportLock(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	cfg := Config{LocalDir: t.TempDir(), PublicURL: "http://original.example"}
+	mgr := export.NewManager(export.Config{})
+	svc, err := NewService(ctx, store.Client, cfg, Dependencies{ExportManager: mgr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer svc.Close()
+	previous, cancel := context.WithCancel(ctx)
+	defer cancel()
+	svc.rewriteCancel = cancel
+	locked := make(chan struct{})
+	released := make(chan error, 1)
+	go func() {
+		released <- mgr.WithConfig(func(export.Config) error {
+			close(locked)
+			select {
+			case <-previous.Done():
+				return nil
+			case <-time.After(3 * time.Second):
+				return context.DeadlineExceeded
+			}
+		})
+	}()
+	<-locked
+	if err := svc.UpdateConfig(ctx, cfg); err != nil || previous.Err() != nil {
+		t.Fatalf("unchanged export interrupted rewrite: %v", err)
+	}
+	cfg.PublicURL = "http://latest.example"
+	if err := svc.UpdateConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-released; err != nil || mgr.Config().PublicURL != cfg.PublicURL {
+		t.Fatalf("rewrite was not canceled before updating export config: %v", err)
+	}
+}
+
 func TestSwitchLocalDirectoryRewritesSTRMWithoutChangingPublicURL(t *testing.T) {
 	ctx := t.Context()
 	store, err := database.Open(ctx, t.TempDir())

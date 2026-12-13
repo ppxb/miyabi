@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -49,13 +50,19 @@ type actorSync struct {
 	running          bool
 	runCancel        context.CancelFunc
 	wg               sync.WaitGroup
-	avatarNotFoundMu sync.Mutex
-	avatarNotFound   map[string]time.Time
+	cacheMu          sync.Mutex
+	verifiedTags     map[string]string
+	avatarNotFound   map[string]avatarMiss
+}
+
+type avatarMiss struct {
+	tag       string
+	expiresAt time.Time
 }
 
 func newActorSync(db *ent.Client, client *embyClient, config func() Config, gfriends *gfriends.Client, media MediaFetcher, avatars AvatarResolver) *actorSync {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &actorSync{db: db, client: client, config: config, gfriends: gfriends, media: media, avatars: avatars, ctx: ctx, cancel: cancel, avatarNotFound: make(map[string]time.Time)}
+	return &actorSync{db: db, client: client, config: config, gfriends: gfriends, media: media, avatars: avatars, ctx: ctx, cancel: cancel, avatarNotFound: make(map[string]avatarMiss)}
 }
 
 var errActorSyncBusy = errors.New("actor sync already running")
@@ -63,6 +70,8 @@ var errActorSyncBusy = errors.New("actor sync already running")
 const (
 	// avatarSyncWorkers bounds concurrent Emby requests and avatar uploads.
 	avatarSyncWorkers = 4
+	// Pace image detail requests separately from slower avatar resolution.
+	avatarProbeInterval = 50 * time.Millisecond
 	// avatarSyncInterval keeps avatar resolutions at the previous 200ms pace
 	// while the pool overlaps their network latency.
 	avatarSyncInterval = 200 * time.Millisecond
@@ -122,7 +131,7 @@ func (s *actorSync) run(ctx context.Context) (int, error) {
 }
 
 // Configuration changes stop pending and in-flight work before scheduling a new run.
-func (s *actorSync) reconfigure() {
+func (s *actorSync) reconfigure(serverChanged bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.timer != nil {
@@ -130,6 +139,9 @@ func (s *actorSync) reconfigure() {
 	}
 	if s.runCancel != nil {
 		s.runCancel()
+	}
+	if serverChanged {
+		s.clearCache()
 	}
 }
 
@@ -144,6 +156,34 @@ func (s *actorSync) close() {
 	s.wg.Wait()
 }
 
+// Keep only verified tags still present in this server's latest snapshot.
+// Filter before loading the local catalog or scheduling any workers.
+func (s *actorSync) pendingAvatars(people []personItem) []personItem {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	now := time.Now()
+	maps.DeleteFunc(s.avatarNotFound, func(_ string, miss avatarMiss) bool { return !miss.expiresAt.After(now) })
+	verified := make(map[string]string, len(people))
+	pending := people[:0]
+	for _, person := range people {
+		tag := person.primaryTag()
+		if tag != "" && s.verifiedTags[person.ID] == tag {
+			verified[person.ID] = tag
+			continue
+		}
+		name := strings.TrimSpace(person.Name)
+		if miss, ok := s.avatarNotFound[name]; ok {
+			if miss.tag == tag {
+				continue
+			}
+			delete(s.avatarNotFound, name)
+		}
+		pending = append(pending, person)
+	}
+	s.verifiedTags = verified
+	return pending
+}
+
 func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 	g, media := s.gfriends, s.media
 	people, err := s.client.persons(ctx, cfg)
@@ -151,6 +191,7 @@ func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 		return 0, fmt.Errorf("list persons for avatar sync: %w", err)
 	}
 
+	people = s.pendingAvatars(people)
 	if len(people) == 0 {
 		return 0, nil
 	}
@@ -170,20 +211,26 @@ func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 		return 0, fmt.Errorf("load actors for avatar sync: %w", err)
 	}
 
-	slog.InfoContext(ctx, "emby actor avatar sync started", "person_count", len(people))
+	slog.InfoContext(ctx, "emby actor avatar sync started", "pending", len(people))
 	var uploaded atomic.Int64
+	probes := rate.NewLimiter(rate.Every(avatarProbeInterval), 1)
 	limiter := rate.NewLimiter(rate.Every(avatarSyncInterval), 1)
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(avatarSyncWorkers)
 
 	for _, person := range people {
+		if groupCtx.Err() != nil {
+			break
+		}
 		group.Go(func() error {
 			if err := groupCtx.Err(); err != nil {
 				return err
 			}
 
-			if s.isAvatarNotFound(person.Name) {
-				return nil
+			if person.primaryTag() != "" {
+				if err := probes.Wait(groupCtx); err != nil {
+					return err
+				}
 			}
 			valid, err := s.client.hasValidAvatar(groupCtx, cfg, person)
 			if err != nil {
@@ -195,7 +242,12 @@ func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 				return nil
 			}
 			if valid {
-				return nil
+				s.cacheMu.Lock()
+				if groupCtx.Err() == nil {
+					s.verifiedTags[person.ID] = person.primaryTag()
+				}
+				s.cacheMu.Unlock()
+				return groupCtx.Err()
 			}
 
 			if err := limiter.Wait(groupCtx); err != nil {
@@ -212,7 +264,7 @@ func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 			} else if lookupErr != nil {
 				slog.WarnContext(groupCtx, "failed to resolve actor avatar", "name", person.Name, "error", lookupErr)
 			} else if canCacheMiss {
-				s.markAvatarNotFound(person.Name)
+				s.markAvatarNotFound(groupCtx, person)
 			}
 			if err := groupCtx.Err(); err != nil {
 				return err
@@ -225,8 +277,8 @@ func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 	}
 
 	total := int(uploaded.Load())
-	slog.InfoContext(ctx, "emby actor avatar sync completed", "uploaded", total, "total_persons", len(people))
-	return total, nil
+	slog.InfoContext(ctx, "emby actor avatar sync completed", "uploaded", total, "checked", len(people))
+	return total, ctx.Err()
 }
 
 const defaultAvatarNotFoundTTL = 24 * time.Hour
@@ -236,16 +288,13 @@ func (s *actorSync) isAvatarNotFound(name string) bool {
 	if name == "" {
 		return false
 	}
-	s.avatarNotFoundMu.Lock()
-	defer s.avatarNotFoundMu.Unlock()
-	if s.avatarNotFound == nil {
-		return false
-	}
-	expiresAt, ok := s.avatarNotFound[name]
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	miss, ok := s.avatarNotFound[name]
 	if !ok {
 		return false
 	}
-	if time.Now().After(expiresAt) {
+	if time.Now().After(miss.expiresAt) {
 		delete(s.avatarNotFound, name)
 		return false
 	}
@@ -347,23 +396,27 @@ func (c *actorCatalog) profileOf(name string) int {
 	return c.profileByKey[normalized]
 }
 
-func (s *actorSync) markAvatarNotFound(name string) {
-	name = strings.TrimSpace(name)
+func (s *actorSync) markAvatarNotFound(ctx context.Context, person personItem) {
+	name := strings.TrimSpace(person.Name)
 	if name == "" {
 		return
 	}
-	s.avatarNotFoundMu.Lock()
-	defer s.avatarNotFoundMu.Unlock()
-	if s.avatarNotFound == nil {
-		s.avatarNotFound = make(map[string]time.Time)
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if ctx.Err() != nil {
+		return
 	}
-	s.avatarNotFound[name] = time.Now().Add(defaultAvatarNotFoundTTL)
+	if s.avatarNotFound == nil {
+		s.avatarNotFound = make(map[string]avatarMiss)
+	}
+	s.avatarNotFound[name] = avatarMiss{tag: person.primaryTag(), expiresAt: time.Now().Add(defaultAvatarNotFoundTTL)}
 }
 
-// ClearAvatarNotFoundCache empties the negative cache for actor avatar resolution.
+// Person IDs and image tags are local to an Emby server.
 func (s *actorSync) clearCache() {
-	s.avatarNotFoundMu.Lock()
-	defer s.avatarNotFoundMu.Unlock()
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	clear(s.verifiedTags)
 	clear(s.avatarNotFound)
 }
 

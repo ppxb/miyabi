@@ -225,14 +225,11 @@
 - **验证**　`database`、`tasks`、`library`、`library/scan`、`library/scrape` 五个包测试通过。覆盖旧库回填、重新打开数据库、查询计划、历史页外关联、重复引用、重试与暂停恢复。
 - **本机基准**　`BenchmarkListTasksHistory` 使用 10,000 条历史扫描作为背景数据，另有一个所属扫描和一个复用扫描。Windows amd64，`-benchmem -benchtime=500ms -count=3`，取三次中位数。空闲时 `ListTasks` 返回 20 条，耗时从 21.45 ms 降至 0.410 ms。一个刮削运行时返回 22 条，耗时从 22.16 ms 降至 0.647 ms。
 
-### `[PERF-011]` [P1] Emby 每次通知刷新后无节流 N+1 全库探测头像，且配置更新阻塞且不取消旧重写
-- **定位**：`internal/emby/actors.go:179-222, 350-368`、`internal/emby/client.go:109-127`、`internal/emby/notifications.go:187`、`internal/emby/service.go:116-153, 177-191`
-- **问题**：
-  - 每次 Emby 通知刷盘后 25s 即触发全量 `/Persons` 同步，并对每个已有 `PrimaryImageTag` 的演员在 `limiter.Wait` 之前以 4 并发无速率限制请求 `/Items/{id}/Images`（数千演员即数千次 HTTP 探测）；`avatarNotFound` 负缓存无定期清理。
-  - `UpdateConfig` 调 `exportMgr.Set` 时会被正在进行的 `RewriteSTRM` 持有的 `writeMu` 阻塞（同时占住 `s.updateMu`），且连续改配置未取消前一次 `startSTRMRewrite` 导致整个导出目录重复重写两遍。
-- **解决方案**：
-  - 缓存已验证的 `personID -> primaryImageTag`，tag 未变则跳过 `/Items/{id}/Images` 探测（或在探测前纳管限流），每次同步顺带清理过期负缓存；
-  - 为 `startSTRMRewrite` 维护可取消 `context`，新配置到来时先取消旧重写任务。
+### `[PERF-011]` [P1] [已完成] Emby 重复探测全库演员头像，配置更新等待旧 STRM 重写
+- **头像探测**　`internal/emby/actors.go` 和 `client.go` 每轮从 `/Persons` 获取演员列表，按演员 ID 和 `PrimaryImageTag`（兼容 `ImageTags.Primary`）复用已验证的头像。只有主图宽高均有效才记入内存缓存。全部命中时跳过图片详情请求和本地演员目录加载。服务重启后重新验证，切换 Emby 服务器地址时清空缓存。
+- **限流和失效**　4 个工作协程共用图片详情限流器，平均每 50 ms 放行一次，头像来源查询间隔为 200 ms。每次成功获取列表后清理过期的 24 小时缺失记录和已离开列表的头像标记。标记变化立即解除旧缺失记录，图片详情接口临时失败时下轮重试。
+- **STRM 重写**　`internal/emby/service.go` 在配置持久化成功后比较导出配置。配置相同时跳过导出锁，变化时先取消旧重写再更新导出管理器。旧任务在目录遍历的下一项退出，保存操作仍可能等待当前文件读写完成。启动重写和后续配置更新共用取消机制。
+- **验证**　`go test -mod=readonly -count=3 ./internal/emby ./internal/export` 通过。模拟两位演员时，首次探测 2 次，标记相同的下一轮探测 0 次，单人标记变化时探测 1 次。持锁测试覆盖重复保存和新配置取消旧重写的顺序。
 
 ### `[PERF-012]` [P1] `logging.Writer` 持锁阻塞 256 容量 channel 卡死所有请求，且轮转失败后永久丢日志
 - **定位**：`internal/logging/file.go:62-73, 88-122, 124-136`（`Write`、`write`、`rotate`、`Close`）

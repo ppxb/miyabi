@@ -13,7 +13,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -229,7 +231,7 @@ func TestActorSync_NegativeCache(t *testing.T) {
 	if err != nil || found {
 		t.Fatal("expected avatar not found")
 	}
-	svc.markAvatarNotFound(actorName)
+	svc.markAvatarNotFound(t.Context(), personItem{Name: actorName})
 
 	if !svc.isAvatarNotFound(actorName) {
 		t.Fatal("expected actor to be in negative cache after marking")
@@ -262,6 +264,60 @@ func TestActorSync_NegativeCache(t *testing.T) {
 	if callCount != 1 {
 		t.Fatalf("expected 1 media call after cache cleared, got %d", callCount)
 	}
+}
+
+func TestAvatarSyncProbesOnlyUnverifiedTags(t *testing.T) {
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	var probes, runs atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/Persons":
+			tag := "first"
+			if runs.Add(1) >= 3 {
+				tag = "changed"
+			}
+			io.WriteString(w, `{"Items":[{"Id":"a","Name":"A","PrimaryImageTag":"`+tag+`"},{"Id":"b","Name":"B","ImageTags":{"Primary":"first"}}]}`)
+		case "/Items/a/Images", "/Items/b/Images":
+			probes.Add(1)
+			if runs.Load() == 3 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			io.WriteString(w, `[{"ImageType":"Primary","Width":80,"Height":120}]`)
+		default:
+			t.Errorf("unexpected request to %s", r.URL.Path)
+		}
+	}))
+	defer server.Close()
+	svc := newActorSync(store.Client, newEmbyClient(), nil, nil, nil, nil)
+	defer svc.close()
+	svc.avatarNotFound["expired"] = avatarMiss{expiresAt: time.Now().Add(-time.Minute)}
+	svc.markAvatarNotFound(t.Context(), personItem{Name: "missing"})
+	svc.markAvatarNotFound(t.Context(), personItem{ID: "a", Name: "A", PrimaryImageTag: "broken"})
+	check := func(want int32) {
+		t.Helper()
+		probes.Store(0)
+		if _, err := svc.syncAvatars(t.Context(), Config{ServerURL: server.URL}); err != nil {
+			t.Fatal(err)
+		}
+		if got := probes.Load(); got != want {
+			t.Fatalf("sync %d: probes=%d, want %d", runs.Load(), got, want)
+		}
+	}
+	check(2)
+	if _, found := svc.avatarNotFound["expired"]; found || svc.isAvatarNotFound("A") || !svc.isAvatarNotFound("missing") {
+		t.Fatal("only unexpired misses with matching tags should survive")
+	}
+	check(0)
+	check(1) // The changed image cannot be verified yet.
+	check(1) // Retry the same tag after the temporary error.
+	check(0)
+	svc.reconfigure(true)
+	check(2)
 }
 
 func TestAvatarFailureIsRetriedOnNextSync(t *testing.T) {
