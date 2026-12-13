@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -123,6 +124,22 @@ func TestSaveStoresTheTrackExportsACopyAndRejectsTheSameKind(t *testing.T) {
 	}
 }
 
+func TestSaveUsesMovieCodeAfterDownload(t *testing.T) {
+	f := newSubtitleFixture(t, map[string]string{"/a.srt": simplifiedSRT})
+	dir := f.exportSTRM(t)
+	ctx := t.Context()
+	f.db.Movie.UpdateOneID(f.movieID).SetCode("ABP-456").ExecX(ctx)
+	transport := f.service.finder.client.Transport
+	f.service.finder.client.Transport = subtitleTransport(func(req *http.Request) (*http.Response, error) {
+		f.db.Movie.UpdateOneID(f.movieID).SetCode("ABP-123").ExecX(ctx)
+		return transport.RoundTrip(req)
+	})
+	track, err := f.service.Save(ctx, f.movieID, offerFor("/a.srt", "srt", "en"))
+	if err != nil || track.Name != "ABP-123.en.srt" || !fileExists(filepath.Join(dir, track.Name)) {
+		t.Fatalf("save after code correction: name=%q err=%v", track.Name, err)
+	}
+}
+
 func TestConcurrentSavesOfTheSameKindKeepOneTrack(t *testing.T) {
 	f := newSubtitleFixture(t, map[string]string{"/a.srt": simplifiedSRT, "/b.srt": simplifiedSRT})
 	f.exportSTRM(t)
@@ -143,6 +160,76 @@ func TestConcurrentSavesOfTheSameKindKeepOneTrack(t *testing.T) {
 	}
 	if count := f.db.Subtitle.Query().CountX(t.Context()); conflicts != 1 || count != 1 {
 		t.Fatalf("conflicts = %d, tracks = %d; want exactly one saved track", conflicts, count)
+	}
+}
+
+func TestSubtitleFilesAreLockedPerMovie(t *testing.T) {
+	f := newSubtitleFixture(t, map[string]string{"/a.srt": simplifiedSRT})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	other := f.db.Movie.Create().SetCode("ABP-456").SaveX(ctx)
+	if err := f.service.lockFiles(ctx, f.movieID); err != nil {
+		t.Fatal(err)
+	}
+	defer f.service.finishFiles(ctx, f.movieID, "")
+	if _, err := f.service.Save(ctx, other.ID, offerFor("/a.srt", "srt", "en")); err != nil {
+		t.Fatalf("another movie could not save: %v", err)
+	}
+	cancel()
+	if err := f.service.lockFiles(ctx, f.movieID); !errors.Is(err, context.Canceled) {
+		t.Fatalf("waiting on the same movie: %v", err)
+	}
+}
+
+type subtitleNotifierFunc func(context.Context, string) error
+
+func (fn subtitleNotifierFunc) NotifyUpdated(ctx context.Context, dir string) error { return fn(ctx, dir) }
+
+func TestSubtitleChangesReleaseMovieBeforeNotify(t *testing.T) {
+	f := newSubtitleFixture(t, map[string]string{"/a.srt": simplifiedSRT})
+	dir := f.exportSTRM(t)
+	ctx := t.Context()
+	var notifications int
+	f.service.notifier = subtitleNotifierFunc(func(ctx context.Context, path string) error {
+		notifications++
+		if path != dir {
+			t.Fatalf("unexpected notification directory %q", path)
+		}
+		wait, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		if err := f.service.lockFiles(wait, f.movieID); err != nil {
+			t.Fatalf("movie still locked during notification: %v", err)
+		}
+		f.service.finishFiles(ctx, f.movieID, "")
+		return nil
+	})
+	track, err := f.service.Save(ctx, f.movieID, offerFor("/a.srt", "srt", "en"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Equal sizes still require a content comparison, including the last chunk.
+	source := f.db.Subtitle.GetX(ctx, track.ID).StoragePath
+	want := strings.Repeat("a", 64*1024) + "b"
+	if err := os.WriteFile(source, []byte(want), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(dir, track.Name)
+	if err := os.WriteFile(destination, []byte(strings.Repeat("a", len(want))), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.service.SyncExport(ctx, f.movieID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := os.ReadFile(destination); err != nil || string(got) != want {
+		t.Fatalf("export did not match updated source: %v", err)
+	}
+	if err := f.service.Delete(ctx, f.movieID, track.ID); err != nil {
+		t.Fatal(err)
+	}
+	if notifications != 3 {
+		t.Fatalf("expected one notification per change, got %d", notifications)
 	}
 }
 
@@ -223,6 +310,22 @@ func TestPreviewSummarizesCuesAgainstTheRuntime(t *testing.T) {
 	}
 	if _, err := f.service.Preview(ctx, f.movieID, offerFor("/missing.srt", "srt", "")); domain.KindOf(err) != domain.KindUpstream {
 		t.Fatalf("missing subtitle preview = %v, want upstream", err)
+	}
+}
+
+func TestSubtitleLookupWithoutMetadataOrMovie(t *testing.T) {
+	f := newSubtitleFixture(t, map[string]string{"/a.srt": simplifiedSRT})
+	ctx := t.Context()
+	offer := offerFor("/a.srt", "srt", "en")
+	film := f.db.Movie.Create().SetCode("ABP-456").SaveX(ctx)
+	if p, err := f.service.Preview(ctx, film.ID, offer); err != nil || p.Runtime != 0 {
+		t.Fatalf("preview without metadata: runtime=%d err=%v", p.Runtime, err)
+	}
+	if _, err := f.service.Preview(ctx, film.ID+1, offer); domain.KindOf(err) != domain.KindNotFound {
+		t.Errorf("preview missing movie: %v", err)
+	}
+	if _, err := f.service.Save(ctx, film.ID+1, offer); domain.KindOf(err) != domain.KindNotFound {
+		t.Errorf("save missing movie: %v", err)
 	}
 }
 

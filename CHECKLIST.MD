@@ -236,13 +236,11 @@
 - **轮转恢复**　日志超过 5 MiB 时尝试轮转到 `miyabi.log.1`。重命名失败后尝试重新打开原文件，追加触发轮转的记录。30 秒后由下一次超限写入重试轮转，期间文件可暂时超过阈值。若重开失败，当前记录会丢失，下一条记录到来时重新尝试打开文件。
 - **验证**　`go test -mod=readonly -count=10 ./internal/logging` 通过，覆盖满队列立即返回、丢弃计数、关闭排空、并发写入、替换已有备份、轮转失败后继续追加和重开失败后的恢复。
 
-### `[PERF-013]` [P1] `subtitle.Service` 全局锁跨越全部 DB/读盘/通知 I/O，且 `sameContent` 双文件全读入内存
-- **定位**：`internal/subtitle/service.go:86, 104, 123, 132-170, 237-266, 270-302, 395-402`
-- **问题**：
-  - `Save`、`Delete`（`defer s.notify` 按 LIFO 落在锁内）、`SyncExport` 全程持有单一全局 `s.files` 锁执行 DB 查询、文件全读比对与写 Emby 通知表，完全串行化所有影片字幕操作。
-  - `sameContent` 不先比 `os.Stat` 大小就直接 `os.ReadFile` 两份文件，不等时 `copyFile` 又再读一遍源文件；`Preview`/`Save`/`Delete` 查整行 `Movie`（含大 JSON `Metadata`）并联查全部 `Files` 仅取 `Code`。
-- **解决方案**：
-  - `s.notify` 移出 `s.files` 锁外；`sameContent` 先比大小或复用已读字节；非 `Search` 路径仅查询必要列而不联查 `Files` 与 `Metadata`。
+### `[PERF-013]` [P1] [已完成] 字幕操作共用全局锁，导出时重复读取文件和影片数据
+- **并发控制**　`internal/subtitle/service.go` 的 `Save`、`Delete` 和 `SyncExport` 按影片 ID 互斥。不同影片可以并行处理，等待同一影片时支持请求取消。三条路径都在取得影片锁后读取当前编号并确定导出路径，释放锁后通知 Emby。
+- **文件读写**　`Save` 直接用下载内容写入数据目录和导出目录。`SyncExport` 每条字幕只读一次源文件，先比较目标文件大小，等长时按 32 KiB 分块比对。内容有变化时复用源数据原子写入，内容相同时跳过写入和通知。
+- **影片查询**　`Save` 在下载前检查影片是否存在，下载完成后读取最新编号。`Delete` 和 `SyncExport` 只查询影片编号。`Preview` 用 SQLite 提取 `metadata.runtime`，缺失时返回 0。只有 `Search` 关联查询影片文件名以判断版本。
+- **验证**　`go test -mod=readonly -count=5 ./internal/subtitle` 通过。覆盖同影片重复保存、跨影片并行、通知前释放锁、下载期间改号、等长文件末块差异、重复同步和缺失元数据时的预览。
 
 ### `[PERF-014]` [P1] `offline.recoverSource` 与 `monitor` 存在周期全表扫、单页百次 N+1 写库与超限 `IN` 子句
 - **定位**：`internal/offline/recovery.go:90-147`、`internal/offline/sync.go:54, 79-90`、`internal/monitor/check.go:30, 71-115, 209-216`、`internal/monitor/backfill.go:50-99`、`internal/monitor/subscribe.go:236-263`
