@@ -15,7 +15,7 @@ function CaptureTasks() {
   return null
 }
 
-function refetchOnMount(status?: ConnectionState) {
+function taskQueryOptions(status?: ConnectionState) {
   const capture = <CaptureTasks />
   renderToStaticMarkup(
     status === undefined ? (
@@ -26,15 +26,14 @@ function refetchOnMount(status?: ConnectionState) {
       </TaskConnectionContext.Provider>
     )
   )
-  const options = vi.mocked(useQuery).mock.calls.at(-1)![0] as { refetchOnMount?: unknown }
-  return options.refetchOnMount
+  return vi.mocked(useQuery).mock.calls.at(-1)![0]
 }
 
 test('task queries skip the HTTP first read until the stream is unavailable', () => {
   // Connecting and connected both mean the SSE snapshot is on its way.
-  expect(refetchOnMount('connecting')).toBe(false)
-  expect(refetchOnMount('connected')).toBe(false)
+  expect(taskQueryOptions('connecting').enabled).toBe(false)
+  expect(taskQueryOptions('connected').enabled).toBe(false)
   // Only a known disconnect, or no provider at all, falls back to HTTP.
-  expect(refetchOnMount('disconnected')).toBe('always')
-  expect(refetchOnMount()).toBe('always')
+  expect(taskQueryOptions('disconnected')).toMatchObject({ enabled: true, refetchOnMount: 'always' })
+  expect(taskQueryOptions()).toMatchObject({ enabled: true, refetchOnMount: 'always' })
 })

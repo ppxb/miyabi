@@ -102,7 +102,7 @@ function fixture() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   client.setQueryData(taskKeys.all, [running])
   const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async path => {
-    if (path === '/api/tasks/events') return new Response(null, { status: 200 })
+    if (path === '/api/auth/config') return Response.json({ enabled: true, authenticated: true })
     expect(path).toBe('/api/tasks')
     return Response.json([done])
   })
@@ -182,6 +182,35 @@ test('an invalid first SSE snapshot falls back to HTTP instead of hanging', asyn
   expect(f.events.readyState).toBe(EventSourceStub.CLOSED)
 })
 
+test('a missing EventSource falls back to the HTTP task query', async () => {
+  vi.stubGlobal('EventSource', undefined)
+  const f = fixture()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(f.taskReads()).toBe(1)
+  expect(EventSourceStub.instances).toHaveLength(0)
+})
+
+test('heartbeats and revisions cannot postpone a missing first task snapshot', async () => {
+  const f = fixture()
+  await vi.advanceTimersByTimeAsync(10_000)
+  await f.events.send('ping', null)
+  await f.events.send('changes', { library: 0, offline: 0, monitor: 0 })
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(f.taskReads()).toBe(1)
+  expect(f.events.readyState).toBe(EventSourceStub.CLOSED)
+})
+
+test('a native reconnect needs a fresh task snapshot even when heartbeats resume', async () => {
+  const f = fixture()
+  await f.events.send('tasks', [running])
+  f.events.fail()
+  await vi.advanceTimersByTimeAsync(10_000)
+  await f.events.send('ping', null)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(f.events.readyState).toBe(EventSourceStub.CLOSED)
+  expect(f.taskReads()).toBe(1)
+})
+
 test('a silent manual reconnect falls back to HTTP once at the connection timeout', async () => {
   const f = fixture()
   await f.events.send('tasks', [running])
@@ -259,6 +288,9 @@ test('the first revisions event only seeds the baseline; later changes, reconnec
   expect(f.client.getQueryState(offlineKeys.all)?.isInvalidated).toBe(true)
   expect(f.client.getQueryState(actorKeys.all)?.isInvalidated).toBe(false)
   expect(f.client.getQueryState(subscriptionKeys.all)?.isInvalidated).toBe(false)
+  // A single change also needs a final actor refresh when the window closes.
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(f.client.getQueryState(actorKeys.all)?.isInvalidated).toBe(true)
   for (const key of keys) f.client.setQueryData(key, [])
   // Reconnecting to the same instance with unchanged revisions stays quiet.
   f.reconnect()
@@ -368,12 +400,40 @@ test('an old server without a subscriptions revision keeps the broad monitor fal
   expect(f.client.getQueryState(actors)?.isInvalidated).toBe(true)
 })
 
+test('scrape progress shares one leading and one trailing read per activity query', async () => {
+  const f = fixture()
+  const reads = [movieStateKeys.all, offlineKeys.all].map(queryKey => {
+    const queryFn = vi.fn(async () => [])
+    f.client.setQueryData(queryKey, [])
+    const observer = new QueryObserver(f.client, { queryKey, queryFn, staleTime: Infinity })
+    onTestFinished(observer.subscribe(() => {}))
+    return queryFn
+  })
+  await f.events.send('changes', { library: 0, offline: 0, monitor: 0 })
+  for (let revision = 1; revision <= 40; revision++) {
+    await f.events.send('changes', { library: revision, offline: revision - 1, monitor: 0 })
+    await f.events.send('changes', { library: revision, offline: revision, monitor: 0 })
+    await vi.advanceTimersByTimeAsync(25)
+  }
+  for (const read of reads) expect(read).toHaveBeenCalledTimes(1)
+  await vi.advanceTimersByTimeAsync(1000)
+  for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(2000)
+  for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
+})
+
 test('library bursts refresh at once, then once per interval; actor views wait for the scan to settle', async () => {
   const f = fixture()
-  const library = [...libraryKeys.cards, libraryKeys.pending, libraryKeys.scrapeFailed]
+  const library = [
+    ...libraryKeys.cards,
+    libraryKeys.pending,
+    libraryKeys.scrapeFailed,
+    movieStateKeys.all,
+    offlineKeys.all
+  ]
   const untouched = [libraryKeys.filterOptions, libraryKeys.detail(1)]
   const reset = () => {
-    for (const key of [...library, actorKeys.all, offlineKeys.all]) f.client.setQueryData(key, [])
+    for (const key of [...library, actorKeys.all]) f.client.setQueryData(key, [])
   }
   const invalidated = (key: readonly unknown[]) => f.client.getQueryState(key)?.isInvalidated
   for (const key of untouched) f.client.setQueryData(key, {})
@@ -381,7 +441,7 @@ test('library bursts refresh at once, then once per interval; actor views wait f
   // The opening event seeds the revision baseline without refetching anything.
   await f.events.send('changes', { library: 0, offline: 0, monitor: 0, instance: 'a' })
   await vi.advanceTimersByTimeAsync(0)
-  for (const key of [...library, actorKeys.all, offlineKeys.all]) {
+  for (const key of [...library, actorKeys.all]) {
     expect(invalidated(key)).toBe(false)
   }
   // The first real change refreshes at once and starts the interval.
@@ -398,7 +458,6 @@ test('library bursts refresh at once, then once per interval; actor views wait f
   await vi.advanceTimersByTimeAsync(0)
   for (const key of library) expect(invalidated(key)).toBe(false)
   expect(invalidated(actorKeys.all)).toBe(false)
-  expect(invalidated(offlineKeys.all)).toBe(true)
   await vi.advanceTimersByTimeAsync(1999)
   for (const key of library) expect(invalidated(key)).toBe(false)
   expect(invalidated(actorKeys.all)).toBe(false)
@@ -424,6 +483,7 @@ test('library bursts refresh at once, then once per interval; actor views wait f
   f.reconnect()
   await vi.advanceTimersByTimeAsync(0)
   for (const key of library) expect(invalidated(key)).toBe(true)
+  expect(invalidated(actorKeys.all)).toBe(true)
 })
 
 test('cleanup removes the pending connection timeout', async () => {
@@ -440,7 +500,7 @@ function probeFixture() {
   const headers = Promise.withResolvers<Response>()
   let signal!: AbortSignal
   f.fetch.mockImplementation(async (path, init) => {
-    if (path === '/api/tasks/events') {
+    if (path === '/api/auth/config') {
       signal = init!.signal as AbortSignal
       return headers.promise
     }
@@ -520,7 +580,8 @@ test('repeated closed-stream errors share the pending probe', async () => {
   const f = probeFixture()
   f.events.onerror?.()
   f.events.onerror?.()
-  expect(f.fetch.mock.calls.filter(([path]) => path === '/api/tasks/events')).toHaveLength(1)
+  expect(f.fetch.mock.calls.filter(([path]) => path === '/api/auth/config')).toHaveLength(1)
+  expect(f.fetch.mock.calls.some(([path]) => path === '/api/tasks/events')).toBe(false)
   f.headers.resolve(new Response(null, { status: 200 }))
   await vi.advanceTimersByTimeAsync(0)
   expect(f.signal.aborted).toBe(true)
@@ -535,6 +596,14 @@ test('disposed stream errors and heartbeats cannot start another probe', async (
   await previous.send('ping', null)
   await vi.advanceTimersByTimeAsync(60_000)
   expect(f.fetch).not.toHaveBeenCalled()
+})
+
+test('an expired session reported by the access gate stops reconnection', async () => {
+  const f = probeFixture()
+  f.headers.resolve(Response.json({ enabled: true, authenticated: false }))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(f.unauthorized).toHaveBeenCalledOnce()
+  expect(f.timers.mock.calls.filter(([, delay]) => delay === 3000)).toHaveLength(0)
 })
 
 for (const code of ['UNAUTHORIZED', 'PAN_UNAUTHORIZED', undefined]) {

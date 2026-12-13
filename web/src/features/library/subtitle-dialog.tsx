@@ -61,28 +61,19 @@ function KindBadges({
 // results are only listed, previewed on demand, and saved one at a time.
 export function SubtitleDialog({
   movie,
-  open,
-  onOpenChange
+  onClosed
 }: {
   movie: { id: number; code: string }
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  onClosed: () => void
 }) {
-  // Keep the body mounted through the close animation so the whole panel fades
-  // out together; unmounting it on `open=false` collapsed the dialog to an
-  // empty shell mid-animation, which read as a visual residue.
-  const [closing, setClosing] = useState(false)
-  const showBody = open || closing
+  const [open, setOpen] = useState(true)
 
   return (
     <Dialog
       open={open}
-      onOpenChange={next => {
-        setClosing(!next)
-        onOpenChange(next)
-      }}
+      onOpenChange={setOpen}
       onOpenChangeComplete={next => {
-        if (!next) setClosing(false)
+        if (!next) onClosed()
       }}
     >
       <DialogContent className="flex max-h-[85vh] flex-col overflow-hidden sm:max-w-2xl">
@@ -91,7 +82,7 @@ export function SubtitleDialog({
           <DialogDescription>预览确认内容与时长后再下载</DialogDescription>
         </DialogHeader>
         <ScrollBody>
-          {showBody ? <SubtitleManager movieID={movie.id} /> : null}
+          <SubtitleManager movieID={movie.id} />
         </ScrollBody>
       </DialogContent>
     </Dialog>

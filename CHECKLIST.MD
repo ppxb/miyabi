@@ -262,14 +262,11 @@
 - **图片加载**　`web/src/components/media-image.tsx` 在前景图加载成功后复用浏览器选中的 `currentSrc` 作为模糊背景。图片来源或请求宽度变化时重置加载状态。
 - **验证**　`tsc --noEmit`、改动文件的 Oxlint 检查和 `tests/image-url.test.ts` 两项测试通过。Edge 隔离组件测试中，将宽度从 128 切换到 160 像素，1× 屏请求 128、160 两个版本，2× 屏仅请求 256、320 两个版本。每个宽度均只请求一次，背景地址与 `currentSrc` 一致。视觉修正后，用同一张高对比度样图比较封面效果，并检查深浅主题下光斑位置、透明度和键盘焦点。
 
-### `[PERF-017]` [P1] 卡片级弹窗重复挂载、SSE 批量刮削引发请求风暴、首屏 `useTasks()` 废请求与 401 探测双开流
-- **定位**：`web/src/features/library/movie-card.tsx:88`、`web/src/features/library/movie-actions.tsx:28-38, 97-165`、`web/src/features/tasks/task-events.tsx:91-129, 156-213`、`web/src/api/tasks.ts:87-98`
-- **问题**：
-  - 每张 `LibraryMovieCard` 挂载时都同步创建 `useRescrapeLibraryMovie`、5 个 state 及 `<SubtitleDialog>` + 纠正番号 `<Dialog>` 两棵子树（24+ 卡片即 48+ 弹窗实例）。
-  - `task-events.tsx:177-180` 批量刮削时对 `libraryChangeKeys` 做了 2000ms 节流，却无节流直接推入 `movieStateKeys.all` 和 `offlineKeys.all`，每刮完 1 部片即 cancel + 重拉全页卡片状态与离线列表。
-  - `useTasks()` 用 `refetchOnMount: false` 无法阻止空缓存首屏请求，每次刷新页面均先发 `GET /api/tasks` 再被 SSE 首包取消；`restartConnection:103` 为探测 401 直接 `fetch('/api/tasks/events')`，服务端真实建立 SSE 并生成首包后被立刻 `abort()` 丢弃，3 秒后再建 `EventSource`。
-- **解决方案**：
-  - 将「纠正番号」「字幕管理」按需挂载或提升为共享 Provider；把 `libraryChanged` 引发的 `movieStateKeys`/`offlineKeys` 纳入同一 2000ms 节流窗口；`useTasks()` 改为 `enabled: !streamAvailable`；401 探测改调轻量 `/api/auth/config`。
+### `[PERF-017]` [P1] [已完成] 卡片级弹窗重复挂载、SSE 批量刮削引发请求风暴、首屏 `useTasks()` 废请求与 401 探测双开流
+- **卡片操作**。`LibraryMovieCardView` 在打开右键菜单时挂载 `LibraryMovieActions`，选中「纠正番号」或「字幕下载」时才挂载对应弹窗。菜单关闭后，待弹窗退出、刮削提交和 MPV 启动请求结束，卡片即释放操作组件。
+- **批量刮削**。`TaskEventsProvider` 将媒体库列表、卡片状态和离线列表的刷新合并到同一个 2 秒窗口。首次变更立即刷新，窗口内后续变更合并到窗口末尾。窗口外的独立离线变更立即刷新。演员数据在媒体库变更停止后刷新一次，重连时补齐待处理的刷新。
+- **任务快照**。`useTasks()` 在 SSE 连接中和已连接时跳过首屏 `GET /api/tasks`。连接不可用时回退到 HTTP。首次连接和原生重连均在 15 秒内等待有效任务快照，心跳和版本事件无法延长该期限。鉴权探测使用 `/api/auth/config`，会话过期时停止重试。
+- **回归验证**。`web/tests/task-events.test.tsx` 模拟 1 秒内 40 组分开发送的媒体库与离线变更，卡片状态和离线列表各读取 2 次（首次和窗口末尾）。该测试与 `web/tests/task-stream-availability.test.tsx` 同时覆盖首屏查询开关、断线回退、重连和鉴权探测。
 
 ### `[PERF-018]` [P2] 全栈零散高频查询、内存淘汰与前端轻量开销汇总
 - **定位与问题**：

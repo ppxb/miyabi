@@ -1,5 +1,5 @@
 import { PlayIcon } from 'lucide-react'
-import { memo } from 'react'
+import { memo, useState } from 'react'
 
 import { MovieCard, MovieCoverCaption, MovieRatingPill } from '@/components/movie'
 import { LibraryMovieBadges } from '@/components/movie/movie-badges'
@@ -37,6 +37,7 @@ export function LibraryMovieCardView({
   onPlay?: (movieID: number) => void
   progress?: number
 }) {
+  const [menu, setMenu] = useState<'open' | 'closed' | null>(null)
   const title = movie.title || movie.code
   const actors = movie.actors
     .map(actor => actor.name)
@@ -44,7 +45,14 @@ export function LibraryMovieCardView({
     .join(' / ')
 
   return (
-    <ContextMenu>
+    <ContextMenu
+      onOpenChange={open => {
+        if (open) setMenu('open')
+      }}
+      onOpenChangeComplete={open => {
+        if (!open) setMenu('closed')
+      }}
+    >
       <ContextMenuTrigger className="block h-full min-w-0">
         <div
           role="button"
@@ -85,7 +93,14 @@ export function LibraryMovieCardView({
           </span>
         </div>
       </ContextMenuTrigger>
-      <LibraryMovieActions movie={movie} />
+      {menu && (
+        <LibraryMovieActions
+          key={movie.id}
+          movie={movie}
+          menuOpen={menu === 'open'}
+          onIdle={() => setMenu(null)}
+        />
+      )}
     </ContextMenu>
   )
 }

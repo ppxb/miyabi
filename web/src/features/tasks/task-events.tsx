@@ -2,6 +2,7 @@ import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
 
 import { actorKeys } from '@/api/actors'
+import type { AccessGateConfig } from '@/api/auth'
 import { notifyUnauthorized } from '@/api/client'
 import { movieStateKeys } from '@/api/movie-states'
 import { cancelQueryRefresh, refreshQueries } from '@/api/query-refresh'
@@ -15,10 +16,11 @@ export { useTaskConnection } from '@/api/task-stream'
 
 type TaskChanges = TaskRevisions & { subscription_targets?: SubscriptionTarget[] | null }
 
-// Batch scrapes bump the library revision for every movie. Library and actor
-// views refresh at most once per interval: the first change refreshes at once,
+// Batch scrapes bump the library revision for every movie. Card lists and
+// activity refresh at most once per interval: the first change refreshes at once,
 // later ones within the interval share one trailing refresh.
 const libraryRefreshInterval = 2000
+const movieActivityKeys = [movieStateKeys.all, offlineKeys.all] as const
 
 // A library revision changes the card lists and scan counters. Actor views
 // derive from library movies but change far less often, so they refresh once
@@ -27,7 +29,8 @@ const libraryRefreshInterval = 2000
 const libraryChangeKeys = [
   ...libraryKeys.cards,
   libraryKeys.pending,
-  libraryKeys.scrapeFailed
+  libraryKeys.scrapeFailed,
+  ...movieActivityKeys
 ] as const
 
 export function TaskEventsProvider({ children }: PropsWithChildren) {
@@ -46,15 +49,17 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
   }, [])
 
   useEffect(() => {
-    const events = new EventSource('/api/tasks/events')
+    let events: EventSource
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let connectionTimer: ReturnType<typeof setTimeout> | undefined
     let probeTimer: ReturnType<typeof setTimeout> | undefined
     let probeController: AbortController | undefined
     let libraryTimer: ReturnType<typeof setTimeout> | undefined
     let libraryPending = false
+    let activityPending = false
     let actorRefreshPending = false
     let disposed = false
+    let receivedSnapshot = false
 
     function refreshLibrary() {
       if (libraryTimer) {
@@ -64,6 +69,8 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       void refreshQueries(queryClient, ...libraryChangeKeys)
       libraryTimer = setTimeout(() => {
         libraryTimer = undefined
+        if (activityPending && !libraryPending) void refreshQueries(queryClient, ...movieActivityKeys)
+        activityPending = false
         if (!libraryPending) {
           // A whole interval without library changes means the scan settled;
           // actor views derived from it can refresh once at the end.
@@ -74,7 +81,6 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
           return
         }
         libraryPending = false
-        actorRefreshPending = true
         refreshLibrary()
       }, libraryRefreshInterval)
     }
@@ -84,7 +90,7 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       // Reconcile cached "running" tasks once per outage, including a missed completion event.
       if (!snapshotRequested.current) {
         snapshotRequested.current = true
-        void refreshQueries(queryClient, taskKeys.all)
+        void queryClient.invalidateQueries({ queryKey: taskKeys.all }, { cancelRefetch: false })
       }
     }
 
@@ -97,19 +103,25 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
 
       const controller = new AbortController()
       probeController = controller
-      // Keep the deadline active while reading a possible 401 response body.
+      // The public access-gate endpoint reports an expired session with HTTP 200.
       probeTimer = setTimeout(() => controller.abort(), 5000)
       try {
-        const response = await fetch('/api/tasks/events', {
+        const response = await fetch('/api/auth/config', {
+          cache: 'no-store',
           signal: controller.signal
         })
         if (disposed) return
         controller.signal.throwIfAborted()
-        if (response.status === 401) {
-          const payload = (await response.json().catch(() => null)) as { code?: string } | null
+        if (response.ok || response.status === 401) {
+          const payload = (await response.json().catch(() => null)) as
+            | (AccessGateConfig & { code?: string })
+            | null
           if (disposed) return
           controller.signal.throwIfAborted()
-          if (!payload?.code || payload.code === 'UNAUTHORIZED') {
+          const expired = response.ok
+            ? payload?.enabled === true && payload.authenticated === false
+            : !payload?.code || payload.code === 'UNAUTHORIZED'
+          if (expired) {
             notifyUnauthorized()
             return
           }
@@ -128,10 +140,25 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       }
     }
 
-    function waitForActivity(timeout = 45_000) {
-      if (disposed || probeController || retryTimer) return
+    function waitForSnapshot() {
+      receivedSnapshot = false
       clearTimeout(connectionTimer)
-      connectionTimer = setTimeout(() => void restartConnection(), timeout)
+      connectionTimer = setTimeout(() => void restartConnection(), 15_000)
+    }
+
+    function waitForActivity() {
+      if (disposed || probeController || retryTimer) return
+      // Heartbeats and revision events cannot replace the initial task snapshot.
+      if (!receivedSnapshot) return
+      clearTimeout(connectionTimer)
+      connectionTimer = setTimeout(() => void restartConnection(), 45_000)
+    }
+
+    try {
+      events = new EventSource('/api/tasks/events')
+    } catch {
+      markDisconnected()
+      return
     }
 
     events.addEventListener('tasks', async (event: MessageEvent<string>) => {
@@ -149,6 +176,7 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       if (disposed || events.readyState !== EventSource.OPEN) return
       queryClient.setQueryData(taskKeys.all, snapshot)
       snapshotRequested.current = false
+      receivedSnapshot = true
       waitForActivity()
       setConnection('connected')
     })
@@ -174,9 +202,13 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       const keys: QueryKey[] = []
       const libraryChanged = prev?.library !== next.library
       // Actor catalog and detail derive from library movies (counts, films, merges).
-      if (libraryChanged) refreshLibrary()
-      if (libraryChanged || prev?.offline !== next.offline) {
-        keys.push(movieStateKeys.all, offlineKeys.all)
+      if (libraryChanged) {
+        actorRefreshPending = true
+        refreshLibrary()
+      } else if (prev?.offline !== next.offline) {
+        // A successful scrape may publish its offline revision separately.
+        if (libraryTimer) activityPending = true
+        else keys.push(...movieActivityKeys)
       }
       if (!prev) {
         if (next.subscription_targets) {
@@ -208,8 +240,9 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
           keys.push(subscriptionKeys.lists, subscriptionKeys.feeds)
         }
       }
+      if (keys.includes(actorKeys.all)) actorRefreshPending = false
       revisionsRef.current = next
-      void refreshQueries(queryClient, ...keys)
+      if (keys.length) void refreshQueries(queryClient, ...keys)
     })
 
     // The server sends a heartbeat every 15 seconds, even when no task changes.
@@ -222,10 +255,10 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       if (events.readyState === EventSource.CLOSED) void restartConnection()
       else {
         markDisconnected()
-        waitForActivity(15_000)
+        if (receivedSnapshot) waitForSnapshot()
       }
     }
-    waitForActivity(15_000)
+    waitForSnapshot()
 
     return () => {
       disposed = true
@@ -237,6 +270,8 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       clearTimeout(libraryTimer)
       // The revisions are already recorded, so a reconnect would not repeat it.
       if (libraryPending) void refreshQueries(queryClient, ...libraryChangeKeys)
+      else if (activityPending) void refreshQueries(queryClient, ...movieActivityKeys)
+      if (actorRefreshPending) void refreshQueries(queryClient, actorKeys.all)
     }
   }, [queryClient, attempt])
 

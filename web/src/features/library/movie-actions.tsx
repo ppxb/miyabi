@@ -1,5 +1,5 @@
 import { CaptionsIcon, InfoIcon, PencilIcon, PlayIcon, RefreshCwIcon } from 'lucide-react'
-import { useContext, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 
 import { describeApiError } from '@/api/client'
@@ -25,16 +25,26 @@ import { notifyTaskError, useNotifyScanTask } from '@/features/tasks/task-toast'
 
 // Renders the context-menu content and its correction dialog. The ContextMenu
 // root/trigger live in the card so right-clicking the whole card opens it.
-export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' | 'code'> }) {
+export function LibraryMovieActions({
+  movie,
+  menuOpen,
+  onIdle
+}: {
+  movie: Pick<LibraryMovie, 'id' | 'code'>
+  menuOpen: boolean
+  onIdle: () => void
+}) {
   const openMovie = useContext(MovieDetailDialogContext)
-  const [correcting, setCorrecting] = useState(false)
-  const [managingSubtitles, setManagingSubtitles] = useState(false)
-  const [code, setCode] = useState(movie.code)
-  const [codeError, setCodeError] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<'correction' | 'subtitles' | null>(null)
   const scrape = useRescrapeLibraryMovie(movie.id)
   const notifyScan = useNotifyScanTask()
   const busy = scrape.isPending
   const [launchingMpv, setLaunchingMpv] = useState(false)
+
+  // Menu selection closes the popup before dialogs and mutation callbacks finish.
+  useEffect(() => {
+    if (!menuOpen && !dialog && !busy && !launchingMpv) onIdle()
+  }, [menuOpen, dialog, busy, launchingMpv, onIdle])
 
   async function playWithMpv() {
     if (launchingMpv) return
@@ -73,15 +83,13 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
           disabled={busy}
           onClick={() => {
             scrape.reset()
-            setCode(movie.code)
-            setCodeError(null)
-            setCorrecting(true)
+            setDialog('correction')
           }}
         >
           <PencilIcon />
           纠正番号
         </ContextMenuItem>
-        <ContextMenuItem onClick={() => setManagingSubtitles(true)}>
+        <ContextMenuItem onClick={() => setDialog('subtitles')}>
           <CaptionsIcon />
           字幕下载
         </ContextMenuItem>
@@ -94,13 +102,41 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
           查看详情
         </ContextMenuItem>
       </ContextMenuContent>
-      <SubtitleDialog movie={movie} open={managingSubtitles} onOpenChange={setManagingSubtitles} />
-      <Dialog
-        open={correcting}
-        onOpenChange={open => {
-          if (!scrape.isPending) setCorrecting(open)
-        }}
-      >
+      {dialog === 'subtitles' ? (
+        <SubtitleDialog movie={movie} onClosed={() => setDialog(null)} />
+      ) : null}
+      {dialog === 'correction' ? (
+        <CorrectionDialog movie={movie} scrape={scrape} onClosed={() => setDialog(null)} />
+      ) : null}
+    </>
+  )
+}
+
+function CorrectionDialog({
+  movie,
+  scrape,
+  onClosed
+}: {
+  movie: Pick<LibraryMovie, 'id' | 'code'>
+  scrape: ReturnType<typeof useRescrapeLibraryMovie>
+  onClosed: () => void
+}) {
+  const [open, setOpen] = useState(true)
+  const [code, setCode] = useState(movie.code)
+  const [codeError, setCodeError] = useState<string | null>(null)
+  const notifyScan = useNotifyScanTask()
+  const busy = scrape.isPending
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={next => {
+        if (!busy) setOpen(next)
+      }}
+      onOpenChangeComplete={next => {
+        if (!next) onClosed()
+      }}
+    >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>纠正番号</DialogTitle>
@@ -125,7 +161,7 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
               setCodeError(null)
               scrape.mutate(trimmed, {
                 onSuccess: task => {
-                  setCorrecting(false)
+                  setOpen(false)
                   notifyScan(task)
                 }
               })
@@ -151,7 +187,7 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
                 type="button"
                 variant="outline"
                 disabled={scrape.isPending}
-                onClick={() => setCorrecting(false)}
+                onClick={() => setOpen(false)}
               >
                 取消
               </Button>
@@ -162,7 +198,6 @@ export function LibraryMovieActions({ movie }: { movie: Pick<LibraryMovie, 'id' 
             </DialogFooter>
           </form>
         </DialogContent>
-      </Dialog>
-    </>
+    </Dialog>
   )
 }
