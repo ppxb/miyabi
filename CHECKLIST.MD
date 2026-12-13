@@ -13,14 +13,14 @@
 
 | 维度 | 编号前缀 | P0 | P1 | P2 | 合计 |
 | :--- | :--- | :---: | :---: | :---: | :---: |
-| 一、UI（界面、交互、响应式、无障碍、视觉） | `UI-*` | 1 | 6 | 5 | **12** |
+| 一、UI（界面、交互、响应式、无障碍、视觉） | `UI-*` | 1 | 5 | 5 | **11** |
 | 二、性能（并发、锁、查询、缓存、渲染、网络） | `PERF-*` | 6 | 11 | 1 | **18** |
 | 三、一致性（契约、多源语义、API、交互规范） | `CONS-*` | 4 | 8 | 2 | **14** |
 | 四、无效冗余（死代码、重复实现、未清理脚手架） | `RED-*` | 0 | 4 | 4 | **8** |
 | 五、过度设计（过重抽象、接口污染、微文件碎片） | `OVER-*` | 0 | 4 | 3 | **7** |
 | 六、过度兜底（吞错、宽泛降级、僵尸重试、错配） | `FALL-*` | 4 | 7 | 0 | **11** |
 | 七、流程统一性（全链路闭环、状态机、基础设施收口） | `FLOW-*` | 3 | 10 | 0 | **13** |
-| **总计** | — | **18** | **50** | **15** | **83** |
+| **总计（有效待办/已完成）** | — | **18** | **49** | **15** | **82** |
 
 ### 优先修复路线（P0 速览）
 
@@ -48,14 +48,9 @@
 - **解决方案**：
   - 小屏下让视频区固定宽高比且 `shrink-0`（`shrink-0 lg:min-h-0 lg:flex-1`），侧栏承担剩余滚动空间（`min-h-0 flex-1 lg:flex-none lg:w-[26rem]`）。
 
-### `[UI-003]` [P1] 预览图全屏查看器缺失 `DialogTitle`、移动端无法缩放与切图、窗口缩放后偏移失界
+### `[UI-003]` [已忽略 / 设计如此] 预览图全屏查看器交互与状态处理
 - **定位**：`web/src/features/movie-detail/preview-viewer.tsx:52, 87-97, 183-191, 202-215, 276`（`MoviePreviewViewer`、`PreviewStage`）
-- **问题**：
-  - L87 `<DialogContent variant="fullscreen" showCloseButton={false}>` 缺少 `<DialogTitle className="sr-only">`（违反无障碍规范，且与 `movie-detail/dialog.tsx:40`、`player-dialog-lazy.tsx:50` 不一致）。
-  - L276 `touch-none` 禁用了浏览器原生双指缩放，但手势仅实现了鼠标滚轮/`ctrl+wheel` 与双击，缺失多点触控捏合缩放与滑动切图，且界面无左右切换按钮。
-  - L183-191 `stageSize` 在窗口 resize 更新后未对当前 `view` 重新 `clampView`；L52 `frameSize` 永不重置，关闭后打开不同比例预览图会沿用旧尺寸。
-- **解决方案**：
-  - 补齐 `<DialogTitle className="sr-only">预览图</DialogTitle>`；增加左右切换按钮与双指 pinch-zoom / 水平 swipe 手势；在 `stageSize` 变化时重新 `clampView`，关闭时重置 `frameSize`。
+- **结论**：用户确认当前预览图全屏查看器的实现符合预期设计，保持现状，无需修改（保留编号以避免后续编号漂移）。
 
 ### `[UI-004]` [P1] 暗色模式 `destructive` 徽章对比度不达标，影片卡片徽章与评分胶囊重叠
 - **定位**：`web/src/styles/globals.css:156-157, 205, 217`、`web/src/components/ui/badge.tsx:15-18`、`web/src/components/movie/movie-card.tsx:23-29`、`web/src/components/movie/movie-cover-overlay.tsx:7-15`
