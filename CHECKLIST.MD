@@ -52,13 +52,12 @@
 - **定位**：`web/src/features/movie-detail/preview-viewer.tsx:52, 87-97, 183-191, 202-215, 276`（`MoviePreviewViewer`、`PreviewStage`）
 - **结论**：用户确认当前预览图全屏查看器的实现符合预期设计，保持现状，无需修改（保留编号以避免后续编号漂移）。
 
-### `[UI-004]` [P1] 暗色模式 `destructive` 徽章对比度不达标，影片卡片徽章与评分胶囊重叠
-- **定位**：`web/src/styles/globals.css:156-157, 205, 217`、`web/src/components/ui/badge.tsx:15-18`、`web/src/components/movie/movie-card.tsx:23-29`、`web/src/components/movie/movie-cover-overlay.tsx:7-15`
+### `[UI-004]` [P1] [部分完成] 影片卡片徽章与评分胶囊重叠（暗色徽章对比度已修复）
+- **定位**：`web/src/components/movie/movie-card.tsx:23-29`、`web/src/components/movie/movie-cover-overlay.tsx:7-15`（`globals.css` 对比度与 `--library-accent` 已修复）
 - **问题**：
-  - `.dark` 将 `--destructive` 提亮至 `oklch(0.704 0.191 22.216)`，但 `--destructive-foreground` 仍为纯白，导致顶栏「JavDB 已失效」等 `Badge variant="destructive"` 对比度仅约 **2.9:1**（远低于 WCAG AA 4.5:1）；同时 `--library-accent` 未在 `.dark` 同步覆写（仍为 `violet-600` 而 `--library` 为 `violet-500`）。
+  - ~~`.dark` 将 `--destructive` 提亮至 `oklch(0.704 0.191 22.216)`，但 `--destructive-foreground` 仍为纯白，导致顶栏「JavDB 已失效」等 `Badge variant="destructive"` 对比度仅约 **2.9:1**；同时 `--library-accent` 未在 `.dark` 同步覆写。~~（已修复：`destructive` 暗色前景改深色达 6.84:1，`success` 改 `emerald-700` 达 5.37:1，`library` 统一 `violet-600` 达 5.88:1）
   - `movie-card.tsx:23` 左侧徽章区 `left-2 max-w-[calc(100%-3.5rem)]` 距右缘仅留 48px，而右侧 `MovieRatingPill` 距右缘 `right-2` 且宽约 54–62px，长番号或「入库处理中」徽章会直接遮挡评分胶囊。
 - **解决方案**：
-  - 为暗色模式调整 `destructive` 徽章配色（深色前景或半透明深红底+高亮浅红字，确保 ≥ 4.5:1），并同步 `.dark` 的 `--library-accent`；
   - 影片卡片顶部角标改用 `inset-x-2 top-2 flex items-start justify-between gap-2` 弹性布局，杜绝绝对定位重叠。
 
 ### `[UI-005]` [P1] `ThemeSwitcher` 图标语义与状态循环冲突，`CommandDialog` A11y 结构错位

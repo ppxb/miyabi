@@ -166,7 +166,7 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
-  --success: var(--color-emerald-600);
+  --success: var(--color-emerald-700);
   --success-foreground: var(--color-white);
   --library-accent: var(--color-violet-600);
   --library: var(--library-accent);
@@ -203,6 +203,7 @@
   --accent: oklch(0.269 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
+  --destructive-foreground: oklch(0.145 0 0);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
@@ -214,7 +215,6 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
-  --library: var(--color-violet-500);
   --rating: var(--color-yellow-400);
   --info: var(--color-sky-400);
   --scrollbar-thumb: oklch(0.556 0 0 / 62%);
