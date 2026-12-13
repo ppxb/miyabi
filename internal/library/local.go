@@ -10,6 +10,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/library/scan"
+	"github.com/ppxb/miyabi/internal/tasks"
 )
 
 const embyLocalDirectoryName = "Emby 本地目录"
@@ -161,6 +162,6 @@ func (s *Service) applyLocalMetadataMode(ctx context.Context, scanTaskID int, pa
 	if err != nil {
 		return err
 	}
-	s.tasks.WakePool()
+	s.tasks.WakePool(tasks.KindScrape)
 	return nil
 }

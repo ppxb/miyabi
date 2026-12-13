@@ -12,6 +12,7 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 	"github.com/ppxb/miyabi/internal/pikpak"
 	"github.com/ppxb/miyabi/internal/syncx"
+	"github.com/ppxb/miyabi/internal/ttlcache"
 	"golang.org/x/sync/singleflight"
 )
 
@@ -96,6 +97,8 @@ type Drive struct {
 	mountVersion        uint64
 	mountsCache         *mountsSnapshot
 	accountRefresh      singleflight.Group
+	folderRequests      singleflight.Group
+	emptyFolders        *ttlcache.Cache[string, bool]
 	refreshStop         chan struct{}
 }
 
@@ -122,6 +125,7 @@ func newDrive(_ context.Context, db *ent.Client, providers map[string]Client, gy
 		guangya:             gy,
 		pikpak:              pk,
 		refreshStop:         make(chan struct{}),
+		emptyFolders:        ttlcache.New[string, bool](30*time.Second, 256),
 		accountCredVersions: make(map[string]uint64),
 		accountAuthVersions: make(map[string]uint64),
 		accountStatuses:     make(map[string]accountStatusCacheEntry),

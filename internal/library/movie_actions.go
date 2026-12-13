@@ -64,7 +64,7 @@ func (s *Service) RescrapeFailed(ctx context.Context) (created, reused, skipped 
 	}
 	if created+reused > 0 {
 		s.tasks.NotifyLibraryChanged()
-		s.tasks.WakePool()
+		s.tasks.WakePool(tasks.KindScrape)
 	}
 	return created, reused, skipped, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/sync/singleflight"
@@ -191,9 +192,11 @@ func libraryPreviewHandler(library LibraryManager, metadata MetadataManager, ima
 		}
 		// Concurrent requesters share one provider fetch, and resized variants are
 		// cached on disk. A caller that leaves must not cancel the shared work.
-		fetchCtx := context.WithoutCancel(c.Request.Context())
+		ctx := c.Request.Context()
 		key := candidate.Provider + "\x00" + mediaimage.ThumbnailKey(candidate.URL, width)
-		value, err, _ := requests.Do(key, func() (any, error) {
+		ready := requests.DoChan(key, func() (any, error) {
+			fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
 			if width <= 0 {
 				return metadata.Image(fetchCtx, candidate)
 			}
@@ -203,12 +206,17 @@ func libraryPreviewHandler(library LibraryManager, metadata MetadataManager, ima
 				return metadata.Image(ctx, request)
 			})
 		})
-		if err != nil {
-			c.Error(err)
-			return
+		select {
+		case <-ctx.Done():
+			c.Error(ctx.Err())
+		case result := <-ready:
+			if result.Err != nil {
+				c.Error(result.Err)
+				return
+			}
+			media := result.Val.(domain.Media)
+			writeCachedImage(c, media.Body, media.ContentType, 3600)
 		}
-		media, _ := value.(domain.Media)
-		writeCachedImage(c, media.Body, media.ContentType, 3600)
 	}
 }
 

@@ -61,7 +61,9 @@ func (s *Service) SetLibraryPaused(ctx context.Context, paused bool) error {
 	}
 	s.queue.setLibraryPaused(paused)
 	s.NotifyUI()
-	s.WakePool(KindScan, KindScrape)
+	if !paused {
+		s.WakePool(KindScan, KindScrape)
+	}
 	return nil
 }
 

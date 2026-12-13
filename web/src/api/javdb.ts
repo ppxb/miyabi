@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { apiGet, apiPost, apiPut } from '@/api/client'
 import { discoverKeys, settingsKeys } from '@/api/keys'
@@ -48,21 +48,19 @@ export function javdbStatusLabel(status: JavDBStatus | undefined) {
   return status.authenticated ? 'JavDB 已登录' : 'JavDB 已失效'
 }
 
-export function javdbStatusRefetchInterval(status: JavDBStatus | undefined) {
-  return status?.authenticated ? 30_000 : false
-}
-
-export function useJavDBStatus() {
-  return useQuery({
+export function javdbStatusOptions() {
+  return queryOptions({
     queryKey: javdbKeys.status,
     queryFn: ({ signal }) => apiGet<JavDBStatus>('/api/settings/javdb/status', undefined, signal),
     staleTime: 0,
     refetchOnMount: 'always',
-    // Re-check authenticated sessions so an expired token turns the category
-    // tab and header badge off without a page reload. Failed logins are not
-    // retried automatically: JavDB requires a fresh captcha.
-    refetchInterval: query => javdbStatusRefetchInterval(query.state.data)
+    refetchOnWindowFocus: true,
+    refetchInterval: false
   })
+}
+
+export function useJavDBStatus() {
+  return useQuery(javdbStatusOptions())
 }
 
 export function useUpdateJavDBConfig() {

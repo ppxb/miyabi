@@ -128,13 +128,18 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 	if err != nil {
 		return err
 	}
-	aliases, err := tx.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(merged))).All(ctx)
+	aliases, err := tx.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(merged))).
+		Select(actoralias.FieldID, actoralias.FieldNormalized).All(ctx)
 	if err != nil {
 		return err
 	}
+	known := make(map[string]bool, len(have))
+	for _, normalized := range have {
+		known[normalized] = true
+	}
 	var moved, duplicated []int
 	for _, alias := range aliases {
-		if slices.Contains(have, alias.Normalized) {
+		if known[alias.Normalized] {
 			duplicated = append(duplicated, alias.ID)
 		} else {
 			moved = append(moved, alias.ID)
@@ -570,50 +575,51 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 	if survivor != 0 {
 		return s.reconcileIdentityGroup(ctx, survivor)
 	}
-	profiles, err := s.db.ActorProfile.Query().WithAliases().All(ctx)
-	if err != nil {
-		return 0, err
-	}
-	// Actors from providers that share an id space identify the same person
-	// even when every spelling differs.
-	idRows, err := s.db.Actor.Query().
-		Where(actor.ProviderIn(actorIDProviders()...), actor.HasProfile()).
-		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
-		All(ctx)
-	if err != nil {
-		return 0, err
-	}
-	idKeysByProfile := make(map[int]map[string]bool)
-	for _, row := range idRows {
-		if row.Edges.Profile == nil {
-			continue
-		}
-		key := sharedActorID(row.Provider, row.SourceID, row.Gender)
-		if key == "" {
-			continue
-		}
-		if idKeysByProfile[row.Edges.Profile.ID] == nil {
-			idKeysByProfile[row.Edges.Profile.ID] = make(map[string]bool)
-		}
-		idKeysByProfile[row.Edges.Profile.ID][key] = true
-	}
-	entries := make([]*profileIdentity, 0, len(profiles))
-	set := newDisjointSet(len(profiles))
+	// Only the identity index spans batches. Keep eager-load IN lists bounded
+	// and leave biography and image data out of the reconciliation pass.
+	var entries []*profileIdentity
+	set := newDisjointSet(0)
 	owner := make(map[string]int)
-	for _, p := range profiles {
-		entry := newProfileIdentity(p, idKeysByProfile[p.ID])
-		index := set.add()
-		entries = append(entries, entry)
-		for _, spelling := range entry.index {
-			norm := domain.NormalizeActorName(spelling)
-			if norm == "" {
-				continue
+	for after := 0; ; {
+		profiles, err := s.db.ActorProfile.Query().Where(actorprofile.IDGT(after)).
+			Order(ent.Asc(actorprofile.FieldID)).Limit(rebuildBatchSize).
+			Select(actorprofile.FieldID, actorprofile.FieldName, actorprofile.FieldMatchKey).
+			WithAliases(func(q *ent.ActorAliasQuery) {
+				q.Select(actoralias.FieldAlias, actoralias.FieldNormalized)
+			}).
+			WithSources(func(q *ent.ActorQuery) {
+				q.Where(actor.ProviderIn(actorIDProviders()...)).Select(actor.FieldProvider, actor.FieldSourceID, actor.FieldGender)
+			}).All(ctx)
+		if err != nil {
+			return 0, err
+		}
+		for _, p := range profiles {
+			keys := make(map[string]bool)
+			for _, row := range p.Edges.Sources {
+				if key := sharedActorID(row.Provider, row.SourceID, row.Gender); key != "" {
+					keys[key] = true
+				}
 			}
-			if other, ok := owner[norm]; ok {
-				set.union(index, other)
-			} else {
-				owner[norm] = index
+			p.Edges.Sources = nil
+			entry := newProfileIdentity(p, keys)
+			index := set.add()
+			entries = append(entries, entry)
+			for _, spelling := range entry.index {
+				norm := domain.NormalizeActorName(spelling)
+				if norm == "" {
+					continue
+				}
+				if other, ok := owner[norm]; ok {
+					set.union(index, other)
+				} else {
+					owner[norm] = index
+				}
 			}
+			entry.index = nil
+			after = p.ID
+		}
+		if len(profiles) < rebuildBatchSize {
+			break
 		}
 	}
 
@@ -630,21 +636,6 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 	for _, root := range roots {
 		group := byRoot[root]
 		canonical, canonicalName := chooseProfilePrimary(group)
-		if survivor != 0 {
-			// A targeted merge keeps the enriched profile's row so the open
-			// detail view survives; the canonical spelling still follows the
-			// shared rule.
-			canonical = nil
-			for _, entry := range group {
-				if entry.profile.ID == survivor {
-					canonical = entry
-					break
-				}
-			}
-			if canonical == nil {
-				continue
-			}
-		}
 		for _, other := range group {
 			if other.profile.ID == canonical.profile.ID {
 				continue
@@ -677,23 +668,16 @@ func (s *Service) BackfillActorAliases(ctx context.Context) (int, error) {
 	if found && done {
 		return 0, nil
 	}
-	ids, err := s.db.ActorProfile.Query().
+	updated, err := s.db.ActorProfile.Update().
 		Where(actorprofile.EnrichedAtNotNil()).
-		IDs(ctx)
+		ClearEnrichedAt().SetEnrichedProviders("").Save(ctx)
 	if err != nil {
 		return 0, err
-	}
-	if len(ids) > 0 {
-		if err := s.db.ActorProfile.Update().
-			Where(actorprofile.IDIn(ids...)).
-			ClearEnrichedAt().SetEnrichedProviders("").Exec(ctx); err != nil {
-			return 0, err
-		}
 	}
 	if err := database.SaveSetting(ctx, s.db, actorAliasBackfillSetting, true); err != nil {
 		return 0, err
 	}
-	return len(ids), nil
+	return updated, nil
 }
 
 const rebuildBatchSize = 500

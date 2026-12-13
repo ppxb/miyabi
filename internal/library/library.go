@@ -145,6 +145,7 @@ type Service struct {
 	counts       map[string]listingCountEntry
 	countGroup   singleflight.Group
 	filterMu     sync.Mutex
+	filterGroup  singleflight.Group
 	filterCache  filterOptionsEntry
 }
 
@@ -359,7 +360,7 @@ func (s *Service) EnqueueTargetedScan(ctx context.Context, tx *ent.Tx, source do
 			if err := next.Commit(ctx, tx); err != nil {
 				return err
 			}
-			s.tasks.WakePool()
+			s.tasks.WakePool(tasks.KindScan)
 			return nil
 		})
 	})
@@ -850,7 +851,18 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 		return Page{}, err
 	}
 	result := Page{Movies: []Movie{}, Page: filter.Page, Limit: filter.Limit, Source: firstSource(mounts)}
-	scope := fileScope(sources)
+	var scope predicate.File
+	switch filter.Source {
+	case "local":
+		scope = file.AccountIDEQ(domain.LocalAccountID)
+	case "115", "guangya", "pikpak":
+		scope = cloudFileScopeProvider(sources, filter.Source)
+		if scope == nil {
+			return result, nil
+		}
+	default:
+		scope = fileScope(sources)
+	}
 
 	preds := []predicate.Movie{movie.HasFilesWith(scope)}
 	if q := strings.TrimSpace(filter.Query); q != "" {
@@ -858,16 +870,6 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 			movie.CodeContainsFold(q),
 			movie.TitleContainsFold(q),
 		))
-	}
-	switch filter.Source {
-	case "local":
-		preds = append(preds, movie.HasFilesWith(file.AccountIDEQ(domain.LocalAccountID)))
-	case "115", "guangya", "pikpak":
-		scoped := cloudFileScopeProvider(sources, filter.Source)
-		if scoped == nil {
-			return result, nil
-		}
-		preds = append(preds, movie.HasFilesWith(scoped))
 	}
 	switch filter.ScrapeStatus {
 	case "done":
@@ -909,10 +911,11 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 		return result, fmt.Errorf("count library movies: %w", err)
 	}
 	result.Total = total
-	lastPage := (total + filter.Limit - 1) / filter.Limit
-	if lastPage < 1 {
-		lastPage = 1
+	if total == 0 {
+		result.Page = 1
+		return result, nil
 	}
+	lastPage := (total + filter.Limit - 1) / filter.Limit
 	if filter.Page > lastPage {
 		filter.Page = lastPage
 	}
@@ -969,23 +972,39 @@ func (s *Service) FilterOptions(ctx context.Context) (FilterOptions, error) {
 	}
 	scope := listingScopeKey(sources)
 	version := s.listingVersion()
-	s.filterMu.Lock()
-	cached := s.filterCache
-	s.filterMu.Unlock()
-	if cached.scope == scope && cached.version == version && time.Now().Before(cached.expires) {
-		return cached.options, nil
+	lookup := func() (FilterOptions, bool) {
+		s.filterMu.Lock()
+		defer s.filterMu.Unlock()
+		cached := s.filterCache
+		return cached.options, cached.scope == scope && cached.version == version && time.Now().Before(cached.expires)
 	}
-	result, err = s.loadFilterOptions(ctx, sources)
-	if err != nil {
-		return result, err
+	if options, ok := lookup(); ok {
+		return options, nil
 	}
-	s.filterMu.Lock()
-	s.filterCache = filterOptionsEntry{
-		scope: scope, version: version,
-		expires: time.Now().Add(filterOptionsTTL), options: result,
+	key := scope + "\x1d" + strconv.FormatUint(version, 10)
+	ready := s.filterGroup.DoChan(key, func() (any, error) {
+		if options, ok := lookup(); ok {
+			return options, nil
+		}
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		options, err := s.loadFilterOptions(readCtx, sources)
+		if err == nil && s.listingVersion() == version {
+			s.filterMu.Lock()
+			s.filterCache = filterOptionsEntry{
+				scope: scope, version: version,
+				expires: time.Now().Add(filterOptionsTTL), options: options,
+			}
+			s.filterMu.Unlock()
+		}
+		return options, err
+	})
+	select {
+	case <-ctx.Done():
+		return result, ctx.Err()
+	case read := <-ready:
+		return read.Val.(FilterOptions), read.Err
 	}
-	s.filterMu.Unlock()
-	return result, nil
 }
 
 func (s *Service) loadFilterOptions(ctx context.Context, sources []domain.LibrarySource) (FilterOptions, error) {

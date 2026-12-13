@@ -24,23 +24,35 @@ const emptyState: MovieLocalState = { state: 'not_in_library' }
 // Cards and detail views share a query per catalogue ID. Batch subscriptions
 // from the same render so a grid does not make a request for every badge.
 export function createMovieStateLoader(
-  fetchStates: (movies: MovieIdentity[]) => Promise<MovieStateResult[]>
+  fetchStates: (movies: MovieIdentity[], signal: AbortSignal) => Promise<MovieStateResult[]>
 ): StateLoader {
   let pending: PendingState[] = []
 
   async function fetchBatch(requests: PendingState[]) {
+    const controller = new AbortController()
+    let remaining = requests.length
+    const subscriptions = requests.map(({ signal, reject }) => {
+      const cancel = () => {
+        reject(signal.reason)
+        remaining--
+        if (remaining === 0) controller.abort()
+      }
+      signal.addEventListener('abort', cancel, { once: true })
+      return () => signal.removeEventListener('abort', cancel)
+    })
     try {
       const identities = new Map(requests.map(({ movie }) => [movie.id, movie]))
-      const states = await fetchStates([...identities.values()])
+      const states = await fetchStates([...identities.values()], controller.signal)
       const byID = new Map(states.map(({ id, ...state }) => [id, state]))
       for (const request of requests) {
         const state = byID.get(request.movie.id)
-        if (request.signal.aborted) request.reject(request.signal.reason)
-        else if (state) request.resolve(state)
+        if (state) request.resolve(state)
         else request.reject(new Error('影片状态响应不完整'))
       }
     } catch (error) {
       for (const request of requests) request.reject(error)
+    } finally {
+      for (const unsubscribe of subscriptions) unsubscribe()
     }
   }
 
@@ -82,8 +94,8 @@ export async function resetMovieStates(queryClient: QueryClient) {
   return queryClient.resetQueries({ queryKey: movieStateKeys.all })
 }
 
-const loadMovieState = createMovieStateLoader(movies =>
-  apiPost<MovieStateResult[]>('/api/discover/movie-states', { movies })
+const loadMovieState = createMovieStateLoader((movies, signal) =>
+  apiPost<MovieStateResult[]>('/api/discover/movie-states', { movies }, { signal })
 )
 
 export function useMovieState(movie?: MovieIdentity) {

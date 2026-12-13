@@ -49,6 +49,8 @@ type Service struct {
 	// rootCtx bounds background metadata warmups to the service lifetime.
 	rootCtx    context.Context
 	rootCancel context.CancelFunc
+	warmMu     sync.Mutex
+	warming    map[string]bool
 	warmers    sync.WaitGroup
 }
 
@@ -69,6 +71,7 @@ func New(database *ent.Client, catalogue Catalogue, drive *drive.Drive, tasks *t
 		wake:          make(chan struct{}, 1),
 		rootCtx:       rootCtx,
 		rootCancel:    rootCancel,
+		warming:       make(map[string]bool),
 		policy: recoveryPolicy{
 			zeroProgressTimeout: 15 * time.Minute,
 			stalledTimeout:      30 * time.Minute,
@@ -80,7 +83,9 @@ func New(database *ent.Client, catalogue Catalogue, drive *drive.Drive, tasks *t
 
 // Close cancels in-flight metadata warmups and waits for them to finish.
 func (service *Service) Close() {
+	service.warmMu.Lock()
 	service.rootCancel()
+	service.warmMu.Unlock()
 	service.warmers.Wait()
 }
 

@@ -15,9 +15,11 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/ent/task"
+	"golang.org/x/sync/singleflight"
 )
 
 // sseTaskStub is a TaskManager whose snapshot and revisions change when the
@@ -252,6 +254,57 @@ func (*sseFailingTasks) List(context.Context) ([]domain.TaskInfo, error) {
 func (*sseFailingTasks) Revisions() tasks.TaskRevisions { return tasks.TaskRevisions{} }
 
 func (*sseFailingTasks) Instance() string { return "" }
+
+type blockedTargets struct {
+	SubscriptionManager
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *blockedTargets) Targets(ctx context.Context, kind string) ([]monitor.TargetItem, error) {
+	s.started <- struct{}{}
+	select {
+	case <-s.release:
+		return []monitor.TargetItem{{TargetID: kind}}, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+func TestSubscriptionReadSurvivesOneStreamLeaving(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		manager := &blockedTargets{started: make(chan struct{}, 2), release: make(chan struct{})}
+		var reads singleflight.Group
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		first := make(chan []monitor.TargetItem, 1)
+		second := make(chan []monitor.TargetItem, 1)
+		go func() { first <- loadSubscriptionTargets(ctx, &reads, manager, 1) }()
+		<-manager.started
+		go func() { second <- loadSubscriptionTargets(t.Context(), &reads, manager, 1) }()
+		synctest.Wait()
+		cancel()
+		if <-first != nil {
+			t.Error("canceled stream received targets")
+		}
+		close(manager.release)
+		if got := <-second; len(got) != 1 || len(manager.started) != 0 {
+			t.Fatal("concurrent streams did not share the active read")
+		}
+	})
+}
+
+func TestSubscriptionSnapshotRefreshesAfterActorMerge(t *testing.T) {
+	var reads singleflight.Group
+	manager := &sseSubscriptionStub{}
+	for _, id := range []string{"old", "merged"} {
+		manager.targets = []monitor.TargetItem{{TargetID: id}}
+		got := loadSubscriptionTargets(t.Context(), &reads, manager, 0)
+		if len(got) != 1 || got[0].TargetID != id {
+			t.Fatalf("stale subscription targets: %v", got)
+		}
+	}
+}
 
 func TestTaskChangesEventEmbedsSubscriptionTargets(t *testing.T) {
 	payload := taskChangesEvent(

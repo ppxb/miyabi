@@ -268,16 +268,16 @@
 - **任务快照**。`useTasks()` 在 SSE 连接中和已连接时跳过首屏 `GET /api/tasks`。连接不可用时回退到 HTTP。首次连接和原生重连均在 15 秒内等待有效任务快照，心跳和版本事件无法延长该期限。鉴权探测使用 `/api/auth/config`，会话过期时停止重试。
 - **回归验证**。`web/tests/task-events.test.tsx` 模拟 1 秒内 40 组分开发送的媒体库与离线变更，卡片状态和离线列表各读取 2 次（首次和窗口末尾）。该测试与 `web/tests/task-stream-availability.test.tsx` 同时覆盖首屏查询开关、断线回退、重连和鉴权探测。
 
-### `[PERF-018]` [P2] 全栈零散高频查询、内存淘汰与前端轻量开销汇总
-- **定位与问题**：
-  1. `internal/ttlcache/ttlcache.go:33-59`：`Get` 过期不 `delete`，`Set` 无上限时永不释放，满容时随机驱逐任意条目（可能驱逐热键）。
-  2. `internal/actors/{reconcile.go:573-665, 680-691; catalog.go:353, 387; images.go:197}`：全表加载 profile、单对合并 `slices.Contains` O(A×B)、`BackfillActorAliases` 巨型 `IDIn` 易触 SQLite 参数上限、`Detail` 冗余 `Exist` 且查全行仅计数、`FetchAvatar` 按 provider N+1 查库。
-  3. `internal/metadata/providers/fanza.go:96-186`：最多串行 13 次限流 GraphQL，超 120 条时直接报冲突而未检查前 120 条是否已有唯一精确匹配。
-  4. `internal/tasks/pool.go:81-116`、`internal/tasks/pause.go:59` 及 `library` 6 处调用：无参 `WakePool()` 惊群唤醒所有池 worker，且 `SetLibraryPaused(true)` 仍在唤醒；`internal/library/library.go:855-871, 911-940, 960-989`：`BrowseMovies` 选定源时叠双 `HasFilesWith`、`total==0` 不短路、`FilterOptions` 缺 `singleflight`；`internal/playback/history.go:140-153` `total==0` 不短路。
-  5. `internal/offline/add.go:39-51`（`warmMetadata` 无并发上限与同番号去重）；`internal/drive/folder.go:43-143`（`ResolveFolder` 缺 `singleflight` 且空目录反复全树遍历）；`internal/api/logging.go:39`（漏滤 `/previews/:index` 与 `/actors/:key/image/:index` 刷爆日志）；`internal/api/movie.go:194-205`（`libraryPreviewHandler` 缺兜底超时且用 `Do` 阻塞断连协程）；`internal/api/sse.go:24, 57, 65`（多 SSE 连接各自独立查库）。
-  6. 前端：`web/src/components/app-search.tsx:72-77` 未复用 `<ActorAvatar>` 拉取未缩放原图；`web/src/api/browse-history.ts:66-76` `useIsMovieViewed` 缺 `enabled` 且 `movie-badges.tsx:14-15` 隐藏/已入库时仍订阅全站 `useMutationState`；`web/src/api/movie-states.ts:34, 76` 批处理未透传 `AbortSignal`；`web/src/components/app-shell.tsx:38-46` 全站无条件空闲预加载播放器；`web/src/stores/theme.ts:48-59` 首次挂载强制同步回流；`web/src/api/javdb.ts:51-65` 顶栏 30s 常驻轮询内存状态（已有错误码即时置失效）。
-- **解决方案**：
-  - 修复 `ttlcache` 过期清理与最早过期淘汰；`BackfillActorAliases` 改单条条件更新、`Detail` 改 `Count`、`FetchAvatar` 合并查询；`WakePool` 传精确 `Kind` 且暂停时不唤醒；`BrowseMovies`/`History` 在 `total==0` 短路；`warmMetadata` 加并发上限与去重；补齐 `logging.go` 过滤与 `libraryPreviewHandler` 超时/`DoChan`；`app-search` 复用 `<ActorAvatar>`，给 `useIsMovieViewed`/`MovieStateBadge` 加条件守卫，`ThemeSync` 仅在实际切换主题时禁过渡。
+### `[PERF-018]` [P2] [已完成] 全栈高频查询、缓存淘汰与前端订阅开销
+
+- **缓存与预热**。`ttlcache` 在读取时移除过期项，写入时按 TTL 周期清理，容量满时优先回收过期项，再淘汰最早到期项。`offline.warmMetadata` 在启动协程前按标准化番号去重，最多并行预热 2 部，满载时跳过。服务关闭时取消并等待在途工作。
+- **演员归并与详情**。`actors.ReconcileIdentities` 每批读取 500 份档案的身份字段，保留跨批次的别名和来源 ID 关联。别名合并使用集合查重，历史补录使用一条条件更新。`Detail` 在一次查询中统计去重影片数和图库数，同时识别并发合并。`FetchAvatar` 批量查询已启用来源的头像，按原有来源优先级和图片顺序回退。
+- **FANZA**。同次刮削跨分页和关键词复用已查过的候选 ID，发现两个不同商品精确匹配时提前返回冲突。每个关键词最多查 3 页，每页 40 条。第三页仍有后续结果时保留冲突判定，防止尚未读取的同番号商品造成误配，并省去最后一批身份请求。候选完全不重复且两个关键词均需翻满三页时，含详情的最坏情况仍为 13 次请求。
+- **任务与列表**。媒体库按实际入队类型唤醒扫描或刮削池，暂停时只通知界面，恢复时唤醒两个池。`BrowseMovies` 使用一个文件来源条件。媒体库和播放历史总数为零时直接返回空列表。`FilterOptions` 按来源和媒体库版本合并并发查询，共享读取限时 30 秒。
+- **目录解析**。`drive.ResolveFolder` 在同一云盘实例内按账号、授权版本、根目录、影片、目录和扫描批次合并并发请求，调用方可独立取消等待。共享解析限时 2 分钟，提交前核对占位记录。确认没有可播放文件的结果缓存 30 秒，最多 256 项。新扫描和授权变化会绕过旧结果，远端错误可立即重试。
+- **API 与 SSE**。预览图共享读取限时 30 秒，断开的客户端立即结束等待。预览图和演员图库成功请求跳过访问日志，失败仍记录。`app.taskViews.List` 已按任务通知版本共享快照。`api.taskEventsHandler` 另按订阅版本合并同时进行的关注目标查询，限时 5 秒。后续连接重新读取，覆盖演员合并直接迁移关注的场景。
+- **前端**。搜索复用 `ActorAvatar` 的 128 像素缩略图。浏览徽章仅在有有效 ID、状态已返回且需要展示时订阅。批量影片状态请求在最后一个消费者取消时中止。可播放卡片悬停或聚焦时预加载播放器。`ThemeSync` 仅在实际明暗切换时同步刷新样式。JavDB 状态在挂载、回焦和账号变更时刷新，验证码错误即时更新状态，移除 30 秒轮询。
+- **回归验证**。12 个 Go 包的定向测试通过，覆盖跨批次合并、候选去重与冲突、预热并发、空目录重扫、任务池唤醒、SSE 共享读取及独立取消。前端 `browse-history`、`movie-state`、`javdb-status` 共 17 项测试通过，定向 TypeScript 与 Oxlint 检查通过。
 
 ---
 

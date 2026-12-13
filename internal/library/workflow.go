@@ -443,7 +443,7 @@ func (s *Service) enqueueScanWith(ctx context.Context, source domain.LibrarySour
 	}
 	s.tasks.NotifyUI()
 	if record.Status == task.StatusQueued {
-		s.tasks.WakePool()
+		s.tasks.WakePool(tasks.KindScan)
 	}
 	return scanTaskInfo(record)
 }

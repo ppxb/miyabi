@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { javdbStatusLabel, javdbStatusRefetchInterval } from '@/api/javdb'
+import { javdbStatusLabel, javdbStatusOptions } from '@/api/javdb'
 
 test('JavDB status badge labels map the three account states', () => {
   assert.equal(javdbStatusLabel(undefined), 'JavDB 未启用')
@@ -10,9 +10,9 @@ test('JavDB status badge labels map the three account states', () => {
   assert.equal(javdbStatusLabel({ configured: true, authenticated: true }), 'JavDB 已登录')
 })
 
-test('JavDB status polls only while authenticated', () => {
-  assert.equal(javdbStatusRefetchInterval(undefined), false)
-  assert.equal(javdbStatusRefetchInterval({ configured: false, authenticated: false }), false)
-  assert.equal(javdbStatusRefetchInterval({ configured: true, authenticated: false }), false)
-  assert.equal(javdbStatusRefetchInterval({ configured: true, authenticated: true }), 30_000)
+test('JavDB status refreshes on mount and focus without background polling', () => {
+  const options = javdbStatusOptions()
+  assert.equal(options.refetchOnMount, 'always')
+  assert.equal(options.refetchOnWindowFocus, true)
+  assert.equal(options.refetchInterval, false)
 })

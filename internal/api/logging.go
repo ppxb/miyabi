@@ -36,7 +36,8 @@ func skipSuccessfulHighFrequencyRequests(c *gin.Context) bool {
 		return true
 	}
 	switch c.FullPath() {
-	case "/api/image", "/api/library/artwork/:key", "/api/actors/:key/avatar", "/api/settings/logs":
+	case "/api/image", "/api/library/artwork/:key", "/api/library/movies/:id/previews/:index",
+		"/api/actors/:key/avatar", "/api/actors/:key/image/:index", "/api/settings/logs":
 		return false
 	default:
 		return true

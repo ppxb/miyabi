@@ -20,6 +20,27 @@ func TestGetExpires(t *testing.T) {
 	})
 }
 
+func TestWritesReclaimExpiredKeysAndRespectRenewals(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := New[string, int](time.Minute, 2)
+		cache.Set("a", 1)
+		cache.Set("b", 2)
+		time.Sleep(time.Second)
+		cache.Set("a", 3)
+		cache.Set("c", 4)
+		if _, ok := cache.Get("b"); ok {
+			t.Fatal("earliest expiry survived eviction")
+		}
+		unlimited := New[string, int](time.Minute, 0)
+		unlimited.Set("old", 1)
+		time.Sleep(time.Minute)
+		unlimited.Set("new", 2)
+		if len(unlimited.entries) != 1 {
+			t.Fatal("expired key retained after sweep")
+		}
+	})
+}
+
 func TestSetEvictsAtLimit(t *testing.T) {
 	cache := New[string, int](time.Minute, 2)
 	cache.Set("a", 1)

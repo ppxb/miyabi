@@ -125,7 +125,7 @@ func (s *Scanner) RescrapeMovie(ctx context.Context, id int, code string) (*ent.
 		return nil, err
 	}
 	s.tasksSvc.NotifyLibraryChanged()
-	s.tasksSvc.WakePool()
+	s.tasksSvc.WakePool(tasks.KindScrape)
 	return parent, nil
 }
 

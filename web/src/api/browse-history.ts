@@ -65,7 +65,7 @@ function selectViewedIds(ids: string[]) {
 
 export function useIsMovieViewed(id?: string): boolean {
   const cleanID = id?.trim() ?? ''
-  const viewed = useQuery({ ...viewedMoviesOptions, select: selectViewedIds })
+  const viewed = useQuery({ ...viewedMoviesOptions, enabled: !!cleanID, select: selectViewedIds })
   // Pending mutations provide the optimistic badge without changing server data.
   // A failed write disappears naturally, without rolling back another movie's view.
   const pending = useMutationState({

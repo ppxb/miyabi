@@ -124,6 +124,48 @@ func TestFANZAResolvesOfficialIdentityAcrossPagesAndMapsMetadata(t *testing.T) {
 	}
 }
 
+func TestFANZADeduplicatesCandidatesAcrossPagesAndKeywords(t *testing.T) {
+	lookups := 0
+	s := testFANZA(t, func(r fanzaRequest) any {
+		if strings.Contains(r.Query, "MovieSearch") {
+			return fanzaSearchPage(r.Variables["offset"] == float64(0), "same", "same")
+		}
+		lookups++
+		if len(r.Variables) != 1 {
+			t.Error("duplicate candidate in batch")
+		}
+		return json.RawMessage(`{"data":{"m0":{"id":"same","makerContentId":"ABP-002"}}}`)
+	})
+	_, err := s.Fetch(t.Context(), domain.MovieRef{Code: "ABP-001"})
+	if !errors.Is(err, metadata.ErrNotFound) || lookups != 1 {
+		t.Fatalf("identity lookups = %d, err = %v", lookups, err)
+	}
+}
+
+func TestFANZAStopsOnAmbiguityOrIncompleteCoverage(t *testing.T) {
+	for _, duplicate := range []bool{false, true} {
+		pages := 0
+		s := testFANZA(t, func(r fanzaRequest) any {
+			if strings.Contains(r.Query, "MovieSearch") {
+				pages++
+				if duplicate {
+					return fanzaSearchPage(true, "one", "two")
+				}
+				return fanzaSearchPage(true, "one")
+			}
+			return json.RawMessage(`{"data":{"m0":{"id":"one","makerContentId":"ABP-001"},"m1":{"id":"two","makerContentId":"ABP-001"}}}`)
+		})
+		_, err := s.Fetch(t.Context(), domain.MovieRef{Code: "ABP-001"})
+		want := 3
+		if duplicate {
+			want = 1
+		}
+		if domain.KindOf(err) != domain.KindConflict || pages != want {
+			t.Fatalf("duplicate=%t: pages=%d, err=%v", duplicate, pages, err)
+		}
+	}
+}
+
 func TestFANZAMatchingRejectsAmbiguityAndNeverAcceptsCloseNumbers(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

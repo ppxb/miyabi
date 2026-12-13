@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
@@ -44,18 +44,23 @@ export function useTheme() {
 
 export function ThemeSync() {
   const { theme, resolvedTheme } = useTheme()
+  const previous = useRef(resolvedTheme)
 
   useEffect(() => {
     const root = document.documentElement
     root.setAttribute('data-theme-mode', theme)
+    const changed = previous.current !== resolvedTheme
+    previous.current = resolvedTheme
     // Disable transitions while the theme changes so colours do not animate.
     // Reading a computed style flushes the new theme with transitions still off;
     // a requestAnimationFrame removal would run before that style pass.
-    root.classList.add('disable-transitions')
+    if (changed) root.classList.add('disable-transitions')
     root.classList.toggle('dark', resolvedTheme === 'dark')
     root.style.colorScheme = resolvedTheme
-    void window.getComputedStyle(root).opacity
-    root.classList.remove('disable-transitions')
+    if (changed) {
+      void window.getComputedStyle(root).opacity
+      root.classList.remove('disable-transitions')
+    }
   }, [theme, resolvedTheme])
 
   return null

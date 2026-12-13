@@ -3,12 +3,12 @@ import { useNavigate } from '@tanstack/react-router'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowRightIcon, SearchIcon, UserIcon } from 'lucide-react'
 
-import { apiGet, imageURL } from '@/api/client'
+import { apiGet } from '@/api/client'
 import type { ActorPage } from '@/api/actors'
 import { headerSearchKeys } from '@/api/keys'
 import type { LibraryPage } from '@/api/library'
 import { MediaImage } from '@/components/media-image'
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { ActorAvatar } from '@/components/actor-avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -69,12 +69,12 @@ function ResultRow({ item }: { item: SearchItem }) {
   return (
     <div className="flex w-full min-w-0 items-center gap-3">
       {isActor ? (
-        <Avatar size="lg">
-          <AvatarImage src={item.image ? imageURL(item.image) : undefined} alt={item.label} />
-          <AvatarFallback>
-            <UserIcon className="size-4 text-muted-foreground" />
-          </AvatarFallback>
-        </Avatar>
+        <ActorAvatar
+          name={item.label}
+          avatar={item.image}
+          className="size-10"
+          fallback={<UserIcon className="size-4 text-muted-foreground" />}
+        />
       ) : (
         <div className="h-24 w-36 shrink-0 overflow-hidden rounded-md">
           <MediaImage source={item.image ?? ''} width={288} className="object-cover" />

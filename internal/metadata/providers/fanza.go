@@ -99,8 +99,10 @@ func (s *FANZA) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMet
 	if compact != digital {
 		queries = append(queries, compact)
 	}
+	// A second keyword is only tried after every prior candidate missed.
+	seen := make(map[string]bool)
 	for _, keyword := range queries {
-		identities, err := s.search(ctx, keyword)
+		identities, err := s.search(ctx, keyword, code, seen)
 		if err != nil {
 			return domain.MovieMetadata{}, err
 		}
@@ -130,9 +132,11 @@ func (s *FANZA) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMet
 	return domain.MovieMetadata{}, metadata.ErrNotFound
 }
 
-func (s *FANZA) search(ctx context.Context, keyword string) ([]fanzaIdentity, error) {
+func (s *FANZA) search(ctx context.Context, keyword, code string, seen map[string]bool) ([]fanzaIdentity, error) {
 	var identities []fanzaIdentity
-	for offset := 0; offset < 120; offset += 40 {
+	exactID := ""
+	const pageSize, maxCandidates = 40, 120
+	for offset := 0; ; offset += pageSize {
 		var response struct {
 			Search *struct {
 				Result *struct {
@@ -148,31 +152,48 @@ func (s *FANZA) search(ctx context.Context, keyword string) ([]fanzaIdentity, er
 			return nil, fmt.Errorf("FANZA 未返回完整检索结果")
 		}
 		page := response.Search.Result
-		if len(page.Contents) > 0 {
+		if offset+pageSize >= maxCandidates && page.Page.HasNext {
+			// An unread page can still contain a second exact match.
+			return nil, domain.E(domain.KindConflict, "FANZA 检索候选过多，无法可靠确认影片", nil)
+		}
+		var ids []string
+		for _, item := range page.Contents {
+			if !seen[item.ID] {
+				seen[item.ID] = true
+				ids = append(ids, item.ID)
+			}
+		}
+		if len(ids) > 0 {
 			// Batch identity-only lookups avoid downloading every unrelated film's
 			// full metadata and avoid guessing studio prefixes from content IDs.
 			var declarations, selections []string
-			variables := make(map[string]any, len(page.Contents))
-			for i, item := range page.Contents {
+			variables := make(map[string]any, len(ids))
+			for i, id := range ids {
 				name := fmt.Sprintf("id%d", i)
 				declarations = append(declarations, "$"+name+": ID!")
 				selections = append(selections, fmt.Sprintf("m%d: ppvContent(id: $%s) { id makerContentId }", i, name))
-				variables[name] = item.ID
+				variables[name] = id
 			}
 			query := "query MovieIdentities(" + strings.Join(declarations, ",") + ") {" + strings.Join(selections, " ") + "}"
 			var matched map[string]*fanzaIdentity
 			if err := s.graphQL(ctx, query, variables, &matched); err != nil {
 				return nil, err
 			}
-			for i, item := range page.Contents {
+			for i, id := range ids {
 				key := fmt.Sprintf("m%d", i)
 				identity, present := matched[key]
 				if !present {
 					return nil, fmt.Errorf("FANZA 未返回候选身份")
 				}
 				if identity != nil {
-					if identity.ID != item.ID || identity.Code == "" {
+					if identity.ID != id || identity.Code == "" {
 						return nil, fmt.Errorf("FANZA 返回了无效候选身份")
+					}
+					if codeid.Normalize(identity.Code) == code {
+						if exactID != "" {
+							return nil, domain.E(domain.KindConflict, "FANZA 同番号对应多个商品，无法唯一匹配", nil)
+						}
+						exactID = id
 					}
 					identities = append(identities, *identity)
 				}
@@ -182,7 +203,6 @@ func (s *FANZA) search(ctx context.Context, keyword string) ([]fanzaIdentity, er
 			return identities, nil
 		}
 	}
-	return nil, domain.E(domain.KindConflict, "FANZA 检索候选过多，无法可靠确认影片", nil)
 }
 
 func matchFANZA(identities []fanzaIdentity, code string) (string, error) {

@@ -225,7 +225,7 @@ func TestCatalogScanDefersMovieFolderContents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := drive.ResolveFolder(ctx, sess, source, film.ID, "dir-a", "/Movies/ABC-001"); err != nil {
+	if _, err := drive.ResolveFolder(ctx, sess, source, film.ID, placeholder); err != nil {
 		t.Fatal(err)
 	}
 	if folderCalls != 1 {
@@ -237,5 +237,32 @@ func TestCatalogScanDefersMovieFolderContents(t *testing.T) {
 	}
 	if got := lib.database.File.Query().Where(file.IsFolderEQ(true)).CountX(ctx); got != 0 {
 		t.Fatalf("%d folder placeholders remain after resolution", got)
+	}
+}
+
+func TestEmptyFolderResolutionExpiresOnRescan(t *testing.T) {
+	lib, _, _ := libraryFixture(t)
+	ctx := t.Context()
+	source := firstMountedSource(t, lib.drive)
+	sess, err := lib.drive.OpenSource(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	stubOf(t, lib.drive).list = func(context.Context, string, string, int, int) (pan.FilePage, error) {
+		calls++
+		return pan.FilePage{Path: []pan.Directory{{ID: source.Directory.ID}, {ID: "folder"}}}, nil
+	}
+	movie := lib.database.Movie.Create().SetCode("ABC-001").SaveX(ctx)
+	folder := lib.database.File.Create().SetFileID("folder").SetIsFolder(true).SetName("ABC-001").SetSize(0).
+		SetAccountID(source.AccountID).SetRootID(source.Directory.ID).SetMovieID(movie.ID).SetPath("/Movies/ABC-001").SaveX(ctx)
+	for _, scan := range []string{"first", "first", "second"} {
+		folder.ScanID = scan
+		if _, err := drive.ResolveFolder(ctx, sess, source, movie.ID, folder); domain.KindOf(err) != domain.KindNotFound {
+			t.Fatalf("expected empty folder, got %v", err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("folder listings = %d, want 2", calls)
 	}
 }

@@ -34,6 +34,8 @@ func (service *Service) resolveMagnet(ctx context.Context, movieID, hash string)
 	return "", ErrMagnetNotFound
 }
 
+const maxWarmers = 2
+
 // warmMetadata resolves a code's metadata in the background to populate the
 // shared scrape cache. Failures are ignored: the later scrape will retry.
 func (service *Service) warmMetadata(code string) {
@@ -41,13 +43,22 @@ func (service *Service) warmMetadata(code string) {
 		return
 	}
 	code = codeid.Normalize(code)
-	service.warmers.Add(1)
-	go func() {
-		defer service.warmers.Done()
+	service.warmMu.Lock()
+	defer service.warmMu.Unlock()
+	if code == "" || service.rootCtx.Err() != nil || service.warming[code] || len(service.warming) >= maxWarmers {
+		return
+	}
+	service.warming[code] = true
+	service.warmers.Go(func() {
+		defer func() {
+			service.warmMu.Lock()
+			delete(service.warming, code)
+			service.warmMu.Unlock()
+		}()
 		ctx, cancel := context.WithTimeout(service.rootCtx, 60*time.Second)
 		defer cancel()
 		_, _ = service.metadata.Resolve(ctx, domain.MovieRef{Code: code})
-	}()
+	})
 }
 
 func (service *Service) addForAccount(ctx context.Context, accountID, movieID, hash string) (domain.OfflineSubmission, error) {

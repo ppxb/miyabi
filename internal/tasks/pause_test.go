@@ -148,7 +148,7 @@ func TestServiceCheckpointUsesCachedPauseState(t *testing.T) {
 	}
 }
 
-func TestPauseToggleWakesBothLibraryPools(t *testing.T) {
+func TestOnlyResumeWakesBothLibraryPools(t *testing.T) {
 	ctx := t.Context()
 	store, err := database.Open(ctx, t.TempDir())
 	if err != nil {
@@ -161,6 +161,12 @@ func TestPauseToggleWakesBothLibraryPools(t *testing.T) {
 	scrape, stopScrape := svc.SubscribePool(KindScrape)
 	defer stopScrape()
 
+	if err := svc.SetLibraryPaused(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if len(scan) != 0 || len(scrape) != 0 {
+		t.Fatal("pausing woke idle workers")
+	}
 	if err := svc.SetLibraryPaused(ctx, false); err != nil {
 		t.Fatal(err)
 	}

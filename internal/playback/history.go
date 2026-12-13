@@ -142,6 +142,9 @@ func (service *Service) History(ctx context.Context, page int) (domain.WatchHist
 		return result, fmt.Errorf("count watch history: %w", err)
 	}
 	result.Total = total
+	if total == 0 {
+		return result, nil
+	}
 	records, err := query.
 		Order(ent.Desc(watchhistory.FieldWatchedAt), ent.Desc(watchhistory.FieldID)).
 		Offset((page - 1) * HistoryPageSize).Limit(HistoryPageSize).All(ctx)

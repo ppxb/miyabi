@@ -346,7 +346,7 @@ func (service *Service) movieDirectories(ctx context.Context, sess drive.Session
 			if !entry.IsFolder {
 				continue
 			}
-			resolved, err := drive.ResolveFolder(ctx, sess, input.Source, input.MovieID, entry.FileID, entry.Path)
+			resolved, err := drive.ResolveFolder(ctx, sess, input.Source, input.MovieID, entry)
 			if err != nil {
 				return nil, err
 			}

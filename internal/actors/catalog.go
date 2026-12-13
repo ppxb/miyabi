@@ -338,6 +338,28 @@ func (s *Service) profileByNames(ctx context.Context, primary string, names []st
 	return s.loadProfile(ctx, ids[0])
 }
 
+// Read both counts against the same profile row. A missing row signals a
+// concurrent merge, even when a surviving profile would have zero movies.
+func (s *Service) detailCounts(ctx context.Context, id int) (movies, images int, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT
+		(SELECT COUNT(DISTINCT movie_actors.movie_id) FROM actors
+		 JOIN movie_actors ON movie_actors.actor_id = actors.id WHERE actors.actor_profile = p.id),
+		(SELECT COUNT(*) FROM actor_images WHERE actor_profile_images = p.id AND role = 'gallery')
+		FROM actor_profiles p WHERE p.id = ?`, id)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return 0, 0, err
+		}
+		return 0, 0, ErrNotFound
+	}
+	err = rows.Scan(&movies, &images)
+	return movies, images, err
+}
+
 // Detail returns one canonical actor with aliases, images and biography from
 // the database. Provider lookups happen in the background worker instead.
 func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
@@ -350,17 +372,18 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 	// The enrichment worker can fold this profile into another one while the
 	// request reads it. A missing row means a merge deleted it, so resolve the
 	// surviving profile by the spellings already loaded.
-	exists, err := s.db.ActorProfile.Query().Where(actorprofile.ID(id)).Exist(ctx)
-	if err != nil {
-		return Detail{}, err
-	}
-	if !exists {
+	movies, images, err := s.detailCounts(ctx, id)
+	if err == ErrNotFound {
 		survivor, resolveErr := s.profileByNames(ctx, p.Name, names)
 		if resolveErr != nil {
 			return Detail{}, resolveErr
 		}
 		p = survivor
 		names = sourceNames(p)
+		movies, images, err = s.detailCounts(ctx, p.ID)
+	}
+	if err != nil {
+		return Detail{}, err
 	}
 
 	aliases := make(map[string]bool)
@@ -376,15 +399,11 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		// JSON must carry an array even when the only alias was the display name.
 		aliasNames = []string{}
 	}
-	counts, err := s.movieCounts(ctx, []int{p.ID})
-	if err != nil {
-		return Detail{}, err
-	}
 	return Detail{
-		Summary:      summaryOf(p, counts[p.ID]),
+		Summary:      summaryOf(p, movies),
 		Names:        names,
 		Aliases:      aliasNames,
-		ImageCount:   len(s.gallerySources(ctx, p.ID)),
+		ImageCount:   images,
 		SummaryText:  deref(p.Summary),
 		Birthday:     deref(p.Birthday),
 		Height:       derefInt(p.Height),

@@ -1986,6 +1986,13 @@ func TestReconcileIdentitiesBridgesSharedActorID(t *testing.T) {
 	db := openDB(t)
 	m := db.Movie.Create().SetCode("DMM-ID-003").SaveX(ctx)
 	jaProfile := db.ActorProfile.Create().SetMatchKey("田中ねね").SetName("田中ねね").SaveX(ctx)
+	// The shared provider ID must bridge profiles in different read batches.
+	others := make([]*ent.ActorProfileCreate, rebuildBatchSize-1)
+	for i := range others {
+		name := "other" + strconv.Itoa(i)
+		others[i] = db.ActorProfile.Create().SetMatchKey(name).SetName(name)
+	}
+	db.ActorProfile.CreateBulk(others...).ExecX(ctx)
 	enProfile := db.ActorProfile.Create().SetMatchKey("nenetanaka").SetName("Nene Tanaka").SaveX(ctx)
 	db.Actor.Create().SetProvider("fanza").SetSourceID("1060480").SetName("田中ねね").
 		SetGender(actor.GenderFemale).SetProfileID(jaProfile.ID).AddMovieIDs(m.ID).SaveX(ctx)

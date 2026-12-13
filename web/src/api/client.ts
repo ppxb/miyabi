@@ -19,7 +19,7 @@ export function describeApiError(error: unknown): string {
 }
 
 type QueryValue = string | number | readonly string[] | undefined
-type RequestOptions = Pick<RequestInit, 'keepalive'>
+type RequestOptions = Pick<RequestInit, 'keepalive' | 'signal'>
 
 export async function apiGet<T>(
   path: string,

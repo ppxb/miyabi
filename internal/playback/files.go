@@ -52,7 +52,7 @@ type openedFile struct {
 
 func (service *Service) openFile(ctx context.Context, fileID string) (openedFile, error) {
 	record, err := service.database.File.Query().Where(file.FileIDEQ(fileID)).
-		Select(file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).Only(ctx)
+		Select(file.FieldFileID, file.FieldScanID, file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).Only(ctx)
 	if err != nil {
 		return openedFile{}, fmt.Errorf("read indexed video: %w", err)
 	}
@@ -72,7 +72,7 @@ func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (o
 		if record.MovieID == nil {
 			return openedFile{}, domain.E(domain.KindNotFound, "影片文件夹未关联影片", nil)
 		}
-		resolved, err := drive.ResolveFolder(ctx, sess, source, *record.MovieID, record.FileID, record.Path)
+		resolved, err := drive.ResolveFolder(ctx, sess, source, *record.MovieID, record)
 		if err != nil {
 			return openedFile{}, err
 		}
@@ -130,7 +130,7 @@ func (service *Service) resolveMovieFolders(ctx context.Context, movieID int, re
 				failures[index] = fmt.Errorf("open movie folder source %s: %w", record.Path, err)
 				return nil
 			}
-			files, err := drive.ResolveFolder(groupCtx, sess, source, movieID, record.FileID, record.Path)
+			files, err := drive.ResolveFolder(groupCtx, sess, source, movieID, record)
 			if err != nil {
 				failures[index] = fmt.Errorf("resolve movie folder %s: %w", record.Path, err)
 				return nil
@@ -179,7 +179,7 @@ func (service *Service) StartMovie(ctx context.Context, movieID int, userAgent s
 		defer wg.Done()
 		records, fileErr = service.database.File.Query().
 			Where(file.MovieIDEQ(movieID)).
-			Select(file.FieldFileID, file.FieldSize, file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).
+			Select(file.FieldFileID, file.FieldScanID, file.FieldSize, file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).
 			Order(ent.Desc(file.FieldSize), ent.Asc(file.FieldPath), ent.Asc(file.FieldID)).All(ctx)
 	}()
 	go func() {
@@ -317,7 +317,7 @@ type PrimaryFile struct {
 func (service *Service) PrimaryFile(ctx context.Context, movieID int) (PrimaryFile, error) {
 	records, err := service.database.File.Query().
 		Where(file.MovieIDEQ(movieID)).
-		Select(file.FieldFileID, file.FieldName, file.FieldSize, file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).
+		Select(file.FieldFileID, file.FieldScanID, file.FieldName, file.FieldSize, file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).
 		Order(ent.Desc(file.FieldSize), ent.Asc(file.FieldPath), ent.Asc(file.FieldID)).All(ctx)
 	if err != nil {
 		return PrimaryFile{}, fmt.Errorf("read indexed videos: %w", err)

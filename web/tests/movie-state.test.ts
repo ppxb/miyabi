@@ -173,6 +173,28 @@ test('state requests respect the batch limit and skip cancelled subscriptions', 
   assert.deepEqual(Object.keys(requests[0]![0]!).sort(), ['code', 'id'])
 })
 
+test('a shared state request aborts only when its last consumer leaves', async () => {
+  const response = Promise.withResolvers<MovieStateResult[]>()
+  let batch!: AbortSignal
+  const load = createMovieStateLoader((_movies, signal) => {
+    batch = signal
+    return response.promise
+  })
+  const first = new AbortController()
+  const second = new AbortController()
+  const movie = { id: 'one', code: 'ABP-001' }
+  const a = load(movie, first.signal)
+  const b = load(movie, second.signal)
+  await setImmediate()
+  first.abort()
+  await assert.rejects(a, { name: 'AbortError' })
+  assert.equal(batch.aborted, false)
+  second.abort()
+  await assert.rejects(b, { name: 'AbortError' })
+  assert.equal(batch.aborted, true)
+  response.resolve([])
+})
+
 test('an incomplete state response fails only the missing movie and can recover on refresh', async () => {
   const client = queryClient()
   let missing = true

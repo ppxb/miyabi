@@ -168,7 +168,8 @@ func TestHighFrequencyAccessLogsSkipSuccessOnly(t *testing.T) {
 	var logs bytes.Buffer
 	router := gin.New()
 	router.Use(requestLoggingMiddleware(slog.New(slog.NewJSONHandler(&logs, nil))))
-	for _, route := range []string{"/api/image", "/api/library/artwork/:key", "/api/actors/:key/avatar", "/api/settings/logs"} {
+	for _, route := range []string{"/api/image", "/api/library/artwork/:key", "/api/actors/:key/avatar", "/api/settings/logs",
+		"/api/library/movies/:id/previews/:index", "/api/actors/:key/image/:index"} {
 		router.GET(route, func(c *gin.Context) {
 			switch c.Query("mode") {
 			case "failure":
@@ -191,7 +192,8 @@ func TestHighFrequencyAccessLogsSkipSuccessOnly(t *testing.T) {
 		{"failure", 1},
 		{"error", 1},
 	} {
-		for _, path := range []string{"/api/image", "/api/library/artwork/cover", "/api/actors/abc/avatar", "/api/settings/logs"} {
+		for _, path := range []string{"/api/image", "/api/library/artwork/cover", "/api/actors/abc/avatar", "/api/settings/logs",
+			"/api/library/movies/1/previews/0", "/api/actors/abc/image/1"} {
 			logs.Reset()
 			target := path
 			if tc.mode != "success" {

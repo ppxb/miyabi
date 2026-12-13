@@ -43,6 +43,7 @@ func (s *Service) RetryTask(ctx context.Context, id int) (domain.TaskInfo, error
 		}
 		commit = func(fn func(*ent.Tx) error) error { return sess.Commit(ctx, fn) }
 	}
+	var queued []tasks.Kind
 	err = commit(func(tx *ent.Tx) error {
 		current, err := tx.Task.Get(ctx, id)
 		if err != nil {
@@ -59,7 +60,11 @@ func (s *Service) RetryTask(ctx context.Context, id int) (domain.TaskInfo, error
 		if err != nil {
 			return err
 		}
+		if count > 0 {
+			queued = append(queued, tasks.KindScrape)
+		}
 		if current.Status == task.StatusFailed {
+			queued = append(queued, tasks.KindScan)
 			return tx.Task.UpdateOneID(id).SetStatus(task.StatusQueued).SetProgress(0).SetRetryCount(0).ClearRetryAt().ClearError().Exec(ctx)
 		}
 		if count == 0 {
@@ -72,7 +77,7 @@ func (s *Service) RetryTask(ctx context.Context, id int) (domain.TaskInfo, error
 	}
 	s.tasks.NotifyLibraryChanged()
 	s.tasks.NotifyOfflineChanged()
-	s.tasks.WakePool()
+	s.tasks.WakePool(queued...)
 	parent, err = s.database.Task.Get(ctx, id)
 	if err != nil {
 		return domain.TaskInfo{}, err

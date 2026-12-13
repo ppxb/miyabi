@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"strings"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -70,7 +71,52 @@ func CreateFolderPlaceholders(ctx context.Context, tx *ent.Tx, source domain.Lib
 
 // ResolveFolder lists a movie folder and its descendants, replaces the folder
 // placeholder with real video rows, and returns the resolved files.
-func ResolveFolder(ctx context.Context, sess Session, source domain.LibrarySource, movieID int, folderID, folderPath string) ([]*ent.File, error) {
+func ResolveFolder(ctx context.Context, sess Session, source domain.LibrarySource, movieID int, folder *ent.File) ([]*ent.File, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	folderID, folderPath, scanID := folder.FileID, folder.Path, folder.ScanID
+	account, ok := sess.(*accountSession)
+	if !ok {
+		return resolveFolder(ctx, sess, source, movieID, folderID, folderPath, scanID)
+	}
+	if err := account.checkSource(); err != nil {
+		return nil, err
+	}
+	d := account.drive
+	key := fmt.Sprintf("%q:%q:%d:%d:%q:%q:%q", source.AccountID, source.Directory.ID,
+		sess.AuthorizationVersion(), movieID, folderID, folderPath, scanID)
+	ready := d.folderRequests.DoChan(key, func() (any, error) {
+		finish, ok := d.StartWork()
+		if !ok {
+			return nil, context.Canceled
+		}
+		defer finish()
+		if _, empty := d.emptyFolders.Get(key); empty {
+			return nil, errEmptyMovieFolder
+		}
+		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
+		files, err := resolveFolder(shared, sess, source, movieID, folderID, folderPath, scanID)
+		if err == errEmptyMovieFolder {
+			d.emptyFolders.Set(key, true)
+		}
+		return files, err
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case result := <-ready:
+		if result.Err != nil {
+			return nil, result.Err
+		}
+		return result.Val.([]*ent.File), nil
+	}
+}
+
+var errEmptyMovieFolder = domain.E(domain.KindNotFound, "影片文件夹中没有可播放的视频", nil)
+
+func resolveFolder(ctx context.Context, sess Session, source domain.LibrarySource, movieID int, folderID, folderPath, scanID string) ([]*ent.File, error) {
 	type directory struct {
 		id   string
 		path string
@@ -108,26 +154,40 @@ func ResolveFolder(ctx context.Context, sess Session, source domain.LibrarySourc
 		}
 	}
 	if len(videos) == 0 {
-		return nil, domain.E(domain.KindNotFound, "影片文件夹中没有可播放的视频", nil)
+		return nil, errEmptyMovieFolder
 	}
 
 	var resolved []*ent.File
 	err := sess.Commit(ctx, func(tx *ent.Tx) error {
+		prefix := strings.TrimSuffix(folderPath, "/") + "/"
+		indexed := func() error {
+			var err error
+			resolved, err = tx.File.Query().
+				Where(file.MovieIDEQ(movieID), file.IsFolderEQ(false),
+					file.AccountIDEQ(source.AccountID), file.RootIDEQ(source.Directory.ID),
+					file.Or(file.ParentIDEQ(folderID), file.PathHasPrefix(prefix))).
+				Order(ent.Desc(file.FieldSize), ent.Asc(file.FieldPath), ent.Asc(file.FieldID)).All(ctx)
+			return err
+		}
 		placeholder, err := tx.File.Query().
 			Where(file.FileIDEQ(folderID), file.IsFolderEQ(true)).
 			Only(ctx)
-		scanID := ""
-		if err == nil {
-			scanID = placeholder.ScanID
-		} else if !ent.IsNotFound(err) {
+		if ent.IsNotFound(err) {
+			// A concurrent resolution already committed. Reuse its indexed files.
+			return indexed()
+		}
+		if err != nil {
 			return fmt.Errorf("read movie folder placeholder: %w", err)
+		}
+		if placeholder.ScanID != scanID || placeholder.MovieID == nil || *placeholder.MovieID != movieID ||
+			placeholder.AccountID != source.AccountID || placeholder.RootID != source.Directory.ID || placeholder.Path != folderPath {
+			return ErrSourceChanged
 		}
 		if _, err := tx.File.Delete().
 			Where(file.FileIDEQ(folderID), file.IsFolderEQ(true)).
 			Exec(ctx); err != nil {
 			return fmt.Errorf("remove movie folder placeholder: %w", err)
 		}
-		prefix := strings.TrimSuffix(folderPath, "/") + "/"
 		if _, err := tx.File.Delete().
 			Where(file.MovieIDEQ(movieID), file.IsFolderEQ(false),
 				file.AccountIDEQ(source.AccountID), file.RootIDEQ(source.Directory.ID),
@@ -148,7 +208,7 @@ func ResolveFolder(ctx context.Context, sess Session, source domain.LibrarySourc
 				SetRootID(source.Directory.ID).
 				SetUploadTime(video.file.UploadTime).
 				SetPath(video.path).
-				SetScanID(scanID).
+				SetScanID(placeholder.ScanID).
 				SetMovieID(movieID))
 		}
 		if err := tx.File.CreateBulk(builders...).
@@ -158,13 +218,7 @@ func ResolveFolder(ctx context.Context, sess Session, source domain.LibrarySourc
 			Exec(ctx); err != nil {
 			return fmt.Errorf("index movie folder videos: %w", err)
 		}
-		resolved, err = tx.File.Query().
-			Where(file.MovieIDEQ(movieID), file.IsFolderEQ(false),
-				file.AccountIDEQ(source.AccountID), file.RootIDEQ(source.Directory.ID),
-				file.Or(file.ParentIDEQ(folderID), file.PathHasPrefix(prefix))).
-			Order(ent.Desc(file.FieldSize), ent.Asc(file.FieldPath), ent.Asc(file.FieldID)).
-			All(ctx)
-		return err
+		return indexed()
 	})
 	if err != nil {
 		return nil, err

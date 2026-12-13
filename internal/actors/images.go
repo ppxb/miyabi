@@ -195,19 +195,28 @@ func (s *Service) FetchAvatar(ctx context.Context, pid, width int) ([]byte, erro
 	}
 	// Only an explicit provider avatar may follow gfriends. Gallery pictures
 	// and the avatar scraped with the movies are not avatars.
+	var providers []string
 	for _, provider := range s.providers {
-		name := provider.Name()
-		if !s.sourceEnabled(ctx, name) {
-			continue
+		if s.sourceEnabled(ctx, provider.Name()) {
+			providers = append(providers, provider.Name())
 		}
-		photos, err := s.db.ActorImage.Query().
-			Where(actorimage.HasActorWith(actorprofile.ID(pid)), actorimage.ProviderEQ(name), actorimage.RoleEQ("avatar")).
-			Order(ent.Asc(actorimage.FieldPosition)).
-			All(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, photo := range photos {
+	}
+	if len(providers) == 0 {
+		return nil, ErrNotFound
+	}
+	photos, err := s.db.ActorImage.Query().
+		Where(actorimage.HasActorWith(actorprofile.ID(pid)), actorimage.ProviderIn(providers...), actorimage.RoleEQ("avatar")).
+		Select(actorimage.FieldProvider, actorimage.FieldURL).
+		Order(ent.Asc(actorimage.FieldPosition)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byProvider := make(map[string][]*ent.ActorImage)
+	for _, photo := range photos {
+		byProvider[photo.Provider] = append(byProvider[photo.Provider], photo)
+	}
+	for _, name := range providers {
+		for _, photo := range byProvider[name] {
 			src := imageSource{provider: photo.Provider, ref: photo.URL}
 			if data, ok := s.cachedAvatarVariant(src, width); ok {
 				return data, nil

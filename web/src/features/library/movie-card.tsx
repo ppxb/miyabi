@@ -58,7 +58,8 @@ export function LibraryMovieCardView({
           role="button"
           tabIndex={0}
           className="group relative block h-full min-w-0 cursor-pointer rounded-2xl outline-ring"
-          onFocus={preloadLibraryPlayer}
+          onFocus={onPlay && preloadLibraryPlayer}
+          onMouseEnter={onPlay && preloadLibraryPlayer}
           onClick={() => onPlay?.(movie.id)}
           onKeyDown={activateOnKeyDown}
         >

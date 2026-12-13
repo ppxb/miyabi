@@ -200,7 +200,7 @@ func (r *scanRun) notifyAfterCommit(tx *ent.Tx, change tasks.Change, queued bool
 				svc.NotifyUI()
 			}
 			if queued {
-				svc.WakePool()
+				svc.WakePool(tasks.KindScrape)
 			}
 			return nil
 		})

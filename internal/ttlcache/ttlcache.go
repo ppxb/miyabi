@@ -8,13 +8,14 @@ import (
 )
 
 // Cache is a concurrency-safe TTL cache with an optional entry limit. Expired
-// entries are reported as misses; inserting beyond the limit evicts one
-// arbitrary entry. A non-positive TTL disables storage.
+// entries are reclaimed on access and periodically on writes. A full cache
+// evicts the earliest expiry. A non-positive TTL disables storage.
 type Cache[K comparable, V any] struct {
 	mu      sync.Mutex
 	ttl     time.Duration
 	limit   int
 	entries map[K]entry[V]
+	sweepAt time.Time
 }
 
 type entry[V any] struct {
@@ -35,7 +36,11 @@ func (c *Cache[K, V]) Get(key K) (V, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	e, ok := c.entries[key]
-	if !ok || time.Now().After(e.expires) {
+	if !ok {
+		return zero, false
+	}
+	if !time.Now().Before(e.expires) {
+		delete(c.entries, key)
 		return zero, false
 	}
 	return e.value, true
@@ -49,11 +54,23 @@ func (c *Cache[K, V]) Set(key K, value V) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, exists := c.entries[key]; !exists && c.limit > 0 && len(c.entries) >= c.limit {
-		for k := range c.entries {
-			delete(c.entries, k)
-			break
+	now := time.Now()
+	_, exists := c.entries[key]
+	full := !exists && c.limit > 0 && len(c.entries) >= c.limit
+	if full || !now.Before(c.sweepAt) {
+		var oldest K
+		var earliest time.Time
+		for k, e := range c.entries {
+			if !now.Before(e.expires) {
+				delete(c.entries, k)
+			} else if full && (earliest.IsZero() || e.expires.Before(earliest)) {
+				oldest, earliest = k, e.expires
+			}
 		}
+		if full && len(c.entries) >= c.limit {
+			delete(c.entries, oldest)
+		}
+		c.sweepAt = now.Add(c.ttl)
 	}
-	c.entries[key] = entry[V]{value: value, expires: time.Now().Add(c.ttl)}
+	c.entries[key] = entry[V]{value: value, expires: now.Add(c.ttl)}
 }

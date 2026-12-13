@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"io"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/monitor"
 	"github.com/ppxb/miyabi/internal/tasks"
+	"golang.org/x/sync/singleflight"
 )
 
 // taskEventInterval is the minimum gap between task snapshots on one stream.
@@ -16,6 +18,7 @@ import (
 const taskEventInterval = 300 * time.Millisecond
 
 func taskEventsHandler(tasks TaskManager, subscriptions SubscriptionManager) gin.HandlerFunc {
+	var targetsReads singleflight.Group
 	return func(c *gin.Context) {
 		// Subscribe before reading to avoid losing an update between the initial
 		// snapshot and stream setup. Reconnection always starts with a snapshot.
@@ -28,7 +31,7 @@ func taskEventsHandler(tasks TaskManager, subscriptions SubscriptionManager) gin
 		}
 		revisions := tasks.Revisions()
 		instance := tasks.Instance()
-		targets := loadSubscriptionTargets(c.Request.Context(), subscriptions)
+		targets := loadSubscriptionTargets(c.Request.Context(), &targetsReads, subscriptions, revisions.Subscriptions)
 		c.Header("Content-Type", "text/event-stream")
 		c.Header("Cache-Control", "no-cache, no-transform")
 		c.Header("Connection", "keep-alive")
@@ -62,7 +65,7 @@ func taskEventsHandler(tasks TaskManager, subscriptions SubscriptionManager) gin
 				revisions := tasks.Revisions()
 				var targets []monitor.TargetItem
 				if revisions.Subscriptions != lastSubscriptions {
-					targets = loadSubscriptionTargets(c.Request.Context(), subscriptions)
+					targets = loadSubscriptionTargets(c.Request.Context(), &targetsReads, subscriptions, revisions.Subscriptions)
 					lastSubscriptions = revisions.Subscriptions
 				}
 				c.SSEvent("tasks", snapshot)
@@ -74,18 +77,26 @@ func taskEventsHandler(tasks TaskManager, subscriptions SubscriptionManager) gin
 	}
 }
 
-// loadSubscriptionTargets returns the actor follow state embedded in the
-// changes event, so every client can update follow buttons without an HTTP
-// round trip. A nil slice falls back to the client-side invalidation path.
-func loadSubscriptionTargets(ctx context.Context, subscriptions SubscriptionManager) []monitor.TargetItem {
+// Actor merges can move a follow without a subscription notification. Only
+// coalesce concurrent reads so later connections always see a fresh snapshot.
+func loadSubscriptionTargets(ctx context.Context, reads *singleflight.Group, subscriptions SubscriptionManager, revision uint64) []monitor.TargetItem {
 	if subscriptions == nil {
 		return nil
 	}
-	targets, err := subscriptions.Targets(ctx, "actor")
-	if err != nil {
+	ready := reads.DoChan(strconv.FormatUint(revision, 10), func() (any, error) {
+		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return subscriptions.Targets(readCtx, "actor")
+	})
+	select {
+	case <-ctx.Done():
 		return nil
+	case result := <-ready:
+		if result.Err != nil {
+			return nil
+		}
+		return result.Val.([]monitor.TargetItem)
 	}
-	return targets
 }
 
 // taskChangesEvent carries the business revisions plus the process instance so
