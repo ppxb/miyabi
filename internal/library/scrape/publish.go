@@ -30,8 +30,9 @@ func (service *Service) publishMovie(ctx context.Context, sess drive.Session, jo
 	if err != nil {
 		return fmt.Errorf("read cached fanart: %w", err)
 	}
-	// Verify current video locations before exporting local files.
-	directories, err := service.movieDirectories(ctx, sess, input.MetadataPayload, true)
+	// Reuse the short-lived directory cache when all expected videos are present;
+	// movieDirectories refreshes automatically on cache misses or missing parts.
+	directories, err := service.movieDirectories(ctx, sess, input.MetadataPayload, false)
 	if err != nil {
 		return err
 	}

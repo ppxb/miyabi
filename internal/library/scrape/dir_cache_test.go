@@ -14,6 +14,7 @@ import (
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
+	"github.com/ppxb/miyabi/internal/ent"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/pan"
 	"github.com/ppxb/miyabi/internal/tasks"
@@ -337,7 +338,7 @@ func TestDirectoriesChecksAllPartsAndRefreshesStaleCache(t *testing.T) {
 		}
 	})
 
-	t.Run("publish rechecks a complete cached listing", func(t *testing.T) {
+	t.Run("publish reuses fresh cache and rechecks expired cache", func(t *testing.T) {
 		images, err := mediaimage.NewCache(t.TempDir())
 		if err != nil {
 			t.Fatal(err)
@@ -354,14 +355,35 @@ func TestDirectoriesChecksAllPartsAndRefreshesStaleCache(t *testing.T) {
 			{ID: "vid-1", Name: "ABP-001-CD1.mp4", Size: domain.MinVideoSize},
 			{ID: "vid-2", Name: "ABP-001-CD2.mp4", Size: domain.MinVideoSize},
 		}
+		// Fresh complete cache is reused by publishMovie without an extra List call.
+		t.Run("fresh cache reused", func(t *testing.T) {
+			service := &Service{db: store.Client, images: images}
+			page := pan.FilePage{Total: len(parts), Files: parts, Path: []pan.Directory{{ID: "10"}, {ID: "20"}}}
+			sess := &mockSession{source: source, listFunc: func(context.Context, string, int) (pan.FilePage, error) {
+				return page, nil
+			}}
+			if _, err := service.Directories(ctx, sess, payload); err != nil {
+				t.Fatal(err)
+			}
+			before := sess.listCalls.Load()
+			// publishMovie will stop later at Task.UpdateOneID(0), after movieDirectories succeeds.
+			err := service.publishMovie(ctx, sess, tasks.Job{}, Payload{MetadataPayload: payload, Artwork: &artwork})
+			if !ent.IsNotFound(err) {
+				t.Fatalf("expected Task.UpdateOneID(0) not-found after movieDirectories, got %v", err)
+			}
+			if calls := sess.listCalls.Load() - before; calls != 0 {
+				t.Fatalf("publish should reuse fresh dirCache, got %d extra List calls", calls)
+			}
+		})
+
 		for _, test := range []struct {
 			name   string
 			files  []pan.File
 			rootID string
 			want   domain.Kind
 		}{
-			{"one part removed", parts[:1], "10", domain.KindNotFound},
-			{"directory moved outside source", parts, "99", domain.KindConflict},
+			{"one part removed after expiry", parts[:1], "10", domain.KindNotFound},
+			{"directory moved outside source after expiry", parts, "99", domain.KindConflict},
 		} {
 			t.Run(test.name, func(t *testing.T) {
 				service := &Service{db: store.Client, images: images}
@@ -373,9 +395,10 @@ func TestDirectoriesChecksAllPartsAndRefreshesStaleCache(t *testing.T) {
 					t.Fatal(err)
 				}
 				page = pan.FilePage{Total: len(test.files), Files: test.files, Path: []pan.Directory{{ID: test.rootID}, {ID: "20"}}}
-				if _, err := service.Directories(ctx, sess, payload); err != nil || sess.listCalls.Load() != 1 {
-					t.Fatalf("metadata should reuse the complete cache: err=%v list=%d", err, sess.listCalls.Load())
-				}
+				// Expire cache entry to verify publishMovie rechecks remote state on expiry.
+				entry := service.dirCache["acc-1:20"]
+				entry.expiresAt = time.Now().Add(-time.Second)
+				service.dirCache["acc-1:20"] = entry
 				before := sess.listCalls.Load()
 				err := service.publishMovie(ctx, sess, tasks.Job{}, Payload{MetadataPayload: payload, Artwork: &artwork})
 				if calls := sess.listCalls.Load() - before; !domain.IsKind(err, test.want) || calls != 1 || sess.infoCalls.Load() != 0 {
@@ -384,4 +407,60 @@ func TestDirectoriesChecksAllPartsAndRefreshesStaleCache(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestMovieDirectoriesReusesResolvedFolderWithoutRelisting(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	source := domain.LibrarySource{
+		AccountID: "acc-1",
+		Directory: domain.LibraryDirectory{ID: "10", Path: "/Movies"},
+	}
+	film := store.Client.Movie.Create().SetCode("ABP-002").SaveX(ctx)
+	store.Client.File.Create().
+		SetFileID("folder-1").SetName("ABP-002").SetSize(0).
+		SetParentID("10").SetAccountID("acc-1").SetRootID("10").
+		SetPath("/Movies/ABP-002").SetIsFolder(true).SetMovie(film).ExecX(ctx)
+
+	service := &Service{db: store.Client}
+	sess := &mockSession{
+		source: source,
+		listFunc: func(_ context.Context, dirID string, _ int) (pan.FilePage, error) {
+			if dirID != "folder-1" {
+				t.Fatalf("unexpected List(%q)", dirID)
+			}
+			return pan.FilePage{
+				Total: 1,
+				Files: []pan.File{{ID: "vid-1", ParentID: "folder-1", Name: "ABP-002.mp4", Size: domain.MinVideoSize}},
+				Path:  []pan.Directory{{ID: "10"}, {ID: "folder-1"}},
+			}, nil
+		},
+	}
+	// ResolveFolder commits resolved files via sess.Commit.
+	commitSess := &commitMockSession{mockSession: sess, db: store.Client}
+	payload := MetadataPayload{Source: source, MovieID: film.ID, Code: film.Code}
+	dirs, err := service.movieDirectories(ctx, commitSess, payload, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dirs) != 1 || len(dirs[0].Files) != 1 || dirs[0].Files[0].ID != "vid-1" {
+		t.Fatalf("unexpected directories: %+v", dirs)
+	}
+	if got := sess.listCalls.Load(); got != 1 {
+		t.Fatalf("expected 1 List call (inside ResolveFolder only), got %d", got)
+	}
+}
+
+type commitMockSession struct {
+	*mockSession
+	db *ent.Client
+}
+
+func (c *commitMockSession) Commit(ctx context.Context, fn func(tx *ent.Tx) error) error {
+	return ent.WithTx(ctx, c.db, fn)
 }

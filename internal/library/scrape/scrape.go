@@ -331,13 +331,26 @@ func (service *Service) movieDirectories(ctx context.Context, sess drive.Session
 			break
 		}
 	}
+	resolvedDirs := make(map[string][]pan.File)
 	if hasFolder {
 		for _, entry := range files {
 			if !entry.IsFolder {
 				continue
 			}
-			if _, err := drive.ResolveFolder(ctx, sess, input.Source, input.MovieID, entry.FileID, entry.Path); err != nil {
+			resolved, err := drive.ResolveFolder(ctx, sess, input.Source, input.MovieID, entry.FileID, entry.Path)
+			if err != nil {
 				return nil, err
+			}
+			for _, f := range resolved {
+				resolvedDirs[f.ParentID] = append(resolvedDirs[f.ParentID], pan.File{
+					ID:         f.FileID,
+					ParentID:   f.ParentID,
+					Name:       f.Name,
+					Size:       f.Size,
+					PickCode:   f.PickCode,
+					SHA1:       f.Sha1,
+					UploadTime: f.UploadTime,
+				})
 			}
 		}
 		files, err = service.db.File.Query().
@@ -365,6 +378,10 @@ func (service *Service) movieDirectories(ctx context.Context, sess drive.Session
 	group.SetLimit(directoryListWorkers)
 	for i := range result {
 		directory := &result[i]
+		if resolved, ok := resolvedDirs[directory.ID]; ok && allVideosPresent(resolved, directory.VideoIDs) {
+			directory.Files = resolved
+			continue
+		}
 		group.Go(func() error {
 			files, cached, err := service.loadDirectoryEntries(groupCtx, sess, directory.ID, refresh)
 			if err != nil {
