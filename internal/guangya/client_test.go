@@ -30,6 +30,40 @@ func writeJSON(w http.ResponseWriter, body string) {
 	_, _ = io.WriteString(w, body)
 }
 
+func TestRefreshToken(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		body   string
+		want   string
+		kind   domain.Kind
+	}{
+		{"omitted", 200, `{"access_token":"new"}`, "old", 0},
+		{"rotated", 200, `{"access_token":"new","refresh_token":"next"}`, "next", 0},
+		{"invalid grant", 400, `{"error":"invalid_grant"}`, "", domain.KindUnauthorized},
+		{"invalid token", 403, `{"error":"invalid_token"}`, "", domain.KindUnauthorized},
+		{"unauthorized", 401, "unauthorized", "", domain.KindUnauthorized},
+		{"blocked", 403, `{"message":"invalid_token"}`, "", domain.KindUpstream},
+		{"incomplete", 200, `{}`, "", domain.KindUpstream},
+		{"temporary failure", 503, `{"error":"invalid_grant"}`, "", domain.KindUpstream},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(test.status)
+				fmt.Fprint(w, test.body)
+			})
+			got, err := client.RefreshToken(t.Context(), "old")
+			if test.want != "" {
+				if err != nil || got.AccessToken != "new" || got.RefreshToken != test.want {
+					t.Fatalf("unexpected refresh result, err = %v", err)
+				}
+			} else if !domain.IsKind(err, test.kind) || errors.Is(err, pan.ErrUnauthorized) != (test.kind == domain.KindUnauthorized) {
+				t.Fatalf("want %v, got %v", test.kind, err)
+			}
+		})
+	}
+}
+
 func TestAccount(t *testing.T) {
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

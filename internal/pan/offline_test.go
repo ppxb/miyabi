@@ -40,7 +40,7 @@ func TestAddOfflineChecksTheIndividualSubmissionResult(t *testing.T) {
 	}{
 		{
 			name: "accepted",
-			body: fmt.Sprintf(`{"state":true,"code":0,"data":[{"state":true,"code":0,"info_hash":%q}]}`, hash),
+			body: fmt.Sprintf(`{"state":true,"code":0,"data":[{"state":true,"code":0,"info_hash":%q}]}`, strings.ToUpper(hash)),
 		},
 		{
 			name:    "individual rejection",
@@ -103,7 +103,7 @@ func TestOfflineTasksDecodesMixedProgress(t *testing.T) {
 					t.Errorf("unexpected request: %s %s", request.Method, request.URL)
 				}
 				body := fmt.Sprintf(`{"state":true,"code":0,"data":{"page_count":2,"tasks":[
-					{"info_hash":"downloading","status":1,"percentDone":%s,"wp_path_id":"42"},
+					{"info_hash":"DOWNLOADING","status":1,"percentDone":%s,"wp_path_id":"42"},
 					{"info_hash":"completed","status":2,"percentDone":100.0,"file_id":"video","wp_path_id":"42"},
 					{"info_hash":"queued","status":0,"percentDone":null,"wp_path_id":"42"}
 				]}}`, tc.progress)

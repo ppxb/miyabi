@@ -25,7 +25,7 @@
 ### 优先修复路线（P0 速览）
 
 1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
-2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、`CONS-002`（PikPak 404/200/403 错分）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
+2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
@@ -291,17 +291,14 @@
 - **旧数据恢复**。若旧版已经覆盖索引，升级后需对受影响的账号执行完整扫描以重新发现文件。旧 STRM 出现歧义时，完整扫描或重新导出可生成带账号的链接。增量扫描会跳过已有导出目录。
 - **回归验证**。9 个 Go 包的定向测试通过，覆盖旧库升级与重开、同账号唯一性、跨账号同号重扫、目录解析、STRM 导出与回导、中继和本地及云盘续播。
 
-### `[CONS-002]` [P0] 三大网盘适配器错误映射与刷新语义严重分裂（PikPak 404/200/403 错分）
-- **定位**：`internal/pikpak/client.go:170-190, 250-255, 527-542, 654-665, 1000-1019, 1021-1064`、`internal/pan/http.go:18-20`、`internal/guangya/client.go:199, 249, 389-407`、`internal/drive/account_session.go:110-116`
-- **问题**：
-  - **PikPak 404 未映射 `pan.ErrNotFound`**：`callWithHeaders` 将 HTTP 404 统一转为 `KindUpstream`，导致 `offline.remoteHasVideo` 无法识别文件不存在，永久阻塞 PikPak 离线换源与历史清理。
-  - **PikPak HTTP 200 误判 1 小时限流**：`callWithHeaders:178` 在判 `status < 200 || status >= 300` 前执行 `pan.IsRateLimitMessage(string(raw))`，目录中只要含“限流”/“rate limit”字样文件名就会把正常列表判为 1 小时限流。
-  - **HTTP 403 误清 OAuth 凭证**：`pan.IsAuthRejection` 把 403 等同于 401（115 仅映射 401），WAF/风控或无 token 的 `captcha/init` 403 会触发 `markAccountInvalid` 清空数据库中用户的 Access/Refresh Token。
-  - **刷新与播放分裂**：PikPak `RefreshToken` 先 `json.Unmarshal` 后判状态码掩盖真实错误码；光鸭 `RefreshToken` 响应省去 `refresh_token` 时存空字符串且不识别 400 `invalid_grant` 为 `ErrUnauthorized`；PikPak `DownloadURL` 抢先返回转码流令 `PlayURL` 成为死路径；PikPak 磁力 hash 输出大写而 115/光鸭均为小写。
-- **解决方案**：
-  - `callWithHeaders` 仅在非 2xx 分支映射 404 → `pan.ErrNotFound`、429/限流 → `RateLimitError`、5xx → `*domain.HTTPError`；
-  - `pan.IsAuthRejection` 收窄至 401 及显式 `invalid_grant`/`invalid_token`，严禁 `captchaToken` 403 映射 OAuth 失效；
-  - 统一 `RefreshToken` 先判状态码且保留旧 `refresh_token`；统一磁力 hash 小写；PikPak `DownloadURL` 仅返回直链，无直链返 `ErrDownloadUnavailable` 交由 `PlayURL`。
+### `[CONS-002]` [P0] [已完成] 统一三家网盘的授权错误与续期处理，修复 PikPak 换源、限流和播放回退
+
+- **文件缺失与换源**。`internal/pikpak/client.go` 的 `getFile` 将目标文件的 HTTP 404 映射为 `pan.ErrNotFound`，供 `offline.remoteHasVideo` 判断是否换源。父目录、账号和验证码接口的 404 保留为上游故障，避免误清仍存在的离线结果。
+- **限流与重试**。PikPak 仅在失败响应中识别限流，正常列表中的“限流”和“rate limit”文件名可以正常读取。429 和限流消息触发冷却，5xx 通过 `domain.HTTPError` 保留状态码和 `Retry-After`。
+- **账号授权**。`internal/pan/http.go` 的 `IsAuthRejection` 识别 HTTP 401，以及 400、403 响应中明确的 OAuth `error` 值 `invalid_grant` 和 `invalid_token`。普通 403 与 PikPak 验证码初始化失败保留账号凭证。
+- **令牌续期**。PikPak 与光鸭先检查 HTTP 状态，再通过 `pan.RefreshResponse` 处理成功响应。缺少访问令牌且没有明确授权错误时，返回上游错误。三家网盘续期时优先使用新刷新令牌，省略时沿用旧值。115 首次授权仍要求完整凭证。
+- **播放与离线任务**。PikPak `DownloadURL` 仅返回原文件直链。缺少直链时返回 `pan.ErrDownloadUnavailable`，由 `drive` 调用 `PlayURL` 获取转码清晰度。三家网盘统一输出小写磁力哈希，既有大写哈希仍可匹配。
+- **回归验证**。`go test -mod=readonly -count=1 -p 1 ./internal/pan ./internal/pikpak ./internal/guangya ./internal/drive ./internal/offline` 通过。使用本地模拟响应覆盖目标文件与父目录 404、验证码拒绝、限流关键词、续期失败与令牌轮换、转码回退和哈希大小写。
 
 ### `[CONS-003]` [P0] JavDB 搜索页丢弃纯数字查询参数，FC2 等纯数字番号搜索完全失效
 - **定位**：`web/src/features/discover/javdb-search.ts:8-16`（对照 `web/src/features/discover/search.ts:36`）

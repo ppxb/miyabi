@@ -1,6 +1,7 @@
 package pan
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -11,6 +12,8 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+
+	"github.com/ppxb/miyabi/internal/domain"
 )
 
 // Public application identity used by JavdBviewed's OpenList scan login.
@@ -39,6 +42,24 @@ type Tokens struct {
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token"`
 	ExpiresAt    time.Time `json:"expires_at"`
+}
+
+// RefreshResponse is the OAuth response shared by PikPak and Guangya.
+type RefreshResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int64  `json:"expires_in"`
+	Error        string `json:"error"`
+}
+
+func (r RefreshResponse) Tokens(provider, previous string) (Tokens, error) {
+	if invalidCredential(r.Error) {
+		return Tokens{}, ErrUnauthorized
+	}
+	if r.Error != "" || r.AccessToken == "" {
+		return Tokens{}, domain.E(domain.KindUpstream, provider+" 刷新令牌响应无效", nil)
+	}
+	return NewTokens(r.AccessToken, cmp.Or(r.RefreshToken, previous), r.ExpiresIn), nil
 }
 
 // NewTokens builds Tokens with an absolute expiry when expiresIn is positive.
@@ -123,16 +144,16 @@ func (client *Client) ExchangeToken(ctx context.Context, login *Login) (Tokens, 
 	return client.requestTokens(client.http.R().SetContext(ctx).SetFormData(map[string]string{
 		"uid":           login.uid,
 		"code_verifier": login.verifier,
-	}), "/open/deviceCodeToToken")
+	}), "/open/deviceCodeToToken", "")
 }
 
 func (client *Client) RefreshToken(ctx context.Context, refreshToken string) (Tokens, error) {
 	return client.requestTokens(client.http.R().SetContext(ctx).SetFormData(map[string]string{
 		"refresh_token": refreshToken,
-	}), "/open/refreshToken")
+	}), "/open/refreshToken", refreshToken)
 }
 
-func (client *Client) requestTokens(request *resty.Request, path string) (Tokens, error) {
+func (client *Client) requestTokens(request *resty.Request, path, previousRefreshToken string) (Tokens, error) {
 	issuedAt := time.Now()
 	data, err := authRequest[struct {
 		AccessToken  string `json:"access_token"`
@@ -142,6 +163,7 @@ func (client *Client) requestTokens(request *resty.Request, path string) (Tokens
 	if err != nil {
 		return Tokens{}, err
 	}
+	data.RefreshToken = cmp.Or(data.RefreshToken, previousRefreshToken)
 	if data.AccessToken == "" || data.RefreshToken == "" || data.ExpiresIn <= 0 {
 		return Tokens{}, fmt.Errorf("115 token response is missing credentials or expiry")
 	}

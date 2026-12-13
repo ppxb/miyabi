@@ -211,7 +211,7 @@ func (c *Client) call(ctx context.Context, method, address string, headers map[s
 	if err != nil {
 		return err
 	}
-	if pan.IsAuthRejection(status) {
+	if pan.IsAuthRejection(status, raw) {
 		return pan.ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
@@ -261,7 +261,7 @@ func (c *Client) callAccount(ctx context.Context, method, token, path string, bo
 	if err != nil {
 		return err
 	}
-	if pan.IsAuthRejection(status) {
+	if pan.IsAuthRejection(status, raw) {
 		return pan.ErrUnauthorized
 	}
 	if status < 200 || status >= 300 {
@@ -402,11 +402,7 @@ func (c *Client) ExchangeToken(context.Context, *pan.Login) (pan.Tokens, error) 
 }
 
 func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tokens, error) {
-	var result struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-	}
+	var result pan.RefreshResponse
 	err := c.callAccount(ctx, http.MethodPost, "", "/v1/auth/token", map[string]string{
 		"client_id":     clientID,
 		"grant_type":    "refresh_token",
@@ -415,10 +411,7 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tok
 	if err != nil {
 		return pan.Tokens{}, err
 	}
-	if result.AccessToken == "" {
-		return pan.Tokens{}, pan.ErrUnauthorized
-	}
-	return pan.NewTokens(result.AccessToken, result.RefreshToken, result.ExpiresIn), nil
+	return result.Tokens("光鸭", refreshToken)
 }
 
 // DeviceLogin is the device authorization response behind the website's QR

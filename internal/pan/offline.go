@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 type OfflineTask struct {
@@ -50,7 +51,7 @@ func (wire offlineTaskWire) task() (OfflineTask, error) {
 		}
 	}
 	return OfflineTask{
-		Hash: wire.Hash, Status: wire.Status, Progress: int(max(0, min(100, progress))),
+		Hash: strings.ToLower(wire.Hash), Status: wire.Status, Progress: int(max(0, min(100, progress))),
 		RawProgress:     max(0, min(100, progress)),
 		ProgressUnknown: wire.Progress == "",
 		FileID:          wire.FileID, DirectoryID: wire.DirectoryID,
@@ -106,7 +107,7 @@ func (client *Client) AddOffline(ctx context.Context, accessToken, uri, director
 	if item.Hash == "" {
 		return "", fmt.Errorf("115 offline submission is missing info_hash")
 	}
-	return item.Hash, nil
+	return strings.ToLower(item.Hash), nil
 }
 
 func (client *Client) OfflineTasks(ctx context.Context, accessToken string, page int) (OfflinePage, error) {

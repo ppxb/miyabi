@@ -90,6 +90,10 @@ func TestRefreshTokenClassifiesErrors(t *testing.T) {
 		wantUpstream bool
 	}{
 		{"invalid grant", http.StatusBadRequest, `{"error":"invalid_grant"}`, true, false},
+		{"explicit rejection in success body", http.StatusOK, `{"error":"invalid_grant"}`, true, false},
+		{"invalid token", http.StatusForbidden, `{"error":"invalid_token"}`, true, false},
+		{"unauthorized text", http.StatusUnauthorized, `unauthorized`, true, false},
+		{"blocked", http.StatusForbidden, `{"message":"blocked"}`, false, true},
 		{"invalid request", http.StatusBadRequest, `{"error":"invalid_request"}`, false, true},
 		{"server error", http.StatusInternalServerError, `internal error`, false, true},
 		{"malformed success", http.StatusOK, `<html>proxy error</html>`, false, true},
@@ -110,7 +114,79 @@ func TestRefreshTokenClassifiesErrors(t *testing.T) {
 			if domain.IsKind(err, domain.KindUpstream) != testCase.wantUpstream {
 				t.Fatalf("domain.IsKind(Upstream) = %v, err = %v", domain.IsKind(err, domain.KindUpstream), err)
 			}
+			if testCase.status >= 500 {
+				var upstream *domain.HTTPError
+				if !errors.As(err, &upstream) || upstream.StatusCode != testCase.status {
+					t.Fatalf("lost upstream status: %v", err)
+				}
+			}
 		})
+	}
+}
+
+func TestListAllowsRateLimitWordsInNames(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"files":[{"id":"1","name":"限流 rate limit.mp4","kind":"drive#file"}]}`)
+	})
+	page, err := client.List(t.Context(), "token", "0", 0, 10)
+	if err != nil || len(page.Files) != 1 || page.Files[0].Name != "限流 rate limit.mp4" {
+		t.Fatalf("list = %+v, err = %v", page, err)
+	}
+}
+
+func TestInfoClassifiesHTTPFailures(t *testing.T) {
+	for _, test := range []struct {
+		status int
+		body   string
+		kind   domain.Kind
+	}{
+		{404, "missing", domain.KindNotFound},
+		{403, "blocked", domain.KindUpstream},
+		{403, `{"message":"rate limit"}`, domain.KindRateLimited},
+		{429, "busy", domain.KindRateLimited},
+		{503, "unavailable", domain.KindUpstream},
+	} {
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Retry-After", "120")
+			w.WriteHeader(test.status)
+			fmt.Fprint(w, test.body)
+		})
+		_, err := client.Info(t.Context(), "token", "file")
+		if !domain.IsKind(err, test.kind) || errors.Is(err, pan.ErrNotFound) != (test.status == 404) {
+			t.Errorf("HTTP %d %s: %v", test.status, test.body, err)
+		}
+		if test.status == 503 {
+			var upstream *domain.HTTPError
+			if !errors.As(err, &upstream) || upstream.StatusCode != 503 || upstream.RetryAfter != 120*time.Second {
+				t.Errorf("missing retry metadata: %v", err)
+			}
+		}
+	}
+}
+
+func TestAccountEndpointNotFoundIsUpstreamFailure(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	_, err := client.Account(t.Context(), "token")
+	var upstream *domain.HTTPError
+	if !errors.As(err, &upstream) || upstream.StatusCode != 404 || errors.Is(err, pan.ErrNotFound) {
+		t.Fatalf("account endpoint HTTP 404: %v", err)
+	}
+}
+
+func TestCaptchaFailureIsNotAccountRejection(t *testing.T) {
+	for _, status := range []int{401, 403, 404} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(status)
+			fmt.Fprint(w, `{"error":"invalid_token"}`)
+		}))
+		client := NewWithBases(server.URL, server.URL)
+		_, err := client.Info(t.Context(), "token", "file")
+		server.Close()
+		if !domain.IsKind(err, domain.KindUpstream) {
+			t.Errorf("captcha HTTP %d: %v", status, err)
+		}
 	}
 }
 
@@ -275,6 +351,19 @@ func TestDownloadAndPlayURLUseFileMedia(t *testing.T) {
 	}
 }
 
+func TestTranscodeOnlyFileRequiresPlayURL(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"id":"file","medias":[{"link":{"url":"https://cdn.example/720.mp4"},"video":{"height":720}}]}`)
+	})
+	if url, err := client.DownloadURL(t.Context(), "token", "file", ""); url != "" || !errors.Is(err, pan.ErrDownloadUnavailable) {
+		t.Fatalf("download = %q, err = %v", url, err)
+	}
+	sources, err := client.PlayURL(t.Context(), "token", "file", "")
+	if err != nil || len(sources) != 1 || sources[0].Height != 720 {
+		t.Fatalf("playback = %+v, err = %v", sources, err)
+	}
+}
+
 func TestGetFileMapsMissingFileToPanNotFound(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/drive/v1/files/missing" {
@@ -290,20 +379,22 @@ func TestGetFileMapsMissingFileToPanNotFound(t *testing.T) {
 
 // A parent directory lookup failure must not look like a missing target file.
 func TestInfoParentLookupFailureIsNotMissingOutput(t *testing.T) {
-	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/drive/v1/files/file-1":
-			fmt.Fprint(w, `{"id":"file-1","parent_id":"parent-1","name":"Movie.mp4","kind":"drive#file","size":"104857600"}`)
-		case "/drive/v1/files/parent-1":
-			fmt.Fprint(w, `{}`)
-		default:
-			t.Errorf("unexpected path %s", r.URL.Path)
+	for _, status := range []int{http.StatusOK, http.StatusNotFound} {
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/drive/v1/files/file-1":
+				fmt.Fprint(w, `{"id":"file-1","parent_id":"parent-1","name":"Movie.mp4","kind":"drive#file","size":"104857600"}`)
+			case "/drive/v1/files/parent-1":
+				w.WriteHeader(status)
+				fmt.Fprint(w, `{}`)
+			default:
+				t.Errorf("unexpected path %s", r.URL.Path)
+			}
+		})
+		_, err := client.Info(t.Context(), "token", "file-1")
+		if err == nil || errors.Is(err, pan.ErrNotFound) {
+			t.Errorf("parent HTTP %d: expected a distinct parent lookup error, got %v", status, err)
 		}
-	})
-	if _, err := client.Info(context.Background(), "token", "file-1"); err == nil {
-		t.Fatal("expected parent lookup error")
-	} else if errors.Is(err, pan.ErrNotFound) {
-		t.Fatalf("parent lookup error treated as a missing target: %v", err)
 	}
 }
 
@@ -321,7 +412,7 @@ func TestOfflineTasksMapsPikPakPhases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Tasks) != 2 || page.Tasks[0].Hash != "62CB85B6C39D7038B330EF922FE7BB830394E311" ||
+	if len(page.Tasks) != 2 || page.Tasks[0].Hash != "62cb85b6c39d7038b330ef922fe7bb830394e311" ||
 		page.Tasks[0].Status != pan.OfflineStatusRunning || page.Tasks[1].Status != pan.OfflineStatusDone ||
 		page.Tasks[0].DirectoryID != "folder-1" || page.Tasks[1].DirectoryID != "folder-2" {
 		t.Fatalf("offline page = %+v", page)

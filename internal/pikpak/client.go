@@ -201,6 +201,13 @@ func (c *Client) requestWithHeaders(ctx context.Context, method, address, token 
 		return 0, nil, domain.E(domain.KindUpstream, "PikPak 请求失败", err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode >= 500 && resp.StatusCode < 600 {
+		return resp.StatusCode, nil, &domain.HTTPError{
+			Source:     "PikPak",
+			StatusCode: resp.StatusCode,
+			RetryAfter: domain.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
+		}
+	}
 	raw, err := pan.ReadBody(resp.Body)
 	if err != nil {
 		return 0, nil, domain.E(domain.KindUpstream, "读取 PikPak 响应失败", err)
@@ -217,13 +224,15 @@ func (c *Client) callWithHeaders(ctx context.Context, method, address, token str
 	if err != nil {
 		return err
 	}
-	if pan.IsAuthRejection(status) {
-		return pan.ErrUnauthorized
-	}
-	if status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)) {
-		return pan.NewRateLimitError("PikPak 请求过于频繁，请稍后再试")
-	}
 	if status < 200 || status >= 300 {
+		switch {
+		case pan.IsAuthRejection(status, raw):
+			return pan.ErrUnauthorized
+		case status == http.StatusNotFound:
+			return &domain.HTTPError{Source: "PikPak", StatusCode: status}
+		case status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)):
+			return pan.NewRateLimitError("PikPak 请求过于频繁，请稍后再试")
+		}
 		return domain.E(domain.KindUpstream, fmt.Sprintf("PikPak 返回 HTTP %d%s", status, pan.UpstreamDetail(raw)), nil)
 	}
 	if out != nil && len(raw) > 0 {
@@ -320,10 +329,11 @@ func (c *Client) captchaToken(ctx context.Context, accessToken, action string) (
 		if err != nil {
 			return "", err
 		}
-		if pan.IsAuthRejection(status) {
-			return "", pan.ErrUnauthorized
-		}
+		// The challenge request carries no OAuth credentials.
 		if status < 200 || status >= 300 {
+			if status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)) {
+				return "", pan.NewRateLimitError("PikPak 请求过于频繁，请稍后再试")
+			}
 			return "", domain.E(domain.KindUpstream, fmt.Sprintf("PikPak captcha 初始化失败 HTTP %d%s", status, pan.UpstreamDetail(raw)), nil)
 		}
 		var result struct {
@@ -589,45 +599,16 @@ func (c *Client) space(ctx context.Context, accessToken string) (pan.AccountSpac
 
 // RefreshToken refreshes an expired access token.
 func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tokens, error) {
-	status, raw, err := c.request(ctx, http.MethodPost, c.userBase+"/v1/auth/token", "", map[string]string{
+	var result pan.RefreshResponse
+	err := c.call(ctx, http.MethodPost, c.userBase+"/v1/auth/token", "", map[string]string{
 		"client_id":     clientID,
 		"grant_type":    "refresh_token",
 		"refresh_token": refreshToken,
-	})
+	}, &result)
 	if err != nil {
 		return pan.Tokens{}, err
 	}
-	var result struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-		Sub          string `json:"sub"`
-		Error        string `json:"error"`
-	}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &result); err != nil {
-			return pan.Tokens{}, domain.E(domain.KindUpstream, "解析 PikPak 刷新令牌响应失败", err)
-		}
-	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden ||
-		result.Error == "invalid_grant" || result.Error == "invalid_token" {
-		return pan.Tokens{}, pan.ErrUnauthorized
-	}
-	if status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)) {
-		return pan.Tokens{}, pan.NewRateLimitError("PikPak 刷新令牌请求过于频繁，请稍后再试")
-	}
-	if status < 200 || status >= 300 {
-		return pan.Tokens{}, domain.E(domain.KindUpstream,
-			fmt.Sprintf("PikPak 刷新令牌失败%s", pan.UpstreamDetail(raw)), nil)
-	}
-	if result.AccessToken == "" {
-		return pan.Tokens{}, domain.E(domain.KindUpstream, "PikPak 刷新令牌未返回访问令牌", nil)
-	}
-	nextRefreshToken := result.RefreshToken
-	if nextRefreshToken == "" {
-		nextRefreshToken = refreshToken
-	}
-	return pan.NewTokens(result.AccessToken, nextRefreshToken, result.ExpiresIn), nil
+	return result.Tokens("PikPak", refreshToken)
 }
 
 type flexInt64 int64
@@ -772,6 +753,11 @@ var errFileNotFound = domain.E(domain.KindNotFound, "PikPak 文件不存在", pa
 func (c *Client) getFile(ctx context.Context, accessToken, fileID string) (fileWire, error) {
 	var item fileWire
 	if err := c.callAPI(ctx, http.MethodGet, c.apiBase+"/drive/v1/files/"+url.PathEscape(fileID), accessToken, nil, &item); err != nil {
+		// Only a 404 for the target itself proves the offline output is gone.
+		var upstream *domain.HTTPError
+		if errors.As(err, &upstream) && upstream.StatusCode == http.StatusNotFound {
+			return fileWire{}, errFileNotFound
+		}
 		return fileWire{}, err
 	}
 	if item.ID == "" {
@@ -1210,7 +1196,7 @@ func pikpakMagnetHash(raw string) (string, bool) {
 			return "", false
 		}
 	}
-	return strings.ToUpper(hash), true
+	return hash, true
 }
 
 func (c *Client) PlayURL(ctx context.Context, accessToken, pickCode, _ string) ([]pan.PlaySource, error) {
@@ -1240,18 +1226,7 @@ func (c *Client) DownloadURL(ctx context.Context, accessToken, pickCode, _ strin
 	if err != nil {
 		return "", err
 	}
-	address := item.WebContentLink
-	if address == "" {
-		address = item.Links.ApplicationOctetStream.URL
-	}
-	if address == "" {
-		for _, media := range item.Medias {
-			if media.Link.URL != "" {
-				address = media.Link.URL
-				break
-			}
-		}
-	}
+	address := firstNonEmpty(item.WebContentLink, item.Links.ApplicationOctetStream.URL)
 	if address == "" {
 		return "", pan.ErrDownloadUnavailable
 	}

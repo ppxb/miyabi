@@ -56,7 +56,7 @@ func (client *Client) request(request *resty.Request, method, endpoint string) (
 	if err != nil {
 		return nil, err
 	}
-	if response.StatusCode() == http.StatusUnauthorized {
+	if IsAuthRejection(response.StatusCode(), response.Body()) {
 		return nil, ErrUnauthorized
 	}
 	if response.StatusCode() == http.StatusTooManyRequests {
@@ -90,6 +90,9 @@ func authRequest[T any](client *Client, request *resty.Request, method, endpoint
 	}
 	if err := json.Unmarshal(response.Body(), &result); err != nil {
 		return result.Data, fmt.Errorf("decode 115 authorization response: %w", err)
+	}
+	if invalidCredential(result.Error) {
+		return result.Data, ErrUnauthorized
 	}
 	if result.Error != "" {
 		return result.Data, &apiError{Code: result.Errno, Message: result.Error}

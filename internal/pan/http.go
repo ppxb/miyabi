@@ -13,10 +13,23 @@ import (
 // MaxBody bounds upstream response bodies read by pan providers.
 const MaxBody = 16 << 20
 
-// IsAuthRejection reports the HTTP statuses that mean the access token is no
-// longer accepted by a pan provider.
-func IsAuthRejection(status int) bool {
-	return status == http.StatusUnauthorized || status == http.StatusForbidden
+// IsAuthRejection checks a credentialed request. A generic 403 can come from
+// a permission check or a gateway, so require an explicit OAuth error there.
+func IsAuthRejection(status int, raw []byte) bool {
+	switch status {
+	case http.StatusUnauthorized:
+		return true
+	case http.StatusBadRequest, http.StatusForbidden:
+		var payload struct {
+			Error string `json:"error"`
+		}
+		return json.Unmarshal(raw, &payload) == nil && invalidCredential(payload.Error)
+	}
+	return false
+}
+
+func invalidCredential(code string) bool {
+	return code == "invalid_grant" || code == "invalid_token"
 }
 
 // ReadBody reads at most MaxBody bytes from an upstream response body.

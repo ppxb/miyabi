@@ -7,6 +7,23 @@ import (
 	"testing"
 )
 
+func TestOnlyRefreshCanReusePreviousRefreshToken(t *testing.T) {
+	client := New()
+	defer client.Close()
+	client.http.SetTransport(offlineRoundTrip(func(request *http.Request) (*http.Response, error) {
+		const body = `{"state":1,"code":0,"data":{"access_token":"new","expires_in":3600}}`
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(body)), Request: request}, nil
+	}))
+	got, err := client.RefreshToken(t.Context(), "old")
+	if err != nil || got.AccessToken != "new" || got.RefreshToken != "old" {
+		t.Fatalf("refresh did not retain previous credentials, err = %v", err)
+	}
+	if _, err := client.ExchangeToken(t.Context(), &Login{}); err == nil {
+		t.Fatal("initial login accepted a missing refresh token")
+	}
+}
+
 func TestLoginStatusWaitsForAnExplicitAuthorization(t *testing.T) {
 	for _, test := range []struct {
 		body    string
