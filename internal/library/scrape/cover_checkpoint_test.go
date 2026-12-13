@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"image"
-	"image/png"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/database"
@@ -15,11 +14,8 @@ import (
 )
 
 func TestArtworkCheckpointFailureReleasesLockAndCanRetry(t *testing.T) {
-	var encoded bytes.Buffer
-	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 12, 8))); err != nil {
-		t.Fatal(err)
-	}
-	for _, failure := range []string{"decode", "checkpoint", "cancelled lock wait"} {
+	cover := &coverSource{decoded: image.NewRGBA(image.Rect(0, 0, 12, 8))}
+	for _, failure := range []string{"missing fanart", "checkpoint", "cancelled lock wait"} {
 		t.Run(failure, func(t *testing.T) {
 			ctx := t.Context()
 			store, err := database.Open(ctx, t.TempDir())
@@ -43,9 +39,9 @@ func TestArtworkCheckpointFailureReleasesLockAndCanRetry(t *testing.T) {
 					return next.Mutate(ctx, mutation)
 				})
 			})
-			body := encoded.Bytes()
-			if failure == "decode" {
-				body = []byte("invalid image")
+			input := Payload{}
+			if failure == "missing fanart" {
+				input.Artwork = &mediaimage.Artwork{}
 			}
 			if failure == "cancelled lock wait" {
 				if !images.TryLockArtwork() {
@@ -55,8 +51,7 @@ func TestArtworkCheckpointFailureReleasesLockAndCanRetry(t *testing.T) {
 				ctx, cancel = context.WithCancel(ctx)
 				cancel()
 			}
-			input := Payload{}
-			err = service.checkpointArtwork(ctx, job.ID, &input, body)
+			err = service.checkpointArtwork(ctx, job.ID, &input, cover)
 			if failure == "cancelled lock wait" {
 				images.UnlockArtwork()
 				if !errors.Is(err, context.Canceled) {
@@ -76,7 +71,7 @@ func TestArtworkCheckpointFailureReleasesLockAndCanRetry(t *testing.T) {
 			}
 			failWrite = false
 			input = Payload{}
-			if err := service.checkpointArtwork(t.Context(), job.ID, &input, encoded.Bytes()); err != nil {
+			if err := service.checkpointArtwork(t.Context(), job.ID, &input, cover); err != nil {
 				t.Fatalf("checkpoint retry: %v", err)
 			}
 			saved = store.Client.Task.GetX(t.Context(), job.ID)

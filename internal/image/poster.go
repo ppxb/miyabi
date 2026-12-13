@@ -5,6 +5,7 @@ import (
 	"fmt"
 	stdimage "image"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/disintegration/imaging"
@@ -13,7 +14,7 @@ import (
 )
 
 // PosterVersion invalidates generated posters when their composition changes.
-const PosterVersion = 2
+const PosterVersion = 3
 
 // Pigo's MIT-licensed model is embedded so cropping needs no runtime downloads.
 // Source: esimov/pigo, commit 7465ed14de4797ad2e7db017b46c794153e9e7ab.
@@ -62,9 +63,14 @@ func PosterSize(width, height int, layout domain.CoverLayout) (int, int) {
 	return min(region.Dx(), region.Dy()*2/3), min(region.Dy(), region.Dx()*3/2)
 }
 
+const (
+	minFaceSize  = 20
+	minFaceScore = 5
+)
+
 func detectPosterFaces(source stdimage.Image) ([]posterFace, error) {
-	const maxSize, minFaceSize = 650, 20
-	small := imaging.Fit(source, maxSize, maxSize, imaging.Lanczos)
+	const maxSize = 650
+	small := imaging.Fit(source, maxSize, maxSize, imaging.Linear)
 	w, h := small.Bounds().Dx(), small.Bounds().Dy()
 	if min(w, h) < minFaceSize {
 		return nil, nil
@@ -73,44 +79,12 @@ func detectPosterFaces(source stdimage.Image) ([]posterFace, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load face detector: %w", err)
 	}
-	// Match MetaTube's upright, tilted and sideways searches. Three bounded
-	// workers share the read-only classifier; each owns its pixels and results.
-	var detections [3][]pigo.Detection
-	var workers sync.WaitGroup
-	for rotation := range detections {
-		workers.Go(func() {
-			img := small
-			switch rotation {
-			case 1:
-				img = imaging.Rotate90(small)
-			case 2:
-				img = imaging.Rotate270(small)
-			}
-			params := pigo.CascadeParams{
-				MinSize: minFaceSize, MaxSize: min(w, h), ShiftFactor: 0.1, ScaleFactor: 1.08,
-				ImageParams: pigo.ImageParams{Pixels: posterPixels(img),
-					Rows: img.Bounds().Dy(), Cols: img.Bounds().Dx(), Dim: img.Bounds().Dx()},
-			}
-			for _, angle := range []float64{0, 0.13, 0.87} {
-				for _, face := range classifier.RunCascade(params, angle) {
-					switch rotation {
-					case 1:
-						face.Row, face.Col = face.Col, w-1-face.Row
-					case 2:
-						face.Row, face.Col = h-1-face.Col, face.Row
-					}
-					detections[rotation] = append(detections[rotation], face)
-				}
-			}
-		})
-	}
-	workers.Wait()
-	all := append(append(detections[0], detections[1]...), detections[2]...)
+	detections := searchPosterFaces(classifier, posterPixels(small), w, h)
 	bounds := source.Bounds()
 	sx, sy := float64(bounds.Dx())/float64(w), float64(bounds.Dy())/float64(h)
 	var faces []posterFace
-	for _, face := range classifier.ClusterDetections(all, 0.2) {
-		if face.Q < 5 {
+	for _, face := range detections {
+		if face.Q < minFaceScore {
 			continue
 		}
 		// Leave room around the detected face, including the forehead. Map back
@@ -125,6 +99,56 @@ func detectPosterFaces(source stdimage.Image) ([]posterFace, error) {
 		}
 	}
 	return faces, nil
+}
+
+type faceDetector interface {
+	RunCascade(pigo.CascadeParams, float64) []pigo.Detection
+	ClusterDetections([]pigo.Detection, float64) []pigo.Detection
+}
+
+func searchPosterFaces(detector faceDetector, pixels []byte, w, h int) []pigo.Detection {
+	// Parallelize angles so an upright hit still uses all three workers.
+	scan := func(pixels []byte, width, height int) []pigo.Detection {
+		params := pigo.CascadeParams{
+			MinSize: minFaceSize, MaxSize: min(width, height), ShiftFactor: 0.1, ScaleFactor: 1.08,
+			ImageParams: pigo.ImageParams{Pixels: pixels, Rows: height, Cols: width, Dim: width},
+		}
+		var results [3][]pigo.Detection
+		var workers sync.WaitGroup
+		for i, angle := range [...]float64{0, 0.13, 0.87} {
+			workers.Go(func() { results[i] = detector.RunCascade(params, angle) })
+		}
+		workers.Wait()
+		return slices.Concat(results[:]...)
+	}
+
+	all := scan(pixels, w, h)
+	upright := detector.ClusterDetections(all, 0.2)
+	for _, face := range upright {
+		// Require twice the normal acceptance score to skip sideways faces.
+		if face.Q >= 2*minFaceScore {
+			return upright
+		}
+	}
+
+	// Rotate the grayscale plane 90° counterclockwise. Reversing the same
+	// buffer after all readers finish gives the opposite orientation.
+	sideways := make([]byte, len(pixels))
+	for y := range h {
+		for x := range w {
+			sideways[(w-1-x)*h+y] = pixels[y*w+x]
+		}
+	}
+	for _, face := range scan(sideways, h, w) {
+		face.Row, face.Col = face.Col, w-1-face.Row
+		all = append(all, face)
+	}
+	slices.Reverse(sideways)
+	for _, face := range scan(sideways, h, w) {
+		face.Row, face.Col = h-1-face.Col, face.Row
+		all = append(all, face)
+	}
+	return detector.ClusterDetections(all, 0.2)
 }
 
 // Read NRGBA bytes directly to avoid allocating an interface color per pixel.

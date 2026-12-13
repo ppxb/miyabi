@@ -6,11 +6,60 @@ import (
 	"image/color"
 	"image/png"
 	"os"
+	"sync/atomic"
 	"testing"
 
 	"github.com/disintegration/imaging"
+	pigo "github.com/esimov/pigo/core"
 	"github.com/ppxb/miyabi/internal/domain"
 )
+
+// Supply known hits for a 3x2 grayscale plane while using Pigo's real clustering.
+type posterProbe struct {
+	*pigo.Pigo
+	calls atomic.Int32
+	score float32
+}
+
+func (p *posterProbe) RunCascade(params pigo.CascadeParams, angle float64) []pigo.Detection {
+	p.calls.Add(1)
+	if angle != 0 {
+		return nil
+	}
+	if params.Cols == 3 && params.Rows == 2 {
+		return []pigo.Detection{{Row: 0, Col: 1, Scale: 1, Q: p.score}}
+	}
+	if params.Cols != 2 || params.Rows != 3 || params.Dim != 2 {
+		return nil
+	}
+	if bytes.Equal(params.Pixels, []byte{3, 6, 2, 5, 1, 4}) {
+		return []pigo.Detection{{Row: 0, Col: 1, Scale: 1, Q: 7}}
+	}
+	if bytes.Equal(params.Pixels, []byte{4, 1, 5, 2, 6, 3}) {
+		return []pigo.Detection{{Row: 0, Col: 1, Scale: 1, Q: 8}}
+	}
+	return nil
+}
+
+func TestPosterSearchStopsOnlyForConfidentUprightFace(t *testing.T) {
+	pixels := []byte{1, 2, 3, 4, 5, 6}
+	probe := &posterProbe{Pigo: pigo.NewPigo(), score: 10}
+	faces := searchPosterFaces(probe, pixels, 3, 2)
+	if probe.calls.Load() != 3 || len(faces) != 1 || faces[0].Q != 10 {
+		t.Fatalf("confident search: calls=%d faces=%v", probe.calls.Load(), faces)
+	}
+	probe = &posterProbe{Pigo: pigo.NewPigo(), score: 6}
+	faces = searchPosterFaces(probe, pixels, 3, 2)
+	if probe.calls.Load() != 9 || len(faces) != 3 {
+		t.Fatalf("fallback search: calls=%d faces=%v", probe.calls.Load(), faces)
+	}
+	for _, face := range faces {
+		want := map[float32]stdimage.Point{6: {1, 0}, 7: {2, 1}, 8: {0, 0}}
+		if got := stdimage.Pt(face.Col, face.Row); got != want[face.Q] {
+			t.Fatalf("score %v: got %v, want %v", face.Q, got, want[face.Q])
+		}
+	}
+}
 
 func TestPosterWindowKeepsFacesAndBounds(t *testing.T) {
 	for _, tc := range []struct {
@@ -171,6 +220,16 @@ func TestPosterPreservesResolutionAndExistingArtwork(t *testing.T) {
 	restored, err := cache.Restore(body.Bytes(), body.Bytes())
 	if err != nil || restored.Poster != artwork.Poster {
 		t.Fatalf("restore changed an authored poster: %+v, %v", restored, err)
+	}
+}
+
+func BenchmarkPosterFaceFallback(b *testing.B) {
+	cover := imaging.New(1800, 1200, color.White)
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := detectPosterFaces(cover); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

@@ -16,9 +16,15 @@ import (
 
 const preferredPosterPixels = 600 * 900
 
+// Keep the oriented pixels and their original bytes together until checkpointing.
+type coverSource struct {
+	body    []byte
+	decoded image.Image
+}
+
 func (service *Service) prepareArtwork(ctx context.Context, taskID int, input *Payload) error {
 	if input.Artwork == nil {
-		body, selected, err := service.selectCover(ctx, input.Document.Images, input.Document.Zone)
+		cover, selected, err := service.selectCover(ctx, input.Document.Images, input.Document.Zone)
 		if (err != nil || !hasPreferredPosterSize(selected)) && ctx.Err() == nil && !slices.ContainsFunc(input.Document.Images, func(image domain.ImageCandidate) bool {
 			return image.Provider == "javdb" && (image.Role == "cover" || image.Role == "poster")
 		}) {
@@ -27,9 +33,9 @@ func (service *Service) prepareArtwork(ctx context.Context, taskID int, input *P
 				return errors.Join(err, fallbackErr)
 			}
 			if fallbackErr == nil {
-				fallbackBody, fallbackImage, imageErr := service.selectCover(ctx, fallback.Images, fallback.Detail.Zone)
+				fallbackCover, fallbackImage, imageErr := service.selectCover(ctx, fallback.Images, fallback.Detail.Zone)
 				if imageErr == nil && (err != nil || coverPixels(fallbackImage) > coverPixels(selected)) {
-					body, selected, err = fallbackBody, fallbackImage, nil
+					cover, selected, err = fallbackCover, fallbackImage, nil
 					input.Document.Images = append(input.Document.Images, fallback.Images...)
 				} else if err != nil {
 					return errors.Join(err, imageErr)
@@ -47,7 +53,7 @@ func (service *Service) prepareArtwork(ctx context.Context, taskID int, input *P
 			input.Document.FieldSources = make(map[string]string)
 		}
 		input.Document.FieldSources["cover"] = selected.Provider
-		if err := service.checkpointArtwork(ctx, taskID, input, body); err != nil {
+		if err := service.checkpointArtwork(ctx, taskID, input, cover); err != nil {
 			return err
 		}
 	} else if input.PosterVersion != mediaimage.PosterVersion {
@@ -64,7 +70,7 @@ func (service *Service) prepareArtwork(ctx context.Context, taskID int, input *P
 
 // Protect newly written images until their recovery checkpoint is durable.
 // Cache maintenance retains artwork referenced by every unfinished scrape task.
-func (service *Service) checkpointArtwork(ctx context.Context, taskID int, input *Payload, body []byte) error {
+func (service *Service) checkpointArtwork(ctx context.Context, taskID int, input *Payload, cover *coverSource) error {
 	if err := service.images.RLockArtwork(ctx); err != nil {
 		return err
 	}
@@ -73,9 +79,9 @@ func (service *Service) checkpointArtwork(ctx context.Context, taskID int, input
 	var err error
 	if input.Artwork == nil {
 		if input.Document.SelectedImage.Role == "poster" {
-			artwork, err = service.images.Restore(body, body)
+			artwork, err = service.images.FromDecodedPoster(cover.decoded, cover.body)
 		} else {
-			artwork, err = service.images.FromCover(body, coverLayout(input.Document.SelectedImage, input.Document.Zone))
+			artwork, err = service.images.FromDecodedCover(cover.decoded, coverLayout(input.Document.SelectedImage, input.Document.Zone))
 		}
 	} else {
 		artwork, err = service.images.RecropPoster(*input.Artwork, coverLayout(input.Document.SelectedImage, input.Document.Zone))
@@ -133,8 +139,8 @@ func (service *Service) coverMedia(ctx context.Context, candidate domain.ImageCa
 // (EXIF orientation applied) decides the comparison and the recorded
 // dimensions. Failed or corrupt images do not discard other confirmed
 // candidates for the same film.
-func (service *Service) selectCover(ctx context.Context, candidates []domain.ImageCandidate, zone domain.Zone) ([]byte, domain.ImageCandidate, error) {
-	var best []byte
+func (service *Service) selectCover(ctx context.Context, candidates []domain.ImageCandidate, zone domain.Zone) (*coverSource, domain.ImageCandidate, error) {
+	var best *coverSource
 	var selected domain.ImageCandidate
 	var failures []error
 	bestPixels := 0
@@ -179,8 +185,8 @@ func (service *Service) selectCover(ctx context.Context, candidates []domain.Ima
 			if !prefer {
 				continue
 			}
-			best, selected, bestPixels = media.Body, candidate, pixels
-			bestAuthored = authored
+			best = &coverSource{body: media.Body, decoded: decoded}
+			selected, bestPixels, bestAuthored = candidate, pixels, authored
 			// A pending poster can still win the authored-poster preference, so
 			// only stop early once no such candidate remains in this pass.
 			if hasPreferredPosterSize(selected) && (fallback || !hasLaterPoster(candidates[i+1:], fallback)) {
@@ -191,7 +197,7 @@ func (service *Service) selectCover(ctx context.Context, candidates []domain.Ima
 			return best, selected, nil
 		}
 	}
-	if len(best) > 0 {
+	if best != nil {
 		return best, selected, nil
 	}
 	return nil, selected, domain.E(domain.KindUpstream, "所有封面候选均不可用", errors.Join(failures...))

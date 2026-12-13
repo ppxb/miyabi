@@ -195,8 +195,8 @@ func TestArtworkSelectionRejectsCorruptLargerImageAndUsesEffectivePixels(t *test
 	for _, url := range []string{"bad", "small", "wide", "good"} {
 		candidates = append(candidates, domain.ImageCandidate{Provider: "fixture", URL: url, Role: "cover"})
 	}
-	body, selected, err := service.selectCover(t.Context(), candidates, domain.ZoneUnknown)
-	if err != nil || selected.URL != "good" || !bytes.Equal(body, good) {
+	cover, selected, err := service.selectCover(t.Context(), candidates, domain.ZoneUnknown)
+	if err != nil || selected.URL != "good" || !bytes.Equal(cover.body, good) || cover.decoded.Bounds().Size() != image.Pt(120, 180) {
 		t.Fatalf("selection: %+v %v", selected, err)
 	}
 	// A sufficient primary image needs no extra fallback download.
@@ -335,6 +335,34 @@ func TestCoverSelectionUsesDecodedOrientation(t *testing.T) {
 	}
 }
 
+func TestRotatedJPEGArtworkAndThumbnail(t *testing.T) {
+	original := jpegWithOrientation(t, 80, 160, 6)
+	cache, err := mediaimage.NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := &Service{metadata: artworkSource{"poster": original}}
+	cover, _, err := service.selectCover(t.Context(), []domain.ImageCandidate{
+		{URL: "poster", Role: "poster"},
+	}, domain.ZoneUnknown)
+	if err != nil {
+		t.Fatal(err)
+	}
+	artwork, err := cache.FromDecodedPoster(cover.decoded, cover.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := cache.ReadURL(artwork.Poster)
+	if err != nil || artwork.Poster != artwork.Fanart || !bytes.Equal(saved, original) {
+		t.Fatalf("authored JPEG changed: %v", err)
+	}
+	body, resized, ok := mediaimage.Thumbnail(original, 100)
+	config, _, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil || !resized || !ok || config.Width != 100 || config.Height != 50 {
+		t.Fatalf("EXIF thumbnail: %+v, resized=%v ok=%v err=%v", config, resized, ok, err)
+	}
+}
+
 // jpegWithOrientation encodes a JPEG and splices an EXIF APP1 segment carrying
 // only the orientation tag.
 func jpegWithOrientation(t *testing.T, width, height, orientation int) []byte {
@@ -408,12 +436,12 @@ func TestCoverSelectionProbesDimensionsBeforeFullDownload(t *testing.T) {
 		prefix: map[string]int{"cover": 33, "small": 33, "poster": 33},
 	}
 	service := &Service{metadata: source}
-	body, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
+	cover, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
 		{Provider: "fanza", URL: "cover", Role: "cover"},
 		{Provider: "fanza", URL: "small", Role: "cover"},
 		{Provider: "fanza", URL: "poster", Role: "poster"},
 	}, domain.ZoneUnknown)
-	if err != nil || selected.URL != "poster" || !bytes.Equal(body, source.artworkSource["poster"]) {
+	if err != nil || selected.URL != "poster" || !bytes.Equal(cover.body, source.artworkSource["poster"]) || cover.decoded.Bounds().Size() != image.Pt(600, 1000) {
 		t.Fatalf("selection: %+v %v", selected, err)
 	}
 	if !slices.Equal(source.probed, []string{"cover", "small", "poster"}) {
@@ -428,10 +456,10 @@ func TestCoverSelectionProbesDimensionsBeforeFullDownload(t *testing.T) {
 func TestCoverSelectionUsesCompleteHeaderWithoutRedownload(t *testing.T) {
 	source := &headerArtworkSource{artworkSource: artworkSource{"cover": artworkPNG(t, 600, 900)}}
 	service := &Service{metadata: source}
-	body, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
+	cover, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
 		{Provider: "fanza", URL: "cover", Role: "cover"},
 	}, domain.ZoneUnknown)
-	if err != nil || selected.URL != "cover" || !bytes.Equal(body, source.artworkSource["cover"]) {
+	if err != nil || selected.URL != "cover" || !bytes.Equal(cover.body, source.artworkSource["cover"]) {
 		t.Fatalf("selection: %+v %v", selected, err)
 	}
 	if !slices.Equal(source.probed, []string{"cover"}) || len(source.fetched) != 0 {
@@ -448,10 +476,10 @@ func TestCoverSelectionFallsBackWhenHeaderIsIncomplete(t *testing.T) {
 		prefix:        map[string]int{"opaque": 8},
 	}
 	service := &Service{metadata: source}
-	body, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
+	cover, selected, err := service.selectCover(t.Context(), []domain.ImageCandidate{
 		{Provider: "fanza", URL: "opaque", Role: "cover"},
 	}, domain.ZoneUnknown)
-	if err != nil || selected.URL != "opaque" || !bytes.Equal(body, full) {
+	if err != nil || selected.URL != "opaque" || !bytes.Equal(cover.body, full) {
 		t.Fatalf("selection: %+v %v", selected, err)
 	}
 	if !slices.Equal(source.fetched, []string{"opaque"}) {

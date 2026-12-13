@@ -74,11 +74,26 @@ func (cache *Cache) FromCover(body []byte, layout domain.CoverLayout) (Artwork, 
 	if err != nil {
 		return Artwork{}, fmt.Errorf("decode cover image: %w", err)
 	}
+	return cache.FromDecodedCover(cover, layout)
+}
+
+// FromDecodedCover crops a poster from an already oriented cover.
+func (cache *Cache) FromDecodedCover(cover stdimage.Image, layout domain.CoverLayout) (Artwork, error) {
 	poster, err := cropPoster(cover, layout)
 	if err != nil {
 		return Artwork{}, err
 	}
 	return cache.saveArtwork(poster, cover)
+}
+
+// FromDecodedPoster uses the authored image for both artwork roles.
+func (cache *Cache) FromDecodedPoster(poster stdimage.Image, original []byte) (Artwork, error) {
+	url, err := cache.saveSource(poster, original)
+	if err != nil {
+		return Artwork{}, err
+	}
+	thumbnail, err := cache.save(imaging.Resize(poster, 480, 0, imaging.Lanczos))
+	return Artwork{Poster: url, Fanart: url, Thumbnail: thumbnail}, err
 }
 
 // RecropPoster upgrades a generated poster from the cached full cover, keeping
@@ -105,15 +120,14 @@ func (cache *Cache) Restore(poster, fanart []byte) (Artwork, error) {
 	if err != nil {
 		return Artwork{}, fmt.Errorf("decode NFO poster: %w", err)
 	}
-	fanartImage, fanartBody := posterImage, poster
-	if !bytes.Equal(poster, fanart) {
-		fanartImage, err = imaging.Decode(bytes.NewReader(fanart), imaging.AutoOrientation(true))
-		if err != nil {
-			return Artwork{}, fmt.Errorf("decode NFO fanart: %w", err)
-		}
-		fanartBody = fanart
+	if bytes.Equal(poster, fanart) {
+		return cache.FromDecodedPoster(posterImage, poster)
 	}
-	return cache.saveRestored(posterImage, fanartImage, poster, fanartBody)
+	fanartImage, err := imaging.Decode(bytes.NewReader(fanart), imaging.AutoOrientation(true))
+	if err != nil {
+		return Artwork{}, fmt.Errorf("decode NFO fanart: %w", err)
+	}
+	return cache.saveRestored(posterImage, fanartImage, poster, fanart)
 }
 
 // saveRestored keeps an already valid JPEG byte-for-byte instead of re-encoding
@@ -271,20 +285,12 @@ func (cache *Cache) Thumbnail(ctx context.Context, source string, width int, fet
 }
 
 func (cache *Cache) storeThumbnail(ctx context.Context, width int, key string, media domain.Media) domain.Media {
-	decodable := true
-	if width > 0 {
-		body, resized, ok := Thumbnail(media.Body, width)
-		decodable = ok
-		if resized {
-			media.Body, media.ContentType = body, "image/jpeg"
-		}
-	} else {
-		_, err := imaging.Decode(bytes.NewReader(media.Body), imaging.AutoOrientation(true))
-		decodable = err == nil
-	}
-	// Never pin an upstream error page or truncated image for the cache TTL.
-	if !decodable {
+	body, resized, cacheable := Thumbnail(media.Body, width)
+	if !cacheable {
 		return media
+	}
+	if resized {
+		media.Body, media.ContentType = body, "image/jpeg"
 	}
 	if err := cache.writeThumbnail(key, media.Body); err != nil {
 		slog.WarnContext(ctx, "write thumbnail cache", "error", err)

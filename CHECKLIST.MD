@@ -211,14 +211,12 @@
 - **解决方案**：
   - 为快/慢队列各持独立游标结构体；将 64 分片锁替换为精确 `inFlight map[int]struct{}` + 短锁，仅互斥同一 `pid`。
 
-### `[PERF-009]` [P1] 封面处理双倍全量解码 + 9 轮 Lanczos 人脸检测热点 + 原图代理无谓全量解码
-- **定位**：`internal/library/scrape/artwork.go:76-78, 172`、`internal/image/cache.go:70-74, 101-114, 271-283`、`internal/image/poster.go:65-108`、`internal/image/resize.go:12-26`
-- **问题**：
-  - `selectCover:172` 完整解码候选图只为读宽高随后丢弃，`checkpointArtwork` 紧接着调 `FromCover`/`Restore` 再次完整解码同一字节流。
-  - `detectPosterFaces` 用最慢的 `imaging.Lanczos` 缩放灰检图、做 2 次旋转 `NRGBA` 分配与 3 次灰度转换，固定跑满 `3 旋转 × 3 角度 = 9 轮` 高密度检测。
-  - `storeThumbnail(width==0)` 与 `resize.Thumbnail`（原图已 `<= width` 时）仍完整解码整图再丢弃。
-- **解决方案**：
-  - 复用 `selectCover` 已解码图像对象消除二次解码；人脸检测下采样改 `Linear`/`Box`、单次灰度转换且正向已命中高置信人脸时跳过 90°/270° 旋转；`width==0` 与无需缩放场景改用 `image.DecodeConfig` 校验头与尺寸。
+### `[PERF-009]` [P1] [已完成] 封面重复解码、人脸检测固定跑满 9 轮、原图代理全量解码
+- **封面选择与缓存**　`internal/library/scrape/artwork.go` 的 `selectCover` 将原始字节和经 EXIF 校正的图像一起传给 `checkpointArtwork`。`internal/image/cache.go` 直接复用像素生成海报和缩略图。来源提供的 JPEG 海报保留原始字节，海报和背景共用同一缓存地址。
+- **人脸检测**　`internal/image/poster.go` 用 `Linear` 缩小检测图，只转一次灰度。正向 3 个角度并行检测，聚类得分 `Q ≥ 10` 时结束。否则复用一块灰度缓冲区搜索 90° 和 270°，合并全部 9 轮结果后按 `Q ≥ 5` 筛选。裁剪使用原图像素，`PosterVersion` 升至 3。
+- **原图代理**　`internal/image/resize.go` 的 `Thumbnail` 通过 `image.DecodeConfig` 获取尺寸。原图请求和宽度达标的图片直接返回原始字节。若 JPEG 含 EXIF 且旋转可能使宽度超限，则完整解码确认方向。缓存前检查常见格式的文件尾或声明长度，可拦截常见截断，头尾完整的像素损坏仍可能漏检，带额外尾部数据的 JPEG 可能跳过缓存。
+- **验证**　`go test ./internal/image ./internal/library/scrape` 通过，覆盖候选损坏回退、检查点重试、EXIF、3/9 轮分支与侧向坐标映射。两项真人样本测试需设置 `MIYABI_TEST_FACE_IMAGE`，本次跳过。
+- **本机基准**　Go 1.27.1，Windows amd64，`-benchmem -count=3 -benchtime=500ms` 的中位数。`BenchmarkThumbnailPassthrough`（1200×1800 PNG 等宽直返）从 8.12 ms、8.71 MB 降至 1.04 µs、5.28 KB。`BenchmarkPosterFaceFallback`（1800×1200 纯色图，9 轮）从 84.73 ms、8.04 MB 变为 87.37 ms、5.27 MB。内存数据为每次调用分配量。
 
 ### `[PERF-010]` [P1] `ListTasks` 每次 SSE 全表扫历史任务执行 `json_each`，且 5 处热路径绕过暂停缓存直查 DB
 - **定位**：`internal/library/workflow.go:48-56, 86, 208-241, 287-304`、`internal/library/scan/catalog.go:88`、`internal/library/scan/walker.go:427`、`internal/library/scrape/scrape.go:188, 194`
