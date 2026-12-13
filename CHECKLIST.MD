@@ -77,14 +77,12 @@
 - **解决方案**：
   - 为「重建媒体库」增加 `ConfirmDialog`；使用 `startScan.variables === true/false` 区分两个按钮各自的 `pending` 态。
 
-### `[UI-007]` [P1] `FollowButton` 乐观状态易闪回、存在永久锁死分支且点击中无反馈
+### `[UI-007]` [P1] [已完成] `FollowButton` 乐观状态冗余与潜在锁死分支
 - **定位**：`web/src/features/actors/follow-button.tsx:14-27`（`FollowButton`）
 - **问题**：
-  - L21 `setOptimistic(next)` 在 `onSettled` 立即置 `null`，若缓存靠异步 `invalidateQueries` 更新，按钮会在完成到 refetch 间闪回旧态再跳回新态。
-  - L24 `else if (subscription)` 未命中时（`followed` 为 true 但 `subscription` 恰好缺失），此前设置的 `setOptimistic(false)` 永远不被清理。
-  - L17 仅在 query `isPending` 显示 `<Spinner />`，mutation 执行期间按钮禁用却保持静态图标，且裸书签图标无 Tooltip 说明。
+  - 组件内额外维护本地 `optimistic` state 与底层 `useAddSubscription`/`useRemoveSubscription` 已有的 `onMutate` 乐观缓存更新重复，既存在 `onSettled` 闪回风险，也在 `else if (subscription)` 未命中时导致 `optimistic` 永久锁死；此外裸书签图标缺少 `Tooltip` 说明。
 - **解决方案**：
-  - 在 `toggle` 入口校验 `if (!next && !subscription) return`；以 mutation 的 `isPending` + `variables`（或 React Query 缓存层 `onMutate` 乐观更新）替代本地 `optimistic` state；mutation 期间显示 `<Spinner />` 并补充 `Tooltip`。
+  - 移除冗余本地 `optimistic` state，直接以共享订阅缓存 `subscription !== undefined` 为唯一事实来源，并将乐观占位 `subscription?.id === -1` 纳入 `busy` 禁用态；不切换 `Spinner` 以避免快响应图标闪变，仅通过乐观切换 + `disabled` 防连点，并补充 `Tooltip`。
 
 ### `[UI-008]` [P1] Discover 分类页直达/刷新闪烁并多发请求；空库首页先闪 3 排骨架屏再塌陷（CLS）
 - **定位**：`web/src/features/discover/page.tsx:17-29, 35`、`web/src/features/library/page.tsx:20, 46-68`、`web/src/features/library/movie-shelf.tsx:107`
