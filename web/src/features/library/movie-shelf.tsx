@@ -84,7 +84,7 @@ function MovieShelfContent({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label="向左滚动"
                 disabled={atStart}
                 onClick={() => scroll(-1)}
@@ -94,7 +94,7 @@ function MovieShelfContent({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-sm"
+                size="icon"
                 aria-label="向右滚动"
                 disabled={atEnd}
                 onClick={() => scroll(1)}
@@ -104,7 +104,7 @@ function MovieShelfContent({
             </div>
           ) : null}
           {href ? (
-            <Button variant="default" nativeButton={false} render={<Link to={href} />}>
+            <Button variant="outline" nativeButton={false} render={<Link to={href} />}>
               查看全部
             </Button>
           ) : null}

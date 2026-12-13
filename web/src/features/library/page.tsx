@@ -8,6 +8,7 @@ import { EmptyState } from '@/components/empty-state'
 import { ErrorState, InlineError } from '@/components/error-state'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
+import { Spinner } from '@/components/ui/spinner'
 import { ContinueWatching } from '@/features/library/continue-watching'
 import { LibraryProgress } from '@/features/library/library-progress'
 import { EMPTY_MOVIES } from '@/features/library/movie-card'
@@ -41,6 +42,12 @@ export function LibraryPage() {
           onRetry={() => void library.refetch()}
           retrying={library.isFetching}
         />
+      ) : library.isPending ? (
+        <div className="flex flex-1 items-center justify-center py-16">
+          <Spinner className="size-5 text-muted-foreground" />
+        </div>
+      ) : library.data?.total === 0 ? (
+        <LibraryEmptyState source={library.data.source} />
       ) : (
         <>
           <ContinueWatching onPlay={playMovie} />
@@ -62,9 +69,6 @@ export function LibraryPage() {
             retrying={topRated.isFetching}
             onPlay={playMovie}
           />
-          {!library.isPending && library.data?.total === 0 ? (
-            <LibraryEmptyState source={library.data?.source} />
-          ) : null}
         </>
       )}
 

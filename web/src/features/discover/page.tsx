@@ -1,9 +1,11 @@
 import { AppPage } from '@/components/app-page'
+import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
 import { useJavDBStatus } from '@/api/javdb'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { BrowseResults } from './browse-results'
 import { CategoryContent } from './category-content'
+import { DISCOVER_PAGE_SIZE } from './constants'
 import { viewBrowseParams } from './browse-params'
 import { categoryFromSearch, updateCategorySearch, type DiscoverSearch, type DiscoverView } from './search'
 
@@ -17,7 +19,11 @@ export function DiscoverPage({
   const javdb = useJavDBStatus()
   const categoryAvailable = javdb.data?.authenticated === true
   const requestedView = search.view ?? 'released'
-  const view = requestedView === 'category' && !categoryAvailable ? 'released' : requestedView
+  const categoryPending = requestedView === 'category' && javdb.isPending
+  const view =
+    requestedView === 'category' && !categoryAvailable && !categoryPending
+      ? 'released'
+      : requestedView
   const page = search[`${view}Page`] ?? 1
   const setPage = (view: DiscoverView, page: number) =>
     onSearchChange({ ...search, [`${view}Page`]: page > 1 ? page : undefined })
@@ -26,17 +32,26 @@ export function DiscoverPage({
 
   return (
     <AppPage>
-      <PageHeader title="探索" description="浏览最新发行、即将发行和分类内容" />
+      <PageHeader
+        title="探索"
+        description={
+          categoryAvailable ? '浏览最新发行、即将发行和分类内容' : '浏览最新发行和即将发行内容'
+        }
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-6">
         <Tabs value={view} onValueChange={value => setView(value as DiscoverView)}>
           <TabsList>
             <TabsTrigger value="released">最新发行</TabsTrigger>
             <TabsTrigger value="upcoming">即将发行</TabsTrigger>
-            {categoryAvailable ? <TabsTrigger value="category">分类浏览</TabsTrigger> : null}
+            {categoryAvailable || categoryPending ? (
+              <TabsTrigger value="category">分类浏览</TabsTrigger>
+            ) : null}
           </TabsList>
         </Tabs>
 
-        {view === 'category' ? (
+        {categoryPending ? (
+          <MovieGridSkeleton count={DISCOVER_PAGE_SIZE} />
+        ) : view === 'category' ? (
           <CategoryContent
             category={categoryFromSearch(search)}
             onCategoryChange={filters =>

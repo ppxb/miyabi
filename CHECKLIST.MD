@@ -84,14 +84,14 @@
 - **解决方案**：
   - 移除冗余本地 `optimistic` state，直接以共享订阅缓存 `subscription !== undefined` 为唯一事实来源，并将乐观占位 `subscription?.id === -1` 纳入 `busy` 禁用态；不切换 `Spinner` 以避免快响应图标闪变，仅通过乐观切换 + `disabled` 防连点，并补充 `Tooltip`。
 
-### `[UI-008]` [P1] Discover 分类页直达/刷新闪烁并多发请求；空库首页先闪 3 排骨架屏再塌陷（CLS）
+### `[UI-008]` [P1] [已完成] Discover 分类页直达/刷新闪烁并多发请求；空库首页先闪 3 排骨架屏再塌陷（CLS）
 - **定位**：`web/src/features/discover/page.tsx:17-29, 35`、`web/src/features/library/page.tsx:20, 46-68`、`web/src/features/library/movie-shelf.tsx:107`
 - **问题**：
-  - 刷新 `/discover?view=category` 时，`useJavDBStatus()` 处于 `isPending`，`categoryAvailable` 初始为 `false`，L20 立即降级为 `'released'` 并发出无用的“最新发行”请求和渲染骨架屏；状态返回 `authenticated: true` 后又突然跳回 `'category'` 重新拉取。且未登录时副标题仍写“和分类内容”却无登录引导。
-  - 空库打开首页时，三个货架（L46-64）先各自渲染 4 张大卡片骨架（共 12 张），加载完全部返回 `null` 塌陷成单个 `EmptyState`，产生剧烈 CLS；此外「最近加入」「高分影片」未传 `href`，且 `movie-shelf.tsx:107`「查看全部」按钮用实心主按钮 `variant="default"` 视觉权重过重。
+  - 刷新 `/discover?view=category` 时，`useJavDBStatus()` 处于 `isPending`，`categoryAvailable` 初始为 `false`，L20 立即降级为 `'released'` 并发出无用的“最新发行”请求和渲染骨架屏；状态返回 `authenticated: true` 后又突然跳回 `'category'` 重新拉取。且未登录时副标题仍写“和分类内容”。
+  - 空库打开首页时，三个货架（L46-64）先各自渲染 4 张大卡片骨架（共 12 张），加载完全部返回 `null` 塌陷成单个 `EmptyState`，产生剧烈 CLS；`movie-shelf.tsx:107`「查看全部」按钮用实心主按钮 `variant="default"` 视觉权重过重（注：「最近加入」「高分影片」按产品设计不提供二级入口）。
 - **解决方案**：
-  - `requestedView === 'category' && javdb.isPending` 时暂缓渲染 `BrowseResults`（展示骨架占位），待鉴权结果返回后再切换或提示登录；
-  - 首页待确认非空库后再挂载货架，为另两个货架补上 `/movies?sort=recent|rating` 入口，并将「查看全部」降级为 `variant="ghost"` 或 `outline`。
+  - `requestedView === 'category' && javdb.isPending` 时暂缓渲染 `BrowseResults` 并展示网格骨架，同时根据 `categoryAvailable` 调整页面副标题；
+  - 首页在 `library.isPending` 时展示紧凑加载态，待确认 `total > 0` 后再挂载货架（空库直接呈现 `LibraryEmptyState`），并将「查看全部」降级为默认大小的 `variant="outline"`、左右滚动箭头按钮统一为默认 `size="icon"` 与其高度对齐。
 
 ### `[UI-009]` [P2] 演员卡片字号与骨架屏失配、详情页图集不可放大且 URL 未编码
 - **定位**：`web/src/features/actors/actor-card.tsx:44`、`web/src/features/actors/actor-grid-skeleton.tsx:23`、`web/src/features/actors/detail-page.tsx:81, 150, 162, 180-195`
