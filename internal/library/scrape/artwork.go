@@ -65,10 +65,10 @@ func (service *Service) prepareArtwork(ctx context.Context, taskID int, input *P
 // Protect newly written images until their recovery checkpoint is durable.
 // Cache maintenance retains artwork referenced by every unfinished scrape task.
 func (service *Service) checkpointArtwork(ctx context.Context, taskID int, input *Payload, body []byte) error {
-	if err := service.images.LockArtwork(ctx); err != nil {
+	if err := service.images.RLockArtwork(ctx); err != nil {
 		return err
 	}
-	defer service.images.UnlockArtwork()
+	defer service.images.RUnlockArtwork()
 	var artwork mediaimage.Artwork
 	var err error
 	if input.Artwork == nil {

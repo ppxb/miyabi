@@ -147,10 +147,10 @@ func (r *scanRun) reconcile(ctx context.Context) error {
 	// Cover jobs acquire artwork protection before export configuration and
 	// source protection; keep the same order while restoring cached exports.
 	if r.scanner.images != nil {
-		if err := r.scanner.images.LockArtwork(ctx); err != nil {
+		if err := r.scanner.images.RLockArtwork(ctx); err != nil {
 			return err
 		}
-		defer r.scanner.images.UnlockArtwork()
+		defer r.scanner.images.RUnlockArtwork()
 	}
 	return r.scanner.exportMgr.WithConfig(func(expCfg export.Config) error {
 		// Export repair, artwork checks and directory cleanup are long I/O.

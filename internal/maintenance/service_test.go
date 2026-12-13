@@ -247,7 +247,7 @@ func TestDataCleanupAndArtworkWritesShareAnExclusiveGate(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := service.images.LockArtwork(ctx); !errors.Is(err, context.Canceled) {
+	if err := service.images.RLockArtwork(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("artwork write did not honor cancellation at the cleanup gate: %v", err)
 	}
 	service.scrape.UnlockArtwork()

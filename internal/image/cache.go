@@ -34,7 +34,7 @@ var imageWrites singleflight.Group
 
 type Cache struct {
 	directory  string
-	artwork    syncx.ContextLock
+	artwork    syncx.ContextRWLock
 	fetches    singleflight.Group
 	negativeMu sync.Mutex
 	negative   map[string]negativeEntry
@@ -45,11 +45,13 @@ type negativeEntry struct {
 	expires time.Time
 }
 
-// Hold the artwork lock from cache writes through the commit of their database
-// references. Pruning takes the same lock before reading those references.
-func (cache *Cache) LockArtwork(ctx context.Context) error { return cache.artwork.Lock(ctx) }
-func (cache *Cache) TryLockArtwork() bool                  { return cache.artwork.TryLock() }
-func (cache *Cache) UnlockArtwork()                        { cache.artwork.Unlock() }
+// Hold the shared artwork lock from cache writes through the commit of their
+// database references so concurrent scrapes, reconciles and local imports do
+// not serialize each other. Pruning takes the exclusive lock via TryLockArtwork.
+func (cache *Cache) RLockArtwork(ctx context.Context) error { return cache.artwork.RLock(ctx) }
+func (cache *Cache) RUnlockArtwork()                        { cache.artwork.RUnlock() }
+func (cache *Cache) TryLockArtwork() bool                   { return cache.artwork.TryLock() }
+func (cache *Cache) UnlockArtwork()                         { cache.artwork.Unlock() }
 
 type Artwork struct {
 	Poster    string `json:"poster"`

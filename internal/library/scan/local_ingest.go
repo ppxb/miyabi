@@ -232,10 +232,10 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 	if s.images != nil {
 		for _, media := range batch {
 			if media.posterPath != "" && !settled[media.fileID] && !unchanged[media.fileID] {
-				if err := s.images.LockArtwork(ctx); err != nil {
+				if err := s.images.RLockArtwork(ctx); err != nil {
 					return err
 				}
-				defer s.images.UnlockArtwork()
+				defer s.images.RUnlockArtwork()
 				break
 			}
 		}

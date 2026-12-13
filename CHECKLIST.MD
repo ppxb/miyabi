@@ -26,7 +26,7 @@
 
 1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、`CONS-002`（PikPak 404/200/403 错分）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
-3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、`PERF-002`（`image.Cache.artwork` 独占锁串联全库）、`PERF-003`（云盘目录模式逐文件夹写事务）、`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）、`PERF-005`（PikPak 单例污染与缓存无界泄漏）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
+3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、`PERF-003`（云盘目录模式逐文件夹写事务）、`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）、`PERF-005`（PikPak 单例污染与缓存无界泄漏）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
 ---
@@ -146,7 +146,7 @@
   - 将 `queryCtx` 计时移至拿到槽位**之后**；为补充源 `singleflight` 引入 waiter 计数（无等待者即取消底层 HTTP 请求）使 `cancelWork()` 真正中止在途工作；
   - 向 `fetch` 传递 `prefetchedReady bool` 跳过二次单条查库，并为连续超时/5xx 补充源增加轻量熔断冷却。
 
-### `[PERF-002]` [P0] `image.Cache.artwork` 独占锁串联全库对账、本地批导入与全部封面刮削
+### `[PERF-002]` [P0] [已完成] `image.Cache.artwork` 独占锁串联全库对账、本地批导入与全部封面刮削
 - **定位**：`internal/image/cache.go:35-52`、`internal/library/scrape/artwork.go:67-93`、`internal/library/scan/walker.go:146-196`、`internal/library/scan/local_ingest.go:232-242`、`internal/image/maintenance.go:57-74`
 - **问题**：
   - `Cache.artwork` 是容量 1 的独占锁（本意仅防 `Prune` 与写入竞态），但写入方之间也在互相阻塞：

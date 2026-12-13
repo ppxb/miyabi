@@ -48,8 +48,8 @@ func TestArtworkCheckpointFailureReleasesLockAndCanRetry(t *testing.T) {
 				body = []byte("invalid image")
 			}
 			if failure == "cancelled lock wait" {
-				if err := images.LockArtwork(ctx); err != nil {
-					t.Fatal(err)
+				if !images.TryLockArtwork() {
+					t.Fatal("could not acquire exclusive artwork lock")
 				}
 				var cancel context.CancelFunc
 				ctx, cancel = context.WithCancel(ctx)
