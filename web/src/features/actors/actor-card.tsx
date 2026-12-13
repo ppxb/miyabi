@@ -1,30 +1,17 @@
 import { Link } from '@tanstack/react-router'
-import type { CSSProperties } from 'react'
 
 import type { ActorSummary } from '@/api/actors'
 import { sourceNames } from '@/api/metadata'
 import { ActorAvatar } from '@/components/actor-avatar'
 import { Badge } from '@/components/ui/badge'
 import { SpotlightCard } from '@/components/ui/spotlight-card'
-import { useTheme } from '@/stores/theme'
 import { FollowButton } from './follow-button'
 
 export function ActorCard({ actor }: { actor: ActorSummary }) {
-  const { resolvedTheme } = useTheme()
   const providers = [...new Set(actor.sources.map(source => source.provider))]
 
   return (
-    <SpotlightCard
-      theme={resolvedTheme}
-      spotlightColor="var(--primary)"
-      intensity={0.14}
-      spotlightSize={200}
-      proximity={0}
-      grain={0}
-      ambient={false}
-      className="h-full rounded-2xl bg-card p-4 text-card-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-card/90"
-      style={{ '--spotlight-card-border': 'var(--border)' } as CSSProperties}
-    >
+    <SpotlightCard>
       <Link
         to="/actors/$key"
         params={{ key: actor.key }}

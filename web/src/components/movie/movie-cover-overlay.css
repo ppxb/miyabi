@@ -1,0 +1,28 @@
+/* Keep the original caption fade confined to the bottom four rem. */
+.movie-cover-caption::before,
+.movie-cover-caption::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 4rem;
+}
+
+.movie-cover-caption::before {
+  backdrop-filter: blur(15px);
+  mask-image: linear-gradient(transparent, black 50%);
+}
+
+.movie-cover-caption::after {
+  background: var(--cover-scrim);
+  mask-image: linear-gradient(
+    transparent,
+    rgb(0 0 0 / 0.016) 12.5%,
+    rgb(0 0 0 / 0.104) 25%,
+    rgb(0 0 0 / 0.275) 37.5%,
+    rgb(0 0 0 / 0.5) 50%,
+    rgb(0 0 0 / 0.725) 62.5%,
+    rgb(0 0 0 / 0.896) 75%,
+    rgb(0 0 0 / 0.984) 87.5%,
+    black
+  );
+}

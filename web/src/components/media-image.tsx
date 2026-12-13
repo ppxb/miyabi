@@ -21,7 +21,7 @@ export function MediaImage(props: MediaImageProps) {
   const nsfwMode = useSettingsStore(state => state.nsfwMode)
   return (
     <MediaImageContent
-      key={JSON.stringify([props.source, props.original])}
+      key={JSON.stringify([props.source, props.original, props.width])}
       {...props}
       concealed={nsfwMode}
     />
@@ -39,14 +39,14 @@ function MediaImageContent({
   concealed,
   className
 }: MediaImageProps & { concealed: boolean }) {
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
-  const showImage = !concealed && source.length > 0 && status !== 'error'
-  const ready = !showImage || status === 'ready'
+  const [loaded, setLoaded] = useState<{ src: string } | 'error' | null>(null)
+  const showImage = !concealed && source.length > 0 && loaded !== 'error'
+  const src = imageURL(source, width)
 
   const imageProps = {
-    src: imageURL(source, width),
+    src,
     srcSet: original
-      ? `${imageURL(source, width)} 1x, ${imageURL(original, width ? width * 2 : undefined)} 2x`
+      ? `${src} 1x, ${imageURL(original, width ? width * 2 : undefined)} 2x`
       : undefined,
     loading,
     decoding: 'async',
@@ -57,12 +57,12 @@ function MediaImageContent({
     <div className="relative size-full overflow-hidden bg-muted">
       <ImagePlaceholder />
       {showImage ? (
-        <div className={cn('absolute inset-0', !ready && 'opacity-0')}>
-          {/* CSS background images ignore loading="lazy"; render once the img has this URL cached. */}
-          {blurredBackground && ready ? (
+        <div className={cn('absolute inset-0', !loaded && 'opacity-0')}>
+          {/* Wait for lazy loading and reuse the browser's selected srcSet candidate. */}
+          {blurredBackground && loaded ? (
             <div
               className="pointer-events-none absolute inset-0 scale-125 bg-cover bg-center blur-md brightness-75"
-              style={{ backgroundImage: `url("${imageURL(source, width)}")` }}
+              style={{ backgroundImage: `url("${loaded.src}")` }}
             />
           ) : null}
           <img
@@ -70,10 +70,11 @@ function MediaImageContent({
             alt={alt}
             className={cn('relative size-full', className)}
             onLoad={event => {
-              onImageLoad?.(event.currentTarget)
-              setStatus('ready')
+              const image = event.currentTarget
+              setLoaded({ src: image.currentSrc || image.src })
+              onImageLoad?.(image)
             }}
-            onError={() => setStatus('error')}
+            onError={() => setLoaded('error')}
           />
         </div>
       ) : null}

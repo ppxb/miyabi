@@ -1,4 +1,4 @@
-import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react'
+import { useState, type ReactElement } from 'react'
 import {
   FolderOpenIcon,
   HardDriveIcon,
@@ -45,7 +45,6 @@ import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { SOURCE_KINDS, isPanProvider, providerName, type PanProvider } from '@/lib/source'
-import { useTheme } from '@/stores/theme'
 import { PanDirectoryDialog } from '@/features/settings/pan-directory-dialog'
 import { QrLoginDialog } from '@/features/settings/qr-login-dialog'
 import { SettingsLoading, SettingsSection } from '@/features/settings/shared'
@@ -205,25 +204,6 @@ function SourceCard({
   )
 }
 
-function SourceSpotlight({ children }: { children: ReactNode }) {
-  const { resolvedTheme } = useTheme()
-  return (
-    <SpotlightCard
-      theme={resolvedTheme}
-      spotlightColor="var(--primary)"
-      intensity={0.14}
-      spotlightSize={200}
-      proximity={0}
-      grain={0}
-      ambient={false}
-      className="h-full rounded-2xl bg-card p-4 text-card-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:bg-card/90"
-      style={{ '--spotlight-card-border': 'var(--border)' } as CSSProperties}
-    >
-      {children}
-    </SpotlightCard>
-  )
-}
-
 function EditAction({ onEdit }: { onEdit: () => void }) {
   return (
     <Button variant="ghost" size="icon" aria-label="编辑存储源" onClick={onEdit}>
@@ -237,7 +217,7 @@ function PlainSourceCard({ source, onEdit }: { source: StorageSource; onEdit: ()
   const path = sourcePath(source)
 
   return (
-    <SourceSpotlight>
+    <SpotlightCard>
       <div className="relative z-10 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
@@ -250,7 +230,7 @@ function PlainSourceCard({ source, onEdit }: { source: StorageSource; onEdit: ()
           <EditAction onEdit={onEdit} />
         </div>
       </div>
-    </SourceSpotlight>
+    </SpotlightCard>
   )
 }
 
@@ -280,7 +260,7 @@ function PanSourceCard({
   )
 
   return (
-    <SourceSpotlight>
+    <SpotlightCard>
       <div className="relative z-10 flex h-full flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 items-center gap-2">
@@ -347,7 +327,7 @@ function PanSourceCard({
           </div>
         )}
       </div>
-    </SourceSpotlight>
+    </SpotlightCard>
   )
 }
 

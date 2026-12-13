@@ -1,53 +1,86 @@
-/*
- * Spotlight Card adapted from React Bits
- * https://reactbits.dev/components/spotlight-card
- * Copyright (c) 2026 David Haz
- * Licensed under MIT + Commons Clause License Condition v1.0.
- */
 .spotlight-card {
+  --spotlight-fill: 0.0392;
+  --spotlight-edge: 0.42;
   position: relative;
   isolation: isolate;
   overflow: hidden;
 }
 
-.spotlight-card__light,
-.spotlight-card__grain,
-.spotlight-card__border,
-.spotlight-card__edge {
+.dark .spotlight-card {
+  --spotlight-fill: 0.14;
+  --spotlight-edge: 0.6;
+}
+
+.spotlight-card__rim {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-}
-
-.spotlight-card__light,
-.spotlight-card__grain {
-  z-index: -1;
-  opacity: 0;
-}
-
-.spotlight-card__grain {
-  background-size: 160px 160px;
-  mix-blend-mode: overlay;
-}
-
-.spotlight-card__border,
-.spotlight-card__edge {
   z-index: 1;
+  pointer-events: none;
+  border-radius: inherit;
   padding: 1px;
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
+  background: var(--border);
+  mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+  mask-composite: exclude;
 }
 
-.spotlight-card__border {
-  background: var(--spotlight-card-border);
+/* Move fixed gradients together, clipping the smaller one to the border. */
+.spotlight-card::before,
+.spotlight-card__rim::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  transform: translate(var(--spotlight-x, 0px), var(--spotlight-y, 0px)) translate(-50%, -50%);
 }
 
-.spotlight-card__edge {
-  opacity: 0;
+.spotlight-card::before {
+  z-index: -1;
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(
+    circle closest-side,
+    var(--primary) 14%,
+    color-mix(in srgb, var(--primary) 83%, transparent) 32%,
+    color-mix(in srgb, var(--primary) 37%, transparent) 57%,
+    color-mix(in srgb, var(--primary) 12%, transparent) 75%,
+    transparent
+  );
+  opacity: calc(var(--spotlight-active, 0) * var(--spotlight-fill) * var(--spotlight-boost, 1));
+}
+
+.spotlight-card__rim::before {
+  width: 240px;
+  height: 240px;
+  background: radial-gradient(
+    circle closest-side,
+    var(--primary),
+    color-mix(in srgb, var(--primary) 81%, transparent) 21%,
+    color-mix(in srgb, var(--primary) 31%, transparent) 50%,
+    color-mix(in srgb, var(--primary) 8%, transparent) 71%,
+    transparent
+  );
+  opacity: calc(var(--spotlight-active, 0) * var(--spotlight-edge) * var(--spotlight-boost, 1));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spotlight-card::before,
+  .spotlight-card__rim::before {
+    transition: opacity 320ms ease-out, transform 120ms ease-out;
+  }
+
+  .spotlight-card:active {
+    --spotlight-boost: 1.7;
+  }
+}
+
+@media (hover: hover) {
+  .spotlight-card:hover {
+    --spotlight-active: 1;
+  }
+}
+
+.spotlight-card:has(:focus-visible),
+.spotlight-card:active {
+  --spotlight-active: 1;
 }

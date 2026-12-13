@@ -256,14 +256,11 @@
 - **离线分页**　`walkCloudTasks` 在游标重复或第 1,000 页仍需继续时返回上游错误。空页、空游标及调用方提前结束均正常退出。列表聚合失败时丢弃本轮不完整结果。
 - **验证**　`go test -mod=readonly ./internal/guangya -count=1` 通过。模拟服务中，视频直链只查询 1 次文件详情，已知完整路径的空目录产生 0 次额外详情查询。首个调用者取消后，另外 12 个调用者通过同一次目录查询取得名称。测试还覆盖缓存过期与隔离、父目录链补查重试、媒体通道及分页循环和上限。
 
-### `[PERF-016]` [P1] 前端 `GradualBlur` 巨半径合成层、`SpotlightCard` 逐帧重绘与 `MediaImage` 双重拉图
-- **定位**：`web/src/components/movie/gradual-blur.tsx:31-113`、`web/src/components/movie/movie-cover-overlay.tsx:30-36`、`web/src/components/ui/spotlight-card.tsx:227-241, 300-317, 367-390, 494-518`、`web/src/components/media-image.tsx:62-67`
-- **问题**：
-  - `GradualBlur` 以 `strength={4}` 算出第二层高达 **`blur(47.030px)`** 的 `backdrop-filter` + `mask-image`，单页 20–40 张卡片产生 40–80 个巨型毛玻璃合成层。
-  - `SpotlightCard`（演员页每页 40 张）每次渲染未记忆化即拼装两次 16 阶 `color-mix()`，鼠标移动在 `rAF` 逐帧重写 16-stop `radial-gradient` 字符串强制样式重算，全局 `scroll` 事件对全部已挂载卡片（含视口外）同步调用 `getBoundingClientRect()`，且 `grain=0` 时仍挂载 SVG `<feTurbulence>` + `mix-blend-mode: overlay` 节点。
-  - `MediaImage` 开启 `blurredBackground` 时，2x 屏 `<img>` 通过 `srcSet` 加载 `2x` 图，而背景层 `url(...)` 额外再拉一次 `1x` 图。
-- **解决方案**：
-  - 用纯 CSS 渐变遮罩替代 `GradualBlur`；用轻量 CSS hover 效果替代 519 行 `SpotlightCard`；`MediaImage` 背景复用 `onLoad` 捕获的 `event.currentTarget.currentSrc`。
+### `[PERF-016]` [P1] [已完成] 封面多层模糊、卡片逐帧重绘和高分屏图片重复加载
+- **影片封面**　`web/src/components/movie/movie-cover-overlay.tsx` 和同名 CSS 在封面底部 4rem 内使用单层 `blur(15px)` 和渐变遮罩，沿用原版的 45% 黑色底色和透明度曲线。
+- **演员与来源卡片**　`web/src/components/ui/spotlight-card.tsx` 和同名 CSS 用固定渐变绘制光晕与边缘高光。指针移动时只测量当前卡片，通过 `transform` 平移光斑。键盘聚焦时光斑移到焦点元素中心。深浅主题分别沿用原版强度，过渡动画遵循系统的减少动态效果设置。
+- **图片加载**　`web/src/components/media-image.tsx` 在前景图加载成功后复用浏览器选中的 `currentSrc` 作为模糊背景。图片来源或请求宽度变化时重置加载状态。
+- **验证**　`tsc --noEmit`、改动文件的 Oxlint 检查和 `tests/image-url.test.ts` 两项测试通过。Edge 隔离组件测试中，将宽度从 128 切换到 160 像素，1× 屏请求 128、160 两个版本，2× 屏仅请求 256、320 两个版本。每个宽度均只请求一次，背景地址与 `currentSrc` 一致。视觉修正后，用同一张高对比度样图比较封面效果，并检查深浅主题下光斑位置、透明度和键盘焦点。
 
 ### `[PERF-017]` [P1] 卡片级弹窗重复挂载、SSE 批量刮削引发请求风暴、首屏 `useTasks()` 废请求与 401 探测双开流
 - **定位**：`web/src/features/library/movie-card.tsx:88`、`web/src/features/library/movie-actions.tsx:28-38, 97-165`、`web/src/features/tasks/task-events.tsx:91-129, 156-213`、`web/src/api/tasks.ts:87-98`
