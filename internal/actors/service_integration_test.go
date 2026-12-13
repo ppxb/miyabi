@@ -699,7 +699,8 @@ func TestPendingProfileIDsFollowsFirstAndCapsBatch(t *testing.T) {
 	db.ActorProfile.UpdateOneID(enriched).SetEnrichedAt(time.Now()).ExecX(ctx)
 	db.Subscription.Create().SetKind(subscription.KindActor).SetTargetID(strconv.Itoa(followed)).SaveX(ctx)
 
-	ids, err := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}).pendingProfileIDs(ctx, []int{followed}, allProviders, true)
+	svc := New(db, nil, "", nil, &countingProvider{name: "minnano-av"})
+	ids, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, []int{followed}, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -727,11 +728,11 @@ func TestPendingProfileIDsRotatesQueue(t *testing.T) {
 	}
 
 	svc := New(db, nil, "", nil, &countingProvider{name: "minnano-av"})
-	first, err := svc.pendingProfileIDs(ctx, nil, allProviders, true)
+	first, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, nil, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := svc.pendingProfileIDs(ctx, nil, allProviders, true)
+	second, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, nil, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -768,14 +769,14 @@ func TestPendingProfileIDsFollowedDoesNotRepeat(t *testing.T) {
 	followed := all[:3]
 
 	svc := New(db, nil, "", nil, &countingProvider{name: "minnano-av"})
-	first, err := svc.pendingProfileIDs(ctx, followed, allProviders, true)
+	first, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, followed, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(first) != enrichBatchSize || !slices.Equal(first[:3], followed) {
 		t.Fatalf("first batch = %v, want the followed profiles first and %d entries", first, enrichBatchSize)
 	}
-	second, err := svc.pendingProfileIDs(ctx, followed, allProviders, true)
+	second, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, followed, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -800,7 +801,8 @@ func TestPendingProfileIDsRequiresMovieActors(t *testing.T) {
 	withMovie := db.ActorProfile.Create().SetMatchKey("with-movie").SetName("With Movie").SaveX(ctx)
 	db.Actor.Create().SetProvider("p").SetSourceID("n2").SetName("With Movie").SetProfileID(withMovie.ID).AddMovieIDs(m.ID).SaveX(ctx)
 
-	ids, err := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}).pendingProfileIDs(ctx, nil, allProviders, true)
+	svc := New(db, nil, "", nil, &countingProvider{name: "minnano-av"})
+	ids, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, nil, allProviders, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -824,14 +826,97 @@ func TestPendingProfileIDsSkipsOtherQueueProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	quick := func(name string) bool { return name != "av-league" }
-	if ids, err := svc.pendingProfileIDs(ctx, nil, quick, true); err != nil || len(ids) != 0 {
+	if ids, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, nil, quick, true); err != nil || len(ids) != 0 {
 		t.Fatalf("quick pending ids = %v, %v, want none", ids, err)
 	}
 	slow := func(name string) bool { return name == "av-league" }
-	ids, err := svc.pendingProfileIDs(ctx, nil, slow, true)
+	ids, err := svc.pendingProfileIDs(ctx, &svc.slowQueue, nil, slow, true)
 	if err != nil || !slices.Equal(ids, []int{pid}) {
 		t.Fatalf("slow pending ids = %v, %v, want [%d]", ids, err, pid)
 	}
+}
+
+// Draining and resetting the quick queue must not rewind the paced queue: the
+// two workers keep independent cursor state.
+func TestPendingProfileIDsQueuesKeepIndependentCursors(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("PENDING-QUEUES").SaveX(ctx)
+	create := func(prefix, consulted string, count int) []int {
+		ids := make([]int, 0, count)
+		for i := range count {
+			profile := db.ActorProfile.Create().
+				SetMatchKey(prefix + "-" + strconv.Itoa(i)).
+				SetName(prefix + " " + strconv.Itoa(i)).
+				SetEnrichedProviders(consulted).
+				SaveX(ctx)
+			db.Actor.Create().SetProvider("p").SetSourceID(prefix + strconv.Itoa(i)).SetName(profile.Name).
+				SetProfileID(profile.ID).AddMovieIDs(m.ID).SaveX(ctx)
+			ids = append(ids, profile.ID)
+		}
+		return ids
+	}
+	// Quick-only profiles already consulted the paced provider; paced-only
+	// profiles already consulted the quick provider.
+	quickIDs := create("quick", "av-league", 22)
+	slowIDs := create("slow", "minnano-av", 22)
+
+	svc := New(db, nil, "", nil, &countingProvider{name: "minnano-av"}, &countingProvider{name: "av-league"})
+	quickOwned := func(name string) bool { return name != "av-league" }
+	slowOwned := func(name string) bool { return name == "av-league" }
+	firstSlow, err := svc.pendingProfileIDs(ctx, &svc.slowQueue, nil, slowOwned, true)
+	if err != nil || len(firstSlow) != enrichBatchSize || firstSlow[0] != slowIDs[0] {
+		t.Fatalf("first slow batch = %v, %v, want %d ids starting at %d", firstSlow, err, enrichBatchSize, slowIDs[0])
+	}
+
+	firstQuick, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, nil, quickOwned, true)
+	if err != nil || len(firstQuick) != enrichBatchSize || firstQuick[0] != quickIDs[0] {
+		t.Fatalf("first quick batch = %v, %v, want %d ids starting at %d", firstQuick, err, enrichBatchSize, quickIDs[0])
+	}
+	for _, id := range firstQuick {
+		db.ActorProfile.UpdateOneID(id).SetEnrichedAt(time.Now()).ExecX(ctx)
+	}
+	secondQuick, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, nil, quickOwned, true)
+	if err != nil || len(secondQuick) != 2 {
+		t.Fatalf("second quick batch = %v, %v, want 2 ids", secondQuick, err)
+	}
+	for _, id := range secondQuick {
+		db.ActorProfile.UpdateOneID(id).SetEnrichedAt(time.Now()).ExecX(ctx)
+	}
+	// The empty round resets only the quick queue.
+	if ids, err := svc.pendingProfileIDs(ctx, &svc.quickQueue, nil, quickOwned, true); err != nil || len(ids) != 0 {
+		t.Fatalf("quick batch after drain = %v, %v, want none", ids, err)
+	}
+
+	secondSlow, err := svc.pendingProfileIDs(ctx, &svc.slowQueue, nil, slowOwned, true)
+	if err != nil || len(secondSlow) != enrichBatchSize || secondSlow[0] != slowIDs[enrichBatchSize] {
+		t.Fatalf("second slow batch = %v, %v, want %d ids starting at %d", secondSlow, err, enrichBatchSize, slowIDs[enrichBatchSize])
+	}
+}
+
+// A slow lookup on one profile must not block another profile, even when the
+// old 64-shard scheme would have placed both in the same shard.
+func TestClaimEnrichmentOnlyBlocksTheSameProfile(t *testing.T) {
+	svc := New(nil, nil, "", nil)
+	release := svc.claimEnrichment(1)
+	if release == nil {
+		t.Fatal("first claim of profile 1 failed")
+	}
+	if svc.claimEnrichment(1) != nil {
+		t.Fatal("profile 1 was claimed twice")
+	}
+	// 1 and 65 shared a shard under the old pid%64 lock.
+	releaseOther := svc.claimEnrichment(65)
+	if releaseOther == nil {
+		t.Fatal("profile 65 was blocked by profile 1")
+	}
+	releaseOther()
+	release()
+	releaseAgain := svc.claimEnrichment(1)
+	if releaseAgain == nil {
+		t.Fatal("released profile 1 could not be claimed again")
+	}
+	releaseAgain()
 }
 
 // Merging folds the Latin profile into the CJK one and deletes it; the Latin

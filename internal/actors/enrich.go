@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -195,10 +196,16 @@ const (
 	slowEnrichRunBudget = 20 * time.Minute
 	// slowEnrichTimeout bounds one paced lookup (search plus profile page).
 	slowEnrichTimeout = 8 * time.Minute
-	// enrichLockShards spreads the enrichment locks; a shard collision only makes
-	// one worker skip one profile for a round.
-	enrichLockShards = 64
 )
+
+// enrichQueue is the cyclic position of one enrichment queue. The quick round
+// and the paced provider queue each own an instance, so draining one queue
+// never resets the other's cursor.
+type enrichQueue struct {
+	mu     sync.Mutex
+	cursor int
+	rest   bool
+}
 
 // pacedProvider reports whether the provider throttles its own requests hard
 // enough to run as its own queue: av-league allows one request per minute, so a
@@ -209,20 +216,20 @@ func pacedProvider(name string) bool { return name == "av-league" }
 // followed actors first, using the providers that answer within seconds. The
 // paced providers run in their own queue; see EnrichSlowProviders.
 func (s *Service) EnrichPending(ctx context.Context) error {
-	return s.enrichBatch(ctx, enrichRunBudget, enrichTimeout, func(name string) bool { return !pacedProvider(name) }, false)
+	return s.enrichBatch(ctx, &s.quickQueue, enrichRunBudget, enrichTimeout, func(name string) bool { return !pacedProvider(name) }, false)
 }
 
 // EnrichSlowProviders runs the self-paced providers as a continuous queue, so a
 // lookup takes as long as the provider needs instead of being cancelled by a
 // round budget.
 func (s *Service) EnrichSlowProviders(ctx context.Context) error {
-	return s.enrichBatch(ctx, slowEnrichRunBudget, slowEnrichTimeout, pacedProvider, true)
+	return s.enrichBatch(ctx, &s.slowQueue, slowEnrichRunBudget, slowEnrichTimeout, pacedProvider, true)
 }
 
 // respectRetry makes a queue honour the cooldown deferral. The quick round does
 // not: a deferral set by the paced queue must not delay the providers it does
 // not own.
-func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration, owned func(string) bool, respectRetry bool) error {
+func (s *Service) enrichBatch(ctx context.Context, queue *enrichQueue, budget, timeout time.Duration, owned func(string) bool, respectRetry bool) error {
 	if !s.enrichmentAvailable(ctx) {
 		return nil
 	}
@@ -232,7 +239,7 @@ func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration
 	if err != nil {
 		return err
 	}
-	ids, err := s.pendingProfileIDs(ctx, followed, owned, respectRetry)
+	ids, err := s.pendingProfileIDs(ctx, queue, followed, owned, respectRetry)
 	if err != nil {
 		return err
 	}
@@ -256,10 +263,10 @@ func (s *Service) enrichBatch(ctx context.Context, budget, timeout time.Duration
 
 // pendingProfileIDs lists up to enrichBatchSize profiles that still miss a
 // provider this worker owns, followed actors first. Filtering, ordering and the
-// batch limit run in SQL; the queue position (enrichRest, enrichCursor) makes
-// each round continue where the last one stopped and cycle around, so a
-// permanently failing profile cannot starve the rest of the backlog.
-func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned func(string) bool, respectRetry bool) ([]int, error) {
+// batch limit run in SQL; the queue's own position makes each round continue
+// where the last one stopped and cycle around, so a permanently failing profile
+// cannot starve the rest of the backlog.
+func (s *Service) pendingProfileIDs(ctx context.Context, queue *enrichQueue, followed []int, owned func(string) bool, respectRetry bool) ([]int, error) {
 	active := s.activeProviders(ctx, owned)
 	if len(active) == 0 {
 		return nil, nil
@@ -275,8 +282,8 @@ func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned f
 		where = append(where, actorprofile.Or(actorprofile.EnrichRetryAtIsNil(), actorprofile.EnrichRetryAtLTE(now)))
 	}
 
-	s.enrichMu.Lock()
-	defer s.enrichMu.Unlock()
+	queue.mu.Lock()
+	defer queue.mu.Unlock()
 
 	// The queue is the cyclic order followed profiles, then the rest of the
 	// pending set, both by id. A round serves three disjoint segments: the
@@ -304,11 +311,11 @@ func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned f
 		bounds predicate.ActorProfile
 	}
 	segments := []segment{
-		{s.enrichRest, actorprofile.IDGT(s.enrichCursor)},
-		{!s.enrichRest, actorprofile.IDGT(0)},
+		{queue.rest, actorprofile.IDGT(queue.cursor)},
+		{!queue.rest, actorprofile.IDGT(0)},
 	}
-	if start := s.enrichCursor; start > 0 {
-		segments = append(segments, segment{s.enrichRest, actorprofile.IDLTE(start)})
+	if start := queue.cursor; start > 0 {
+		segments = append(segments, segment{queue.rest, actorprofile.IDLTE(start)})
 	}
 	ids := make([]int, 0, enrichBatchSize)
 	for _, seg := range segments {
@@ -322,13 +329,13 @@ func (s *Service) pendingProfileIDs(ctx context.Context, followed []int, owned f
 		}
 		if len(rows) > 0 {
 			ids = append(ids, rows...)
-			s.enrichRest = seg.rest
-			s.enrichCursor = rows[len(rows)-1]
+			queue.rest = seg.rest
+			queue.cursor = rows[len(rows)-1]
 		}
 	}
 	if len(ids) == 0 {
-		s.enrichRest = false
-		s.enrichCursor = 0
+		queue.rest = false
+		queue.cursor = 0
 		return nil, nil
 	}
 	return ids, nil
@@ -372,26 +379,33 @@ func (s *Service) activeProviders(ctx context.Context, owned func(string) bool) 
 	return names
 }
 
-// lockEnrichment takes the shard that serializes enrichment of this profile and
-// returns its unlock function, or nil when another worker is already enriching a
-// profile in that shard.
-func (s *Service) lockEnrichment(pid int) func() {
-	lock := &s.enrichLocks[pid%len(s.enrichLocks)]
-	if !lock.TryLock() {
+// claimEnrichment marks pid as being enriched and returns its release function,
+// or nil when another worker already owns that profile. The mutex protects only
+// the in-flight set, never the provider lookups themselves, so a slow provider
+// cannot block other profiles from being enriched.
+func (s *Service) claimEnrichment(pid int) func() {
+	s.enrichFlightMu.Lock()
+	defer s.enrichFlightMu.Unlock()
+	if _, busy := s.enrichInFlight[pid]; busy {
 		return nil
 	}
-	return lock.Unlock
+	s.enrichInFlight[pid] = struct{}{}
+	return func() {
+		s.enrichFlightMu.Lock()
+		delete(s.enrichInFlight, pid)
+		s.enrichFlightMu.Unlock()
+	}
 }
 
 // enrichPendingProfile stores gfriends portraits (idempotent) before consulting
 // the providers, so a provider gallery row can never block them.
 func (s *Service) enrichPendingProfile(ctx context.Context, pid int, timeout time.Duration, owned func(string) bool) error {
-	unlock := s.lockEnrichment(pid)
-	if unlock == nil {
+	release := s.claimEnrichment(pid)
+	if release == nil {
 		// The other worker is enriching this profile right now.
 		return nil
 	}
-	defer unlock()
+	defer release()
 	p, err := s.db.ActorProfile.Get(ctx, pid)
 	if err != nil {
 		if ent.IsNotFound(err) {

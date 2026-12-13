@@ -203,7 +203,7 @@
   - 所有 `providers` 共享单一 `netx.NewSafeDownloadClient` 实例，各源仅保留独立限流/冷却/白名单/Cookie 并统一实现 `Close()`；
   - `gfriends` 在构建索引时一次性去重排序、流式解码并用 `atomicfile.WriteFile` 写盘；`FetchAvatar` 仅读已就绪本地索引或 DB，不在 HTTP 热路径同步拉取 6.5MB 索引。
 
-### `[PERF-008]` [P1] `actors.Service` 快/慢富化队列共用游标互相重置，且 64 分片锁被 8 分钟慢源请求长占
+### `[PERF-008]` [P1] [已完成] `actors.Service` 快/慢富化队列共用游标互相重置，且 64 分片锁被 8 分钟慢源请求长占
 - **定位**：`internal/actors/enrich.go:211-220, 262-335, 378-416`、`internal/actors/service.go:92-98`
 - **问题**：
   - `EnrichPending`（快源 `minnano-av`）与 `EnrichSlowProviders`（慢源 `av-league`，1 req/min）共享同一对 `enrichCursor`/`enrichRest`；快队列追平后每次 tick 都执行 `enrichRest=false; enrichCursor=0`，持续把慢队列重置回起点，并发时还互相推跳跳过演员。

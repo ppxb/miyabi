@@ -86,16 +86,18 @@ type Service struct {
 	// snapshot cannot be merged away mid-flight; mergeProfiles itself only
 	// serializes one tx.
 	reconcileMu sync.Mutex
-	// enrichMu guards the enrichment queue position: enrichCursor and
-	// enrichRest. The queue cycles followed profiles first, then the rest, so a
-	// permanently failing profile cannot block every other profile.
-	enrichMu     sync.Mutex
-	enrichCursor int
-	enrichRest   bool
-	// enrichLocks serialize the quick round and the paced provider queue on one
-	// profile shard, so neither overwrites the other's per-provider progress. A
-	// worker that finds the shard busy leaves the profile to the other worker.
-	enrichLocks [enrichLockShards]sync.Mutex
+	// quickQueue and slowQueue keep the cyclic position of each enrichment
+	// queue independently: the quick round reaching the end of its backlog must
+	// never rewind the paced provider queue. Each queue cycles followed profiles
+	// first, then the rest, so a permanently failing profile cannot block every
+	// other profile.
+	quickQueue enrichQueue
+	slowQueue  enrichQueue
+	// enrichFlightMu guards enrichInFlight, the set of profiles currently being
+	// enriched. It is held only for map bookkeeping, never across provider I/O,
+	// so a slow lookup cannot block enrichment of other profiles.
+	enrichFlightMu sync.Mutex
+	enrichInFlight map[int]struct{}
 	// settingsMu guards the cached actor source switches. They change only
 	// through UpdateSettings in this process, so the cache refreshes there.
 	settingsMu     sync.RWMutex
@@ -104,7 +106,14 @@ type Service struct {
 }
 
 func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *http.Client, providers ...Provider) *Service {
-	return &Service{db: db, gfriends: g, dataDir: dataDir, imageHTTP: imageHTTP, providers: providers}
+	return &Service{
+		db:             db,
+		gfriends:       g,
+		dataDir:        dataDir,
+		imageHTTP:      imageHTTP,
+		providers:      providers,
+		enrichInFlight: make(map[int]struct{}),
+	}
 }
 
 const (
