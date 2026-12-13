@@ -250,13 +250,11 @@
 - **取消订阅**　`internal/monitor/subscribe.go` 每批最多查询 500 个作品键。共享作品按新归属分组，每批最多转移 500 条，其余仍归原订阅的作品一次清理。
 - **验证**　`internal/database`、`internal/offline`、`internal/monitor` 三个包测试通过。覆盖索引执行计划、历史失败任务手动换源、共用 `InfoHash`、首次清理、重复来源 ID、整页失败回滚和重试，以及 1,001 条共享作品跨批转移。
 
-### `[PERF-015]` [P1] 光鸭祖先路径 N+1 HTTP 风暴、`DownloadURL` 浪费路径请求、`ReadMetadata` 误走 API 限流池
-- **定位**：`internal/guangya/client.go:536-574, 689-733, 899-923, 971-1021`
-- **问题**：
-  - 每次 `List`/`Info` 通过 `pathFromIDs` 串行发 N 次受限流的 `get_file_detail` 查祖先名；`DownloadURL:725` 为取一个 `GCID` 去调 `c.Info` 徒劳查完整条祖先路径再丢弃。
-  - `ReadMetadata:703` 用带全局节流锁的 `c.http.Do` 而非 `c.media.Do` 下载 CDN 边车文件，阻塞该网盘全部 API 调用；`walkCloudTasks:899-923` 无最大页数上限与重复 cursor 检测，异常时陷入死循环。
-- **解决方案**：
-  - `DownloadURL` 直接调 `c.detail` 取 `GCID`；`ReadMetadata` 改走 `c.media`（并与 115/PikPak 统一）；`walkCloudTasks` 补最大页数上限（如 1000）与重复 cursor 校验。
+### `[PERF-015]` [P1] [已完成] 光鸭目录路径重复查询、直链获取、元数据下载与离线任务分页
+- **目录路径**　`internal/guangya/client.go` 的 `List` 和 `Info` 按访问会话复用目录名和父目录 ID 链。LRU 缓存容量为 1,024 项，有效期 5 分钟。首次访问陌生路径时仍需逐层查询缺失的祖先名称。同一会话中并发查询同一目录会共享请求，超时为 30 秒，各调用者可独立取消等待。空目录缺少父目录链时补查详情，失败后保留已知名称，下次访问重试。
+- **直链与元数据**　`DownloadURL` 直接通过 `detail` 取得文件 GCID，缺失时按视频资源选择规则回退，跳过祖先路径解析。`ReadMetadata` 通过 API 获取直链后使用 `c.media` 下载 CDN 内容，继续处理 Range、读取大小限制和 `Retry-After`。
+- **离线分页**　`walkCloudTasks` 在游标重复或第 1,000 页仍需继续时返回上游错误。空页、空游标及调用方提前结束均正常退出。列表聚合失败时丢弃本轮不完整结果。
+- **验证**　`go test -mod=readonly ./internal/guangya -count=1` 通过。模拟服务中，视频直链只查询 1 次文件详情，已知完整路径的空目录产生 0 次额外详情查询。首个调用者取消后，另外 12 个调用者通过同一次目录查询取得名称。测试还覆盖缓存过期与隔离、父目录链补查重试、媒体通道及分页循环和上限。
 
 ### `[PERF-016]` [P1] 前端 `GradualBlur` 巨半径合成层、`SpotlightCard` 逐帧重绘与 `MediaImage` 双重拉图
 - **定位**：`web/src/components/movie/gradual-blur.tsx:31-113`、`web/src/components/movie/movie-cover-overlay.tsx:30-36`、`web/src/components/ui/spotlight-card.tsx:227-241, 300-317, 367-390, 494-518`、`web/src/components/media-image.tsx:62-67`

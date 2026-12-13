@@ -8,6 +8,7 @@ import (
 	"container/list"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/pan"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -43,14 +45,27 @@ type Client struct {
 	mu        sync.Mutex
 	names     map[string]*list.Element
 	nameOrder *list.List
+	lookups   singleflight.Group
 }
 
-// nameCacheLimit bounds directory/file name lookups; entries are evicted LRU.
-const nameCacheLimit = 1024
+const (
+	nameCacheLimit = 1024
+	nameCacheTTL   = 5 * time.Minute
+)
 
 type nameCacheEntry struct {
-	id   string
-	name string
+	key          string
+	name         string
+	parents      string
+	parentsKnown bool
+	expiresAt    time.Time
+}
+
+// IDs are local to an account. Use a fixed-size prefix so neither the cache
+// nor the in-flight lookup group retains credentials.
+func directoryScope(accessToken string) string {
+	digest := sha256.Sum256([]byte(accessToken))
+	return string(digest[:])
 }
 
 func New() *Client { return NewWithBases(accountBase, apiBase) }
@@ -563,35 +578,31 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 		Total:   data.Total,
 		HasMore: offset+len(data.List) < data.Total,
 	}
+	scope := directoryScope(accessToken)
 	for i, item := range data.List {
 		if item.directory() {
-			c.rememberName(item.FileID, item.Name)
+			c.rememberDirectory(scope, item, directoryID == "" || item.FullParentID != "")
 		}
 		result.Files[i] = item.file()
 	}
-	result.Path = c.pathFor(ctx, accessToken, directoryID, data.List)
+	result.Path = c.pathFor(ctx, accessToken, scope, directoryID, data.List)
 	return result, nil
 }
 
 func (c *Client) Info(ctx context.Context, accessToken, fileID string) (pan.FileInfo, error) {
-	item, videoGCID, err := c.detail(ctx, accessToken, fileID)
+	item, err := c.detail(ctx, accessToken, fileID)
 	if err != nil {
 		return pan.FileInfo{}, err
 	}
-	if item.FileID == "" {
-		return pan.FileInfo{}, pan.ErrNotFound
-	}
-	if item.GCID == "" {
-		item.GCID = videoGCID
-	}
+	scope := directoryScope(accessToken)
 	if item.directory() {
-		c.rememberName(item.FileID, item.Name)
+		c.rememberDirectory(scope, item, true)
 	}
 	file := item.file()
 	file.PickCode = fileID
 	return pan.FileInfo{
 		File: file,
-		Path: c.pathFromIDs(ctx, accessToken, splitIDs(item.FullParentID)),
+		Path: c.pathFromIDs(ctx, accessToken, scope, splitIDs(item.FullParentID)),
 	}, nil
 }
 
@@ -673,7 +684,7 @@ func selectVideoGCID(resources []videoResource) string {
 	return best.id()
 }
 
-func (c *Client) detail(ctx context.Context, accessToken, fileID string) (fileItem, string, error) {
+func (c *Client) detail(ctx context.Context, accessToken, fileID string) (fileItem, error) {
 	var data struct {
 		FileInfo      fileItem        `json:"fileInfo"`
 		VideoResource []videoResource `json:"videoResource"`
@@ -681,9 +692,15 @@ func (c *Client) detail(ctx context.Context, accessToken, fileID string) (fileIt
 	err := c.callAPI(ctx, accessToken, "/nd.bizuserres.s/v1/file/get_file_detail",
 		map[string]string{"fileId": fileID}, &data)
 	if err != nil {
-		return fileItem{}, "", err
+		return fileItem{}, err
 	}
-	return data.FileInfo, selectVideoGCID(data.VideoResource), nil
+	if data.FileInfo.FileID == "" {
+		return fileItem{}, pan.ErrNotFound
+	}
+	if data.FileInfo.GCID == "" {
+		data.FileInfo.GCID = selectVideoGCID(data.VideoResource)
+	}
+	return data.FileInfo, nil
 }
 
 func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string, limit int64) ([]byte, error) {
@@ -700,7 +717,7 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 	}
 	req.Header.Set("range", fmt.Sprintf("bytes=0-%d", limit-1))
 	req.Header.Set("user-agent", pan.MediaUserAgent)
-	resp, err := c.http.Do(req)
+	resp, err := c.media.Do(req)
 	if err != nil {
 		return nil, domain.E(domain.KindUpstream, "读取光鸭文件失败", err)
 	}
@@ -722,7 +739,7 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 // DownloadURL returns a direct media URL. Videos (identified by gcid) use the
 // VOD endpoint directly; sidecar files use the ordinary download endpoint.
 func (c *Client) DownloadURL(ctx context.Context, accessToken, pickCode, _ string) (string, error) {
-	info, err := c.Info(ctx, accessToken, pickCode)
+	info, err := c.detail(ctx, accessToken, pickCode)
 	if err != nil {
 		return "", err
 	}
@@ -894,11 +911,14 @@ func (c *Client) cloudTasks(ctx context.Context, accessToken string) ([]cloudTas
 	return all, nil
 }
 
+const maxCloudTaskPages = 1000
+
 // walkCloudTasks pages through the upstream task list and stops when visit
 // returns false.
 func (c *Client) walkCloudTasks(ctx context.Context, accessToken string, visit func([]cloudTask) (bool, error)) error {
 	cursor := ""
-	for {
+	seen := make(map[string]bool)
+	for range maxCloudTaskPages {
 		var data struct {
 			List   []cloudTask `json:"list"`
 			Cursor string      `json:"cursor"`
@@ -918,8 +938,13 @@ func (c *Client) walkCloudTasks(ctx context.Context, accessToken string, visit f
 		if !more || data.Cursor == "" || len(data.List) == 0 {
 			return nil
 		}
+		if seen[data.Cursor] {
+			return domain.E(domain.KindUpstream, "光鸭离线任务列表返回重复的分页游标", nil)
+		}
+		seen[data.Cursor] = true
 		cursor = data.Cursor
 	}
+	return domain.E(domain.KindUpstream, "光鸭离线任务列表超过分页上限", nil)
 }
 
 func (c *Client) OpenMedia(ctx context.Context, method, address string, headers http.Header) (*http.Response, error) {
@@ -938,51 +963,81 @@ func (c *Client) OpenMedia(ctx context.Context, method, address string, headers 
 	return c.media.Do(req)
 }
 
-func (c *Client) rememberName(id, name string) {
-	if id == "" || name == "" {
-		return
+func (c *Client) rememberDirectory(scope string, item fileItem, parentsKnown bool) nameCacheEntry {
+	key := scope + item.FileID
+	entry := nameCacheEntry{
+		key: key, name: item.Name, parents: item.FullParentID,
+		parentsKnown: parentsKnown, expiresAt: time.Now().Add(nameCacheTTL),
+	}
+	if item.FileID == "" || item.Name == "" {
+		return entry
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if element, ok := c.names[id]; ok {
-		element.Value.(*nameCacheEntry).name = name
+	if element, ok := c.names[key]; ok {
+		element.Value = entry
 		c.nameOrder.MoveToFront(element)
-		return
+		return entry
 	}
-	c.names[id] = c.nameOrder.PushFront(&nameCacheEntry{id: id, name: name})
+	c.names[key] = c.nameOrder.PushFront(entry)
 	if c.nameOrder.Len() > nameCacheLimit {
 		oldest := c.nameOrder.Back()
 		c.nameOrder.Remove(oldest)
-		delete(c.names, oldest.Value.(*nameCacheEntry).id)
+		delete(c.names, oldest.Value.(nameCacheEntry).key)
 	}
+	return entry
 }
 
-func (c *Client) cachedName(id string) string {
+func (c *Client) cachedDirectory(key string) nameCacheEntry {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	element, ok := c.names[id]
+	element, ok := c.names[key]
 	if !ok {
-		return ""
+		return nameCacheEntry{}
+	}
+	entry := element.Value.(nameCacheEntry)
+	if !time.Now().Before(entry.expiresAt) {
+		c.nameOrder.Remove(element)
+		delete(c.names, key)
+		return nameCacheEntry{}
 	}
 	c.nameOrder.MoveToFront(element)
-	return element.Value.(*nameCacheEntry).name
+	return entry
 }
 
-// nameOf resolves a display name on a best-effort basis: path metadata must
-// not fail a file listing, so lookup errors leave the name empty.
-func (c *Client) nameOf(ctx context.Context, accessToken, id string) string {
-	if name := c.cachedName(id); name != "" {
-		return name
+// Directory names are best effort. A failed lookup leaves the ID visible and
+// can be retried by a later listing.
+func (c *Client) directory(ctx context.Context, accessToken, scope, id string, needParents bool) nameCacheEntry {
+	key := scope + id
+	entry := c.cachedDirectory(key)
+	if ctx.Err() != nil || entry.name != "" && (!needParents || entry.parentsKnown) {
+		return entry
 	}
-	item, _, err := c.detail(ctx, accessToken, id)
-	if err != nil {
-		return ""
+	result := c.lookups.DoChan(key, func() (any, error) {
+		if cached := c.cachedDirectory(key); cached.parentsKnown {
+			return cached, nil
+		}
+		// Each waiter can leave independently while the shared request finishes.
+		lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		item, err := c.detail(lookupCtx, accessToken, id)
+		if err != nil {
+			return nil, err
+		}
+		return c.rememberDirectory(scope, item, true), nil
+	})
+	select {
+	case <-ctx.Done():
+		return entry
+	case lookup := <-result:
+		if lookup.Err != nil {
+			return entry
+		}
+		return lookup.Val.(nameCacheEntry)
 	}
-	c.rememberName(id, item.Name)
-	return item.Name
 }
 
-func (c *Client) pathFor(ctx context.Context, accessToken, directoryID string, entries []fileItem) []pan.Directory {
+func (c *Client) pathFor(ctx context.Context, accessToken, scope, directoryID string, entries []fileItem) []pan.Directory {
 	if directoryID == "" || directoryID == "0" {
 		return nil
 	}
@@ -994,28 +1049,24 @@ func (c *Client) pathFor(ctx context.Context, accessToken, directoryID string, e
 		}
 	}
 	if len(ids) == 0 {
-		item, _, err := c.detail(ctx, accessToken, directoryID)
-		if err == nil {
-			ids = splitIDs(item.FullParentID)
-			if item.FileID != "" {
-				ids = append(ids, item.FileID)
-			}
-			c.rememberName(item.FileID, item.Name)
-		}
+		entry := c.directory(ctx, accessToken, scope, directoryID, true)
+		parents := c.pathFromIDs(ctx, accessToken, scope, splitIDs(entry.parents))
+		return append(parents, pan.Directory{ID: directoryID, Name: entry.name})
 	}
-	if len(ids) == 0 || ids[len(ids)-1] != directoryID {
+	if ids[len(ids)-1] != directoryID {
 		ids = append(ids, directoryID)
 	}
-	return c.pathFromIDs(ctx, accessToken, ids)
+	return c.pathFromIDs(ctx, accessToken, scope, ids)
 }
 
-func (c *Client) pathFromIDs(ctx context.Context, accessToken string, ids []string) []pan.Directory {
+func (c *Client) pathFromIDs(ctx context.Context, accessToken, scope string, ids []string) []pan.Directory {
 	result := make([]pan.Directory, 0, len(ids))
 	for _, id := range ids {
 		if id == "" {
 			continue
 		}
-		result = append(result, pan.Directory{ID: id, Name: c.nameOf(ctx, accessToken, id)})
+		entry := c.directory(ctx, accessToken, scope, id, false)
+		result = append(result, pan.Directory{ID: id, Name: entry.name})
 	}
 	return result
 }
