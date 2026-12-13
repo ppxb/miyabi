@@ -21,6 +21,7 @@ vi.mock('react', async importOriginal => {
 const state = vi.hoisted(() => ({
   failedCount: 3,
   scanPending: false,
+  scanVariables: undefined as boolean | undefined,
   actorPending: false,
   scanMutate: vi.fn(),
   rescrapeMutate: vi.fn(),
@@ -33,7 +34,11 @@ vi.mock('@/api/library', () => ({
   useLibraryPending: () => ({ data: { count: 1 } }),
   useFailedRescrapeCount: () => ({ data: { count: state.failedCount }, isPending: false }),
   useRescrapeFailedMovies: () => ({ mutate: state.rescrapeMutate, isPending: false }),
-  useStartLibraryScan: () => ({ mutate: state.scanMutate, isPending: state.scanPending })
+  useStartLibraryScan: () => ({
+    mutate: state.scanMutate,
+    isPending: state.scanPending,
+    variables: state.scanVariables
+  })
 }))
 vi.mock('@/api/actors', () => ({
   useRebuildActorIdentities: () => ({ mutate: state.actorMutate, isPending: state.actorPending })
@@ -58,6 +63,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   state.failedCount = 3
   state.scanPending = false
+  state.scanVariables = undefined
   state.actorPending = false
   state.scans = []
   state.scanActive = null
@@ -120,8 +126,12 @@ test('bulk rescrape reports created, reused and skipped movies separately', () =
   expect(toast.success).toHaveBeenCalledWith('已提交 2 部，1 部已在队列中，1 部无法匹配来源已跳过')
 })
 
-test('both scan controls disable while a submission is pending', () => {
+test('both scan controls disable while a submission is pending, and only the submitted action spins', () => {
   state.scanPending = true
+  state.scanVariables = false
+  const scanButtons = elements(MediaSyncSection()).filter(item => item.type === LibraryScanButton)
+  expect(scanButtons.find(item => item.props.rebuild === false)?.props.pending).toBe(true)
+  expect(scanButtons.find(item => item.props.rebuild === true)?.props.pending).toBe(false)
   for (const label of ['扫描并修复', '重建媒体库']) {
     expect(button(label).props.disabled).toBe(true)
   }
@@ -148,8 +158,23 @@ test('a running library scan disables the bulk rescrape action', () => {
   expect(findButton('重建演员数据').props.disabled).toBe(true)
 })
 
+test('rebuilding the library requires confirmation before submitting', () => {
+  ;(button('重建媒体库').props.onClick as () => void)()
+  expect(state.scanMutate).not.toHaveBeenCalled()
+
+  const confirm = elements(MediaSyncSection()).find(
+    item => item.type === ConfirmDialog && item.props.title === '重建媒体库？'
+  )
+  if (!confirm) throw new Error('library rebuild confirm dialog not rendered')
+  ;(confirm.props.onConfirm as () => void)()
+  expect(state.scanMutate).toHaveBeenCalledOnce()
+  expect(state.scanMutate.mock.calls[0]![0]).toBe(true)
+})
+
 test('rebuilding actor identities submits and reports the profile count', () => {
-  const confirm = elements(MediaSyncSection()).find(item => item.type === ConfirmDialog)
+  const confirm = elements(MediaSyncSection()).find(
+    item => item.type === ConfirmDialog && item.props.title === '重建演员数据？'
+  )
   if (!confirm) throw new Error('confirm dialog not rendered')
   ;(confirm.props.onConfirm as () => void)()
   expect(state.actorMutate).toHaveBeenCalledOnce()

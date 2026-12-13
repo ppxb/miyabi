@@ -69,7 +69,7 @@
   - `ThemeSwitcher` 图标改为展示当前模式，Tooltip 明确提示“当前：深色，点击切换为跟随系统”；
   - 将 `DialogHeader` 移入 `DialogContent` 内部，并仅在选中态或实际需要勾选图标时渲染 `CheckIcon`。
 
-### `[UI-006]` [P1] 「重建媒体库」破坏性操作缺少二次确认，且与「扫描并修复」共享加载态
+### `[UI-006]` [P1] [已完成] 「重建媒体库」破坏性操作缺少二次确认，且与「扫描并修复」共享加载态
 - **定位**：`web/src/features/settings/media-sync-section.tsx:83, 112-147`（`MediaSyncSection`）
 - **问题**：
   - L112-123「重建媒体库」（红色 `destructive` 按钮，重新刮削全库并重建索引）点击立即执行，**无任何确认弹窗**；紧邻的「重建演员数据」（L124-147）却有 `ConfirmDialog`，保护级别倒挂。

@@ -26,13 +26,16 @@ export function MediaSyncSection() {
   const rescrape = useRescrapeFailedMovies()
   const startScan = useStartLibraryScan()
   const rebuildActors = useRebuildActorIdentities()
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [confirmLibraryOpen, setConfirmLibraryOpen] = useState(false)
+  const [confirmActorsOpen, setConfirmActorsOpen] = useState(false)
   const notifyScan = useNotifyScanTask()
   const { tasks, scans, active } = useActiveScan()
   const connection = useTaskConnection()
   const connected = connection.status === 'connected'
   const scanActive = active && !active.bulk_rescrape ? active : undefined
   const bulkActive = !!scans?.some(task => task.bulk_rescrape && isTaskActive(task))
+  const scanPending = startScan.isPending && startScan.variables === false
+  const rebuildPending = startScan.isPending && startScan.variables === true
   const busy =
     startScan.isPending ||
     rescrape.isPending ||
@@ -48,9 +51,12 @@ export function MediaSyncSection() {
         ? `共 ${failedTotal} 部刮削失败，可批量提交`
         : '当前没有可重新刮削的失败影片'
 
-  const submitScan = (rebuild: boolean) =>
+  const submitScan = (rebuild: boolean, onAccepted?: () => void) =>
     startScan.mutate(rebuild, {
-      onSuccess: notifyScan,
+      onSuccess: task => {
+        onAccepted?.()
+        notifyScan(task)
+      },
       onError: error =>
         notifyTaskError(
           'scan:submit-error',
@@ -62,7 +68,7 @@ export function MediaSyncSection() {
   const submitActorRebuild = () =>
     rebuildActors.mutate(undefined, {
       onSuccess: result => {
-        setConfirmOpen(false)
+        setConfirmActorsOpen(false)
         toast.success(`已重建 ${result.profiles} 个演员档案`)
       }
     })
@@ -80,8 +86,13 @@ export function MediaSyncSection() {
           scanning={!!scanActive}
           active={!!scanActive && !scanActive.rebuild}
           connected={connected}
-          pending={startScan.isPending}
-          blocked={bulkActive || rescrape.isPending || rebuildActors.isPending}
+          pending={scanPending}
+          blocked={
+            bulkActive ||
+            rescrape.isPending ||
+            rebuildActors.isPending ||
+            (startScan.isPending && !scanPending)
+          }
           onSubmit={submitScan}
         />
       </SettingRow>
@@ -116,9 +127,14 @@ export function MediaSyncSection() {
           scanning={!!scanActive}
           active={!!scanActive && !!scanActive.rebuild}
           connected={connected}
-          pending={startScan.isPending}
-          blocked={bulkActive || rescrape.isPending || rebuildActors.isPending}
-          onSubmit={submitScan}
+          pending={rebuildPending}
+          blocked={
+            bulkActive ||
+            rescrape.isPending ||
+            rebuildActors.isPending ||
+            (startScan.isPending && !rebuildPending)
+          }
+          onSubmit={() => setConfirmLibraryOpen(true)}
         />
       </SettingRow>
       <SettingRow title="重建演员数据" description="清空演员档案、别名、图片和关注">
@@ -126,7 +142,7 @@ export function MediaSyncSection() {
           type="button"
           variant="destructive"
           disabled={busy}
-          onClick={() => setConfirmOpen(true)}
+          onClick={() => setConfirmActorsOpen(true)}
         >
           {rebuildActors.isPending ? (
             <Spinner data-icon="inline-start" />
@@ -137,8 +153,21 @@ export function MediaSyncSection() {
         </Button>
       </SettingRow>
       <ConfirmDialog
-        open={confirmOpen}
-        onOpenChange={setConfirmOpen}
+        open={confirmLibraryOpen}
+        onOpenChange={open => {
+          if (!rebuildPending) setConfirmLibraryOpen(open)
+        }}
+        title="重建媒体库？"
+        description="将重新刮削全部影片并重建索引，耗时可能较长。"
+        confirmLabel="重建媒体库"
+        pending={rebuildPending}
+        onConfirm={() => submitScan(true, () => setConfirmLibraryOpen(false))}
+      />
+      <ConfirmDialog
+        open={confirmActorsOpen}
+        onOpenChange={open => {
+          if (!rebuildActors.isPending) setConfirmActorsOpen(open)
+        }}
         title="重建演员数据？"
         description="将清空演员档案、别名、图片和关注"
         confirmLabel="重建演员数据"
