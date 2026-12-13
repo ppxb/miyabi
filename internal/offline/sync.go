@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/domain/download"
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
@@ -15,17 +16,27 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
+type syncSettings struct {
+	download.Config
+	prefs magnet.Preferences
+}
+
 // Sync polls active and pending offline tasks for every mounted account and
 // updates their state in the database. The scheduler runs syncs serially;
 // per-magnet locks coordinate with submissions.
 func (service *Service) Sync(ctx context.Context) error {
 	sources, err := service.drive.Mounts(ctx)
+	if err != nil || len(sources) == 0 {
+		return err
+	}
+	cfg, prefs, err := service.config(ctx)
 	if err != nil {
 		return err
 	}
+	settings := syncSettings{Config: cfg, prefs: prefs}
 	var errs []error
 	for _, source := range sources {
-		if err := service.syncSource(ctx, source); err != nil {
+		if err := service.syncSource(ctx, source, settings); err != nil {
 			// An account that is logged out or remounted is skipped until its
 			// next poll instead of failing the whole cycle.
 			if errors.Is(err, drive.ErrMediaDirectoryRequired) || errors.Is(err, drive.ErrSourceChanged) || errors.Is(err, pan.ErrUnauthorized) {
@@ -37,7 +48,7 @@ func (service *Service) Sync(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-func (service *Service) syncSource(ctx context.Context, source domain.LibrarySource) error {
+func (service *Service) syncSource(ctx context.Context, source domain.LibrarySource, settings syncSettings) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -49,12 +60,6 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 		return err
 	}
 
-	// Read preferences once per account and share them with recovery instead of
-	// reading the setting again there.
-	cfg, prefs, err := service.config(ctx)
-	if err != nil {
-		return err
-	}
 	records, err := service.database.OfflineDownload.Query().Where(
 		offlinedownload.AccountIDEQ(source.AccountID),
 		offlinedownload.Or(offlinedownload.StatusEQ(offlinedownload.StatusRunning),
@@ -65,11 +70,7 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 	if err != nil {
 		return fmt.Errorf("load offline tasks: %w", err)
 	}
-	if len(records) == 0 {
-		return service.recoverSource(ctx, source, cfg, prefs, &remoteTaskCache{})
-	}
-
-	wanted := make(map[string]*ent.OfflineDownload)
+	wanted := make(map[string][]*ent.OfflineDownload)
 	seen := make(map[string]bool)
 	var syncErrors []error
 	for _, record := range records {
@@ -82,12 +83,13 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 		}
 		seen[hash] = true
 		if record.Status == offlinedownload.StatusDone && record.FileID != "" {
-			if err := service.updateTask(ctx, sess, record, pan.OfflineTask{Status: pan.OfflineStatusDone, FileID: record.FileID, Hash: record.InfoHash}, prefs); err != nil {
+			if err := service.updateTask(ctx, sess, record, pan.OfflineTask{Status: pan.OfflineStatusDone, FileID: record.FileID, Hash: record.InfoHash}, settings); err != nil {
 				syncErrors = append(syncErrors, err)
 			}
 			continue
 		}
-		wanted[strings.ToLower(record.InfoHash)] = record
+		key := strings.ToLower(record.InfoHash)
+		wanted[key] = append(wanted[key], record)
 	}
 
 	cache := &remoteTaskCache{}
@@ -108,18 +110,20 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 					return false, err
 				}
 				key := strings.ToLower(download.Hash)
-				record, ok := wanted[key]
+				matches, ok := wanted[key]
 				if !ok {
 					continue
 				}
 				// A task we found is never missing, even if its update fails.
 				// Keep syncing other tasks and retry this one on the next poll.
 				delete(wanted, key)
-				if err := service.updateTask(ctx, sess, record, download, prefs); err != nil {
-					if errors.Is(err, drive.ErrSourceChanged) || errors.Is(err, pan.ErrUnauthorized) {
-						return false, err
+				for _, record := range matches {
+					if err := service.updateTask(ctx, sess, record, download, settings); err != nil {
+						if errors.Is(err, drive.ErrSourceChanged) || errors.Is(err, pan.ErrUnauthorized) {
+							return false, err
+						}
+						syncErrors = append(syncErrors, err)
 					}
-					syncErrors = append(syncErrors, err)
 				}
 			}
 			return len(wanted) > 0, nil
@@ -129,16 +133,18 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 		}
 	}
 
-	for _, record := range wanted {
-		if err := service.markMissing(ctx, sess, record); err != nil {
-			syncErrors = append(syncErrors, err)
+	for _, matches := range wanted {
+		for _, record := range matches {
+			if err := service.markMissing(ctx, sess, record); err != nil {
+				syncErrors = append(syncErrors, err)
+			}
 		}
 	}
 	// A single record's sync error must not freeze the account's recovery
 	// decisions: recoverSource works from persisted observations, so evaluate
 	// every task as last observed and report the sync errors alongside.
 	syncErr := errors.Join(syncErrors...)
-	if err := service.recoverSource(ctx, source, cfg, prefs, cache); err != nil {
+	if err := service.recoverSource(ctx, source, settings, cache); err != nil {
 		syncErr = errors.Join(syncErr, err)
 	}
 	return syncErr
@@ -160,7 +166,7 @@ func (service *Service) currentMountForTx(ctx context.Context, tx *ent.Tx, recor
 
 // updateTask applies a remote offline task state to a local offline task.
 // The caller has already matched the remote task to the record by info hash.
-func (service *Service) updateTask(ctx context.Context, sess drive.Session, record *ent.OfflineDownload, remote pan.OfflineTask, prefs magnet.Preferences) error {
+func (service *Service) updateTask(ctx context.Context, sess drive.Session, record *ent.OfflineDownload, remote pan.OfflineTask, settings syncSettings) error {
 	unlock, err := service.lockTask(ctx, record.ID)
 	if err != nil {
 		return err
@@ -204,7 +210,8 @@ func (service *Service) updateTask(ctx context.Context, sess drive.Session, reco
 		default:
 			return fmt.Errorf("provider returned unknown offline status %d", remote.Status)
 		}
-		state := recovery(current, prefs)
+		state := recovery(current, settings.prefs)
+		state.SwitchPending = status == offlinedownload.StatusFailed && settings.AutoSwitch && !state.Exhausted
 		now, progress := service.now(), rawProgress(remote)
 		if remote.ProgressUnknown {
 			progress, remote.Progress = state.Progress, current.Progress

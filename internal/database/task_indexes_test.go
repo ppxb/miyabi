@@ -10,6 +10,20 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/task"
 )
 
+func TestOfflineRecoveryUsesPendingIndex(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	query := `SELECT id FROM offline_downloads WHERE account_id=? AND directory_id=? AND (` + OfflineRecoveryFilter + `) ORDER BY id`
+	plan := queryPlan(t, store, query, "account", "dir")
+	if !strings.Contains(plan, "offline_pending_recovery") {
+		t.Fatalf("pending recovery index not used: %s", plan)
+	}
+}
+
 func TestTaskReuseBackfillAndTransitions(t *testing.T) {
 	ctx := t.Context()
 	db, err := sql.Open("sqlite", ":memory:")

@@ -22,6 +22,12 @@ type Store struct {
 	db     *sql.DB
 }
 
+// OfflineRecoveryFilter is shared with the query so SQLite can use the partial
+// index. Older failures only resume if they have a persisted control action.
+const OfflineRecoveryFilter = `status = 'running' OR (status = 'failed' AND (
+	json_extract(recovery, '$.action') IN ('cancel','switch','submit') OR
+	json_extract(recovery, '$.switch_pending') = 1))`
+
 func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create data directory: %w", err)
@@ -74,6 +80,11 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 	if err := createTaskIndexes(ctx, db); err != nil {
 		client.Close()
 		return nil, fmt.Errorf("initialize database indexes: %w", err)
+	}
+	if _, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS offline_pending_recovery
+		ON offline_downloads(account_id, directory_id, id) WHERE `+OfflineRecoveryFilter); err != nil {
+		client.Close()
+		return nil, fmt.Errorf("index pending offline downloads: %w", err)
 	}
 	if err := createMovieActorIndex(ctx, db); err != nil {
 		client.Close()

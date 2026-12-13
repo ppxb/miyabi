@@ -390,6 +390,24 @@ func TestCheckKeepsSubscriptionsWhenTheActorLookupFails(t *testing.T) {
 	}
 }
 
+func TestCheckRunsLegacyCleanupOnlyOnce(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.client.Subscription.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
+			if mutation.Op().Is(ent.OpDelete) {
+				t.Error("periodic check repeated the startup cleanup")
+			}
+			return next.Mutate(ctx, mutation)
+		})
+	})
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestCheckFallsBackToJavDBThenAddsFANZA(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	f.fanza.resolveErr = errors.New("FANZA unreachable")

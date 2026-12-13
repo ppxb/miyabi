@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"sync/atomic"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
@@ -134,6 +135,7 @@ type Service struct {
 	actors          ActorLookup
 	actorIDResolver ActorIDResolver
 	tasks           *tasks.Service
+	cleanupDone     atomic.Bool
 }
 
 func New(database *ent.Client, discover Discoverer, fanza ActressSource, actors ActorLookup, taskSvc *tasks.Service) *Service {

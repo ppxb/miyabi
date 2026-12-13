@@ -242,14 +242,13 @@
 - **影片查询**　`Save` 在下载前检查影片是否存在，下载完成后读取最新编号。`Delete` 和 `SyncExport` 只查询影片编号。`Preview` 用 SQLite 提取 `metadata.runtime`，缺失时返回 0。只有 `Search` 关联查询影片文件名以判断版本。
 - **验证**　`go test -mod=readonly -count=5 ./internal/subtitle` 通过。覆盖同影片重复保存、跨影片并行、通知前释放锁、下载期间改号、等长文件末块差异、重复同步和缺失元数据时的预览。
 
-### `[PERF-014]` [P1] `offline.recoverSource` 与 `monitor` 存在周期全表扫、单页百次 N+1 写库与超限 `IN` 子句
-- **定位**：`internal/offline/recovery.go:90-147`、`internal/offline/sync.go:54, 79-90`、`internal/monitor/check.go:30, 71-115, 209-216`、`internal/monitor/backfill.go:50-99`、`internal/monitor/subscribe.go:236-263`
-- **问题**：
-  - `recoverSource` 每 30s 同步都全量查询该目录所有历史 `StatusFailed` 行并逐行反序列化 JSON；且一旦用户日后打开 `AutoSwitch`，会瞬间唤醒数月前所有历史失败任务重下。`syncSource:54` 在每个账号循环内重复查配置；L79-90 按 `Hash` 去重却按 `InfoHash` 建 `wanted` map 存在覆盖。
-  - `monitor.dropUntracked` 每次 `Check` 入口无条件开写事务全表 `DELETE ... WHERE origin_id NOT IN (...)`；`recordBackfillPage` 单页 40 部作品串行发 120~160 次 DB 往返 + 最多 40 次 SSE 广播；`Remove` 对 `workKeys` 未分块 `IN`（超 SQLite 参数上限会失败）且单事务内逐条发 500~2000 次写 SQL。
-- **解决方案**：
-  - `StatusFailed` 非自动换源终态标记不可追回，仅查活跃/待恢复行；配置提到 `Sync` 外层单次读取，`wanted` 改为切片值 map；
-  - `dropUntracked` 仅在启动或删订阅时执行；`recordBackfillPage` 批量预查+单页结束发一次广播；`Remove` 按 500 分块查询并按归属批量更新/删除。
+### `[PERF-014]` [P1] [已完成] 离线恢复反复扫描失败历史，订阅回填逐条写库，大型订阅删除参数超限
+- **离线恢复**　`internal/offline/sync.go` 每轮同步读取一次下载配置和偏好，轮询期间的配置修改从下一轮生效。不同 `Hash` 对应同一 `InfoHash` 时，每条记录都接收远端状态。网盘报告失败时，同时保存自动换源资格 `switch_pending`。`recoverSource` 通过 SQLite 部分索引 `offline_pending_recovery` 查找运行中及有待处理动作的失败任务。
+- **升级行为**　关闭自动换源期间已失败的任务保留手动换源入口。旧版失败记录中已登记的取消、换源和提交动作继续按原条件恢复。仅有 `RetryAt`、尚未登记动作的旧版失败记录需要手动换源。
+- **订阅检查**　`internal/monitor/check.go` 在服务首次检查时清理失去归属的记录，清理失败时下轮重试。日常检查在写入事务中确认订阅仍活跃，避免远程查询期间取消订阅后又写回作品。
+- **历史回填**　`internal/monitor/backfill.go` 按页预查作品键和来源 ID，合并同页重复记录，批量新增作品与演员关联，逐条处理需要 FANZA 补充字段的已有作品。作品、关联和页码在同一事务内提交，失败时整页回滚。成功提交非空页后发送一次监控变更通知。
+- **取消订阅**　`internal/monitor/subscribe.go` 每批最多查询 500 个作品键。共享作品按新归属分组，每批最多转移 500 条，其余仍归原订阅的作品一次清理。
+- **验证**　`internal/database`、`internal/offline`、`internal/monitor` 三个包测试通过。覆盖索引执行计划、历史失败任务手动换源、共用 `InfoHash`、首次清理、重复来源 ID、整页失败回滚和重试，以及 1,001 条共享作品跨批转移。
 
 ### `[PERF-015]` [P1] 光鸭祖先路径 N+1 HTTP 风暴、`DownloadURL` 浪费路径请求、`ReadMetadata` 误走 API 限流池
 - **定位**：`internal/guangya/client.go:536-574, 689-733, 899-923, 971-1021`

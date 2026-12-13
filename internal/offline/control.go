@@ -25,9 +25,17 @@ func (s *Service) TryNext(ctx context.Context, id int) (domain.OfflineSubmission
 	return s.advance(ctx, id, "next", nil)
 }
 
-// advance serializes controls and observations for one stable task ID. Remote
-// calls run outside database transactions and retain a bounded shutdown lease.
 func (s *Service) advance(ctx context.Context, id int, requested string, cache *remoteTaskCache) (domain.OfflineSubmission, error) {
+	cfg, prefs, err := s.config(ctx)
+	if err != nil {
+		return domain.OfflineSubmission{}, err
+	}
+	return s.advanceWithSettings(ctx, id, requested, cache, syncSettings{Config: cfg, prefs: prefs})
+}
+
+// Serialize controls and observations for one stable task ID. Remote calls run
+// outside database transactions and retain a bounded shutdown lease.
+func (s *Service) advanceWithSettings(ctx context.Context, id int, requested string, cache *remoteTaskCache, settings syncSettings) (domain.OfflineSubmission, error) {
 	unlock, err := s.lockTask(ctx, id)
 	if err != nil {
 		return domain.OfflineSubmission{}, err
@@ -48,17 +56,14 @@ func (s *Service) advance(ctx context.Context, id int, requested string, cache *
 	if record.Status == offlinedownload.StatusDone || record.Status == offlinedownload.StatusCancelled {
 		return s.submission(ctx, record, source)
 	}
-	cfg, prefs, err := s.config(ctx)
-	if err != nil {
-		return domain.OfflineSubmission{}, err
-	}
+	prefs := settings.prefs
 	state := recovery(record, prefs)
 	if state.Action == actionCancel && state.CancellingAt.IsZero() {
 		// Legacy checkpoints predate CancellingAt. Start the grace clock at the
 		// first observation so an explicit cancel can eventually force it.
 		state.CancellingAt = s.now()
 	}
-	if requested == actionSwitch && !cfg.AutoSwitch {
+	if requested == actionSwitch && (!settings.AutoSwitch || state.Exhausted || record.Status == offlinedownload.StatusFailed && !state.SwitchPending) {
 		return s.submission(ctx, record, source)
 	}
 	initiatedSwitch := false
@@ -70,6 +75,7 @@ func (s *Service) advance(ctx context.Context, id int, requested string, cache *
 			return domain.OfflineSubmission{}, s.deferAction(ctx, record, state, err)
 		}
 		if next == "" {
+			state.SwitchPending = false
 			state.Exhausted, state.Stalled = true, record.Status == offlinedownload.StatusRunning
 			if err := s.database.OfflineDownload.UpdateOneID(id).SetRecovery(state).Exec(ctx); err != nil {
 				return domain.OfflineSubmission{}, err
@@ -161,6 +167,7 @@ func (s *Service) advance(ctx context.Context, id int, requested string, cache *
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.submitTimeout)
 	defer cancel()
 	if err := sess.Commit(ctx, func(tx *ent.Tx) error {
+		state.SwitchPending = false
 		update := tx.OfflineDownload.UpdateOneID(id).SetRecovery(state)
 		if state.Action != actionCancel {
 			update.SetStatus(offlinedownload.StatusRunning)

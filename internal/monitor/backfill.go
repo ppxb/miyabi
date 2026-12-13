@@ -2,13 +2,14 @@ package monitor
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 )
 
@@ -37,14 +38,7 @@ func (service *Service) backfillFanza(ctx context.Context, record *ent.Subscript
 		service.touchBackfill(ctx, record)
 		return fmt.Errorf("backfill actor %s page %d: %w", record.Title, page, err)
 	}
-	update := record.Update().SetBackfillPage(page + 1)
-	if !hasMore {
-		update.SetBackfillDone(true)
-	}
-	if err := service.recordBackfillPage(ctx, record, update, movies, "fanza"); err != nil {
-		return err
-	}
-	return nil
+	return service.recordBackfillPage(ctx, record, movies, "fanza", hasMore)
 }
 
 func (service *Service) backfillJavdb(ctx context.Context, record *ent.Subscription) error {
@@ -70,32 +64,106 @@ func (service *Service) backfillJavdb(ctx context.Context, record *ent.Subscript
 		// advance to the next page and let the walk finish naturally.
 		slog.WarnContext(ctx, "JavDB actor page had no importable works; continuing", "actor", record.Title, "page", page)
 	}
-	update := record.Update().SetJavdbBackfillPage(page)
-	if !hasMore {
-		update.SetJavdbBackfillDone(true)
+	return service.recordBackfillPage(ctx, record, movies, "javdb", hasMore)
+}
+
+func (service *Service) recordBackfillPage(ctx context.Context, record *ent.Subscription, movies []domain.Movie, source string, hasMore bool) error {
+	changed := false
+	err := ent.WithTx(ctx, service.database, func(tx *ent.Tx) error {
+		// A subscription may have been removed or advanced while fetching the page.
+		update := tx.Subscription.UpdateOneID(record.ID).Where(subscription.StatusEQ(subscription.StatusActive))
+		if source == "fanza" {
+			update.Where(subscription.FanzaIDEQ(record.FanzaID), subscription.BackfillPageEQ(record.BackfillPage)).
+				SetBackfillPage(record.BackfillPage + 1).SetBackfillDone(!hasMore)
+		} else {
+			update.Where(subscription.JavdbIDEQ(record.JavdbID), subscription.JavdbBackfillPageEQ(record.JavdbBackfillPage)).
+				SetJavdbBackfillPage(record.JavdbBackfillPage + 1).SetJavdbBackfillDone(!hasMore)
+		}
+		if err := update.Exec(ctx); ent.IsNotFound(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if len(movies) == 0 {
+			return nil
+		}
+		changed = true
+		return importBackfillWorks(ctx, tx, record.ID, movies, source)
+	})
+	if err != nil {
+		service.touchBackfill(ctx, record)
+		return fmt.Errorf("backfill actor %s: %w", record.Title, err)
 	}
-	if err := service.recordBackfillPage(ctx, record, update, movies, "javdb"); err != nil {
-		return err
+	if changed {
+		service.tasks.NotifyMonitorChanged()
 	}
 	return nil
 }
 
-func (service *Service) recordBackfillPage(ctx context.Context, record *ent.Subscription, update *ent.SubscriptionUpdateOne, movies []domain.Movie, source string) error {
-	var spawnErrors []error
-	for _, movie := range movies {
-		if err := service.spawnMovie(ctx, record, movie, source); err != nil {
-			spawnErrors = append(spawnErrors, err)
+// Fetch both identities in one query. A legacy row can have a source ID but
+// no normalized work key. A shared work still needs this actor's catalogue link.
+func importBackfillWorks(ctx context.Context, tx *ent.Tx, actorID int, movies []domain.Movie, source string) error {
+	keys := make([]string, len(movies))
+	targets := make([]string, len(movies))
+	preferred := make(map[string]int, len(movies))
+	for i, movie := range movies {
+		keys[i], targets[i] = codeid.Normalize(movie.Code), movie.ID
+		// A source may repeat its ID, sometimes with the code missing.
+		if previous, ok := preferred[movie.ID]; !ok || keys[previous] == "" && keys[i] != "" {
+			preferred[movie.ID] = i
 		}
 	}
-	if len(spawnErrors) > 0 {
-		// Keep the page so failed works are retried, but rotate the queue.
-		service.touchBackfill(ctx, record)
-		return fmt.Errorf("backfill actor %s: %w", record.Title, errors.Join(spawnErrors...))
+	rows, err := tx.Subscription.Query().Where(subscription.KindEQ(subscription.KindMovie),
+		subscription.Or(subscription.WorkKeyIn(keys...), subscription.TargetIDIn(targets...))).
+		Select(subscription.FieldID, subscription.FieldWorkKey, subscription.FieldTargetID).All(ctx)
+	if err != nil {
+		return err
 	}
-	if err := update.Exec(ctx); err != nil && !ent.IsNotFound(err) {
-		return fmt.Errorf("save backfill progress for actor %s: %w", record.Title, err)
+	byKey := make(map[string]*ent.Subscription, len(rows))
+	byTarget := make(map[string]*ent.Subscription, len(rows))
+	for _, row := range rows {
+		if row.WorkKey != nil && *row.WorkKey != "" {
+			byKey[*row.WorkKey] = row
+		}
+		byTarget[row.TargetID] = row
 	}
-	return nil
+	var creates []*ent.SubscriptionCreate
+	var links []*ent.ActorWorkCreate
+	seen := make(map[string]bool, len(movies))
+	for i, movie := range movies {
+		if preferred[movie.ID] != i {
+			continue
+		}
+		key := keys[i]
+		indexKey := key
+		if indexKey == "" {
+			indexKey = movie.ID
+		}
+		if seen[indexKey] {
+			continue
+		}
+		seen[indexKey] = true
+		links = append(links, tx.ActorWork.Create().SetActorSubscriptionID(actorID).SetMovieTargetID(indexKey))
+		existing := byKey[key]
+		if existing == nil {
+			existing = byTarget[movie.ID]
+		}
+		summary := domain.MovieSummary{ID: movie.ID, Code: movie.Code, Title: movie.Title, Cover: movie.Cover, ReleaseDate: movie.ReleaseDate}
+		if existing == nil {
+			creates = append(creates, movieCreate(tx.Subscription, summary, key, &actorID))
+		} else if source == "fanza" && key != "" && !isFanzaRow(existing, key) {
+			target := byTarget[movie.ID]
+			if err := updateFanzaFields(existing, summary, target != nil && target.ID != existing.ID).Exec(ctx); err != nil {
+				return err
+			}
+		}
+	}
+	if len(creates) > 0 {
+		if err := tx.Subscription.CreateBulk(creates...).Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return tx.ActorWork.CreateBulk(links...).OnConflictColumns(actorwork.FieldActorSubscriptionID, actorwork.FieldMovieTargetID).DoNothing().Exec(ctx)
 }
 
 // nextBackfill picks the least recently handled subscription still importing.

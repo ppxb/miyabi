@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/codeid"
@@ -11,6 +12,8 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 )
+
+const subscriptionBatchSize = 500
 
 type AddMovieOptions struct {
 	// OriginID marks a subscription spawned by an actor subscription.
@@ -69,6 +72,14 @@ func (service *Service) applyFanzaData(ctx context.Context, existing *ent.Subscr
 	if err != nil {
 		return Item{}, fmt.Errorf("check FANZA target id for work %s: %w", workKey, err)
 	}
+	updated, err := updateFanzaFields(existing, summary, targetTaken).Save(ctx)
+	if err != nil {
+		return Item{}, fmt.Errorf("prefer FANZA data for work %s: %w", workKey, err)
+	}
+	return subscriptionItem(updated), nil
+}
+
+func updateFanzaFields(existing *ent.Subscription, summary domain.MovieSummary, targetTaken bool) *ent.SubscriptionUpdateOne {
 	// Prefer FANZA's fields but never replace known data with an empty value.
 	update := existing.Update()
 	if summary.Code != "" {
@@ -86,27 +97,27 @@ func (service *Service) applyFanzaData(ctx context.Context, existing *ent.Subscr
 	if !targetTaken && summary.ID != "" {
 		update = update.SetTargetID(summary.ID)
 	}
-	updated, err := update.Save(ctx)
-	if err != nil {
-		return Item{}, fmt.Errorf("prefer FANZA data for work %s: %w", workKey, err)
-	}
-	return subscriptionItem(updated), nil
+	return update
 }
 
 func isFanzaRow(record *ent.Subscription, workKey string) bool {
 	return codeid.Normalize(record.TargetID) == workKey
 }
 
-func (service *Service) createMovie(ctx context.Context, summary domain.MovieSummary, opts AddMovieOptions) (Item, error) {
-	workKey := codeid.Normalize(summary.Code)
-	create := service.database.Subscription.Create().
+func movieCreate(client *ent.SubscriptionClient, summary domain.MovieSummary, workKey string, originID *int) *ent.SubscriptionCreate {
+	create := client.Create().
 		SetKind(subscription.KindMovie).SetTargetID(summary.ID).SetCode(summary.Code).
 		SetTitle(summary.Title).SetCover(summary.Cover).SetReleaseDate(summary.ReleaseDate).
-		SetNillableOriginID(opts.OriginID)
+		SetNillableOriginID(originID)
 	if workKey != "" {
 		create.SetWorkKey(workKey)
 	}
-	record, err := create.Save(ctx)
+	return create
+}
+
+func (service *Service) createMovie(ctx context.Context, summary domain.MovieSummary, opts AddMovieOptions) (Item, error) {
+	workKey := codeid.Normalize(summary.Code)
+	record, err := movieCreate(service.database.Subscription, summary, workKey, opts.OriginID).Save(ctx)
 	if err != nil {
 		if ent.IsConstraintError(err) {
 			// Lost a race with a concurrent add; query the existing row once.
@@ -116,7 +127,10 @@ func (service *Service) createMovie(ctx context.Context, summary domain.MovieSum
 		}
 		return Item{}, fmt.Errorf("create movie subscription: %w", err)
 	}
-	service.tasks.NotifyMonitorChanged()
+	// Actor checks publish the entire result after their transaction commits.
+	if opts.OriginID == nil {
+		service.tasks.NotifyMonitorChanged()
+	}
 	return subscriptionItem(record), nil
 }
 
@@ -190,13 +204,15 @@ func (service *Service) Update(ctx context.Context, id int, opts UpdateOptions) 
 // index lists it, or is deleted.
 func (service *Service) Remove(ctx context.Context, id int) error {
 	if err := ent.WithTx(ctx, service.database, func(tx *ent.Tx) error {
-		works, err := tx.Subscription.Query().Where(subscription.OriginIDEQ(id)).All(ctx)
+		works, err := tx.Subscription.Query().Where(subscription.OriginIDEQ(id)).
+			Select(subscription.FieldID, subscription.FieldWorkKey, subscription.FieldTargetID).All(ctx)
 		if err != nil {
 			return err
 		}
 		if len(works) > 0 {
 			others, err := tx.Subscription.Query().
-				Where(subscription.KindEQ(subscription.KindActor), subscription.IDNEQ(id)).All(ctx)
+				Where(subscription.KindEQ(subscription.KindActor), subscription.IDNEQ(id)).
+				Select(subscription.FieldID, subscription.FieldCursor).All(ctx)
 			if err != nil {
 				return err
 			}
@@ -232,10 +248,10 @@ func (service *Service) Remove(ctx context.Context, id int) error {
 				}
 			}
 			indexedByKey := make(map[string]int)
-			if len(workKeys) > 0 {
+			for keys := range slices.Chunk(workKeys, subscriptionBatchSize) {
 				indexed, err := tx.ActorWork.Query().
-					Where(actorwork.ActorSubscriptionIDNEQ(id), actorwork.MovieTargetIDIn(workKeys...)).
-					All(ctx)
+					Where(actorwork.ActorSubscriptionIDNEQ(id), actorwork.MovieTargetIDIn(keys...)).
+					Select(actorwork.FieldActorSubscriptionID, actorwork.FieldMovieTargetID).All(ctx)
 				if err != nil {
 					return fmt.Errorf("query actor work owners: %w", err)
 				}
@@ -245,6 +261,7 @@ func (service *Service) Remove(ctx context.Context, id int) error {
 					}
 				}
 			}
+			transfers := make(map[int][]int)
 			for _, work := range works {
 				owner, ok := indexedByKey[indexKey(work)]
 				if !ok {
@@ -253,13 +270,19 @@ func (service *Service) Remove(ctx context.Context, id int) error {
 					owner, ok = cursorSeenBy[work.TargetID]
 				}
 				if ok {
-					err = tx.Subscription.UpdateOneID(work.ID).SetOriginID(owner).Exec(ctx)
-				} else {
-					err = tx.Subscription.DeleteOneID(work.ID).Exec(ctx)
+					transfers[owner] = append(transfers[owner], work.ID)
 				}
-				if err != nil {
-					return err
+			}
+			for owner, ids := range transfers {
+				for batch := range slices.Chunk(ids, subscriptionBatchSize) {
+					if err := tx.Subscription.Update().Where(subscription.IDIn(batch...)).SetOriginID(owner).Exec(ctx); err != nil {
+						return err
+					}
 				}
+			}
+			// The remaining rows have no other owner.
+			if _, err := tx.Subscription.Delete().Where(subscription.OriginIDEQ(id)).Exec(ctx); err != nil {
+				return err
 			}
 		}
 		if _, err := tx.ActorWork.Delete().Where(actorwork.ActorSubscriptionID(id)).Exec(ctx); err != nil {

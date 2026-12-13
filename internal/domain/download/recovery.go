@@ -21,6 +21,7 @@ type Recovery struct {
 	Attempts          []Attempt          `json:"attempts"`
 	CurrentHash       string             `json:"current_hash"`
 	Action            string             `json:"action,omitempty"`
+	SwitchPending     bool               `json:"switch_pending,omitempty"`
 	NextHash          string             `json:"next_hash,omitempty"`
 	RetryAt           time.Time          `json:"retry_at,omitempty"`
 	CancellingAt      time.Time          `json:"cancelling_at,omitempty"`

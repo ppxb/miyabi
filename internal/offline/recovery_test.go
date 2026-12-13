@@ -813,6 +813,30 @@ func TestManualSwitchResumesAfterErrorWithAutomationDisabled(t *testing.T) {
 	}
 }
 
+func TestEnablingAutoSwitchDoesNotReplayFailedHistory(t *testing.T) {
+	r := newRecoveryRig(t)
+	r.cfg.AutoSwitch = false
+	r.saveConfig(magnet.DefaultPreferences())
+	record := r.add(offlineHashA)
+	remote := r.remote[offlineHashA]
+	remote.Status = pan.OfflineStatusFailed
+	r.remote[offlineHashA] = remote
+	r.poll(30 * time.Second)
+	r.cfg.AutoSwitch = true
+	r.saveConfig(magnet.DefaultPreferences())
+	r.poll(90 * 24 * time.Hour)
+	got := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if got.Status != offlinedownload.StatusFailed || got.Recovery.SwitchPending || len(r.events) != 1 {
+		t.Fatalf("historical failure restarted: status=%s events=%v", got.Status, r.events)
+	}
+	if _, err := r.s.TryNext(t.Context(), record.ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.events) != 3 || currentHash(r.s.database.OfflineDownload.GetX(t.Context(), record.ID)) != offlineHashB {
+		t.Fatalf("manual switch failed: %v", r.events)
+	}
+}
+
 func TestRecoveryReplacesExplicitFailureButDefersListingErrors(t *testing.T) {
 	r := newRecoveryRig(t)
 	record := r.add(offlineHashA)

@@ -11,6 +11,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqljson"
 
+	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/domain/download"
 	"github.com/ppxb/miyabi/internal/drive"
@@ -87,10 +88,10 @@ func (s *Service) lockTask(ctx context.Context, id int) (func(), error) {
 	return s.operations.Lock(ctx, "task", fmt.Sprint(id))
 }
 
-func (s *Service) recoverSource(ctx context.Context, source domain.LibrarySource, cfg download.Config, prefs magnet.Preferences, cache *remoteTaskCache) error {
+func (s *Service) recoverSource(ctx context.Context, source domain.LibrarySource, settings syncSettings, cache *remoteTaskCache) error {
 	records, err := s.database.OfflineDownload.Query().Where(
 		offlinedownload.AccountIDEQ(source.AccountID), offlinedownload.DirectoryIDEQ(source.Directory.ID),
-		offlinedownload.StatusIn(offlinedownload.StatusRunning, offlinedownload.StatusFailed)).
+		func(q *sql.Selector) { q.Where(sql.ExprP("(" + database.OfflineRecoveryFilter + ")")) }).
 		Order(ent.Asc(offlinedownload.FieldID)).All(ctx)
 	if err != nil {
 		return err
@@ -100,17 +101,17 @@ func (s *Service) recoverSource(ctx context.Context, source domain.LibrarySource
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(errs, err)...)
 		}
-		state := recovery(record, prefs)
+		state := recovery(record, settings.prefs)
 		if s.now().Before(state.RetryAt) {
 			continue
 		}
 		if state.Action != "" {
 			// Turning automation off never abandons a submission whose outcome
 			// is unknown, or a cancellation explicitly requested by the user.
-			if state.Action == actionSwitch && !cfg.AutoSwitch && !state.Manual {
+			if state.Action == actionSwitch && !settings.AutoSwitch && !state.Manual {
 				continue
 			}
-			if _, err := s.advance(ctx, record.ID, "", cache); err != nil {
+			if _, err := s.advanceWithSettings(ctx, record.ID, "", cache, settings); err != nil {
 				if errors.Is(err, drive.ErrSourceChanged) || errors.Is(err, pan.ErrUnauthorized) {
 					return err
 				}
@@ -121,14 +122,14 @@ func (s *Service) recoverSource(ctx context.Context, source domain.LibrarySource
 		if state.Exhausted {
 			continue
 		}
-		failed := record.Status == offlinedownload.StatusFailed && state.RemoteStatus == pan.OfflineStatusFailed
+		failed := record.Status == offlinedownload.StatusFailed && state.SwitchPending && state.RemoteStatus == pan.OfflineStatusFailed
 		stalled := record.Status == offlinedownload.StatusRunning && state.RemoteStatus == pan.OfflineStatusRunning &&
 			!state.ProgressAt.IsZero() && s.now().Sub(state.ObservedAt) <= observationGap &&
 			s.now().Sub(state.ProgressAt) >= s.policy.timeout(state.Progress)
 		if !failed && !stalled {
 			continue
 		}
-		if !cfg.AutoSwitch {
+		if !settings.AutoSwitch {
 			if stalled && !state.Stalled {
 				if err := s.markStalled(ctx, record.ID); err != nil {
 					errs = append(errs, err)
@@ -136,7 +137,7 @@ func (s *Service) recoverSource(ctx context.Context, source domain.LibrarySource
 			}
 			continue
 		}
-		if _, err := s.advance(ctx, record.ID, actionSwitch, cache); err != nil {
+		if _, err := s.advanceWithSettings(ctx, record.ID, actionSwitch, cache, settings); err != nil {
 			if errors.Is(err, drive.ErrSourceChanged) || errors.Is(err, pan.ErrUnauthorized) {
 				return err
 			}

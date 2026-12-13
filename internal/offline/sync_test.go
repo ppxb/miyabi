@@ -21,11 +21,11 @@ import (
 // updateTestTask applies remote with the service's current preferences, as
 // syncSource does for each matched task.
 func updateTestTask(service *Service, ctx context.Context, sess drive.Session, record *ent.OfflineDownload, remote pan.OfflineTask) error {
-	_, prefs, err := service.config(ctx)
+	cfg, prefs, err := service.config(ctx)
 	if err != nil {
 		return err
 	}
-	return service.updateTask(ctx, sess, record, remote, prefs)
+	return service.updateTask(ctx, sess, record, remote, syncSettings{Config: cfg, prefs: prefs})
 }
 
 func TestOfflineSyncContinuesPastIndividualFailures(t *testing.T) {
@@ -99,6 +99,24 @@ func TestOfflineSyncMatchesRemoteInfoHash(t *testing.T) {
 	if saved.Hash != offlineHashA || saved.InfoHash != offlineHashB || saved.Status != offlinedownload.StatusRunning ||
 		saved.Progress != 45 || saved.FileID != "" || saved.ScanTaskID != 0 {
 		t.Fatalf("sync applied the wrong remote task: %+v", saved)
+	}
+}
+
+func TestOfflineSyncUpdatesEveryRecordSharingInfoHash(t *testing.T) {
+	service, first, input, _ := offlineFixture(t)
+	ctx := t.Context()
+	input.Hash = "another-download"
+	second := createDownload(service.database, input).SaveX(ctx)
+	stubOf(t, service.drive).offlineTasks = func(context.Context, string, int) (pan.OfflinePage, error) {
+		return pan.OfflinePage{PageCount: 1, Tasks: []pan.OfflineTask{{Hash: input.InfoHash, Status: pan.OfflineStatusRunning, Progress: 42}}}, nil
+	}
+	if err := service.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []int{first.ID, second.ID} {
+		if got := service.database.OfflineDownload.GetX(ctx, id); got.Progress != 42 || got.Status != offlinedownload.StatusRunning {
+			t.Errorf("task %d: progress=%d status=%s", id, got.Progress, got.Status)
+		}
 	}
 }
 

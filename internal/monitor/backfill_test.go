@@ -66,6 +66,56 @@ func TestBackfillImportsActorCatalogueInPages(t *testing.T) {
 	}
 }
 
+func TestBackfillPageRollsBackAndRetriesWithoutDuplicates(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	actor := f.client.Subscription.Create().SetKind(subscription.KindActor).SetStatus(subscription.StatusActive).
+		SetTargetID("actor").SetFanzaID("source").SaveX(ctx)
+	movies := backfillMovies("PAGE", actorFeedPageSize)
+	movies = append(movies, movies[0], domain.Movie{ID: movies[1].ID, Code: "OTHER-123"})
+	movies = append([]domain.Movie{{ID: movies[0].ID}}, movies...)
+	failure := errors.New("fixture page failure")
+	fail := true
+	failMovieSpawn(f.client, movies[10].ID, &fail, failure)
+	if err := f.service.recordBackfillPage(ctx, actor, movies, "fanza", false); !errors.Is(err, failure) {
+		t.Fatalf("page failure = %v", err)
+	}
+	if f.actorSubscription(t).BackfillPage != 0 || f.client.Subscription.Query().CountX(ctx) != 1 || f.client.ActorWork.Query().CountX(ctx) != 0 {
+		t.Fatal("failed page left partial data or moved the cursor")
+	}
+	fail = false
+	if err := f.service.recordBackfillPage(ctx, actor, movies, "fanza", false); err != nil {
+		t.Fatal(err)
+	}
+	if f.actorSubscription(t).BackfillPage != 1 || f.client.Subscription.Query().CountX(ctx) != actorFeedPageSize+1 || f.client.ActorWork.Query().CountX(ctx) != actorFeedPageSize {
+		t.Fatal("page retry did not import each work exactly once")
+	}
+	if !f.client.Subscription.Query().Where(subscription.WorkKeyEQ("PAGE-000")).ExistX(ctx) {
+		t.Fatal("duplicate source ID lost its catalogue code")
+	}
+}
+
+func TestRemoveTransfersWorksAcrossBatches(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	first := f.client.Subscription.Create().SetKind(subscription.KindActor).SetTargetID("first").SaveX(ctx)
+	second := f.client.Subscription.Create().SetKind(subscription.KindActor).SetTargetID("second").SaveX(ctx)
+	const shared = 2*subscriptionBatchSize + 1
+	for _, movie := range backfillMovies("MANY", shared+1) {
+		f.client.Subscription.Create().SetTargetID(movie.ID).SetWorkKey(movie.Code).SetOriginID(first.ID).ExecX(ctx)
+		if movie.ID != "MANY-000" {
+			f.client.ActorWork.Create().SetActorSubscriptionID(second.ID).SetMovieTargetID(movie.Code).ExecX(ctx)
+		}
+	}
+	if err := f.service.Remove(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if count := f.client.Subscription.Query().Where(subscription.OriginIDEQ(second.ID)).CountX(ctx); count != shared {
+		t.Fatalf("transferred %d works, want %d", count, shared)
+	}
+	if f.client.Subscription.Query().CountX(ctx) != shared+1 {
+		t.Fatal("unshared work survived removal")
+	}
+}
+
 func TestBackfillWaitsForFirstCheck(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	f.identities["act"] = ActorIdentity{Key: "act", Name: "act", Names: []string{"act"},
