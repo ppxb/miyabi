@@ -17,10 +17,21 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/metadatacache"
-	"golang.org/x/sync/singleflight"
 )
 
-var ErrNotFound = errors.New("metadata not found")
+var (
+	ErrNotFound       = errors.New("metadata not found")
+	errAbandoned      = errors.New("metadata supplemental fetch abandoned")
+	errSourceCooldown = errors.New("metadata source in cooldown")
+)
+
+const (
+	authSlotCapacity     = 4
+	suppSlotCapacity     = 6
+	mediaSlotCapacity    = 8
+	suppFailureThreshold = 3
+	suppCooldownDuration = 2 * time.Minute
+)
 
 // Source returns confirmed identities, never the closest unverified search hit.
 type Source interface {
@@ -37,21 +48,45 @@ type HeaderSource interface {
 	MediaHeader(context.Context, string) (domain.Media, bool, error)
 }
 
+type inflightFetch struct {
+	done    chan struct{}
+	cancel  context.CancelFunc
+	waiters int
+	val     domain.MovieMetadata
+	err     error
+}
+
+type sourceHealth struct {
+	failures int
+	until    time.Time
+}
+
 type Service struct {
-	ctx      context.Context
-	cancel   context.CancelFunc
-	wg       sync.WaitGroup
-	closed   bool
-	db       *ent.Client
-	sources  map[string]Source
-	mu       sync.RWMutex
-	settings []domain.SourceToggle
-	requests singleflight.Group
-	capacity chan struct{}
+	ctx        context.Context
+	cancel     context.CancelFunc
+	wg         sync.WaitGroup
+	closed     bool
+	db         *ent.Client
+	sources    map[string]Source
+	mu         sync.RWMutex
+	settings   []domain.SourceToggle
+	flights    map[string]*inflightFetch
+	health     map[string]sourceHealth
+	authSlots  chan struct{}
+	suppSlots  chan struct{}
+	mediaSlots chan struct{}
 }
 
 func New(ctx context.Context, db *ent.Client, sources ...Source) (*Service, error) {
-	s := &Service{db: db, sources: make(map[string]Source), capacity: make(chan struct{}, 8)}
+	s := &Service{
+		db:         db,
+		sources:    make(map[string]Source),
+		flights:    make(map[string]*inflightFetch),
+		health:     make(map[string]sourceHealth),
+		authSlots:  make(chan struct{}, authSlotCapacity),
+		suppSlots:  make(chan struct{}, suppSlotCapacity),
+		mediaSlots: make(chan struct{}, mediaSlotCapacity),
+	}
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	for _, source := range sources {
 		if _, exists := s.sources[source.ID()]; exists {
@@ -144,7 +179,7 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef) (domain.Movi
 		outcomes := make([]outcome, len(settings))
 		finished := make([]bool, len(settings))
 		completed := make(chan int, len(settings))
-		workCtx, cancelWork := context.WithCancel(ctx)
+		workCtx, cancelWork := context.WithCancelCause(ctx)
 		active := 0
 		remainingAuthoritative := 0
 		for i, setting := range settings {
@@ -184,21 +219,24 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef) (domain.Movi
 		for finishedCount := 0; finishedCount < active; finishedCount++ {
 			select {
 			case <-ctx.Done():
-				cancelWork()
+				cancelWork(ctx.Err())
 				return domain.MovieMetadata{}, ctx.Err()
 			case index := <-completed:
 				finished[index] = true
+				justFinishedAuth := false
 				if s.authoritative(outcomes[index].id) {
 					remainingAuthoritative--
+					justFinishedAuth = remainingAuthoritative == 0
 				}
+				hasNewData := justFinishedAuth || (outcomes[index].err == nil && outcomes[index].result.Detail.Code != "")
 				if !abandoned && !ref.Refresh && authoritative && active > 0 && remainingAuthoritative == 0 &&
-					metadataFieldsComplete(collect().Detail) {
+					hasNewData && metadataFieldsComplete(collect().Detail) {
 					abandoned = true
-					cancelWork()
+					cancelWork(errAbandoned)
 				}
 			}
 		}
-		cancelWork()
+		cancelWork(nil)
 		var results []domain.MovieMetadata
 		var confirmedCode string
 		var femaleCast []string
@@ -219,7 +257,11 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef) (domain.Movi
 					// Supplemental sources are best effort: their outage must not
 					// hide a title another source carries, block a weaker code layer,
 					// or surface as a network failure the main sources did not have.
-					slog.WarnContext(ctx, "supplemental metadata source failed", "source", item.id, "error", item.err)
+					if errors.Is(item.err, errSourceCooldown) {
+						slog.DebugContext(ctx, "supplemental metadata source skipped during cooldown", "source", item.id)
+					} else {
+						slog.WarnContext(ctx, "supplemental metadata source failed", "source", item.id, "error", item.err)
+					}
 					supplementalFailures = append(supplementalFailures, fmt.Errorf("%s: %w", item.id, item.err))
 					if !slices.Contains(supplementalSources, item.id) {
 						supplementalSources = append(supplementalSources, item.id)
@@ -404,79 +446,192 @@ func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef,
 		}
 		return *entry.Result, nil
 	}
-	ch := s.requests.DoChan(key, func() (any, error) {
-		s.mu.Lock()
-		if s.closed {
-			s.mu.Unlock()
-			return nil, context.Canceled
-		}
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return domain.MovieMetadata{}, context.Canceled
+	}
+	if !ref.Refresh && s.inCooldownLocked(source.ID()) {
+		s.mu.Unlock()
+		return domain.MovieMetadata{}, errSourceCooldown
+	}
+	flight, joined := s.flights[key]
+	if joined {
+		flight.waiters++
+		s.mu.Unlock()
+	} else {
+		reqCtx, cancel := context.WithCancel(s.ctx)
+		flight = &inflightFetch{done: make(chan struct{}), cancel: cancel, waiters: 1}
+		s.flights[key] = flight
 		s.wg.Add(1)
 		s.mu.Unlock()
-		defer s.wg.Done()
-		// Bound shared requests independently of one caller leaving a detail dialog.
-		// Community aggregators can stall on risk control or a dead proxy; their
-		// policy bounds them more tightly so they never hold the merge for long.
-		timeout := cmp.Or(source.Policy().Timeout, 25*time.Second)
-		queryCtx, cancel := context.WithTimeout(s.ctx, timeout)
-		defer cancel()
-		entry, err := s.db.MetadataCache.Query().Where(metadatacache.ProviderEQ(source.ID()), metadatacache.CodeEQ(code)).Only(queryCtx)
-		if err != nil && !ent.IsNotFound(err) {
-			return nil, err
-		}
-		cacheMatches := !ref.Refresh && entry != nil && time.Now().Before(entry.ExpiresAt)
-		if cacheMatches {
-			if entry.Result == nil {
-				return nil, ErrNotFound
-			}
-			return *entry.Result, nil
-		}
-		select {
-		case s.capacity <- struct{}{}:
-		case <-queryCtx.Done():
-			return nil, queryCtx.Err()
-		}
-		defer func() { <-s.capacity }()
-		// A queued request observes source disabling before starting network I/O.
-		if !s.enabled(source.ID()) {
-			return nil, ErrNotFound
-		}
-		result, err := source.Fetch(queryCtx, ref)
-		if err != nil && !errors.Is(err, ErrNotFound) {
-			return nil, err
-		}
-		// Successful source results are reused by later scrapes (e.g. after a
-		// movie is added to the drive), so keep them for a week; negative results
-		// expire quickly so a temporarily missing title is retried soon.
-		ttl := 7 * 24 * time.Hour
-		var cached *domain.MovieMetadata
-		if err == nil {
-			if !codeid.IsFormatEquivalent(result.Detail.Code, code) || result.Detail.Title == "" || len(result.Detail.Sources) == 0 {
-				// A parse or identity mismatch is not a network outage: log it and
-				// report a miss so the next source or code layer can be tried. It is
-				// not cached either way, so a fixed parser takes effect immediately.
-				slog.WarnContext(queryCtx, "metadata source returned an incomplete identity",
-					"source", source.ID(), "code", code, "returned", result.Detail.Code)
-				return nil, ErrNotFound
-			}
-			cached = &result
-		} else {
-			ttl = 10 * time.Minute
-		}
-		if saveErr := s.db.MetadataCache.Create().SetProvider(source.ID()).SetCode(code).SetResult(cached).
-			SetExpiresAt(time.Now().Add(ttl)).OnConflictColumns(metadatacache.FieldProvider, metadatacache.FieldCode).UpdateNewValues().Exec(queryCtx); saveErr != nil {
-			return nil, saveErr
-		}
-		return result, err
-	})
+		go s.runFetch(reqCtx, key, flight, source, ref, code, prefetched != nil)
+	}
+
 	select {
 	case <-ctx.Done():
-		return domain.MovieMetadata{}, ctx.Err()
-	case result := <-ch:
-		if result.Err != nil {
-			return domain.MovieMetadata{}, result.Err
+		s.mu.Lock()
+		flight.waiters--
+		if flight.waiters == 0 && errors.Is(context.Cause(ctx), errAbandoned) {
+			if s.flights[key] == flight {
+				delete(s.flights, key)
+			}
+			flight.cancel()
 		}
-		return result.Val.(domain.MovieMetadata), nil
+		s.mu.Unlock()
+		return domain.MovieMetadata{}, ctx.Err()
+	case <-flight.done:
+		s.mu.Lock()
+		flight.waiters--
+		s.mu.Unlock()
+		if flight.err != nil {
+			return domain.MovieMetadata{}, flight.err
+		}
+		return flight.val, nil
 	}
+}
+
+func (s *Service) runFetch(
+	reqCtx context.Context,
+	key string,
+	flight *inflightFetch,
+	source Source,
+	ref domain.MovieRef,
+	code string,
+	prefetchedReady bool,
+) {
+	defer s.wg.Done()
+	defer func() {
+		flight.cancel()
+		s.mu.Lock()
+		if s.flights[key] == flight {
+			delete(s.flights, key)
+		}
+		s.mu.Unlock()
+		close(flight.done)
+	}()
+
+	if !ref.Refresh && !prefetchedReady {
+		entry, err := s.db.MetadataCache.Query().Where(metadatacache.ProviderEQ(source.ID()), metadatacache.CodeEQ(code)).Only(reqCtx)
+		if err != nil && !ent.IsNotFound(err) {
+			flight.err = err
+			return
+		}
+		if entry != nil && time.Now().Before(entry.ExpiresAt) {
+			if entry.Result == nil {
+				flight.err = ErrNotFound
+				return
+			}
+			flight.val = *entry.Result
+			return
+		}
+	}
+
+	slots := s.slotsFor(source)
+	select {
+	case slots <- struct{}{}:
+	case <-reqCtx.Done():
+		flight.err = reqCtx.Err()
+		return
+	}
+	defer func() { <-slots }()
+
+	// A queued request observes source disabling before starting network I/O.
+	if !s.enabled(source.ID()) {
+		flight.err = ErrNotFound
+		return
+	}
+
+	// Start the per-source timeout after acquiring a slot so queueing behind
+	// other requests never burns the upstream network budget.
+	timeout := cmp.Or(source.Policy().Timeout, 25*time.Second)
+	fetchCtx, cancelFetch := context.WithTimeout(reqCtx, timeout)
+	defer cancelFetch()
+
+	result, err := source.Fetch(fetchCtx, ref)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		if reqCtx.Err() == nil {
+			s.recordFailure(source.ID(), err)
+		}
+		flight.err = err
+		return
+	}
+	s.recordSuccess(source.ID())
+
+	// Successful source results are reused by later scrapes (e.g. after a
+	// movie is added to the drive), so keep them for a week; negative results
+	// expire quickly so a temporarily missing title is retried soon.
+	ttl := 7 * 24 * time.Hour
+	var cached *domain.MovieMetadata
+	if err == nil {
+		if !codeid.IsFormatEquivalent(result.Detail.Code, code) || result.Detail.Title == "" || len(result.Detail.Sources) == 0 {
+			// A parse or identity mismatch is not a network outage: log it and
+			// report a miss so the next source or code layer can be tried. It is
+			// not cached either way, so a fixed parser takes effect immediately.
+			slog.WarnContext(fetchCtx, "metadata source returned an incomplete identity",
+				"source", source.ID(), "code", code, "returned", result.Detail.Code)
+			flight.err = ErrNotFound
+			return
+		}
+		cached = &result
+	} else {
+		ttl = 10 * time.Minute
+	}
+	dbCtx, cancelDB := context.WithTimeout(s.ctx, 5*time.Second)
+	defer cancelDB()
+	if saveErr := s.db.MetadataCache.Create().SetProvider(source.ID()).SetCode(code).SetResult(cached).
+		SetExpiresAt(time.Now().Add(ttl)).OnConflictColumns(metadatacache.FieldProvider, metadatacache.FieldCode).UpdateNewValues().Exec(dbCtx); saveErr != nil {
+		flight.err = saveErr
+		return
+	}
+	flight.val = result
+	flight.err = err
+}
+
+func (s *Service) slotsFor(source Source) chan struct{} {
+	if s.authoritative(source.ID()) {
+		return s.authSlots
+	}
+	return s.suppSlots
+}
+
+func (s *Service) inCooldown(id string) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.inCooldownLocked(id)
+}
+
+func (s *Service) inCooldownLocked(id string) bool {
+	if s.authoritative(id) {
+		return false
+	}
+	until := s.health[id].until
+	return !until.IsZero() && time.Now().Before(until)
+}
+
+func (s *Service) recordSuccess(id string) {
+	if s.authoritative(id) {
+		return
+	}
+	s.mu.Lock()
+	delete(s.health, id)
+	s.mu.Unlock()
+}
+
+func (s *Service) recordFailure(id string, err error) {
+	if s.authoritative(id) || errors.Is(err, context.Canceled) {
+		return
+	}
+	s.mu.Lock()
+	h := s.health[id]
+	h.failures++
+	if h.failures >= suppFailureThreshold {
+		h.failures = 0
+		h.until = time.Now().Add(suppCooldownDuration)
+	}
+	s.health[id] = h
+	s.mu.Unlock()
 }
 
 func (s *Service) enabled(id string) bool {
@@ -497,11 +652,11 @@ func (s *Service) Image(ctx context.Context, candidate domain.ImageCandidate) (d
 		return domain.Media{}, domain.E(domain.KindInvalid, "未知的图片来源", nil)
 	}
 	select {
-	case s.capacity <- struct{}{}:
+	case s.mediaSlots <- struct{}{}:
 	case <-ctx.Done():
 		return domain.Media{}, ctx.Err()
 	}
-	defer func() { <-s.capacity }()
+	defer func() { <-s.mediaSlots }()
 	return source.Media(ctx, candidate.URL)
 }
 
@@ -530,11 +685,11 @@ func (s *Service) ImageHeader(ctx context.Context, candidate domain.ImageCandida
 
 func (s *Service) mediaHeader(ctx context.Context, source HeaderSource, target string) (domain.Media, bool, error) {
 	select {
-	case s.capacity <- struct{}{}:
+	case s.mediaSlots <- struct{}{}:
 	case <-ctx.Done():
 		return domain.Media{}, false, ctx.Err()
 	}
-	defer func() { <-s.capacity }()
+	defer func() { <-s.mediaSlots }()
 	return source.MediaHeader(ctx, target)
 }
 
