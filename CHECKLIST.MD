@@ -231,13 +231,10 @@
 - **STRM 重写**　`internal/emby/service.go` 在配置持久化成功后比较导出配置。配置相同时跳过导出锁，变化时先取消旧重写再更新导出管理器。旧任务在目录遍历的下一项退出，保存操作仍可能等待当前文件读写完成。启动重写和后续配置更新共用取消机制。
 - **验证**　`go test -mod=readonly -count=3 ./internal/emby ./internal/export` 通过。模拟两位演员时，首次探测 2 次，标记相同的下一轮探测 0 次，单人标记变化时探测 1 次。持锁测试覆盖重复保存和新配置取消旧重写的顺序。
 
-### `[PERF-012]` [P1] `logging.Writer` 持锁阻塞 256 容量 channel 卡死所有请求，且轮转失败后永久丢日志
-- **定位**：`internal/logging/file.go:62-73, 88-122, 124-136`（`Write`、`write`、`rotate`、`Close`）
-- **问题**：
-  - `Write` 在持有 `w.mu` 期间阻塞发送 `w.queue <- entry`；日志突发或磁盘抖动队满时，所有打日志的 HTTP 请求协程及 `Close()` 全部卡死。
-  - `rotate()` 失败直接 `return err` 跳过写入；重命名失败即使重开原文件，因 `w.size` 仍超上限，之后每条日志反复触发 Close→Rename 失败→丢弃；若重开失败，已关闭的 `w.file` 未置 `nil`，后续每次 `Close()` 报 `fs.ErrClosed` 永不恢复。
-- **解决方案**：
-  - `Write` 改 `select { case w.queue <- entry: default: }` 非阻塞入队；`rotate()` 失败且原文件仍可用时加退避继续写入，关闭后重开失败置 `w.file = nil` 以便下次重试打开。
+### `[PERF-012]` [P1] [已完成] `logging.Writer` 队列饱和时阻塞请求，日志轮转失败后持续丢失记录
+- **队列饱和**　`internal/logging/file.go` 的 `Write` 在锁内检查 256 条队列的剩余容量。队满时丢弃新记录并计数，直接返回 `len(p), nil`。`Close` 等待已入队记录写完，返回首个后台错误和队满丢弃总数。磁盘操作持续阻塞时，关闭仍需等待。
+- **轮转恢复**　日志超过 5 MiB 时尝试轮转到 `miyabi.log.1`。重命名失败后尝试重新打开原文件，追加触发轮转的记录。30 秒后由下一次超限写入重试轮转，期间文件可暂时超过阈值。若重开失败，当前记录会丢失，下一条记录到来时重新尝试打开文件。
+- **验证**　`go test -mod=readonly -count=10 ./internal/logging` 通过，覆盖满队列立即返回、丢弃计数、关闭排空、并发写入、替换已有备份、轮转失败后继续追加和重开失败后的恢复。
 
 ### `[PERF-013]` [P1] `subtitle.Service` 全局锁跨越全部 DB/读盘/通知 I/O，且 `sameContent` 双文件全读入内存
 - **定位**：`internal/subtitle/service.go:86, 104, 123, 132-170, 237-266, 270-302, 395-402`

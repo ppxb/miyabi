@@ -7,7 +7,88 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
+
+func TestWriterFullQueueDropsNewRecordsWithoutWaiting(t *testing.T) {
+	// Hold the consumer until the producer returns, independent of disk speed.
+	w := &Writer{path: Path(t.TempDir()), queue: make(chan []byte, 1), done: make(chan struct{})}
+	first := []byte("first\n")
+	if _, err := w.Write(first); err != nil {
+		t.Fatal(err)
+	}
+	first[0] = 'X'
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		for range 2 {
+			if n, err := w.Write([]byte("extra\n")); err != nil || n != 6 {
+				t.Errorf("saturated write = %d, %v", n, err)
+			}
+		}
+	}()
+	select {
+	case <-finished:
+	case <-time.After(time.Second):
+		t.Error("producer waited for the consumer")
+	}
+	go w.run()
+	<-finished
+	for range 2 {
+		if err := w.Close(); err == nil || !strings.Contains(err.Error(), "dropped 2 records") {
+			t.Fatalf("close did not report dropped records: %v", err)
+		}
+	}
+	if got, err := os.ReadFile(w.path); err != nil || string(got) != "first\n" {
+		t.Fatalf("queued record = %q, %v", got, err)
+	}
+}
+
+func TestWriterRotationFailureAppendsAndBacksOff(t *testing.T) {
+	w := &Writer{path: Path(t.TempDir())}
+	t.Cleanup(func() { _ = w.closeFile() })
+	if err := os.Mkdir(w.path+".1", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.path, bytes.Repeat([]byte("x"), maxLogBytes), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.openFile(); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.write([]byte("first\n")); err == nil || !w.retryRotation.After(time.Now()) {
+		t.Fatalf("expected rotation error and backoff, got %v", err)
+	}
+	if err := w.write([]byte("second\n")); err != nil {
+		t.Fatalf("write during backoff: %v", err)
+	}
+	got, err := os.ReadFile(w.path)
+	if err != nil || !bytes.HasSuffix(got, []byte("first\nsecond\n")) || int64(len(got)) != w.size {
+		t.Fatalf("fallback append: bytes=%d size=%d err=%v", len(got), w.size, err)
+	}
+}
+
+func TestWriterRetriesOpenAfterRotationFailure(t *testing.T) {
+	w := &Writer{path: Path(t.TempDir())}
+	t.Cleanup(func() { _ = w.closeFile() })
+	if err := w.openFile(); err != nil {
+		t.Fatal(err)
+	}
+	// Point rotation at an unavailable directory, then restore the path.
+	path := w.path
+	w.path = Path(path)
+	w.size = maxLogBytes
+	if err := w.write([]byte("unavailable\n")); err == nil || w.file != nil {
+		t.Fatalf("failed reopen retained a file handle: %v", err)
+	}
+	w.path = path
+	if err := w.write([]byte("recovered\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != "recovered\n" || w.size != int64(len(got)) {
+		t.Fatalf("recovered log = %q, size=%d err=%v", got, w.size, err)
+	}
+}
 
 func TestWriterDrainsQueueOnClose(t *testing.T) {
 	dir := t.TempDir()
@@ -82,6 +163,9 @@ func TestWriterConcurrentWritesDrainOnClose(t *testing.T) {
 
 func TestWriterRotatesOnSizeLimit(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.WriteFile(Path(dir)+".1", []byte("previous backup\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	w, err := Open(dir)
 	if err != nil {
 		t.Fatalf("open: %v", err)

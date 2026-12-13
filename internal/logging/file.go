@@ -1,18 +1,22 @@
 package logging
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // FileName is the runtime log file kept under the data directory.
 const FileName = "miyabi.log"
 
 const (
-	maxLogBytes    = 5 << 20
-	writeQueueSize = 256
+	maxLogBytes        = 5 << 20
+	writeQueueSize     = 256
+	rotationRetryDelay = 30 * time.Second
 )
 
 // Path returns the runtime log path for a data directory.
@@ -24,51 +28,73 @@ func Path(dataDir string) string {
 // Records are queued and written by a single goroutine so request handlers do
 // not block on disk I/O.
 type Writer struct {
-	mu     sync.Mutex
-	path   string
-	file   *os.File
-	size   int64
-	queue  chan []byte
-	done   chan struct{}
-	closed bool
-	err    error
+	mu      sync.Mutex
+	queue   chan []byte
+	done    chan struct{}
+	closed  bool
+	dropped uint64
+
+	// Only the background writer touches the file after Open returns.
+	path          string
+	file          *os.File
+	size          int64
+	retryRotation time.Time
+	err           error
 }
 
 func Open(dataDir string) (*Writer, error) {
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create log directory: %w", err)
 	}
-	path := Path(dataDir)
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		return nil, fmt.Errorf("open log file: %w", err)
-	}
-	info, err := file.Stat()
-	if err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("stat log file: %w", err)
-	}
 	w := &Writer{
-		path:  path,
-		file:  file,
-		size:  info.Size(),
+		path:  Path(dataDir),
 		queue: make(chan []byte, writeQueueSize),
 		done:  make(chan struct{}),
+	}
+	if err := w.openFile(); err != nil {
+		return nil, err
 	}
 	go w.run()
 	return w, nil
 }
 
+func (w *Writer) openFile() error {
+	file, err := os.OpenFile(w.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return fmt.Errorf("open log file: %w", err)
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return fmt.Errorf("stat log file: %w", err)
+	}
+	w.file, w.size = file, info.Size()
+	return nil
+}
+
+func (w *Writer) closeFile() error {
+	if w.file == nil {
+		return nil
+	}
+	file := w.file
+	w.file = nil
+	return file.Close()
+}
+
+// Write drops incoming records when the queue is full. Close reports the count.
 func (w *Writer) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
 		return 0, os.ErrClosed
 	}
-	// slog reuses its encoding buffer after Write returns, so queue a copy.
-	entry := make([]byte, len(p))
-	copy(entry, p)
-	w.queue <- entry
+	// All senders hold mu, so a free slot stays available until this send.
+	// Check before cloning slog's buffer to avoid allocations during overload.
+	if len(w.queue) == cap(w.queue) {
+		w.dropped++
+		return len(p), nil
+	}
+	w.queue <- bytes.Clone(p)
 	return len(p), nil
 }
 
@@ -79,46 +105,47 @@ func (w *Writer) run() {
 			w.err = err
 		}
 	}
-	if err := w.file.Close(); err != nil && w.err == nil {
+	if err := w.closeFile(); err != nil && w.err == nil {
 		w.err = err
 	}
-	w.file = nil
+	// Closing the queue publishes the final count to this goroutine.
+	if w.dropped > 0 {
+		w.err = errors.Join(w.err, fmt.Errorf("log queue full: dropped %d records", w.dropped))
+	}
 }
 
 func (w *Writer) write(p []byte) error {
-	if w.size > 0 && w.size+int64(len(p)) > maxLogBytes {
-		if err := w.rotate(); err != nil {
+	if w.file == nil {
+		if err := w.openFile(); err != nil {
 			return err
+		}
+	}
+	var rotationErr error
+	if w.size > 0 && w.size+int64(len(p)) > maxLogBytes && !time.Now().Before(w.retryRotation) {
+		rotationErr = w.rotate()
+		if w.file == nil {
+			return rotationErr
 		}
 	}
 	n, err := w.file.Write(p)
 	w.size += int64(n)
-	return err
+	if err != nil {
+		return errors.Join(rotationErr, err)
+	}
+	return rotationErr
 }
 
 func (w *Writer) rotate() error {
-	if err := w.file.Close(); err != nil {
-		return err
+	err := w.closeFile()
+	if err == nil {
+		err = os.Rename(w.path, w.path+".1")
 	}
-	backup := w.path + ".1"
-	_ = os.Remove(backup)
-	if err := os.Rename(w.path, backup); err != nil {
-		// Keep the writer usable: reopen the original file and append to it.
-		if file, reopenErr := os.OpenFile(w.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644); reopenErr == nil {
-			w.file = file
-			if info, statErr := file.Stat(); statErr == nil {
-				w.size = info.Size()
-			}
-		}
-		return fmt.Errorf("rotate log file: %w", err)
-	}
-	file, err := os.OpenFile(w.path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
 	if err != nil {
-		return fmt.Errorf("reopen log file: %w", err)
+		w.retryRotation = time.Now().Add(rotationRetryDelay)
+		err = fmt.Errorf("rotate log file: %w", err)
 	}
-	w.file = file
-	w.size = 0
-	return nil
+	// Append to the original on failure or create the new log on success.
+	return errors.Join(err, w.openFile())
 }
 
 func (w *Writer) Close() error {
@@ -130,7 +157,5 @@ func (w *Writer) Close() error {
 	w.mu.Unlock()
 
 	<-w.done
-	w.mu.Lock()
-	defer w.mu.Unlock()
 	return w.err
 }
