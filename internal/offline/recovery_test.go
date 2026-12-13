@@ -1162,3 +1162,97 @@ func TestRecoveryStopsSourceOnAccountAuthError(t *testing.T) {
 		t.Fatalf("second task should not have started after account auth failure: %+v", got2)
 	}
 }
+
+func TestCancelFailedTaskErrorDoesNotRegressStatusToRunning(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+	r.s.database.OfflineDownload.UpdateOneID(record.ID).SetStatus(offlinedownload.StatusFailed).ExecX(t.Context())
+	r.remote[offlineHashA] = pan.OfflineTask{Hash: offlineHashA, Status: pan.OfflineStatusFailed, FileID: "download-a", DirectoryID: "10"}
+
+	failure := errors.New("remove failed")
+	r.client.removeOffline = func(context.Context, string, string) error {
+		return failure
+	}
+	if _, err := r.s.Cancel(t.Context(), record.ID); !errors.Is(err, failure) {
+		t.Fatalf("cancel error = %v, want %v", err, failure)
+	}
+	got := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if got.Status != offlinedownload.StatusFailed {
+		t.Fatalf("failed task regressed to status %q on cancel error", got.Status)
+	}
+	if got.Recovery == nil || got.Recovery.Action != actionCancel {
+		t.Fatalf("cancel action not persisted: %+v", got.Recovery)
+	}
+}
+
+func TestAdvanceRespectsRetryAtUpdatedWhileWaitingForOperationLock(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+	state := recovery(record, r.s.database.OfflineDownload.GetX(t.Context(), record.ID).Recovery.Preferences)
+	state.Action = actionSwitch
+	state.NextHash = offlineHashB
+	r.s.database.OfflineDownload.UpdateOneID(record.ID).SetRecovery(state).ExecX(t.Context())
+
+	unlockHash, err := r.s.operations.Lock(t.Context(), record.AccountID, offlineHashB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteCalls := 0
+	r.client.removeOffline = func(context.Context, string, string) error {
+		remoteCalls++
+		return nil
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, advanceErr := r.s.advance(t.Context(), record.ID, "", nil)
+		done <- advanceErr
+	}()
+
+	// Wait briefly so advance acquires lockTask and blocks on operations.Lock(offlineHashB).
+	time.Sleep(30 * time.Millisecond)
+	retryAt := r.now.Add(5 * time.Minute)
+	updated := recovery(r.s.database.OfflineDownload.GetX(t.Context(), record.ID), state.Preferences)
+	updated.RetryAt = retryAt
+	updated.Failures = 3
+	r.s.database.OfflineDownload.UpdateOneID(record.ID).SetRecovery(updated).ExecX(t.Context())
+	unlockHash()
+
+	if err := <-done; err != nil {
+		t.Fatalf("advance returned error: %v", err)
+	}
+	if remoteCalls != 0 {
+		t.Fatalf("advance ignored fresh RetryAt and made %d remote calls", remoteCalls)
+	}
+	got := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if got.Recovery == nil || !got.Recovery.RetryAt.Equal(retryAt) || got.Recovery.Failures != 3 {
+		t.Fatalf("advance overwrote fresh backoff state: %+v", got.Recovery)
+	}
+}
+
+func TestRecordSubmissionPersistsCompletionWithoutScanAfterMountChange(t *testing.T) {
+	r := newRecoveryRig(t)
+	record := r.add(offlineHashA)
+
+	// Simulate mount directory change after remote submission succeeded.
+	r.client.list = func(context.Context, string, string, int, int) (pan.FilePage, error) {
+		return pan.FilePage{Path: []pan.Directory{{ID: "0", Name: "root"}, {ID: "20", Name: "NewDir"}}}, nil
+	}
+	if _, err := r.s.drive.SelectDirectoryForAccount(t.Context(), record.AccountID, "20"); err != nil {
+		t.Fatal(err)
+	}
+
+	state := recovery(record, r.s.database.OfflineDownload.GetX(t.Context(), record.ID).Recovery.Preferences)
+	err := r.s.recordSubmission(t.Context(), record, state, pan.OfflineTask{
+		Hash:   offlineHashB,
+		Status: pan.OfflineStatusDone,
+		FileID: "download-b",
+	})
+	if err != nil {
+		t.Fatalf("recordSubmission error = %v", err)
+	}
+	got := r.s.database.OfflineDownload.GetX(t.Context(), record.ID)
+	if got.Status != offlinedownload.StatusDone || got.FileID != "download-b" || got.ScanTaskID != 0 {
+		t.Fatalf("expected completion persisted without targeted scan after mount change: %+v", got)
+	}
+}

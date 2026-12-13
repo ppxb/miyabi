@@ -26,7 +26,7 @@
 
 1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、`CONS-002`（PikPak 404/200/403 错分）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
-3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
+3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
 ---
@@ -183,7 +183,7 @@
 - **解决方案**：
   - 移除单例 `userID`，从 token `sub` 或显式 `accountID` 隔离维度；`captchas`/`lists` 均加 `singleflight` 与按账号隔离的有界 LRU/TTL 淘汰；`SelectDirectoryForAccount` 改为调 `Info`（或 `pikpak.List` 在 `offset==0 && limit==1` 时只拉 1 页）。
 
-### `[PERF-006]` [P0] `offline.updateTask` 在写事务内发独立 DB 查询（死锁/快照破坏）且 `advance` 锁后状态覆盖竞态
+### `[PERF-006]` [P0] [已完成] `offline.updateTask` 在写事务内发独立 DB 查询（死锁/快照破坏）且 `advance` 锁后状态覆盖竞态
 - **定位**：`internal/offline/sync.go:171-202`（`updateTask`）、`internal/offline/control.go:103-135, 309-333`（`advance`、`recordSubmission`）
 - **问题**：
   - `updateTask` 在 `sess.CommitAccount` 已开启写事务（`_txlock=immediate`）并持有 `d.commit` 锁的回调内，第 197 行调 `service.currentMountFor` -> `service.drive.Mount` 在独立连接上查 `d.database`，破坏事务快照隔离，在单连接或连接池紧张时直接自死锁。

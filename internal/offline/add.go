@@ -141,7 +141,7 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 	if err != nil {
 		return domain.OfflineSubmission{}, service.deferAction(submitContext, created, state, fmt.Errorf("submit offline download: %w", err))
 	}
-	if err := service.recordSubmission(submitContext, sess, created, state, remote); err != nil {
+	if err := service.recordSubmission(submitContext, created, state, remote); err != nil {
 		return domain.OfflineSubmission{}, service.deferAction(submitContext, created, state, err)
 	}
 

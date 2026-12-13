@@ -144,11 +144,11 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 	return syncErr
 }
 
-// currentMountFor returns the account's currently stored mount when it still
-// matches the download's directory, so a targeted scan is only queued while the
-// task's own source is mounted.
-func (service *Service) currentMountFor(ctx context.Context, record *ent.OfflineDownload) (*domain.LibrarySource, error) {
-	source, ok, err := service.drive.Mount(ctx, record.AccountID)
+// currentMountForTx returns the account's currently stored mount within tx
+// when it still matches the download's directory, so a targeted scan is only
+// queued while the task's own source is mounted.
+func (service *Service) currentMountForTx(ctx context.Context, tx *ent.Tx, record *ent.OfflineDownload) (*domain.LibrarySource, error) {
+	source, ok, err := service.drive.MountTx(ctx, tx, record.AccountID)
 	if err != nil {
 		return nil, err
 	}
@@ -191,10 +191,10 @@ func (service *Service) updateTask(ctx context.Context, sess drive.Session, reco
 				return nil
 			}
 			notify = true
-			// Resolved lazily for completions instead of once per synced
+			// Resolved inside tx for completions instead of once per synced
 			// record: the directory may have been replaced since the poll
-			// began, so the current mount must be confirmed at completion.
-			scanSource, err := service.currentMountFor(ctx, record)
+			// began, so the current mount must be confirmed atomically.
+			scanSource, err := service.currentMountForTx(ctx, tx, current)
 			if err != nil {
 				return err
 			}

@@ -260,6 +260,23 @@ func (d *Drive) Mount(ctx context.Context, accountID string) (domain.LibrarySour
 	return record.Directory.source(), true, nil
 }
 
+// MountTx returns the stored library source of an account within an existing
+// database transaction, avoiding a second connection while a write tx is held.
+func (d *Drive) MountTx(ctx context.Context, tx *ent.Tx, accountID string) (domain.LibrarySource, bool, error) {
+	row, err := tx.PanAccount.Query().Where(panaccount.AccountIDEQ(accountID)).Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return domain.LibrarySource{}, false, nil
+		}
+		return domain.LibrarySource{}, false, err
+	}
+	record := recordOf(row)
+	if record.Directory.ID == "" {
+		return domain.LibrarySource{}, false, nil
+	}
+	return record.Directory.source(), true, nil
+}
+
 // mountsSnapshot caches the mounted sources at one mount version.
 type mountsSnapshot struct {
 	version uint64
