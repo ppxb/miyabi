@@ -33,10 +33,15 @@ func Checkpoint(ctx context.Context, db *ent.Client) error {
 	return nil
 }
 
+// LibraryPaused shares the queue's persisted pause state with workflow readers.
+func (s *Service) LibraryPaused(ctx context.Context) (bool, error) {
+	return s.queue.libraryPaused(ctx)
+}
+
 // Checkpoint is the pause gate for handlers that hold the service. It reads
 // the queue's cached flag, so hot loops avoid a settings query per iteration.
 func (s *Service) Checkpoint(ctx context.Context) error {
-	paused, err := s.queue.libraryPaused(ctx)
+	paused, err := s.LibraryPaused(ctx)
 	if err != nil {
 		return err
 	}

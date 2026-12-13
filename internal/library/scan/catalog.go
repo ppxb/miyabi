@@ -85,7 +85,7 @@ func (r *scanRun) catalog(ctx context.Context) error {
 	if err := FinishScanTraversal(ctx, r.scanner.db, r.taskID, *r.payload, r.scanner.tasksSvc); err != nil {
 		return err
 	}
-	if err := tasks.Checkpoint(ctx, r.scanner.db); err != nil {
+	if err := r.checkpoint(ctx); err != nil {
 		return err
 	}
 	return r.reconcile(ctx)

@@ -34,27 +34,20 @@ func (s *Service) ListTasks(ctx context.Context) ([]domain.TaskInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list scan tasks: %w", err)
 	}
+	// An active scrape can keep both its owner and older dependent scans
+	// visible. With no active scrapes the reverse index has no keys to probe.
 	active, err := database.Task.Query().Where(task.TypeIn(string(tasks.KindScan), string(tasks.KindScrape)),
 		task.StatusIn(task.StatusQueued, task.StatusRunning), func(s *sql.Selector) {
-			s.Select("CASE WHEN type = '" + string(tasks.KindScan) + "' THEN id ELSE " + tasks.JSONExtract(task.FieldPayload, "scan_task_id") + " END").Distinct()
+			children := sql.Select(task.FieldID).From(sql.Table(task.Table)).Where(sql.And(
+				sql.EQ(task.FieldType, string(tasks.KindScrape)),
+				sql.In(task.FieldStatus, task.StatusQueued, task.StatusRunning),
+			))
+			shared := sql.Select("scan_id").From(sql.Table("task_reuse")).Where(sql.In("child_id", children))
+			s.Select("CASE WHEN type = '" + string(tasks.KindScan) + "' THEN id ELSE " + tasks.JSONExtract(task.FieldPayload, "scan_task_id") + " END").Union(shared)
 		}).Select(task.FieldID).Ints(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list active library tasks: %w", err)
 	}
-	// A recent scan may share work with a much older owner. Keep every dependent
-	// scan visible, even after it falls outside the history page. Active scans
-	// are already listed above, so only finished ones need the payload scan;
-	// parsing a running scan's payload on every snapshot is what this avoids.
-	shared, err := database.Task.Query().Where(
-		task.TypeEQ(string(tasks.KindScan)),
-		task.StatusIn(task.StatusDone, task.StatusFailed),
-		func(s *sql.Selector) {
-			s.Where(sql.ExprP("EXISTS (SELECT 1 FROM json_each(" + s.C(task.FieldPayload) + ", '$.reused_tasks') refs JOIN tasks child ON child.id = refs.value WHERE child.status IN ('queued','running'))"))
-		}).IDs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	active = append(active, shared...)
 	ids := make(map[int]bool)
 	for _, record := range records {
 		ids[record.ID] = true
@@ -83,7 +76,7 @@ func (s *Service) Workflows(ctx context.Context, records []*ent.Task) ([]domain.
 	if len(records) == 0 {
 		return result, nil
 	}
-	paused, err := tasks.LibraryPaused(ctx, database)
+	paused, err := s.tasks.LibraryPaused(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -215,22 +208,11 @@ func loadReusedTaskEntries(ctx context.Context, database *ent.Client, ids map[in
 	if err != nil {
 		return nil, err
 	}
-	children := sql.Table(task.Table)
-	filter := sql.ExprP(children.C(task.FieldID)+" IN (SELECT value FROM json_each(?))", string(idsJSON))
-	reused := sql.Select(
-		children.C(task.FieldID),
-		children.C(task.FieldStatus),
-		children.C(task.FieldError),
-		children.C(task.FieldUpdatedAt),
-		children.C(task.FieldRetryAt),
-		sql.As("coalesce("+tasks.JSONExtract(children.C(task.FieldPayload), "metadata_ready")+", 0)", "metadata_ready"),
-	).From(children).Where(sql.And(
-		sql.EQ(children.C(task.FieldType), string(tasks.KindScrape)), filter)).As("reused_tasks")
 	var rows []reusedTaskEntry
-	if err := database.Task.Query().Where(func(s *sql.Selector) {
-		s.Join(reused).On(s.C(task.FieldID), reused.C(task.FieldID))
-		s.Select(s.C(task.FieldID), s.C(task.FieldStatus), s.C(task.FieldError), s.C(task.FieldUpdatedAt), s.C(task.FieldRetryAt), reused.C("metadata_ready"))
-	}).Select(task.FieldID).Scan(ctx, &rows); err != nil {
+	if err := database.Task.Query().Where(task.TypeEQ(string(tasks.KindScrape)), func(s *sql.Selector) {
+		s.Where(sql.ExprP(s.C(task.FieldID)+" IN (SELECT value FROM json_each(?))", string(idsJSON)))
+		s.AppendSelect(sql.As("coalesce("+tasks.JSONExtract(s.C(task.FieldPayload), "metadata_ready")+", 0)", "metadata_ready"))
+	}).Select(task.FieldID, task.FieldStatus, task.FieldError, task.FieldUpdatedAt, task.FieldRetryAt).Scan(ctx, &rows); err != nil {
 		return nil, err
 	}
 	entries := make(map[int]reusedTaskEntry, len(rows))
@@ -288,7 +270,8 @@ func queryMetadataGroups(ctx context.Context, database *ent.Client, parent strin
 	children := sql.Table(task.Table)
 	partition := "PARTITION BY " + parent + ", " + children.C(task.FieldType) + ", " + children.C(task.FieldStatus)
 	groups := sql.Select(
-		children.C(task.FieldID), sql.As(parent, "parent_id"),
+		children.C(task.FieldType), children.C(task.FieldStatus), children.C(task.FieldError), children.C(task.FieldUpdatedAt),
+		sql.As(parent, "parent_id"),
 		sql.As("COUNT(*) OVER ("+partition+")", "count"),
 		sql.As("SUM(CASE WHEN "+children.C(task.FieldStatus)+" = 'queued' AND "+children.C(task.FieldRetryAt)+" IS NOT NULL THEN 1 ELSE 0 END) OVER ("+partition+")", "retrying"),
 		sql.As("MAX(coalesce("+tasks.JSONExtract(children.C(task.FieldPayload), "metadata_ready")+", 0)) OVER ("+partition+")", "metadata_ready"),
@@ -296,9 +279,9 @@ func queryMetadataGroups(ctx context.Context, database *ent.Client, parent strin
 	).From(children).Where(sql.And(sql.EQ(children.C(task.FieldType), string(tasks.KindScrape)), filter)).As("metadata_groups")
 	var result []metadataTaskGroup
 	err := database.Task.Query().Where(func(s *sql.Selector) {
-		s.Join(groups).On(s.C(task.FieldID), groups.C(task.FieldID))
+		s.From(groups)
 		s.Where(sql.EQ(groups.C("position"), 1))
-		s.Select(s.C(task.FieldType), s.C(task.FieldStatus), s.C(task.FieldError), s.C(task.FieldUpdatedAt), groups.C("parent_id"), groups.C("count"), groups.C("metadata_ready"), groups.C("retrying"))
+		s.Select(groups.Columns(task.FieldType, task.FieldStatus, task.FieldError, task.FieldUpdatedAt, "parent_id", "count", "metadata_ready", "retrying")...)
 	}).Select(task.FieldID).Scan(ctx, &result)
 	return result, err
 }

@@ -132,6 +132,49 @@ func TestLargeSharedWorkflowAvoidsSQLiteParameterLimit(t *testing.T) {
 	}
 }
 
+func BenchmarkListTasksHistory(b *testing.B) {
+	lib, parent, input := libraryFixture(b)
+	ctx := b.Context()
+	body, err := tasks.EncodePayload(map[string]int{"scan_task_id": parent.ID})
+	if err != nil {
+		b.Fatal(err)
+	}
+	child := lib.database.Task.Create().SetType("scrape").SetStatus(task.StatusDone).SetPayload(body).SaveX(ctx)
+	lib.database.Task.UpdateOneID(parent.ID).SetStatus(task.StatusDone).ExecX(ctx)
+	input.ReusedTasks = []int{child.ID}
+	shared, err := tasks.EncodePayload(input)
+	if err != nil {
+		b.Fatal(err)
+	}
+	lib.database.Task.Create().SetType("scan").SetStatus(task.StatusDone).SetPayload(shared).ExecX(ctx)
+	input.ReusedTasks = nil
+	history, err := tasks.EncodePayload(input)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for range 100 {
+		batch := make([]*ent.TaskCreate, 100)
+		for i := range batch {
+			batch[i] = lib.database.Task.Create().SetType("scan").SetStatus(task.StatusDone).SetPayload(history)
+		}
+		lib.database.Task.CreateBulk(batch...).ExecX(ctx)
+	}
+	for _, tc := range []struct {
+		status task.Status
+		want   int
+	}{{task.StatusDone, 20}, {task.StatusRunning, 22}} {
+		b.Run(string(tc.status), func(b *testing.B) {
+			child.Update().SetStatus(tc.status).ExecX(ctx)
+			for b.Loop() {
+				infos, err := lib.ListTasks(ctx)
+				if err != nil || len(infos) != tc.want {
+					b.Fatalf("tasks=%d want=%d err=%v", len(infos), tc.want, err)
+				}
+			}
+		})
+	}
+}
+
 func TestRetryMetadataOnlyRequeuesFailedChildrenOnce(t *testing.T) {
 	lib, parent, _ := libraryFixture(t)
 	ctx := t.Context()

@@ -53,9 +53,10 @@ type MetadataSource interface {
 	Image(context.Context, domain.ImageCandidate) (domain.Media, error)
 }
 
-// Notifier reports committed library updates and queued follow-up work.
+// Notifier checks for pauses and reports committed library updates and follow-up work.
 // WakePool with no kinds wakes every worker.
 type Notifier interface {
+	Checkpoint(context.Context) error
 	NotifyLibraryChanged()
 	WakePool(...tasks.Kind)
 }
@@ -153,6 +154,13 @@ func (service *Service) begin(ctx context.Context, input MetadataPayload) (drive
 	return service.drive.OpenSource(ctx, input.Source)
 }
 
+func (service *Service) checkpoint(ctx context.Context) error {
+	if service.notifier != nil {
+		return service.notifier.Checkpoint(ctx)
+	}
+	return tasks.Checkpoint(ctx, service.db)
+}
+
 // Scrape runs one recoverable movie workflow: metadata, artwork, then export.
 func (service *Service) Scrape(ctx context.Context, job tasks.Job) error {
 	input, err := tasks.DecodePayload[Payload](job.Payload)
@@ -186,13 +194,13 @@ func (service *Service) Scrape(ctx context.Context, job tasks.Job) error {
 			return err
 		}
 	}
-	if err := tasks.Checkpoint(ctx, service.db); err != nil {
+	if err := service.checkpoint(ctx); err != nil {
 		return err
 	}
 	if err := service.prepareArtwork(ctx, job.ID, &input); err != nil {
 		return err
 	}
-	if err := tasks.Checkpoint(ctx, service.db); err != nil {
+	if err := service.checkpoint(ctx); err != nil {
 		return err
 	}
 	if local {

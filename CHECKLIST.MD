@@ -218,14 +218,12 @@
 - **验证**　`go test ./internal/image ./internal/library/scrape` 通过，覆盖候选损坏回退、检查点重试、EXIF、3/9 轮分支与侧向坐标映射。两项真人样本测试需设置 `MIYABI_TEST_FACE_IMAGE`，本次跳过。
 - **本机基准**　Go 1.27.1，Windows amd64，`-benchmem -count=3 -benchtime=500ms` 的中位数。`BenchmarkThumbnailPassthrough`（1200×1800 PNG 等宽直返）从 8.12 ms、8.71 MB 降至 1.04 µs、5.28 KB。`BenchmarkPosterFaceFallback`（1800×1200 纯色图，9 轮）从 84.73 ms、8.04 MB 变为 87.37 ms、5.27 MB。内存数据为每次调用分配量。
 
-### `[PERF-010]` [P1] `ListTasks` 每次 SSE 全表扫历史任务执行 `json_each`，且 5 处热路径绕过暂停缓存直查 DB
-- **定位**：`internal/library/workflow.go:48-56, 86, 208-241, 287-304`、`internal/library/scan/catalog.go:88`、`internal/library/scan/walker.go:427`、`internal/library/scrape/scrape.go:188, 194`
-- **问题**：
-  - `ListTasks`（每次 SSE 推送均执行）对全部历史 `type='scan' AND status IN ('done','failed')`（无 `LIMIT`）逐行执行 `json_each(payload, '$.reused_tasks')`。
-  - `Workflows`、`scrape.go`、`catalog.go`、`walker.go` 5 处直接调 `tasks.LibraryPaused(ctx, db)` / `tasks.Checkpoint(ctx, db)` 查库，绕过 `tasks.Service` 已实现的内存缓存 `queue.libraryPaused`。
-  - `loadReusedTaskEntries` 与 `queryMetadataGroups` 对子查询结果冗余自连接 `tasks` 表。
-- **解决方案**：
-  - 无活跃 scrape 时跳过 `shared` 查询，非空时限制扫描范围或结构化关联；在 `tasks.Service` 补齐缓存版 `LibraryPaused(ctx)`，并将上述 5 处直查改为统一调用 `Service.LibraryPaused` / 既有的 `Service.Checkpoint`；消除两处 SQL 冗余自连接。
+### `[PERF-010]` [P1] [已完成] `ListTasks` 反复解析历史扫描任务，5 处暂停检查绕过队列缓存
+- **任务列表**　`internal/library/workflow.go` 的 `ListTasks` 在同一条查询中合并活跃扫描、刮削所属扫描以及复用该刮削的扫描。SQLite 按排队或运行中的刮削 ID 查询 `task_reuse_child` 索引。空闲时刮削子查询返回零行，活跃时仍能找回最近 20 条历史记录以外的关联扫描。`loadReusedTaskEntries` 和 `queryMetadataGroups` 直接读取所需字段，省去两处 `tasks` 自连接。
+- **首次升级**　`internal/database/task_indexes.go` 在一个事务内创建 `task_reuse` 关联表、索引和触发器，并一次性读取已完成或失败扫描的 `reused_tasks`。之后由 SQLite 在扫描结束、重试或修改复用关系时同步维护。运行中的扫描直接按状态列出。
+- **暂停检查**　`internal/tasks/pause.go` 新增 `Service.LibraryPaused`。工作流汇总、目录编目、目录遍历和刮削的两个检查点共用队列缓存。首次读取加载持久化设置，`SetLibraryPaused` 保存成功后更新缓存。
+- **验证**　`database`、`tasks`、`library`、`library/scan`、`library/scrape` 五个包测试通过。覆盖旧库回填、重新打开数据库、查询计划、历史页外关联、重复引用、重试与暂停恢复。
+- **本机基准**　`BenchmarkListTasksHistory` 使用 10,000 条历史扫描作为背景数据，另有一个所属扫描和一个复用扫描。Windows amd64，`-benchmem -benchtime=500ms -count=3`，取三次中位数。空闲时 `ListTasks` 返回 20 条，耗时从 21.45 ms 降至 0.410 ms。一个刮削运行时返回 22 条，耗时从 22.16 ms 降至 0.647 ms。
 
 ### `[PERF-011]` [P1] Emby 每次通知刷新后无节流 N+1 全库探测头像，且配置更新阻塞且不取消旧重写
 - **定位**：`internal/emby/actors.go:179-222, 350-368`、`internal/emby/client.go:109-127`、`internal/emby/notifications.go:187`、`internal/emby/service.go:116-153, 177-191`

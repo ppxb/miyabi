@@ -134,11 +134,17 @@ func TestServiceCheckpointUsesCachedPauseState(t *testing.T) {
 	if err := svc.Checkpoint(ctx); err != nil {
 		t.Fatalf("checkpoint reread the setting: %v", err)
 	}
+	if paused, err := svc.LibraryPaused(ctx); err != nil || paused {
+		t.Fatalf("workflow reread the setting: paused=%v err=%v", paused, err)
+	}
 	if err := svc.SetLibraryPaused(ctx, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := svc.Checkpoint(ctx); !errors.Is(err, ErrPaused) {
 		t.Fatalf("checkpoint ignored cached pause: %v", err)
+	}
+	if paused, err := svc.LibraryPaused(ctx); err != nil || !paused {
+		t.Fatalf("workflow missed pause: paused=%v err=%v", paused, err)
 	}
 }
 

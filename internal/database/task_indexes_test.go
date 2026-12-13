@@ -1,6 +1,7 @@
 package database
 
 import (
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -8,6 +9,49 @@ import (
 
 	"github.com/ppxb/miyabi/internal/ent/task"
 )
+
+func TestTaskReuseBackfillAndTransitions(t *testing.T) {
+	ctx := t.Context()
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	exec := func(query string) {
+		t.Helper()
+		if _, err := db.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE tasks (id INTEGER PRIMARY KEY, type TEXT, status TEXT, payload JSON, updated_at TEXT);
+		INSERT INTO tasks(id, type, status, payload) VALUES
+		(1, 'scan', 'done', '{"reused_tasks":[4,4]}'),
+		(2, 'scan', 'failed', '{"reused_tasks":[4]}'),
+		(3, 'scan', 'running', '{"reused_tasks":[4]}'),
+		(4, 'scrape', 'queued', '{}');`)
+	check := func(want string) {
+		t.Helper()
+		var got string
+		if err := db.QueryRowContext(ctx, `SELECT group_concat(scan_id || ':' || child_id ORDER BY scan_id, child_id) FROM task_reuse`).Scan(&got); err != nil || got != want {
+			t.Fatalf("reuse index = %q, want %q, err=%v", got, want, err)
+		}
+	}
+	for range 2 {
+		if err := createTaskIndexes(ctx, db); err != nil {
+			t.Fatal(err)
+		}
+		check("1:4,2:4")
+	}
+	exec(`UPDATE tasks SET status='queued' WHERE id=2`)
+	check("1:4")
+	exec(`UPDATE tasks SET status='done' WHERE id=3`)
+	check("1:4,3:4")
+	exec(`UPDATE tasks SET payload='{"reused_tasks":[5]}' WHERE id=1`)
+	check("1:5,3:4")
+	exec(`UPDATE tasks SET payload='{}' WHERE id=1`)
+	check("3:4")
+}
 
 func TestTaskWorkflowIndexSurvivesReopen(t *testing.T) {
 	ctx := t.Context()
@@ -59,6 +103,11 @@ func TestTaskWorkflowIndexSurvivesReopen(t *testing.T) {
 		plan := strings.Join(details, "\n")
 		if err != nil || !strings.Contains(plan, "USING INDEX task_scan_workflow") || strings.Contains(plan, "TEMP B-TREE") {
 			t.Fatalf("workflow index not used: %s, %v", plan, err)
+		}
+		shared := queryPlan(t, store, `SELECT scan_id FROM task_reuse WHERE child_id IN
+			(SELECT id FROM tasks WHERE type=? AND status IN (?, ?))`, "scrape", "queued", "running")
+		if !strings.Contains(shared, "task_reuse_child (child_id=?)") || !strings.Contains(shared, "(type=? AND status=?)") {
+			t.Fatalf("shared scan lookup lost index: %s", shared)
 		}
 	}
 	// Updating the JSON association must also update the expression index.
