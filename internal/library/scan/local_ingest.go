@@ -15,6 +15,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/export"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/library/scrape"
@@ -100,31 +101,63 @@ func identifyMedia(rootDir string, media *localMedia) error {
 	return nil
 }
 
+// Resolve a whole batch both before preparing sidecars and inside the write
+// transaction. A nil entry marks an ambiguous legacy link or a scoped link
+// whose source is missing. Neither may be rebound to another account.
+func localImportFiles(ctx context.Context, query *ent.FileQuery, batch []localMedia) (map[string]*ent.File, error) {
+	filters := make([]predicate.File, 0, len(batch))
+	files := make(map[string]*ent.File, len(batch))
+	var legacy []string
+	for _, media := range batch {
+		account, id := domain.ParseFileReference(media.fileID)
+		if account == "" {
+			legacy = append(legacy, id)
+			continue
+		}
+		filters = append(filters, file.And(file.AccountIDEQ(account), file.FileIDEQ(id)))
+		if account != domain.LocalAccountID {
+			files[media.fileID] = nil
+		}
+	}
+	if len(legacy) > 0 {
+		filters = append(filters, file.FileIDIn(legacy...))
+	}
+	if len(filters) == 0 {
+		return files, nil
+	}
+	records, err := query.Where(file.Or(filters...)).All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*ent.File, len(records))
+	for _, record := range records {
+		files[domain.FileReference(record.AccountID, record.FileID)] = record
+		if _, seen := byID[record.FileID]; seen {
+			byID[record.FileID] = nil
+		} else {
+			byID[record.FileID] = record
+		}
+	}
+	for _, id := range legacy {
+		if record, ok := byID[id]; ok {
+			files[id] = record
+		}
+	}
+	return files, nil
+}
+
 // importDecisions finds the files whose sidecar preparation can be skipped
 // before the batch transaction: Miyabi's own exports of completed movies with
 // cached artwork, and files whose sidecars and cached artwork match what the
 // previous import applied. Importing them again would only rewrite unchanged
 // metadata and re-encode the exported JPEGs into new cache entries.
 func (s *LocalScanner) importDecisions(ctx context.Context, batch []localMedia) (settled, unchanged map[string]bool, err error) {
-	needs := make([]string, 0, len(batch))
-	for i := range batch {
-		// Query every file so sidecarless local videos can also be recognized as
-		// unchanged instead of re-notifying Emby on every rescan.
-		needs = append(needs, batch[i].fileID)
-	}
-	if len(needs) == 0 {
-		return nil, nil, nil
-	}
-	records, err := s.db.File.Query().Where(file.FileIDIn(needs...)).WithMovie().All(ctx)
+	existing, err := localImportFiles(ctx, s.db.File.Query().WithMovie(), batch)
 	if err != nil {
 		return nil, nil, fmt.Errorf("find local import state: %w", err)
 	}
-	existing := make(map[string]*ent.File, len(records))
-	for _, record := range records {
-		existing[record.FileID] = record
-	}
-	settled = make(map[string]bool, len(records))
-	unchanged = make(map[string]bool, len(records))
+	settled = make(map[string]bool, len(existing))
+	unchanged = make(map[string]bool, len(existing))
 	for i := range batch {
 		media := &batch[i]
 		record := existing[media.fileID]
@@ -217,12 +250,12 @@ func (s *LocalScanner) prepareMedia(ctx context.Context, media *localMedia) erro
 }
 
 func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []localMedia, result *LocalScanResult) error {
-	codes, fileIDs := make([]string, len(batch)), make([]string, len(batch))
+	codes := make([]string, len(batch))
 	for i := range batch {
 		if err := identifyMedia(rootDir, &batch[i]); err != nil {
 			return err
 		}
-		codes[i], fileIDs[i] = batch[i].code, batch[i].fileID
+		codes[i] = batch[i].code
 		batch[i].signature = sidecarSignature(&batch[i])
 	}
 	settled, unchanged, err := s.importDecisions(ctx, batch)
@@ -250,15 +283,13 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 	}
 	var added, nfoRead int
 	err = ent.WithTx(ctx, s.db, func(tx *ent.Tx) error {
-		records, err := tx.File.Query().Where(file.FileIDIn(fileIDs...)).All(ctx)
+		files, err := localImportFiles(ctx, tx.File.Query(), batch)
 		if err != nil {
 			return err
 		}
-		files := make(map[string]*ent.File, len(records))
 		var associatedIDs []int
-		for _, record := range records {
-			files[record.FileID] = record
-			if record.MovieID != nil {
+		for _, media := range batch {
+			if record := files[media.fileID]; record != nil && record.MovieID != nil {
 				associatedIDs = append(associatedIDs, *record.MovieID)
 			}
 		}
@@ -287,7 +318,11 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			existing := files[media.fileID]
+			existing, matched := files[media.fileID]
+			if matched && existing == nil {
+				slog.WarnContext(ctx, "skip STRM with missing or ambiguous file reference", "name", media.name)
+				continue
+			}
 			// A .strm exported for a local file names that file's row; it must not
 			// move the row onto the .strm, or local playback reads the .strm instead.
 			referencesLocal := media.linked && strings.HasPrefix(media.fileID, domain.LocalFileIDPrefix)

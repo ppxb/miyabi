@@ -17,9 +17,7 @@ func (File) Mixin() []ent.Mixin {
 
 func (File) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("file_id").
-			NotEmpty().
-			Unique(),
+		field.String("file_id").NotEmpty(),
 		field.Bool("is_folder").
 			Default(false).
 			Comment("True for an unresolved movie folder placeholder."),
@@ -65,6 +63,8 @@ func (File) Edges() []ent.Edge {
 
 func (File) Indexes() []ent.Index {
 	return []ent.Index{
+		index.Fields("account_id", "file_id").Unique(),
+		index.Fields("file_id"), // Legacy playback links carry only the provider file ID.
 		index.Fields("account_id", "root_id", "scan_id"),
 		index.Fields("movie_id", "account_id", "root_id"),
 		index.Fields("account_id", "root_id", "parent_id", "is_folder"),

@@ -24,7 +24,7 @@
 
 ### 优先修复路线（P0 速览）
 
-1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
+1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、`CONS-002`（PikPak 404/200/403 错分）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
@@ -283,13 +283,13 @@
 
 ## 三、一致性（前后端契约、多源语义、API 与交互规范）
 
-### `[CONS-001]` [P0] `File.file_id` 全局唯一约束未按 `account_id` 隔离，多账号/多网盘存在覆盖与错删隐患
-- **定位**：`internal/ent/schema/file.go:20-22`、`internal/drive/folder.go:31, 87, 96, 125`、`internal/library/scan/persist.go:126`
-- **问题**：
-  - `File` 表将 `file_id` 设为全局 `Unique()`，写入/占位符更新全部使用 `OnConflictColumns(file.FieldFileID)`，且 `drive/folder.go` 查询/删除占位符时未带 `account_id` 过滤。
-  - 在多云盘账号或跨 115 / 光鸭 / PikPak 场景下，不同账号/网盘出现相同 `file_id` 时会直接覆盖彼此的 `account_id`、`root_id` 与 `movie_id` 归属。
-- **解决方案**：
-  - 将唯一约束调整为 `(account_id, file_id)` 复合唯一索引（或对非本地文件按 `accountID:fileID` 命名空间化），所有 `OnConflictColumns` 与占位符删查均携带 `account_id`。
+### `[CONS-001]` [P0] [已完成] 按账号隔离文件 ID，防止同号文件覆盖和目录占位符误删
+
+- **数据库升级**。`internal/ent/schema/file.go` 使用 `(account_id, file_id)` 复合唯一索引。`database.Open` 先建立新索引，再移除旧版 `files_file_id_key`，保留已有行、影片关联和按裸 ID 查询旧链接的普通索引。升级可重复执行。
+- **扫描与目录解析**。扫描按账号读取旧记录、写入文件并更新未变化文件的扫描标记。目录占位符和展开后的视频按复合键写入。解析时先限定账号、核对根目录和扫描批次，再按已确认的行主键移除占位符。
+- **播放与导出**。新云盘 STRM、MPV、播放清晰度切换和续播使用带账号的文件引用。访问网盘时传回原始文件 ID。旧链接在唯一匹配时继续可用。多账号同号时，中继返回冲突，回导跳过歧义记录，播放器跳过无法确定归属的旧进度。
+- **旧数据恢复**。若旧版已经覆盖索引，升级后需对受影响的账号执行完整扫描以重新发现文件。旧 STRM 出现歧义时，完整扫描或重新导出可生成带账号的链接。增量扫描会跳过已有导出目录。
+- **回归验证**。9 个 Go 包的定向测试通过，覆盖旧库升级与重开、同账号唯一性、跨账号同号重扫、目录解析、STRM 导出与回导、中继和本地及云盘续播。
 
 ### `[CONS-002]` [P0] 三大网盘适配器错误映射与刷新语义严重分裂（PikPak 404/200/403 错分）
 - **定位**：`internal/pikpak/client.go:170-190, 250-255, 527-542, 654-665, 1000-1019, 1021-1064`、`internal/pan/http.go:18-20`、`internal/guangya/client.go:199, 249, 389-407`、`internal/drive/account_session.go:110-116`

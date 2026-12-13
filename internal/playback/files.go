@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -38,7 +39,7 @@ func (service *Service) StartHLS(ctx context.Context, fileID, userAgent string) 
 	if err != nil {
 		return Playback{}, err
 	}
-	result.FileID = opened.fileID
+	result.FileID = domain.FileReference(opened.source.AccountID, opened.fileID)
 	return result, nil
 }
 
@@ -51,8 +52,9 @@ type openedFile struct {
 }
 
 func (service *Service) openFile(ctx context.Context, fileID string) (openedFile, error) {
-	record, err := service.database.File.Query().Where(file.FileIDEQ(fileID)).
-		Select(file.FieldFileID, file.FieldScanID, file.FieldAccountID, file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath, file.FieldIsFolder, file.FieldMovieID).Only(ctx)
+	query := service.database.File.Query().Select(file.FieldFileID, file.FieldScanID, file.FieldAccountID,
+		file.FieldRootID, file.FieldPickCode, file.FieldName, file.FieldPath, file.FieldIsFolder, file.FieldMovieID)
+	record, err := database.ReferencedFile(ctx, query, fileID)
 	if err != nil {
 		return openedFile{}, fmt.Errorf("read indexed video: %w", err)
 	}
@@ -234,7 +236,7 @@ func (service *Service) StartMovie(ctx context.Context, movieID int, userAgent s
 			errs = append(errs, err)
 			continue
 		}
-		result.FileID = target.FileID
+		result.FileID = domain.FileReference(target.AccountID, target.FileID)
 		result.Resume = targetResume
 		return result, nil
 	}
@@ -266,22 +268,33 @@ func playableFiles(records []*ent.File, resume *domain.WatchResume) ([]*ent.File
 		return strings.Compare(a.FileID, b.FileID)
 	})
 	if resume != nil {
+		accountID, fileID := domain.ParseFileReference(resume.FileID)
+		match := -1
 		for index, item := range records {
-			if item.FileID != resume.FileID {
-				continue
+			if item.FileID == fileID && (accountID == "" || item.AccountID == accountID) {
+				if match >= 0 {
+					return records, nil
+				}
+				match = index
 			}
-			ordered := make([]*ent.File, 0, len(records))
-			ordered = append(ordered, item)
-			ordered = append(ordered, records[:index]...)
-			ordered = append(ordered, records[index+1:]...)
-			return ordered, resume
+		}
+		if match >= 0 {
+			item := records[match]
+			copy(records[1:match+1], records[:match])
+			records[0] = item
+			if ref := domain.FileReference(item.AccountID, item.FileID); ref != resume.FileID {
+				updated := *resume
+				updated.FileID = ref
+				resume = &updated
+			}
+			return records, resume
 		}
 	}
 	return records, nil
 }
 
 func resumeFor(target *ent.File, resume *domain.WatchResume) *domain.WatchResume {
-	if resume == nil || resume.FileID != target.FileID {
+	if resume == nil || resume.FileID != domain.FileReference(target.AccountID, target.FileID) {
 		return nil
 	}
 	return resume
@@ -351,7 +364,7 @@ func (service *Service) PrimaryFile(ctx context.Context, movieID int) (PrimaryFi
 				provider = source.Provider
 			}
 		}
-		return PrimaryFile{FileID: target.FileID, Name: target.Name, Provider: provider}, nil
+		return PrimaryFile{FileID: domain.FileReference(target.AccountID, target.FileID), Name: target.Name, Provider: provider}, nil
 	}
 	if len(errs) > 0 {
 		return PrimaryFile{}, joinPlaybackErrors(errs)
@@ -492,7 +505,7 @@ func (service *Service) startLocalPlayback(ctx context.Context, record *ent.File
 		return Playback{}, domain.E(domain.KindNotFound, "视频已不在当前媒体目录中，请重新扫描", fs.ErrNotExist)
 	}
 	return Playback{
-		FileID:  record.FileID,
+		FileID:  domain.FileReference(record.AccountID, record.FileID),
 		Sources: []MediaSource{{Src: "/api/play-local/" + record.FileID, Type: service.localMediaType(ctx, record), Label: "原画"}},
 		Source: domain.LibrarySource{
 			AccountID: domain.LocalAccountID,

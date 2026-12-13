@@ -59,7 +59,7 @@ func CreateFolderPlaceholders(ctx context.Context, tx *ent.Tx, source domain.Lib
 			SetMovieID(folder.MovieID)
 	}
 	if err := tx.File.CreateBulk(builders...).
-		OnConflictColumns(file.FieldFileID).
+		OnConflictColumns(file.FieldAccountID, file.FieldFileID).
 		UpdateNewValues().
 		UpdateMovieID().
 		UpdateIsFolder().
@@ -169,9 +169,8 @@ func resolveFolder(ctx context.Context, sess Session, source domain.LibrarySourc
 				Order(ent.Desc(file.FieldSize), ent.Asc(file.FieldPath), ent.Asc(file.FieldID)).All(ctx)
 			return err
 		}
-		placeholder, err := tx.File.Query().
-			Where(file.FileIDEQ(folderID), file.IsFolderEQ(true)).
-			Only(ctx)
+		placeholder, err := tx.File.Query().Where(file.AccountIDEQ(source.AccountID),
+			file.FileIDEQ(folderID), file.IsFolderEQ(true)).Only(ctx)
 		if ent.IsNotFound(err) {
 			// A concurrent resolution already committed. Reuse its indexed files.
 			return indexed()
@@ -183,9 +182,7 @@ func resolveFolder(ctx context.Context, sess Session, source domain.LibrarySourc
 			placeholder.AccountID != source.AccountID || placeholder.RootID != source.Directory.ID || placeholder.Path != folderPath {
 			return ErrSourceChanged
 		}
-		if _, err := tx.File.Delete().
-			Where(file.FileIDEQ(folderID), file.IsFolderEQ(true)).
-			Exec(ctx); err != nil {
+		if err := tx.File.DeleteOneID(placeholder.ID).Exec(ctx); err != nil {
 			return fmt.Errorf("remove movie folder placeholder: %w", err)
 		}
 		if _, err := tx.File.Delete().
@@ -212,7 +209,7 @@ func resolveFolder(ctx context.Context, sess Session, source domain.LibrarySourc
 				SetMovieID(movieID))
 		}
 		if err := tx.File.CreateBulk(builders...).
-			OnConflictColumns(file.FieldFileID).
+			OnConflictColumns(file.FieldAccountID, file.FieldFileID).
 			UpdateNewValues().
 			UpdateMovieID().
 			Exec(ctx); err != nil {

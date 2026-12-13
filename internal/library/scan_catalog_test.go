@@ -166,6 +166,12 @@ func TestCatalogScanDefersMovieFolderContents(t *testing.T) {
 	lib, _, _ := libraryFixture(t)
 	ctx := t.Context()
 	source := firstMountedSource(t, lib.drive)
+	// Both the placeholder and the video returned by the listing collide.
+	other := lib.database.Movie.Create().SetCode("OTHER-002").SaveX(ctx)
+	for _, id := range []string{"dir-a", "video-a"} {
+		lib.database.File.Create().SetAccountID("other").SetRootID(source.Directory.ID).
+			SetFileID(id).SetIsFolder(id == "dir-a").SetMovieID(other.ID).SetName("other").SetSize(0).ExecX(ctx)
+	}
 	lib.scanner = scan.New(lib.drive, lib.database, lib.images, lib.tasks, export.NewManager(export.Config{}), func(context.Context) error { return nil })
 
 	client := stubOf(t, lib.drive)
@@ -209,15 +215,16 @@ func TestCatalogScanDefersMovieFolderContents(t *testing.T) {
 	if folderCalls != 0 {
 		t.Fatalf("catalog scan listed %d movie folders; want 0", folderCalls)
 	}
-	film := lib.database.Movie.Query().OnlyX(ctx)
+	current := lib.database.File.Query().Where(file.AccountIDEQ(source.AccountID))
+	placeholder := current.Clone().Where(file.IsFolderEQ(true)).OnlyX(ctx)
+	film := placeholder.QueryMovie().OnlyX(ctx)
 	if film.Code != "ABC-001" {
 		t.Fatalf("movie code = %q, want ABC-001", film.Code)
 	}
-	placeholder := lib.database.File.Query().Where(file.IsFolderEQ(true)).OnlyX(ctx)
 	if placeholder.FileID != "dir-a" || placeholder.MovieID == nil || *placeholder.MovieID != film.ID {
 		t.Fatalf("folder placeholder = %+v", placeholder)
 	}
-	if got := lib.database.File.Query().Where(file.IsFolderEQ(false)).CountX(ctx); got != 0 {
+	if got := current.Clone().Where(file.IsFolderEQ(false)).CountX(ctx); got != 0 {
 		t.Fatalf("catalog scan indexed %d real files; want 0", got)
 	}
 
@@ -231,12 +238,15 @@ func TestCatalogScanDefersMovieFolderContents(t *testing.T) {
 	if folderCalls != 1 {
 		t.Fatalf("folder resolution calls = %d, want 1", folderCalls)
 	}
-	actual := lib.database.File.Query().Where(file.FileIDEQ("video-a")).OnlyX(ctx)
+	actual := lib.database.File.Query().Where(file.AccountIDEQ(source.AccountID), file.FileIDEQ("video-a")).OnlyX(ctx)
 	if actual.IsFolder || actual.MovieID == nil || *actual.MovieID != film.ID {
 		t.Fatalf("resolved video = %+v", actual)
 	}
-	if got := lib.database.File.Query().Where(file.IsFolderEQ(true)).CountX(ctx); got != 0 {
+	if got := lib.database.File.Query().Where(file.AccountIDEQ(source.AccountID), file.IsFolderEQ(true)).CountX(ctx); got != 0 {
 		t.Fatalf("%d folder placeholders remain after resolution", got)
+	}
+	if got := lib.database.File.Query().Where(file.AccountIDEQ("other"), file.MovieIDEQ(other.ID)).CountX(ctx); got != 2 {
+		t.Fatal("folder resolution changed another account's records")
 	}
 }
 

@@ -3,6 +3,7 @@ package scrape
 import (
 	"context"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/export"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
@@ -25,7 +26,11 @@ func ExportLocalMovie(ctx context.Context, db *ent.Client, embyDir, publicURL, s
 	}
 	videos := make([]pan.File, 0, len(record.Edges.Files))
 	for _, f := range record.Edges.Files {
-		videos = append(videos, pan.File{ID: f.FileID, Name: f.Name, Size: f.Size, PickCode: f.PickCode})
+		id := f.FileID
+		if f.AccountID != domain.LocalAccountID {
+			id = domain.FileReference(f.AccountID, id)
+		}
+		videos = append(videos, pan.File{ID: id, Name: f.Name, Size: f.Size, PickCode: f.PickCode})
 	}
 	var posterBytes, fanartBytes []byte
 	artwork := MovieArtwork(record)

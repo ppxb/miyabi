@@ -6,6 +6,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -48,14 +49,6 @@ func (service *Service) SaveProgress(ctx context.Context, movieID int, fileID st
 		math.IsNaN(position) || math.IsInf(position, 0) || math.IsNaN(duration) || math.IsInf(duration, 0) {
 		return domain.E(domain.KindInvalid, "观看进度无效", nil)
 	}
-	found, err := service.database.File.Query().
-		Where(file.FileIDEQ(fileID), file.MovieIDEQ(movieID)).Exist(ctx)
-	if err != nil {
-		return fmt.Errorf("check playback file: %w", err)
-	}
-	if !found {
-		return domain.E(domain.KindNotFound, "播放文件不存在", nil)
-	}
 	position = math.Min(position, duration)
 	now := time.Now().UTC()
 
@@ -66,6 +59,15 @@ func (service *Service) SaveProgress(ctx context.Context, movieID int, fileID st
 		return fmt.Errorf("begin watch progress transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	query := tx.File.Query().Where(file.MovieIDEQ(movieID)).Select(file.FieldAccountID, file.FieldFileID)
+	record, err := database.ReferencedFile(ctx, query, fileID)
+	if ent.IsNotFound(err) {
+		return domain.E(domain.KindNotFound, "播放文件不存在", nil)
+	}
+	if err != nil {
+		return fmt.Errorf("check playback file: %w", err)
+	}
+	fileID = domain.FileReference(record.AccountID, record.FileID)
 
 	var merged *domain.PlaybackSettings
 	if settings != nil {

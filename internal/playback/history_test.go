@@ -41,6 +41,56 @@ func TestWatchHistorySourceUsesMountedProvider(t *testing.T) {
 	}
 }
 
+func TestWatchHistoryScopesDuplicateFileIDs(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	film := store.Client.Movie.Create().SetCode("ABC-001").SaveX(ctx)
+	for _, account := range []string{"a", "b", domain.LocalAccountID} {
+		store.Client.File.Create().SetAccountID(account).SetFileID("same").SetMovieID(film.ID).
+			SetName("video.mp4").SetPath(account).SetSize(1024).ExecX(ctx)
+	}
+	service := &Service{database: store.Client}
+	ref := domain.FileReference("b", "same")
+	if err := service.SaveProgress(ctx, film.ID, ref, 42, 60, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SaveProgress(ctx, film.ID, "same", 1, 60, nil); domain.KindOf(err) != domain.KindConflict {
+		t.Fatalf("ambiguous progress write: %v", err)
+	}
+	resume, err := service.Resume(ctx, film.ID)
+	if err != nil || resume == nil || resume.Position != 42 {
+		t.Fatalf("lost original progress: %v", err)
+	}
+	rows := store.Client.File.Query().AllX(ctx)
+	ordered, kept := playableFiles(rows, resume)
+	if ordered[0].AccountID != "b" || resumeFor(ordered[0], kept) == nil || resumeFor(ordered[1], kept) != nil {
+		t.Fatal("resume crossed accounts")
+	}
+	if _, kept := playableFiles(rows, &domain.WatchResume{FileID: "same"}); kept != nil {
+		t.Fatal("ambiguous legacy resume selected an account")
+	}
+	for _, row := range rows {
+		if row.AccountID != domain.LocalAccountID {
+			continue
+		}
+		local, err := service.startLocalPlayback(ctx, row, nil)
+		if err != nil || local.Sources[0].Src != "/api/play-local/same" {
+			t.Fatalf("local playback: %v", err)
+		}
+		if err := service.SaveProgress(ctx, film.ID, local.FileID, 30, 60, nil); err != nil {
+			t.Fatal(err)
+		}
+		saved, err := service.Resume(ctx, film.ID)
+		if err != nil || resumeFor(row, saved) == nil {
+			t.Fatalf("local progress lost: %v", err)
+		}
+	}
+}
+
 func TestWatchHistorySaveResumeAndClear(t *testing.T) {
 	ctx := context.Background()
 	store, err := database.Open(ctx, t.TempDir())
@@ -61,7 +111,7 @@ func TestWatchHistorySaveResumeAndClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	resume, err := service.Resume(ctx, film.ID)
-	if err != nil || resume == nil || resume.FileID != "f1" || resume.Position != 120 || resume.Duration != 3600 ||
+	if err != nil || resume == nil || resume.FileID != domain.FileReference("100", "f1") || resume.Position != 120 || resume.Duration != 3600 ||
 		resume.Settings == nil || resume.Settings.Rate != 2 || resume.Settings.Quality != "1080p" {
 		t.Fatalf("resume = %+v, %v", resume, err)
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -37,7 +38,8 @@ func (relay *Relay) StreamURL(ctx context.Context, fileID, userAgent string) (st
 	if err != nil {
 		return "", err
 	}
-	media, err := relay.drive.ResolveMedia(ctx, sess, source.AccountID, fileID, pickCode, userAgent)
+	_, providerID := domain.ParseFileReference(fileID)
+	media, err := relay.drive.ResolveMedia(ctx, sess, source.AccountID, providerID, pickCode, userAgent)
 	if err != nil {
 		return "", err
 	}
@@ -98,8 +100,9 @@ func (relay *Relay) Probe(ctx context.Context, fileID, address string, headers h
 }
 
 func (relay *Relay) indexedFile(ctx context.Context, fileID string) (*ent.File, error) {
-	record, err := relay.database.File.Query().Where(file.FileIDEQ(fileID)).
-		Select(file.FieldAccountID, file.FieldRootID, file.FieldPickCode).First(ctx)
+	query := relay.database.File.Query().Where(file.AccountIDNEQ(domain.LocalAccountID)).
+		Select(file.FieldAccountID, file.FieldRootID, file.FieldPickCode)
+	record, err := database.ReferencedFile(ctx, query, fileID)
 	if err != nil {
 		if ent.IsNotFound(err) {
 			return nil, domain.E(domain.KindNotFound, "视频索引不存在，请重新扫描媒体库", err)

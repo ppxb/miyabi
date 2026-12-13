@@ -210,7 +210,7 @@ var (
 		{Name: "id", Type: field.TypeInt, Increment: true},
 		{Name: "created_at", Type: field.TypeTime},
 		{Name: "updated_at", Type: field.TypeTime},
-		{Name: "file_id", Type: field.TypeString, Unique: true},
+		{Name: "file_id", Type: field.TypeString},
 		{Name: "is_folder", Type: field.TypeBool, Default: false},
 		{Name: "pick_code", Type: field.TypeString, Default: ""},
 		{Name: "sha1", Type: field.TypeString, Default: ""},
@@ -239,6 +239,16 @@ var (
 			},
 		},
 		Indexes: []*schema.Index{
+			{
+				Name:    "file_account_id_file_id",
+				Unique:  true,
+				Columns: []*schema.Column{FilesColumns[10], FilesColumns[3]},
+			},
+			{
+				Name:    "file_file_id",
+				Unique:  false,
+				Columns: []*schema.Column{FilesColumns[3]},
+			},
 			{
 				Name:    "file_account_id_root_id_scan_id",
 				Unique:  false,

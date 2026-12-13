@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 )
@@ -70,6 +71,35 @@ func TestLocalScanNormalizesRelativeAndAbsoluteRoots(t *testing.T) {
 	}
 	if scanner.db.File.Query().CountX(t.Context()) != 1 {
 		t.Fatal("equivalent root paths duplicated the file")
+	}
+}
+
+func TestLocalSTRMImportScopesSharedProviderIDs(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	for _, account := range []string{"a", "b"} {
+		scanner.db.File.Create().SetAccountID(account).SetRootID("root").SetFileID("same").
+			SetName("remote.mp4").SetSize(1024).ExecX(ctx)
+	}
+	for code, ref := range map[string]string{
+		"ABC-001": domain.FileReference("a", "same"),
+		"ABC-002": domain.FileReference("b", "same"),
+		"ABC-003": "same",
+		"ABC-004": domain.FileReference("missing", "same"),
+	} {
+		writeLocalFile(t, root, code+".strm", []byte("http://localhost/api/strm/play/"+ref))
+	}
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	if scanner.db.File.Query().CountX(ctx) != 2 || scanner.db.Movie.Query().CountX(ctx) != 2 {
+		t.Fatal("unresolved references created extra files or movies")
+	}
+	for account, code := range map[string]string{"a": "ABC-001", "b": "ABC-002"} {
+		row := scanner.db.File.Query().Where(file.AccountIDEQ(account)).WithMovie().OnlyX(ctx)
+		if row.Edges.Movie == nil || row.Edges.Movie.Code != code {
+			t.Fatalf("wrong movie association for account %s", account)
+		}
 	}
 }
 

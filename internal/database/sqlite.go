@@ -73,6 +73,12 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		client.Close()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
 	}
+	// Ent's additive migration installed the account-scoped unique index first.
+	// Retire only the former File.file_id constraint, including on interrupted upgrades.
+	if _, err := db.ExecContext(ctx, `DROP INDEX IF EXISTS files_file_id_key`); err != nil {
+		client.Close()
+		return nil, fmt.Errorf("migrate file identity to account scope: %w", err)
+	}
 	if err := dropLegacyNameZhtColumns(ctx, db); err != nil {
 		client.Close()
 		return nil, err

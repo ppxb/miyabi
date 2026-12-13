@@ -462,8 +462,8 @@ func TestPipelineScansScrapesAndWritesSidecarsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatalf("local strm file not found: %v", err)
 	}
-	if !strings.Contains(string(strmBytes), "/api/strm/play/101") {
-		t.Fatalf("strm content unexpected: %s", string(strmBytes))
+	if export.ParseSTRMFileID(string(strmBytes)) != domain.FileReference(fixture.source.AccountID, video.ID) {
+		t.Fatal("exported STRM did not identify the source account and video")
 	}
 
 	nfoBytes, err := os.ReadFile(filepath.Join(embyMovieDir, "ABP-123.nfo"))

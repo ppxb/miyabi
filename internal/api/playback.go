@@ -28,7 +28,7 @@ type PlayManager interface {
 func playQualitiesHandler(play PlayManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query, ok := bindQuery[struct {
-			FileID string `form:"file_id" binding:"required,max=128"`
+			FileID string `form:"file_id" binding:"required,max=512"`
 		}](c)
 		if !ok {
 			return
@@ -42,7 +42,7 @@ func playProgressHandler(play PlayManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		request, ok := bindJSON[struct {
 			MovieID  int                      `json:"movie_id" binding:"min=1"`
-			FileID   string                   `json:"file_id" binding:"required,max=128"`
+			FileID   string                   `json:"file_id" binding:"required,max=512"`
 			Position float64                  `json:"position" binding:"gte=0"`
 			Duration float64                  `json:"duration" binding:"gt=0"`
 			Settings *domain.PlaybackSettings `json:"settings"`

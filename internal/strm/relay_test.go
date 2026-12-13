@@ -13,6 +13,31 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
+func TestStreamURLScopesDuplicateFileIDsAndUsesRawProviderID(t *testing.T) {
+	relay, client := relayFixture(t, "")
+	ctx := t.Context()
+	relay.database.File.Create().SetAccountID("other").SetRootID("10").SetFileID("101").
+		SetName("other.mp4").SetSize(1024).ExecX(ctx)
+	if _, err := relay.StreamURL(ctx, "101", ""); domain.KindOf(err) != domain.KindConflict {
+		t.Fatalf("ambiguous legacy link: %v", err)
+	}
+	client.info = func(_ context.Context, _, id string) (pan.FileInfo, error) {
+		if id != "101" {
+			t.Errorf("provider received a qualified reference instead of its file ID")
+		}
+		return pan.FileInfo{File: pan.File{ID: id, Name: "ABC-001.mp4", PickCode: "first"}}, nil
+	}
+	client.playURL = func(_ context.Context, _, pickCode, _ string) ([]pan.PlaySource, error) {
+		if pickCode != "first" {
+			t.Error("unexpected source")
+		}
+		return []pan.PlaySource{{URL: "https://cdn.example/a.mp4"}}, nil
+	}
+	if got, err := relay.StreamURL(ctx, domain.FileReference("100", "101"), ""); err != nil || got != "https://cdn.example/a.mp4" {
+		t.Fatalf("scoped relay: %v", err)
+	}
+}
+
 func TestStreamURLPrefersOriginalQuality(t *testing.T) {
 	relay, client := relayFixture(t, "pick-101")
 	client.playURL = func(_ context.Context, _, pickCode, userAgent string) ([]pan.PlaySource, error) {

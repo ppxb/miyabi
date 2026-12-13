@@ -214,6 +214,36 @@ func TestOfflineScanUsesCatalogueIdentityAndKeepsItOnRescan(t *testing.T) {
 	}
 }
 
+func TestScanSameFileIDAcrossAccounts(t *testing.T) {
+	lib, queued, payload := libraryFixture(t)
+	ctx := t.Context()
+	first := payload.Source.AccountID
+	for _, step := range []struct{ account, name, marker string }{
+		{first, "ABC-001.mp4", "first"},
+		{"other", "ABC-002.mp4", "second"},
+		{first, "ABC-001.mp4", "unchanged"},
+		{"other", "ABC-003.mp4", "renamed"},
+	} {
+		payload.Source.AccountID = step.account
+		videos := []scan.Video{fixtureVideo("same", step.name)}
+		if err := indexScanPage(ctx, lib, queued.ID, step.marker, "/Movies", videos, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if step.marker == "unchanged" {
+			other := lib.database.File.Query().Where(file.AccountIDEQ("other")).OnlyX(ctx)
+			if other.ScanID != "second" {
+				t.Fatal("unchanged marker crossed accounts")
+			}
+		}
+	}
+	for account, code := range map[string]string{first: "ABC-001", "other": "ABC-003"} {
+		row := lib.database.File.Query().Where(file.AccountIDEQ(account), file.FileIDEQ("same")).WithMovie().OnlyX(ctx)
+		if row.Name != code+".mp4" || row.Edges.Movie == nil || row.Edges.Movie.Code != code {
+			t.Fatalf("wrong movie for account %s", account)
+		}
+	}
+}
+
 func TestRescanRestoresOnlyUnchangedFilesFromTheSameAccount(t *testing.T) {
 	lib, _, payload := libraryFixture(t)
 	ctx := t.Context()

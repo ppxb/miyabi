@@ -105,6 +105,10 @@ func (service *Service) publishMovie(ctx context.Context, sess drive.Session, jo
 			if err != nil {
 				return err
 			}
+			// Scope only the relay links. Snapshot fingerprints use provider IDs.
+			for i := range videos {
+				videos[i].ID = domain.FileReference(input.Source.AccountID, videos[i].ID)
+			}
 			if _, err := export.WriteMedia(cfg, input.Code, exportDoc, videos, poster, fanart); err != nil {
 				return err
 			}
