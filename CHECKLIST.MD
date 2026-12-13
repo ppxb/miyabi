@@ -26,7 +26,7 @@
 
 1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、`CONS-002`（PikPak 404/200/403 错分）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
-3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、`PERF-005`（PikPak 单例污染与缓存无界泄漏）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
+3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
 ---
@@ -174,7 +174,7 @@
 - **解决方案**：
   - `publishMovie:34` 改为 `refresh = false`（`scrape.go:373-378` 已具备缺目标文件时自动 `refresh=true` 回源机制）；对刚由 `ResolveFolder` 解析出的目录直接复用文件列表，跳过第二次远端列目录。
 
-### `[PERF-005]` [P0] `PikPak` 单例跨账号状态污染、`lists`/`dirNames` 无界泄漏过期 token，且 `List(0,1)` 爬取全目录
+### `[PERF-005]` [P0] [已完成] `PikPak` 单例跨账号状态污染、`lists`/`dirNames` 无界泄漏过期 token，且 `List(0,1)` 爬取全目录
 - **定位**：`internal/drive/drive.go:104-109`、`internal/pikpak/client.go:41-56, 212-277, 623-650, 679-770`、`internal/drive/account_ops.go:135-145`
 - **问题**：
   - 全局共享单一 `*pikpak.Client`，却持有单账号字段 `userID string` 且 `captchas` 仅按 `action` 键缓存，多 PikPak 账号并存时会互发对方 `user_id` 和 `x-captcha-token`。

@@ -2,11 +2,16 @@ package pikpak
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/pan"
@@ -320,5 +325,262 @@ func TestOfflineTasksMapsPikPakPhases(t *testing.T) {
 		page.Tasks[0].Status != pan.OfflineStatusRunning || page.Tasks[1].Status != pan.OfflineStatusDone ||
 		page.Tasks[0].DirectoryID != "folder-1" || page.Tasks[1].DirectoryID != "folder-2" {
 		t.Fatalf("offline page = %+v", page)
+	}
+}
+
+func makeTestJWT(t *testing.T, sub, jti string) string {
+	t.Helper()
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`))
+	payloadBytes, err := json.Marshal(map[string]string{"sub": sub, "jti": jti})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := base64.RawURLEncoding.EncodeToString(payloadBytes)
+	return header + "." + payload + ".sig"
+}
+
+func TestMultiAccountIsolationAcrossCaptchaListsAndDirs(t *testing.T) {
+	tokenA1 := makeTestJWT(t, "user-a", "1")
+	tokenA2 := makeTestJWT(t, "user-a", "2")
+	tokenB := makeTestJWT(t, "user-b", "1")
+
+	var captchaUsers []string
+	var listCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/shield/captcha/init":
+			var body struct {
+				Meta map[string]string `json:"meta"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			uid := body.Meta["user_id"]
+			captchaUsers = append(captchaUsers, uid)
+			fmt.Fprintf(w, `{"captcha_token":"cap-%s","expires_in":300}`, uid)
+		case "/drive/v1/files/shared-dir":
+			if r.Header.Get("authorization") == "Bearer "+tokenB {
+				if got := r.Header.Get("x-captcha-token"); got != "cap-user-b" {
+					t.Errorf("user-b captcha = %q", got)
+				}
+				fmt.Fprint(w, `{"id":"shared-dir","parent_id":"","name":"DirB","kind":"drive#folder"}`)
+				return
+			}
+			if got := r.Header.Get("x-captcha-token"); got != "cap-user-a" {
+				t.Errorf("user-a captcha = %q", got)
+			}
+			fmt.Fprint(w, `{"id":"shared-dir","parent_id":"","name":"DirA","kind":"drive#folder"}`)
+		case "/drive/v1/files":
+			listCalls.Add(1)
+			if r.Header.Get("authorization") == "Bearer "+tokenB {
+				fmt.Fprint(w, `{"files":[{"id":"b1","parent_id":"shared-dir","name":"b.mp4","kind":"drive#file","size":"2"}]}`)
+				return
+			}
+			fmt.Fprint(w, `{"files":[{"id":"a1","parent_id":"shared-dir","name":"a.mp4","kind":"drive#file","size":"1"}]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(server.Close)
+	client := NewWithBases(server.URL, server.URL)
+
+	pageA, err := client.List(context.Background(), tokenA1, "shared-dir", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageB, err := client.List(context.Background(), tokenB, "shared-dir", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pageA.Path[1].Name != "DirA" || len(pageA.Files) != 1 || pageA.Files[0].ID != "a1" {
+		t.Fatalf("pageA = %+v", pageA)
+	}
+	if pageB.Path[1].Name != "DirB" || len(pageB.Files) != 1 || pageB.Files[0].ID != "b1" {
+		t.Fatalf("pageB = %+v", pageB)
+	}
+
+	// Refreshed token for user-a (same sub) reuses user-a's cached list & dirs without extra upstream calls.
+	pageA2, err := client.List(context.Background(), tokenA2, "shared-dir", 0, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pageA2.Files) != 1 || pageA2.Files[0].ID != "a1" {
+		t.Fatalf("pageA2 = %+v", pageA2)
+	}
+	if got := listCalls.Load(); got != 2 {
+		t.Fatalf("list calls = %d, want 2", got)
+	}
+	for _, uid := range captchaUsers {
+		if uid != "user-a" && uid != "user-b" {
+			t.Fatalf("unexpected captcha user_id %q", uid)
+		}
+	}
+}
+
+func TestCaptchaAndListFilesSingleflight(t *testing.T) {
+	var captchaCalls atomic.Int32
+	var listCalls atomic.Int32
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/shield/captcha/init":
+			captchaCalls.Add(1)
+			time.Sleep(40 * time.Millisecond)
+			fmt.Fprint(w, `{"captcha_token":"sf-cap","expires_in":300}`)
+		case "/drive/v1/files":
+			listCalls.Add(1)
+			time.Sleep(40 * time.Millisecond)
+			fmt.Fprint(w, `{"files":[{"id":"f1","parent_id":"","name":"a.mp4","kind":"drive#file","size":"1"}]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	}))
+	t.Cleanup(server.Close)
+	client := NewWithBases(server.URL, server.URL)
+
+	const workers = 6
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			page, err := client.List(context.Background(), "token", "0", 0, 100)
+			if err != nil {
+				errs <- err
+				return
+			}
+			if len(page.Files) != 1 || page.Files[0].ID != "f1" {
+				errs <- fmt.Errorf("unexpected page %+v", page)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+	if got := captchaCalls.Load(); got != 1 {
+		t.Fatalf("captcha init calls = %d, want 1", got)
+	}
+	if got := listCalls.Load(); got != 1 {
+		t.Fatalf("list calls = %d, want 1", got)
+	}
+}
+
+func TestCachesRespectBoundsAndRefreshExpiredDirMeta(t *testing.T) {
+	name := "OldName"
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/drive/v1/files/dir-1":
+			fmt.Fprintf(w, `{"id":"dir-1","parent_id":"","name":%q,"kind":"drive#folder"}`, name)
+		case "/drive/v1/files/dir-2":
+			fmt.Fprint(w, `{"id":"dir-2","parent_id":"dir-1","name":"Child","kind":"drive#folder"}`)
+		case "/drive/v1/files":
+			fmt.Fprint(w, `{"files":[]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+
+	now := time.Now()
+	for i := range maxListCacheEntries + 10 {
+		client.storeList(fmt.Sprintf("k-%d", i), nil, now.Add(time.Duration(i)*time.Millisecond))
+	}
+	if got := len(client.lists); got > maxListCacheEntries {
+		t.Fatalf("lists cache len = %d, want <= %d", got, maxListCacheEntries)
+	}
+	for i := range maxCaptchaEntries + 10 {
+		client.storeCaptcha(fmt.Sprintf("c-%d", i), captchaEntry{token: "t", expiresAt: now.Add(time.Duration(i+1) * time.Second)}, now)
+	}
+	if got := len(client.captchas); got > maxCaptchaEntries {
+		t.Fatalf("captchas cache len = %d, want <= %d", got, maxCaptchaEntries)
+	}
+	for i := range maxDirMetaEntries + 10 {
+		client.rememberDirectory("acct", fmt.Sprintf("d-%d", i), "", "name")
+	}
+	if got := len(client.dirs); got > maxDirMetaEntries {
+		t.Fatalf("dirs cache len = %d, want <= %d", got, maxDirMetaEntries)
+	}
+
+	page1, err := client.List(context.Background(), "token", "dir-1", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page1.Path[1].Name != "OldName" {
+		t.Fatalf("initial dir name = %q, want OldName", page1.Path[1].Name)
+	}
+	// Expire cached dir metadata and rename upstream; next call must refresh.
+	name = "NewName"
+	acctKey := accountCacheKey("token")
+	client.mu.Lock()
+	entry := client.dirs[acctKey+"|dir-1"]
+	entry.expiresAt = time.Now().Add(-time.Second)
+	client.dirs[acctKey+"|dir-1"] = entry
+	client.mu.Unlock()
+
+	page2, err := client.List(context.Background(), "token", "dir-1", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page2.Path[1].Name != "NewName" {
+		t.Fatalf("refreshed dir name = %q, want NewName", page2.Path[1].Name)
+	}
+
+	// Child dir cached while parent dir is evicted must re-resolve parent path.
+	if _, err := client.List(context.Background(), "token", "dir-2", 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	name = "ParentRecovered"
+	client.mu.Lock()
+	delete(client.dirs, acctKey+"|dir-1")
+	client.mu.Unlock()
+
+	page3, err := client.List(context.Background(), "token", "dir-2", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page3.Path) != 3 || page3.Path[1].Name != "ParentRecovered" || page3.Path[2].Name != "Child" {
+		t.Fatalf("recovered nested path = %+v", page3.Path)
+	}
+}
+
+func TestListSingleEntryFastPathDoesNotCrawlAllPages(t *testing.T) {
+	var listCalls int
+	var limits []string
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/drive/v1/files/folder-1":
+			fmt.Fprint(w, `{"id":"folder-1","parent_id":"","name":"Media","kind":"drive#folder"}`)
+		case "/drive/v1/files":
+			listCalls++
+			limits = append(limits, r.URL.Query().Get("limit"))
+			if r.URL.Query().Get("limit") == "1" {
+				fmt.Fprint(w, `{"files":[{"id":"f1","parent_id":"folder-1","name":"a.mp4","kind":"drive#file","size":"1"}],"next_page_token":"page-2"}`)
+				return
+			}
+			if r.URL.Query().Get("page_token") == "" {
+				fmt.Fprint(w, `{"files":[{"id":"f1","parent_id":"folder-1","name":"a.mp4","kind":"drive#file","size":"1"}],"next_page_token":"page-2"}`)
+				return
+			}
+			fmt.Fprint(w, `{"files":[{"id":"f2","parent_id":"folder-1","name":"b.mp4","kind":"drive#file","size":"2"}]}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+
+	probe, err := client.List(context.Background(), "token", "folder-1", 0, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listCalls != 1 || limits[0] != "1" || !probe.HasMore || len(probe.Files) != 1 || len(probe.Path) != 2 || probe.Path[1].Name != "Media" {
+		t.Fatalf("probe = %+v, calls=%d limits=%v", probe, listCalls, limits)
+	}
+
+	// Fast path must not pollute the full-directory cache.
+	full, err := client.List(context.Background(), "token", "folder-1", 0, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full.Total != 2 || len(full.Files) != 2 || listCalls != 3 {
+		t.Fatalf("full = %+v, calls=%d limits=%v", full, listCalls, limits)
 	}
 }

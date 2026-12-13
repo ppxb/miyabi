@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"context"
 	"crypto/md5"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -21,6 +23,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/pan"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -33,7 +36,13 @@ const (
 		"AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 )
 
-const listCacheTTL = 30 * time.Second
+const (
+	listCacheTTL        = 30 * time.Second
+	dirMetaTTL          = 5 * time.Minute
+	maxListCacheEntries = 64
+	maxDirMetaEntries   = 2048
+	maxCaptchaEntries   = 128
+)
 
 // Client implements drive.Client for PikPak. Login, account lookup, directory
 // listing, and file lookup are implemented; other file operations are not wired
@@ -45,19 +54,25 @@ type Client struct {
 	apiBase  string
 	did      string
 
-	mu         sync.Mutex
-	lists      map[string]listCacheEntry
-	dirNames   map[string]string
-	dirParents map[string]string
+	mu        sync.Mutex
+	lists     map[string]listCacheEntry
+	dirs      map[string]dirCacheEntry
+	listGroup singleflight.Group
 
-	captchaMu sync.Mutex
-	captchas  map[string]captchaEntry
-	userID    string
+	captchaMu    sync.Mutex
+	captchas     map[string]captchaEntry
+	captchaGroup singleflight.Group
 }
 
 type listCacheEntry struct {
 	files     []pan.File
 	fetchedAt time.Time
+}
+
+type dirCacheEntry struct {
+	name      string
+	parentID  string
+	expiresAt time.Time
 }
 
 type captchaEntry struct {
@@ -88,6 +103,37 @@ func md5Hex(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func jwtSubject(token string) string {
+	first := strings.IndexByte(token, '.')
+	if first <= 0 {
+		return ""
+	}
+	rest := token[first+1:]
+	second := strings.IndexByte(rest, '.')
+	if second <= 0 {
+		return ""
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(rest[:second])
+	if err != nil {
+		return ""
+	}
+	var claims struct {
+		Sub string `json:"sub"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return ""
+	}
+	return strings.TrimSpace(claims.Sub)
+}
+
+func accountCacheKey(accessToken string) string {
+	if sub := jwtSubject(accessToken); sub != "" {
+		return "sub:" + sub
+	}
+	sum := sha256.Sum256([]byte(accessToken))
+	return "tok:" + hex.EncodeToString(sum[:16])
+}
+
 func captchaSign(deviceID string) (timestamp, sign string) {
 	timestamp = strconv.FormatInt(time.Now().UnixMilli(), 10)
 	text := clientID + clientVer + packageName + deviceID + timestamp
@@ -103,15 +149,14 @@ func New() *Client { return NewWithBases(userBase, apiBase) }
 func NewWithBases(userURL, apiURL string) *Client {
 	api, media := pan.NewHTTPClients()
 	return &Client{
-		http:       api,
-		media:      media,
-		userBase:   userURL,
-		apiBase:    apiURL,
-		did:        pan.NewDeviceID(),
-		lists:      make(map[string]listCacheEntry),
-		dirNames:   make(map[string]string),
-		dirParents: make(map[string]string),
-		captchas:   make(map[string]captchaEntry),
+		http:     api,
+		media:    media,
+		userBase: userURL,
+		apiBase:  apiURL,
+		did:      pan.NewDeviceID(),
+		lists:    make(map[string]listCacheEntry),
+		dirs:     make(map[string]dirCacheEntry),
+		captchas: make(map[string]captchaEntry),
 	}
 }
 
@@ -192,7 +237,7 @@ func (c *Client) callWithHeaders(ctx context.Context, method, address, token str
 // callAPI adds the captcha token required by PikPak's drive endpoints.
 func (c *Client) callAPI(ctx context.Context, method, address, token string, body, out any) error {
 	action := method + ":" + requestPath(address)
-	captcha, err := c.captchaToken(ctx, action)
+	captcha, err := c.captchaToken(ctx, token, action)
 	if err != nil {
 		return err
 	}
@@ -209,71 +254,108 @@ func requestPath(address string) string {
 	return parsed.Path
 }
 
-func (c *Client) setUserID(id string) {
-	if id == "" {
-		return
-	}
+func (c *Client) cachedCaptcha(key string, now time.Time) (string, bool) {
 	c.captchaMu.Lock()
-	c.userID = id
-	c.captchaMu.Unlock()
+	defer c.captchaMu.Unlock()
+	if entry, ok := c.captchas[key]; ok && now.Before(entry.expiresAt) {
+		return entry.token, true
+	}
+	return "", false
 }
 
-func (c *Client) captchaToken(ctx context.Context, action string) (string, error) {
+func (c *Client) storeCaptcha(key string, entry captchaEntry, now time.Time) {
 	c.captchaMu.Lock()
-	if entry, ok := c.captchas[action]; ok && time.Now().Before(entry.expiresAt) {
-		token := entry.token
-		c.captchaMu.Unlock()
+	defer c.captchaMu.Unlock()
+	if _, exists := c.captchas[key]; !exists && len(c.captchas) >= maxCaptchaEntries {
+		for k, existing := range c.captchas {
+			if !now.Before(existing.expiresAt) {
+				delete(c.captchas, k)
+			}
+		}
+		if len(c.captchas) >= maxCaptchaEntries {
+			var oldestKey string
+			var oldestExp time.Time
+			for k, existing := range c.captchas {
+				if oldestKey == "" || existing.expiresAt.Before(oldestExp) {
+					oldestKey = k
+					oldestExp = existing.expiresAt
+				}
+			}
+			if oldestKey != "" {
+				delete(c.captchas, oldestKey)
+			}
+		}
+	}
+	c.captchas[key] = entry
+}
+
+func (c *Client) captchaToken(ctx context.Context, accessToken, action string) (string, error) {
+	key := accountCacheKey(accessToken) + "|" + action
+	if token, ok := c.cachedCaptcha(key, time.Now()); ok {
 		return token, nil
 	}
-	userID := c.userID
-	c.captchaMu.Unlock()
 
-	timestamp, sign := captchaSign(c.did)
-	meta := map[string]string{
-		"captcha_sign":   sign,
-		"client_version": clientVer,
-		"package_name":   packageName,
-		"timestamp":      timestamp,
-	}
-	if userID != "" {
-		meta["user_id"] = userID
-	}
-	status, raw, err := c.request(ctx, http.MethodPost, c.userBase+"/v1/shield/captcha/init", "", map[string]any{
-		"action":    action,
-		"client_id": clientID,
-		"device_id": c.did,
-		"meta":      meta,
+	userID := jwtSubject(accessToken)
+	ch := c.captchaGroup.DoChan(key, func() (any, error) {
+		now := time.Now()
+		if token, ok := c.cachedCaptcha(key, now); ok {
+			return token, nil
+		}
+		timestamp, sign := captchaSign(c.did)
+		meta := map[string]string{
+			"captcha_sign":   sign,
+			"client_version": clientVer,
+			"package_name":   packageName,
+			"timestamp":      timestamp,
+		}
+		if userID != "" {
+			meta["user_id"] = userID
+		}
+		status, raw, err := c.request(context.WithoutCancel(ctx), http.MethodPost, c.userBase+"/v1/shield/captcha/init", "", map[string]any{
+			"action":    action,
+			"client_id": clientID,
+			"device_id": c.did,
+			"meta":      meta,
+		})
+		if err != nil {
+			return "", err
+		}
+		if pan.IsAuthRejection(status) {
+			return "", pan.ErrUnauthorized
+		}
+		if status < 200 || status >= 300 {
+			return "", domain.E(domain.KindUpstream, fmt.Sprintf("PikPak captcha 初始化失败 HTTP %d%s", status, pan.UpstreamDetail(raw)), nil)
+		}
+		var result struct {
+			CaptchaToken string `json:"captcha_token"`
+			ExpiresIn    int64  `json:"expires_in"`
+		}
+		if err := json.Unmarshal(raw, &result); err != nil {
+			return "", domain.E(domain.KindUpstream, "解析 PikPak captcha 响应失败", err)
+		}
+		if result.CaptchaToken == "" {
+			return "", domain.E(domain.KindUpstream, "PikPak captcha 未返回 token", nil)
+		}
+		lifetime := time.Duration(result.ExpiresIn) * time.Second
+		if lifetime <= 0 {
+			lifetime = 5 * time.Minute
+		}
+		if lifetime > 10*time.Second {
+			lifetime -= 10 * time.Second
+		}
+		storedAt := time.Now()
+		c.storeCaptcha(key, captchaEntry{token: result.CaptchaToken, expiresAt: storedAt.Add(lifetime)}, storedAt)
+		return result.CaptchaToken, nil
 	})
-	if err != nil {
-		return "", err
+	select {
+	case <-ctx.Done():
+		return "", ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return "", res.Err
+		}
+		return res.Val.(string), nil
 	}
-	if pan.IsAuthRejection(status) {
-		return "", pan.ErrUnauthorized
-	}
-	if status < 200 || status >= 300 {
-		return "", domain.E(domain.KindUpstream, fmt.Sprintf("PikPak captcha 初始化失败 HTTP %d%s", status, pan.UpstreamDetail(raw)), nil)
-	}
-	var result struct {
-		CaptchaToken string `json:"captcha_token"`
-		ExpiresIn    int64  `json:"expires_in"`
-	}
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return "", domain.E(domain.KindUpstream, "解析 PikPak captcha 响应失败", err)
-	}
-	if result.CaptchaToken == "" {
-		return "", domain.E(domain.KindUpstream, "PikPak captcha 未返回 token", nil)
-	}
-	lifetime := time.Duration(result.ExpiresIn) * time.Second
-	if lifetime <= 0 {
-		lifetime = 5 * time.Minute
-	}
-	if lifetime > 10*time.Second {
-		lifetime -= 10 * time.Second
-	}
-	c.captchaMu.Lock()
-	c.captchas[action] = captchaEntry{token: result.CaptchaToken, expiresAt: time.Now().Add(lifetime)}
-	c.captchaMu.Unlock()
-	return result.CaptchaToken, nil
 }
 
 // DeviceLogin is the device authorization response behind the website's QR
@@ -369,7 +451,6 @@ func (c *Client) PollDeviceLogin(ctx context.Context, deviceCode string) (pan.To
 		return pan.Tokens{}, pan.LoginWaiting,
 			domain.E(domain.KindUpstream, "PikPak 登录未返回刷新令牌", nil)
 	}
-	c.setUserID(result.Sub)
 	return pan.NewTokens(result.AccessToken, result.RefreshToken, result.ExpiresIn), pan.LoginAuthorized, nil
 }
 
@@ -421,7 +502,6 @@ func (c *Client) Account(ctx context.Context, accessToken string) (pan.Account, 
 		}
 		me.Sub = me.Email
 	}
-	c.setUserID(me.Sub)
 	account := pan.Account{
 		ID:     me.Sub,
 		Name:   name,
@@ -543,7 +623,6 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tok
 	if result.AccessToken == "" {
 		return pan.Tokens{}, domain.E(domain.KindUpstream, "PikPak 刷新令牌未返回访问令牌", nil)
 	}
-	c.setUserID(result.Sub)
 	nextRefreshToken := result.RefreshToken
 	if nextRefreshToken == "" {
 		nextRefreshToken = refreshToken
@@ -627,10 +706,21 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 	if limit <= 0 {
 		limit = 100
 	}
-	files, err := c.listFiles(ctx, accessToken, directoryID)
+	acctKey := accountCacheKey(accessToken)
+	if offset == 0 && limit == 1 {
+		if files, ok := c.cachedList(acctKey, directoryID); ok {
+			return c.slicePage(acctKey, directoryID, files, 0, 1), nil
+		}
+		return c.listFirstEntry(ctx, accessToken, acctKey, directoryID)
+	}
+	files, err := c.listFiles(ctx, accessToken, acctKey, directoryID)
 	if err != nil {
 		return pan.FilePage{}, err
 	}
+	return c.slicePage(acctKey, directoryID, files, offset, limit), nil
+}
+
+func (c *Client) slicePage(acctKey, directoryID string, files []pan.File, offset, limit int) pan.FilePage {
 	total := len(files)
 	if offset > total {
 		offset = total
@@ -643,9 +733,35 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 	copy(pageFiles, files[offset:end])
 	return pan.FilePage{
 		Files:   pageFiles,
-		Path:    c.pathFor(directoryID),
+		Path:    c.pathFor(acctKey, directoryID),
 		Total:   total,
 		HasMore: end < total,
+	}
+}
+
+func (c *Client) listFirstEntry(ctx context.Context, accessToken, acctKey, directoryID string) (pan.FilePage, error) {
+	if err := c.ensureDirectory(ctx, accessToken, acctKey, directoryID); err != nil {
+		return pan.FilePage{}, err
+	}
+	parentID := normalizeParentID(directoryID)
+	params := buildListParams(parentID, 1, "")
+	var result fileListWire
+	if err := c.callAPI(ctx, http.MethodGet, c.apiBase+"/drive/v1/files?"+params.Encode(), accessToken, nil, &result); err != nil {
+		return pan.FilePage{}, err
+	}
+	files := make([]pan.File, 0, len(result.Files))
+	for _, item := range result.Files {
+		file := item.panFile()
+		files = append(files, file)
+		if file.IsDirectory {
+			c.rememberDirectory(acctKey, file.ID, file.ParentID, file.Name)
+		}
+	}
+	return pan.FilePage{
+		Files:   files,
+		Path:    c.pathFor(acctKey, directoryID),
+		Total:   len(files),
+		HasMore: result.NextPageToken != "",
 	}, nil
 }
 
@@ -669,84 +785,142 @@ func (c *Client) Info(ctx context.Context, accessToken, fileID string) (pan.File
 	if err != nil {
 		return pan.FileInfo{}, err
 	}
-	if err := c.ensureDirectory(ctx, accessToken, item.ParentID); err != nil {
+	acctKey := accountCacheKey(accessToken)
+	if err := c.ensureDirectory(ctx, accessToken, acctKey, item.ParentID); err != nil {
 		return pan.FileInfo{}, err
 	}
 	file := item.panFile()
-	return pan.FileInfo{File: file, Path: c.pathFor(file.ParentID)}, nil
+	return pan.FileInfo{File: file, Path: c.pathFor(acctKey, file.ParentID)}, nil
 }
 
-func (c *Client) listFiles(ctx context.Context, accessToken, directoryID string) ([]pan.File, error) {
-	if err := c.ensureDirectory(ctx, accessToken, directoryID); err != nil {
-		return nil, err
+func normalizeParentID(directoryID string) string {
+	if directoryID == "0" || directoryID == "root" {
+		return ""
 	}
-	key := accessToken + "|" + directoryID
-	c.mu.Lock()
-	entry, cached := c.lists[key]
-	c.mu.Unlock()
-	if cached && time.Since(entry.fetchedAt) < listCacheTTL {
-		return entry.files, nil
-	}
+	return directoryID
+}
 
-	parentID := directoryID
-	if parentID == "0" || parentID == "root" {
-		parentID = ""
+func buildListParams(parentID string, limit int, pageToken string) url.Values {
+	params := url.Values{}
+	if parentID != "" {
+		params.Set("parent_id", parentID)
 	}
-	files := make([]pan.File, 0)
-	pageToken := ""
-	completed := false
-	for page := 0; page < 1000; page++ {
-		params := url.Values{}
-		if parentID != "" {
-			params.Set("parent_id", parentID)
-		}
-		params.Set("limit", "500")
-		params.Set("thumbnail_size", "SIZE_MEDIUM")
-		params.Set("with_audit", "true")
-		params.Set("filters", `{"phase":{"eq":"PHASE_TYPE_COMPLETE"},"trashed":{"eq":false}}`)
-		if pageToken != "" {
-			params.Set("page_token", pageToken)
-		}
-		var result fileListWire
-		if err := c.callAPI(ctx, http.MethodGet, c.apiBase+"/drive/v1/files?"+params.Encode(), accessToken, nil, &result); err != nil {
-			return nil, err
-		}
-		for _, item := range result.Files {
-			file := item.panFile()
-			files = append(files, file)
-			if file.IsDirectory {
-				c.rememberDirectory(file.ID, file.ParentID, file.Name)
+	params.Set("limit", strconv.Itoa(limit))
+	params.Set("thumbnail_size", "SIZE_MEDIUM")
+	params.Set("with_audit", "true")
+	params.Set("filters", `{"phase":{"eq":"PHASE_TYPE_COMPLETE"},"trashed":{"eq":false}}`)
+	if pageToken != "" {
+		params.Set("page_token", pageToken)
+	}
+	return params
+}
+
+func (c *Client) cachedList(acctKey, directoryID string) ([]pan.File, bool) {
+	key := acctKey + "|" + directoryID
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	entry, ok := c.lists[key]
+	if !ok || time.Since(entry.fetchedAt) >= listCacheTTL {
+		return nil, false
+	}
+	return entry.files, true
+}
+
+func (c *Client) storeList(key string, files []pan.File, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, exists := c.lists[key]; !exists && len(c.lists) >= maxListCacheEntries {
+		for k, existing := range c.lists {
+			if now.Sub(existing.fetchedAt) >= listCacheTTL {
+				delete(c.lists, k)
 			}
 		}
-		if result.NextPageToken == "" {
-			completed = true
-			break
+		if len(c.lists) >= maxListCacheEntries {
+			var oldestKey string
+			var oldestFetched time.Time
+			for k, existing := range c.lists {
+				if oldestKey == "" || existing.fetchedAt.Before(oldestFetched) {
+					oldestKey = k
+					oldestFetched = existing.fetchedAt
+				}
+			}
+			if oldestKey != "" {
+				delete(c.lists, oldestKey)
+			}
 		}
-		if result.NextPageToken == pageToken {
-			return nil, domain.E(domain.KindUpstream, "PikPak 文件列表分页异常", nil)
-		}
-		pageToken = result.NextPageToken
 	}
-	if !completed {
-		return nil, domain.E(domain.KindUpstream, "PikPak 文件列表分页过多", nil)
-	}
-
-	c.mu.Lock()
-	c.lists[key] = listCacheEntry{files: files, fetchedAt: time.Now()}
-	c.mu.Unlock()
-	return files, nil
+	c.lists[key] = listCacheEntry{files: files, fetchedAt: now}
 }
 
-func (c *Client) ensureDirectory(ctx context.Context, accessToken, directoryID string) error {
+func (c *Client) listFiles(ctx context.Context, accessToken, acctKey, directoryID string) ([]pan.File, error) {
+	if err := c.ensureDirectory(ctx, accessToken, acctKey, directoryID); err != nil {
+		return nil, err
+	}
+	if files, ok := c.cachedList(acctKey, directoryID); ok {
+		return files, nil
+	}
+	key := acctKey + "|" + directoryID
+	ch := c.listGroup.DoChan(key, func() (any, error) {
+		if files, ok := c.cachedList(acctKey, directoryID); ok {
+			return files, nil
+		}
+		bgCtx := context.WithoutCancel(ctx)
+		parentID := normalizeParentID(directoryID)
+		files := make([]pan.File, 0)
+		pageToken := ""
+		completed := false
+		for page := 0; page < 1000; page++ {
+			params := buildListParams(parentID, 500, pageToken)
+			var result fileListWire
+			if err := c.callAPI(bgCtx, http.MethodGet, c.apiBase+"/drive/v1/files?"+params.Encode(), accessToken, nil, &result); err != nil {
+				return nil, err
+			}
+			for _, item := range result.Files {
+				file := item.panFile()
+				files = append(files, file)
+				if file.IsDirectory {
+					c.rememberDirectory(acctKey, file.ID, file.ParentID, file.Name)
+				}
+			}
+			if result.NextPageToken == "" {
+				completed = true
+				break
+			}
+			if result.NextPageToken == pageToken {
+				return nil, domain.E(domain.KindUpstream, "PikPak 文件列表分页异常", nil)
+			}
+			pageToken = result.NextPageToken
+		}
+		if !completed {
+			return nil, domain.E(domain.KindUpstream, "PikPak 文件列表分页过多", nil)
+		}
+		c.storeList(key, files, time.Now())
+		return files, nil
+	})
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.([]pan.File), nil
+	}
+}
+
+func (c *Client) ensureDirectory(ctx context.Context, accessToken, acctKey, directoryID string) error {
 	if directoryID == "" || directoryID == "0" || directoryID == "root" {
 		return nil
 	}
+	now := time.Now()
 	c.mu.Lock()
-	_, nameKnown := c.dirNames[directoryID]
-	_, parentKnown := c.dirParents[directoryID]
+	entry, ok := c.dirs[acctKey+"|"+directoryID]
 	c.mu.Unlock()
-	if nameKnown && parentKnown {
-		return nil
+	if ok && now.Before(entry.expiresAt) {
+		if entry.parentID == directoryID {
+			return nil
+		}
+		return c.ensureDirectory(ctx, accessToken, acctKey, entry.parentID)
 	}
 	var item fileWire
 	if err := c.callAPI(ctx, http.MethodGet, c.apiBase+"/drive/v1/files/"+url.PathEscape(directoryID), accessToken, nil, &item); err != nil {
@@ -758,35 +932,56 @@ func (c *Client) ensureDirectory(ctx context.Context, accessToken, directoryID s
 	if !strings.Contains(item.Kind, "folder") {
 		return domain.E(domain.KindInvalid, "PikPak 目标不是目录", nil)
 	}
-	c.rememberDirectory(item.ID, item.ParentID, item.Name)
-	return c.ensureDirectory(ctx, accessToken, item.ParentID)
+	c.rememberDirectory(acctKey, item.ID, item.ParentID, item.Name)
+	return c.ensureDirectory(ctx, accessToken, acctKey, item.ParentID)
 }
 
-func (c *Client) rememberDirectory(id, parentID, name string) {
+func (c *Client) rememberDirectory(acctKey, id, parentID, name string) {
+	now := time.Now()
+	key := acctKey + "|" + id
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.dirNames[id] = name
-	c.dirParents[id] = parentID
+	if _, exists := c.dirs[key]; !exists && len(c.dirs) >= maxDirMetaEntries {
+		for k, existing := range c.dirs {
+			if !now.Before(existing.expiresAt) {
+				delete(c.dirs, k)
+			}
+		}
+		if len(c.dirs) >= maxDirMetaEntries {
+			var oldestKey string
+			var oldestExp time.Time
+			for k, existing := range c.dirs {
+				if oldestKey == "" || existing.expiresAt.Before(oldestExp) {
+					oldestKey = k
+					oldestExp = existing.expiresAt
+				}
+			}
+			if oldestKey != "" {
+				delete(c.dirs, oldestKey)
+			}
+		}
+	}
+	c.dirs[key] = dirCacheEntry{name: name, parentID: parentID, expiresAt: now.Add(dirMetaTTL)}
 }
 
-func (c *Client) pathFor(directoryID string) []pan.Directory {
+func (c *Client) pathFor(acctKey, directoryID string) []pan.Directory {
 	root := pan.Directory{ID: "0", Name: "PikPak"}
 	if directoryID == "" || directoryID == "0" || directoryID == "root" {
 		return []pan.Directory{root}
 	}
 	chain := make([]pan.Directory, 0, 4)
 	current := directoryID
+	c.mu.Lock()
 	for depth := 0; depth < 32 && current != "" && current != "0" && current != "root"; depth++ {
-		c.mu.Lock()
-		name := c.dirNames[current]
-		parent := c.dirParents[current]
-		c.mu.Unlock()
+		entry := c.dirs[acctKey+"|"+current]
+		name := entry.name
 		if name == "" {
 			name = "PikPak"
 		}
 		chain = append([]pan.Directory{{ID: current, Name: name}}, chain...)
-		current = parent
+		current = entry.parentID
 	}
+	c.mu.Unlock()
 	return append([]pan.Directory{root}, chain...)
 }
 
