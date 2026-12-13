@@ -90,17 +90,23 @@ func (s *Service) copyProfileImages(ctx context.Context, tx *ent.Tx, fromPid, to
 	return s.appendImageRows(ctx, tx, toPid, items)
 }
 
-// imageRels merges gfriends image paths across the given names.
-func (s *Service) imageRels(ctx context.Context, names []string) []string {
+// imageRels merges gfriends image paths across the given names. local restricts
+// the lookup to the already available index so request paths never download it.
+func (s *Service) imageRels(ctx context.Context, names []string, local bool) []string {
 	if !s.sourceEnabled(ctx, "gfriends") {
 		return nil
 	}
 	seen := make(map[string]bool)
 	var rels []string
 	for _, name := range names {
-		images, err := s.gfriends.Images(ctx, name)
-		if err != nil {
-			continue
+		var images []string
+		if local {
+			images = s.gfriends.LocalImages(name)
+		} else {
+			var err error
+			if images, err = s.gfriends.Images(ctx, name); err != nil {
+				continue
+			}
 		}
 		for _, rel := range images {
 			if !seen[rel] {
@@ -339,7 +345,7 @@ func (s *Service) avatarSources(ctx context.Context, pid int, names []string) []
 		}
 		return out
 	}
-	rels := s.imageRels(ctx, names)
+	rels := s.imageRels(ctx, names, true)
 	out := make([]imageSource, 0, len(rels))
 	for _, rel := range rels {
 		out = append(out, imageSource{provider: "gfriends", ref: rel})
@@ -403,7 +409,7 @@ func (s *Service) seedGfriendsImages(ctx context.Context, pid int, names []strin
 	if err != nil || count > 0 {
 		return err
 	}
-	return s.persistImages(ctx, pid, s.imageRels(ctx, names))
+	return s.persistImages(ctx, pid, s.imageRels(ctx, names, false))
 }
 
 // persistImages seeds the actor's gfriends portraits once, only while the

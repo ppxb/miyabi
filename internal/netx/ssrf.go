@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -259,11 +260,30 @@ func NewSafeTransport(proxyManager *ProxyManager) *SafeTransport {
 	return &SafeTransport{Transport: transport, proxyManager: proxyManager}
 }
 
+var (
+	directSafeTransportOnce sync.Once
+	directSafeTransport     *SafeTransport
+)
+
+func sharedSafeTransport(proxyManager *ProxyManager) *SafeTransport {
+	if proxyManager == nil {
+		directSafeTransportOnce.Do(func() {
+			directSafeTransport = NewSafeTransport(nil)
+		})
+		return directSafeTransport
+	}
+	proxyManager.safeTransportOnce.Do(func() {
+		proxyManager.safeTransport = NewSafeTransport(proxyManager)
+	})
+	return proxyManager.safeTransport
+}
+
 // NewSafeDownloadClient applies SSRF protection, redirect checks and a timeout.
 // SafeDownload enforces the response body size limit.
-// Callers provide a positive timeout.
+// Callers provide a positive timeout. Clients built for the same proxy manager
+// share one transport, so same-host requests reuse connections.
 func NewSafeDownloadClient(proxyManager *ProxyManager, timeout time.Duration) *http.Client {
-	transport := NewSafeTransport(proxyManager)
+	transport := sharedSafeTransport(proxyManager)
 
 	return &http.Client{
 		Timeout:   timeout,

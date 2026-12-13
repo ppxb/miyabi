@@ -2,6 +2,7 @@ package scrape
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -318,7 +319,7 @@ func (service *Service) Directories(ctx context.Context, sess drive.Session, inp
 	return service.movieDirectories(ctx, sess, input, false)
 }
 
-func (service *Service) movieDirectories(ctx context.Context, sess drive.Session, input MetadataPayload, refresh bool) ([]MovieDirectory, error) {
+func (service *Service) movieDirectories(ctx context.Context, sess drive.Session, input MetadataPayload, verify bool) ([]MovieDirectory, error) {
 	files, err := service.db.File.Query().Where(database.LibraryFiles(input.Source), file.MovieIDEQ(input.MovieID)).
 		Order(ent.Asc(file.FieldParentID), ent.Asc(file.FieldFileID)).All(ctx)
 	if err != nil {
@@ -383,18 +384,25 @@ func (service *Service) movieDirectories(ctx context.Context, sess drive.Session
 			continue
 		}
 		group.Go(func() error {
-			files, cached, err := service.loadDirectoryEntries(groupCtx, sess, directory.ID, refresh)
+			files, cached, err := service.loadDirectoryEntries(groupCtx, sess, directory.ID, false)
 			if err != nil {
 				return fmt.Errorf("read metadata directory: %w", err)
 			}
 			if cached && !allVideosPresent(files, directory.VideoIDs) {
-				files, _, err = service.loadDirectoryEntries(groupCtx, sess, directory.ID, true)
+				files, cached, err = service.loadDirectoryEntries(groupCtx, sess, directory.ID, true)
 				if err != nil {
 					return fmt.Errorf("read metadata directory: %w", err)
 				}
 			}
 			if !allVideosPresent(files, directory.VideoIDs) {
 				return domain.E(domain.KindNotFound, "视频文件已删除或移动，请重新扫描", nil)
+			}
+			if verify && cached {
+				verified, err := service.verifyCachedVideos(groupCtx, sess, directory.ID, directory.VideoIDs, files)
+				if err != nil {
+					return err
+				}
+				files = verified
 			}
 			directory.Files = files
 			return nil
@@ -404,6 +412,44 @@ func (service *Service) movieDirectories(ctx context.Context, sess drive.Session
 		return nil, err
 	}
 	return result, nil
+}
+
+// verifyCachedVideos checks each target video's live remote position via O(1)
+// SourceInfo instead of invalidating and re-listing a shared directory cache.
+func (service *Service) verifyCachedVideos(ctx context.Context, sess drive.Session, dirID string, videoIDs map[string]bool, cachedFiles []pan.File) ([]pan.File, error) {
+	live := make(map[string]pan.File, len(videoIDs))
+	for id := range videoIDs {
+		info, err := drive.SourceInfo(ctx, sess, id)
+		if err != nil {
+			if errors.Is(err, pan.ErrNotFound) || domain.IsKind(err, domain.KindNotFound) {
+				service.invalidateDirCache(sess, dirID)
+				return nil, domain.E(domain.KindNotFound, "视频文件已删除或移动，请重新扫描", err)
+			}
+			return nil, fmt.Errorf("verify video file: %w", err)
+		}
+		f := info.File
+		if f.IsDirectory || f.ParentID != dirID || !domain.IsVideo(f.Name) || f.Size < domain.MinVideoSize {
+			service.invalidateDirCache(sess, dirID)
+			return nil, domain.E(domain.KindNotFound, "视频文件已删除或移动，请重新扫描", nil)
+		}
+		live[id] = f
+	}
+	for i := range cachedFiles {
+		if updated, ok := live[cachedFiles[i].ID]; ok {
+			cachedFiles[i] = updated
+		}
+	}
+	return cachedFiles, nil
+}
+
+func (service *Service) invalidateDirCache(sess drive.Session, dirID string) {
+	key := dirID
+	if src := sess.Source(); src.AccountID != "" {
+		key = src.AccountID + ":" + dirID
+	}
+	service.dirMu.Lock()
+	delete(service.dirCache, key)
+	service.dirMu.Unlock()
 }
 
 func allVideosPresent(files []pan.File, videoIDs map[string]bool) bool {

@@ -352,16 +352,24 @@ func TestDirectoriesChecksAllPartsAndRefreshesStaleCache(t *testing.T) {
 			t.Fatal(err)
 		}
 		parts := []pan.File{
-			{ID: "vid-1", Name: "ABP-001-CD1.mp4", Size: domain.MinVideoSize},
-			{ID: "vid-2", Name: "ABP-001-CD2.mp4", Size: domain.MinVideoSize},
+			{ID: "vid-1", ParentID: "20", Name: "ABP-001-CD1.mp4", Size: domain.MinVideoSize},
+			{ID: "vid-2", ParentID: "20", Name: "ABP-001-CD2.mp4", Size: domain.MinVideoSize},
 		}
-		// Fresh complete cache is reused by publishMovie without an extra List call.
+		// Fresh complete cache is reused by publishMovie without an extra List call;
+		// live video positions are verified via O(1) SourceInfo.
 		t.Run("fresh cache reused", func(t *testing.T) {
 			service := &Service{db: store.Client, images: images}
 			page := pan.FilePage{Total: len(parts), Files: parts, Path: []pan.Directory{{ID: "10"}, {ID: "20"}}}
-			sess := &mockSession{source: source, listFunc: func(context.Context, string, int) (pan.FilePage, error) {
-				return page, nil
-			}}
+			byID := map[string]pan.File{"vid-1": parts[0], "vid-2": parts[1]}
+			sess := &mockSession{
+				source: source,
+				listFunc: func(context.Context, string, int) (pan.FilePage, error) {
+					return page, nil
+				},
+				infoFunc: func(_ context.Context, fileID string) (pan.FileInfo, error) {
+					return pan.FileInfo{File: byID[fileID], Path: page.Path}, nil
+				},
+			}
 			if _, err := service.Directories(ctx, sess, payload); err != nil {
 				t.Fatal(err)
 			}
@@ -373,6 +381,9 @@ func TestDirectoriesChecksAllPartsAndRefreshesStaleCache(t *testing.T) {
 			}
 			if calls := sess.listCalls.Load() - before; calls != 0 {
 				t.Fatalf("publish should reuse fresh dirCache, got %d extra List calls", calls)
+			}
+			if got := sess.infoCalls.Load(); got != int32(len(parts)) {
+				t.Fatalf("expected %d Info verification calls, got %d", len(parts), got)
 			}
 		})
 

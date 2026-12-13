@@ -12,11 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/atomicfile"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/syncx"
 )
@@ -41,7 +41,7 @@ type Client struct {
 	dataDir    string
 	httpClient *http.Client
 	mu         sync.RWMutex
-	allImages  map[string][]string // normalized name -> every relative path
+	allImages  map[string][]string // normalized name -> sorted, deduplicated relative paths
 	loadedAt   time.Time
 	refresh    syncx.ContextLock
 	retryAt    time.Time
@@ -243,7 +243,7 @@ func (c *Client) ensureAll(ctx context.Context) (map[string][]string, error) {
 	if c.dataDir != "" {
 		if err := os.MkdirAll(c.dataDir, 0755); err != nil {
 			slog.WarnContext(ctx, "create gfriends cache directory", "path", c.dataDir, "error", err)
-		} else if err := os.WriteFile(cacheFile, body, 0644); err != nil {
+		} else if err := atomicfile.WriteFile(cacheFile, body, 0644); err != nil {
 			slog.WarnContext(ctx, "write gfriends index cache", "path", cacheFile, "error", err)
 		}
 	}
@@ -283,6 +283,11 @@ func buildAllIndex(tree fileTree) map[string][]string {
 			all[norm] = append(all[norm], rel)
 		}
 	}
+	// Sort and deduplicate once at build time so lookups never re-allocate.
+	for norm, rels := range all {
+		slices.Sort(rels)
+		all[norm] = slices.Clip(slices.Compact(rels))
+	}
 	return all
 }
 
@@ -293,19 +298,37 @@ func (c *Client) Images(ctx context.Context, name string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return slices.Clone(all[domain.NormalizeActorName(name)]), nil
+}
+
+// LocalImages is Images for request hot paths: it serves the in-memory index
+// (even if stale) or the on-disk cache, and never downloads the index. It
+// returns nothing while the index is unavailable or another load is running.
+func (c *Client) LocalImages(name string) []string {
 	norm := domain.NormalizeActorName(name)
-	rels := append([]string{}, all[norm]...)
-	seen := make(map[string]bool, len(rels))
-	out := make([]string, 0, len(rels))
-	for _, rel := range rels {
-		if rel == "" || seen[rel] {
-			continue
-		}
-		seen[rel] = true
-		out = append(out, rel)
+	c.mu.RLock()
+	loaded, rels := !c.loadedAt.IsZero(), c.allImages[norm]
+	c.mu.RUnlock()
+	if loaded {
+		return slices.Clone(rels)
 	}
-	sort.Strings(out)
-	return out, nil
+	if c.dataDir == "" || !c.refresh.TryLock() {
+		return nil
+	}
+	defer c.refresh.Unlock()
+	c.mu.RLock()
+	loaded = !c.loadedAt.IsZero()
+	c.mu.RUnlock()
+	if !loaded {
+		all, updatedAt, err := readCachedAll(filepath.Join(c.dataDir, "gfriends_tree.json"))
+		if err != nil {
+			return nil
+		}
+		c.installAll(all, updatedAt)
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return slices.Clone(c.allImages[norm])
 }
 
 // FetchRel downloads one repository path (as returned by Images) as bytes.

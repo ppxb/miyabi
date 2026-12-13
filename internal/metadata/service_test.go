@@ -678,8 +678,9 @@ func TestResolveWithoutJavDBMergesInPriorityOrderAndPersistsCache(t *testing.T) 
 
 func TestConcurrentQueriesShareOneFetchAndCallerCancellation(t *testing.T) {
 	started, release := make(chan struct{}), make(chan struct{})
+	var startOnce sync.Once
 	source := &sourceStub{id: "fixture", fetch: func(ctx context.Context, code string) (domain.MovieMetadata, error) {
-		close(started)
+		startOnce.Do(func() { close(started) })
 		select {
 		case <-release:
 			return fixture("fixture", code, "Title"), nil
@@ -699,6 +700,26 @@ func TestConcurrentQueriesShareOneFetchAndCallerCancellation(t *testing.T) {
 				t.Error(err)
 			}
 		})
+	}
+	// Wait until at least one concurrent caller has joined the shared inflight fetch
+	// before cancelling the first caller; otherwise cancelling the sole waiter legitimately aborts the fetch.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		s.mu.RLock()
+		waiters := 0
+		for _, call := range s.flights {
+			if call.waiters > waiters {
+				waiters = call.waiters
+			}
+		}
+		s.mu.RUnlock()
+		if waiters > 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("timed out waiting for concurrent callers to join inflight fetch")
+		}
+		time.Sleep(time.Millisecond)
 	}
 	cancel()
 	if err := <-first; !errors.Is(err, context.Canceled) {

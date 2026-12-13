@@ -193,7 +193,7 @@
   - `updateTask` 改为在事务内用 `tx.PanAccount` 查询当前挂载（或提前在事务外查询再在事务内复核）；
   - `advance` 拿锁重读 `current` 后统一重建 `state` 并检查 `RetryAt`，禁止 `actionCancel` 将 `StatusFailed` 改回 `Running`；`recordSubmission` 统一改用 `sess.Commit`。
 
-### `[PERF-007]` [P1] 26+ 个外部客户端各自建独立 `http.Transport` 连接池；`gfriends` 6.5MB JSON 全量常驻并在头像热路径同步加载
+### `[PERF-007]` [P1] [已完成] 26+ 个外部客户端各自建独立 `http.Transport` 连接池；`gfriends` 6.5MB JSON 全量常驻并在头像热路径同步加载
 - **定位**：`internal/metadata/providers/http.go:71-73`、`internal/metadata/providers/{avwho,codeav,r18,javbus}.go`、`internal/actors/avleague.go:57-58`、`internal/freejavbt/client.go:72`、`internal/gfriends/client.go:78-109, 222-253, 272-309`、`internal/actors/images.go:171-189, 330-348`
 - **问题**：
   - 23 个 metadata provider + `AVLeague`(2 个) + `FreeJavBT` 各自克隆独立 `http.Transport`，同域（如 `pics.dmm.co.jp`）无法复用连接；且 `Avwho`/`CodeAV`/`R18`/`JavBus` 未暴露 `Close()` 致关闭时连接池泄漏。

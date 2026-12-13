@@ -28,6 +28,9 @@ type ProxyManager struct {
 
 	mu   sync.Mutex
 	subs map[chan struct{}]struct{}
+
+	safeTransportOnce sync.Once
+	safeTransport     *SafeTransport
 }
 
 func NewProxyManager(initial ProxyConfig) (*ProxyManager, error) {
