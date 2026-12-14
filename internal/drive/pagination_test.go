@@ -10,14 +10,16 @@ import (
 )
 
 func TestFilePaginationRejectsIncompletePagesBeforeVisitingThem(t *testing.T) {
-	first := pan.FilePage{Total: 2, HasMore: true, Files: []pan.File{{ID: "first"}}}
+	first := pan.FilePage{Total: 2, HasMore: new(true), Files: []pan.File{{ID: "first"}}}
 	for _, last := range []pan.FilePage{
 		{Total: 3, Files: []pan.File{{ID: "last"}}},
-		{Total: 2, HasMore: true},
+		{Total: 2, HasMore: new(true)},
 		{Total: 2},
+		{Total: 2, NextOffset: 6},
+		{Total: 2, NextOffset: 6, HasMore: new(true), Files: []pan.File{{ID: "last"}}},
 		{Total: 2, Files: []pan.File{{ID: "last"}, {ID: "extra"}}},
 	} {
-		t.Run(fmt.Sprintf("total_%d_count_%d_more_%t", last.Total, len(last.Files), last.HasMore), func(t *testing.T) {
+		t.Run(fmt.Sprintf("total_%d_count_%d_next_%d", last.Total, len(last.Files), last.NextOffset), func(t *testing.T) {
 			visited, fetched := 0, 0
 			err := WalkFilePages(t.Context(), func(offset int) (pan.FilePage, error) {
 				fetched++
@@ -42,7 +44,7 @@ func TestFilePaginationSeparatesRequestOffsetFromReceivedCount(t *testing.T) {
 		return pan.FilePage{Files: []pan.File{{ID: fmt.Sprint(offset)}}, Total: 4, NextOffset: offset + 3}, nil
 	}, func(page pan.FilePage) (bool, error) {
 		visited++
-		if page.HasMore != (visited < 4) {
+		if page.HasMore == nil || *page.HasMore != (visited < 4) {
 			t.Fatalf("unexpected HasMore after %d files", visited)
 		}
 		return true, nil
@@ -64,7 +66,7 @@ func TestFilePaginationStopsForResultsCancellationAndVisitorErrors(t *testing.T)
 				if offset != fetched-1 {
 					t.Errorf("page offset=%d, want %d", offset, fetched-1)
 				}
-				return pan.FilePage{Total: 2, HasMore: offset == 0, Files: []pan.File{{ID: fmt.Sprint(offset)}}}, nil
+				return pan.FilePage{Total: 2, HasMore: new(offset == 0), Files: []pan.File{{ID: fmt.Sprint(offset)}}}, nil
 			}, func(pan.FilePage) (bool, error) {
 				switch action {
 				case "found":

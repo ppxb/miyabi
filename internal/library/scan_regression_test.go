@@ -228,7 +228,7 @@ func TestScanResumesCanceledDirectoryAndPersistsAllChunks(t *testing.T) {
 		}
 		end := min(offset+100, len(entries))
 		return pan.FilePage{Files: entries[offset:end], Path: []pan.Directory{{ID: source.Directory.ID}},
-			Total: len(entries), HasMore: end < len(entries)}, nil
+			Total: len(entries), HasMore: new(end < len(entries))}, nil
 	}
 	queued := lib.database.Task.Query().Where(task.TypeEQ("scan")).OnlyX(ctx)
 	if err := lib.Scan(interrupted, tasks.Job{ID: queued.ID, Payload: queued.Payload}); !errors.Is(err, context.Canceled) {
@@ -283,7 +283,7 @@ func TestScanResumesAfterCommittedChunkWithoutDoubleCounting(t *testing.T) {
 				}
 				end := min(offset+100, len(entries))
 				return pan.FilePage{Files: entries[offset:end], Path: []pan.Directory{{ID: source.Directory.ID}},
-					Total: len(entries), HasMore: end < len(entries)}, nil
+					Total: len(entries), HasMore: new(end < len(entries))}, nil
 			}
 			interrupted, cancel := context.WithCancel(ctx)
 			defer cancel()

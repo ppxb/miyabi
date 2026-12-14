@@ -47,7 +47,7 @@ func TestScanRepairsReportedLetterPartsAndExportsInOrder(t *testing.T) {
 		if id != "parts" || offset >= len(videos) {
 			return pan.FilePage{}, fmt.Errorf("unexpected directory page %s/%d", id, offset)
 		}
-		return pan.FilePage{Files: videos[offset : offset+1], Total: 2, HasMore: offset == 0,
+		return pan.FilePage{Files: videos[offset : offset+1], Total: 2, HasMore: new(offset == 0),
 			Path: []pan.Directory{{ID: source.Directory.ID}, {ID: "parts"}}}, nil
 	}
 	for attempt := range 2 {

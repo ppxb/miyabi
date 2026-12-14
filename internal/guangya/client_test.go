@@ -114,6 +114,9 @@ func TestListAdvancesByPageAfterShortResponses(t *testing.T) {
 		if err != nil || len(page.Files) != 1 || page.Files[0].ID != want {
 			t.Fatalf("offset=%d want file %s err=%v", offset, want, err)
 		}
+		if page.HasMore != nil || page.NextOffset != offset+3 || page.Total != 3 {
+			t.Fatalf("unexpected pagination at offset %d", offset)
+		}
 		if len(page.Path) != 1 || page.Path[0].ID != "0" || page.Path[0].Name != "光鸭根目录" {
 			t.Fatalf("root path = %+v", page.Path)
 		}
@@ -149,7 +152,7 @@ func TestListUsesFileIDAsPickCodeAndBuildsPath(t *testing.T) {
 	if len(page.Path) != 1 || page.Path[0].ID != "10" || page.Path[0].Name != "Movies" {
 		t.Fatalf("path = %+v", page.Path)
 	}
-	if page.Total != 1 || page.HasMore {
+	if page.Total != 1 || page.HasMore != nil {
 		t.Fatalf("page = %+v", page)
 	}
 }

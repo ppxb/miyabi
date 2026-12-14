@@ -569,7 +569,6 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 	result := pan.FilePage{
 		Files:      make([]pan.File, len(data.List)),
 		Total:      data.Total,
-		HasMore:    offset+len(data.List) < data.Total,
 		NextOffset: (page + 1) * limit,
 	}
 	scope := directoryScope(accessToken)

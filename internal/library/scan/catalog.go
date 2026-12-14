@@ -216,14 +216,12 @@ func (r *scanRun) catalogDirectory(ctx context.Context, directory Directory, ind
 				directoryVideos = append(directoryVideos, IdentifyVideo(entry))
 			}
 		}
-		if !page.HasMore {
-			r.payload.Scan.DirectoriesScanned++
-		}
 		return true, nil
 	})
 	if err != nil {
 		return fmt.Errorf("scan %s: %w", directory.Path, err)
 	}
+	r.payload.Scan.DirectoriesScanned++
 	if err := flushFolders(); err != nil {
 		return err
 	}

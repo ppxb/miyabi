@@ -716,7 +716,7 @@ func (c *Client) slicePage(acctKey, directoryID string, files []pan.File, offset
 		Files:   pageFiles,
 		Path:    c.pathFor(acctKey, directoryID),
 		Total:   total,
-		HasMore: end < total,
+		HasMore: new(end < total),
 	}
 }
 
@@ -742,7 +742,7 @@ func (c *Client) listFirstEntry(ctx context.Context, accessToken, acctKey, direc
 		Files:   files,
 		Path:    c.pathFor(acctKey, directoryID),
 		Total:   len(files),
-		HasMore: result.NextPageToken != "",
+		HasMore: new(result.NextPageToken != ""),
 	}, nil
 }
 

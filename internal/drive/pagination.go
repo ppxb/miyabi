@@ -23,20 +23,22 @@ func WalkFilePages(ctx context.Context, fetch func(offset int) (pan.FilePage, er
 			total = page.Total
 		}
 		received += len(page.Files)
-		next := offset + len(page.Files)
-		if page.NextOffset != 0 {
-			next = page.NextOffset
-			page.HasMore = received < total
+		hasMore := received < total
+		next := page.NextOffset
+		if next == 0 {
+			next = offset + len(page.Files)
 		}
-		if page.Total != total || total < 0 || received > total || page.HasMore != (received < total) ||
-			page.HasMore && (len(page.Files) == 0 || next <= offset) {
+		if page.Total != total || total < 0 || received > total ||
+			page.HasMore != nil && *page.HasMore != hasMore ||
+			hasMore && (len(page.Files) == 0 || next <= offset) {
 			return ErrDirectoryIncomplete
 		}
+		page.HasMore = &hasMore
 		more, err := visit(page)
 		if err != nil {
 			return err
 		}
-		if !more || !page.HasMore {
+		if !more || !hasMore {
 			return nil
 		}
 		offset = next

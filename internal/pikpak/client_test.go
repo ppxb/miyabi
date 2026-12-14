@@ -216,7 +216,7 @@ func TestListFetchesAllPagesAndCaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.Total != 3 || len(first.Files) != 2 || !first.HasMore {
+	if first.Total != 3 || len(first.Files) != 2 || first.HasMore == nil || !*first.HasMore {
 		t.Fatalf("first page = %+v", first)
 	}
 	if len(first.Path) != 1 || first.Path[0].Name != "PikPak" {
@@ -227,7 +227,7 @@ func TestListFetchesAllPagesAndCaches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.Total != 3 || len(second.Files) != 1 || second.Files[0].ID != "file-2" || second.HasMore {
+	if second.Total != 3 || len(second.Files) != 1 || second.Files[0].ID != "file-2" || second.HasMore == nil || *second.HasMore {
 		t.Fatalf("second page = %+v", second)
 	}
 	if calls != 2 {
@@ -277,7 +277,7 @@ func TestListReturnsEmptyArrayForEmptyDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if page.Files == nil || len(page.Files) != 0 || page.Total != 0 || page.HasMore {
+	if page.Files == nil || len(page.Files) != 0 || page.Total != 0 || page.HasMore == nil || *page.HasMore {
 		t.Fatalf("empty page = %+v", page)
 	}
 }
@@ -662,7 +662,7 @@ func TestListSingleEntryFastPathDoesNotCrawlAllPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if listCalls != 1 || limits[0] != "1" || !probe.HasMore || len(probe.Files) != 1 || len(probe.Path) != 2 || probe.Path[1].Name != "Media" {
+	if listCalls != 1 || limits[0] != "1" || probe.HasMore == nil || !*probe.HasMore || len(probe.Files) != 1 || len(probe.Path) != 2 || probe.Path[1].Name != "Media" {
 		t.Fatalf("probe = %+v, calls=%d limits=%v", probe, listCalls, limits)
 	}
 

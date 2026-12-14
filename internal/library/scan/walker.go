@@ -470,14 +470,12 @@ func (r *scanRun) indexDirectory(ctx context.Context, directory Directory) error
 			r.payload.Scan.VideoFiles++
 			directoryVideos = append(directoryVideos, IdentifyVideo(entry))
 		}
-		if !page.HasMore {
-			r.payload.Scan.DirectoriesScanned++
-		}
 		return true, nil
 	})
 	if err != nil {
 		return fmt.Errorf("scan %s: %w", directory.Path, err)
 	}
+	r.payload.Scan.DirectoriesScanned++
 
 	if err := resolveDirectoryParts(ctx, r.scanner.db, r.payload.Source.AccountID, directory.Path, directoryVideos, sidecars); err != nil {
 		return err

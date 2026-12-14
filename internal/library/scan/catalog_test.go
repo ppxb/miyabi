@@ -104,7 +104,7 @@ func (s *catalogSessionStub) List(_ context.Context, _ string, offset int) (pan.
 		Files:   s.files[offset:end],
 		Path:    []pan.Directory{{ID: "root", Name: "Movies"}},
 		Total:   len(s.files),
-		HasMore: end < len(s.files),
+		HasMore: new(end < len(s.files)),
 	}, nil
 }
 
