@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/movie"
@@ -126,14 +127,15 @@ func (s *Service) applyLocalMetadataMode(ctx context.Context, scanTaskID int, pa
 	if len(movieIDs) == 0 {
 		return nil
 	}
+	inSource := movie.HasFilesWith(database.LibraryFiles(payload.Source))
 	if payload.MetadataOnly {
 		_, err := s.database.Movie.Update().
-			Where(movie.IDIn(movieIDs...), movie.ScrapeStatusEQ(movie.ScrapeStatusPending)).
+			Where(inSource, movie.IDIn(movieIDs...), movie.ScrapeStatusEQ(movie.ScrapeStatusPending)).
 			SetScrapeStatus(movie.ScrapeStatusDone).Save(ctx)
 		return err
 	}
 	records, err := s.database.Movie.Query().
-		Where(movie.IDIn(movieIDs...)).
+		Where(inSource, movie.IDIn(movieIDs...)).
 		Select(movie.FieldID, movie.FieldCode, movie.FieldManualCode).
 		All(ctx)
 	if err != nil {

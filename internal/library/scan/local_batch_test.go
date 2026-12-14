@@ -544,22 +544,67 @@ func TestLocalScanCleanupKeepsMoviesWithCloudFiles(t *testing.T) {
 // Stale rows are checked in batches; surviving files in the first and last
 // batch prove no batch is skipped. An exact multiple of the batch size also
 // exercises the empty batch that ends the loop.
+func TestLocalRescanMigratesLegacyRootBeforeManualSkip(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	writeLocalFile(t, root, "TEST-001.mp4", []byte("video"))
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	row := scanner.db.File.Query().OnlyX(ctx)
+	if row.RootID != root {
+		t.Fatalf("new root = %q, want %q", row.RootID, root)
+	}
+	row.Update().SetRootID(domain.LocalAccountID).ExecX(ctx)
+	scanner.db.Movie.UpdateOneID(*row.MovieID).SetManualCode("TEST-002").ExecX(ctx)
+	if _, err := scanner.Scan(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	updated := scanner.db.File.Query().OnlyX(ctx)
+	if updated.ID != row.ID || updated.RootID != root || *updated.MovieID != *row.MovieID {
+		t.Fatalf("migrated file = %+v", updated)
+	}
+}
+
+func TestLegacyRootMigrationKeepsUnidentifiedMediaAndSkipsSibling(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	writeLocalFile(t, root, "movie.mp4", []byte("video"))
+	for name, path := range map[string]string{
+		"movie":   filepath.Join(root, "movie.mp4"),
+		"missing": filepath.Join(root, "gone.mp4"),
+		"sibling": filepath.Join(root+"-other", "sibling.mp4"),
+	} {
+		scanner.db.File.Create().SetFileID(name).SetName(name+".mp4").SetSize(1).
+			SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).SetPath(path).ExecX(ctx)
+	}
+	result, err := scanner.Scan(ctx, root)
+	if err != nil || result.RemovedFiles != 1 {
+		t.Fatalf("migration = %+v, %v", result, err)
+	}
+	if scanner.db.File.Query().Where(file.FileIDEQ("movie")).OnlyX(ctx).RootID != root ||
+		scanner.db.File.Query().Where(file.FileIDEQ("sibling")).OnlyX(ctx).RootID != domain.LocalAccountID {
+		t.Fatal("legacy migration did not respect directory boundaries")
+	}
+}
+
 func TestRemoveStaleLocalFilesChecksEveryBatch(t *testing.T) {
 	for _, total := range []int{staleFileBatchSize, 2*staleFileBatchSize + 3} {
 		t.Run(fmt.Sprintf("%d rows", total), func(t *testing.T) {
 			scanner := localScannerFixture(t)
 			ctx, root := t.Context(), t.TempDir()
 			kept := map[int]bool{0: true, total - 1: true}
+			seen := make(map[string]bool)
 			for i := 0; i < total; i++ {
 				name := fmt.Sprintf("TEST-%04d.mp4", i)
 				if kept[i] {
-					writeLocalFile(t, root, name, []byte("video"))
+					seen[filepath.Join(root, name)] = true
 				}
 				scanner.db.File.Create().SetFileID(fmt.Sprintf("local-%d", i)).SetName(name).SetSize(1).
-					SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).
+					SetAccountID(domain.LocalAccountID).SetRootID(root).
 					SetPath(filepath.Join(root, name)).ExecX(ctx)
 			}
-			removed, movies, err := scanner.removeStaleLocalFiles(ctx, root, 1)
+			removed, movies, err := scanner.removeStaleLocalFiles(ctx, root, seen)
 			if err != nil {
 				t.Fatal(err)
 			}

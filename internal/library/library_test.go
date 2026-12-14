@@ -23,8 +23,8 @@ func TestLibraryListingAndMatchingShareLocalAndMountedScope(t *testing.T) {
 	var codes []string
 	var visible []int
 	for i, source := range []struct{ account, root string }{
-		{domain.LocalAccountID, "local"},
-		{domain.LocalAccountID, "another-local-root"},
+		{domain.LocalAccountID, enableTestLocalRoot(t, lib.Service)},
+		{domain.LocalAccountID, enableTestLocalRoot(t, lib.Service)},
 		{payload.Source.AccountID, payload.Source.Directory.ID},
 		{payload.Source.AccountID, "other-root"},
 		{"other-account", payload.Source.Directory.ID},
@@ -358,10 +358,11 @@ func TestLibraryOrdersByCreatedAtAndFlagsCloudSource(t *testing.T) {
 	// regardless of source; the upstream upload time does not reorder anything.
 	lowUpload := create("LOW-UPT", payload.Source.AccountID, payload.Source.Directory.ID, 100, base.Add(10*time.Hour))
 	highUpload := create("HIGH-UPT", payload.Source.AccountID, payload.Source.Directory.ID, 900, base)
-	local := create("LOC-001", domain.LocalAccountID, "local", 999999, base.Add(20*time.Hour))
+	localRoot := enableTestLocalRoot(t, lib.Service)
+	local := create("LOC-001", domain.LocalAccountID, localRoot, 999999, base.Add(20*time.Hour))
 	// A 115-account file outside the mounted root stays local: it must not be
 	// badged as 115.
-	stray := create("STRAY-001", domain.LocalAccountID, "local", 1, base.Add(6*time.Hour))
+	stray := create("STRAY-001", domain.LocalAccountID, localRoot, 1, base.Add(6*time.Hour))
 	lib.database.File.Create().SetFileID("stray-cloud").SetName("stray.mp4").SetSize(1).
 		SetAccountID(payload.Source.AccountID).SetRootID("other-root").SetUploadTime(9999999).SetMovieID(stray).ExecX(ctx)
 
@@ -396,6 +397,7 @@ func TestLibraryBrowseFiltersSortAndOptions(t *testing.T) {
 	ctx := t.Context()
 	db := lib.database
 	cloudAccount, cloudRoot := payload.Source.AccountID, payload.Source.Directory.ID
+	localRoot := enableTestLocalRoot(t, lib.Service)
 
 	tagA := db.Tag.Create().SetProvider("javdb").SetSourceID("tag-a").SetName("A tag").SaveX(ctx)
 	tagB := db.Tag.Create().SetProvider("javdb").SetSourceID("tag-b").SetName("B tag").SaveX(ctx)
@@ -421,7 +423,7 @@ func TestLibraryBrowseFiltersSortAndOptions(t *testing.T) {
 		film := builder.SaveX(ctx)
 		account, root := cloudAccount, cloudRoot
 		if local {
-			account, root = domain.LocalAccountID, "local"
+			account, root = domain.LocalAccountID, localRoot
 		}
 		db.File.Create().SetFileID(code).SetName(code + ".mp4").SetSize(1).
 			SetAccountID(account).SetRootID(root).SetMovieID(film.ID).ExecX(ctx)

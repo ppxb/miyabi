@@ -327,8 +327,8 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 			// move the row onto the .strm, or local playback reads the .strm instead.
 			referencesLocal := media.linked && strings.HasPrefix(media.fileID, domain.LocalFileIDPrefix)
 			if existing != nil && existing.AccountID == domain.LocalAccountID && !referencesLocal &&
-				(existing.Name != media.name || existing.Size != media.size || existing.Path != media.path) {
-				updated, err := tx.File.UpdateOneID(existing.ID).SetName(media.name).SetSize(media.size).SetPath(media.path).Save(ctx)
+				(existing.RootID != rootDir || existing.Name != media.name || existing.Size != media.size || existing.Path != media.path) {
+				updated, err := tx.File.UpdateOneID(existing.ID).SetRootID(rootDir).SetName(media.name).SetSize(media.size).SetPath(media.path).Save(ctx)
 				if err != nil {
 					return err
 				}
@@ -414,7 +414,7 @@ func (s *LocalScanner) ingestBatch(ctx context.Context, rootDir string, batch []
 			}
 			if existing == nil {
 				created, err := tx.File.Create().SetFileID(media.fileID).SetName(media.name).SetSize(media.size).
-					SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).
+					SetAccountID(domain.LocalAccountID).SetRootID(rootDir).
 					SetPath(media.path).SetMovieID(record.ID).SetSidecarSignature(signature).Save(ctx)
 				if err != nil {
 					return err

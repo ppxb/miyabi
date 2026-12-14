@@ -75,6 +75,26 @@ func TestLocalScanRemovesDeletedFilesThroughTheTaskFlow(t *testing.T) {
 	}
 }
 
+func TestLocalMetadataModeSkipsReferencesToOtherRoots(t *testing.T) {
+	lib, queued, _ := libraryFixture(t)
+	ctx := t.Context()
+	film := lib.database.Movie.Create().SetCode("LOC-001").SetScrapeStatus(movie.ScrapeStatusPending).SaveX(ctx)
+	lib.database.File.Create().SetFileID("local-video").SetName("LOC-001.mp4").SetSize(1).
+		SetAccountID(domain.LocalAccountID).SetRootID(t.TempDir()).SetMovieID(film.ID).ExecX(ctx)
+	payload := domain.ScanPayload{Source: domain.LibrarySource{
+		AccountID: domain.LocalAccountID, Directory: domain.LibraryDirectory{ID: t.TempDir()},
+	}}
+	for _, metadataOnly := range []bool{true, false} {
+		payload.MetadataOnly = metadataOnly
+		if err := lib.applyLocalMetadataMode(ctx, queued.ID, payload, []int{film.ID}); err != nil {
+			t.Fatal(err)
+		}
+		if lib.database.Movie.GetX(ctx, film.ID).ScrapeStatus != movie.ScrapeStatusPending || len(scrapePayloadsByMovie(t, lib)) != 0 {
+			t.Fatalf("another root changed the movie, metadataOnly=%t", metadataOnly)
+		}
+	}
+}
+
 func TestLocalScanWorkflow(t *testing.T) {
 	ctx := t.Context()
 	store, err := database.Open(ctx, t.TempDir())

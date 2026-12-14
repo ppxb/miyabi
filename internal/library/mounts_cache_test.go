@@ -11,10 +11,10 @@ func TestMovieComputesScopeOnce(t *testing.T) {
 	lib, _, _ := libraryFixture(t)
 	ctx := t.Context()
 	film := lib.database.Movie.Create().SetCode("ABP-778").SaveX(ctx)
-	lib.database.File.Create().SetFileID("detail-once").SetName("ABP-778.mp4").SetSize(1).
-		SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).
-		SetPath("ABP-778.mp4").SetMovieID(film.ID).ExecX(ctx)
 	service := &Service{database: lib.database, drive: lib.drive}
+	lib.database.File.Create().SetFileID("detail-once").SetName("ABP-778.mp4").SetSize(1).
+		SetAccountID(domain.LocalAccountID).SetRootID(enableTestLocalRoot(t, service)).
+		SetPath("ABP-778.mp4").SetMovieID(film.ID).ExecX(ctx)
 	calls := 0
 	// Mimic the production Sources callback, which also reads the mounts.
 	service.sources = func(ctx context.Context) ([]domain.LibrarySource, error) {

@@ -15,7 +15,7 @@ func TestDetailSourceRequiresMountedAccount(t *testing.T) {
 	ctx := t.Context()
 	film := lib.database.Movie.Create().SetCode("ABP-777").SaveX(ctx)
 	lib.database.File.Create().SetFileID("detail-local").SetName("ABP-777.mp4").SetSize(1).
-		SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).
+		SetAccountID(domain.LocalAccountID).SetRootID(enableTestLocalRoot(t, lib.Service)).
 		SetPath("sub/ABP-777.mp4").SetMovieID(film.ID).ExecX(ctx)
 	lib.database.File.Create().SetFileID("detail-unmounted").SetName("ABP-777-UC.mp4").SetSize(1).
 		SetAccountID("unknown-account").SetRootID("unknown-root").SetMovieID(film.ID).ExecX(ctx)

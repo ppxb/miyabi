@@ -244,21 +244,9 @@ func (s *Service) enqueueAllScans(ctx context.Context, rebuild bool) (domain.Tas
 		}
 	}
 
-	var cloud []domain.LibrarySource
-	if s.sources != nil {
-		list, err := s.sources(ctx)
-		if err != nil {
-			return first, queued, err
-		}
-		cloud = list
-	} else if s.drive != nil {
-		// Only tests construct the service without a source provider; production
-		// scans the enabled sources instead of every mounted account.
-		mounts, err := s.drive.Mounts(ctx)
-		if err != nil {
-			return first, queued, err
-		}
-		cloud = mounts
+	cloud, err := s.cloudSources(ctx)
+	if err != nil {
+		return first, queued, err
 	}
 	for _, src := range cloud {
 		var info domain.TaskInfo
@@ -400,43 +388,30 @@ func (s *Service) StartIncrementalSync(ctx context.Context) (int, error) {
 
 // PendingCount reports movies across the aggregated sources still awaiting metadata.
 func (s *Service) PendingCount(ctx context.Context) (int, error) {
-	sources, err := s.cloudSources(ctx)
+	sources, err := s.enabledSources(ctx)
 	if err != nil {
 		return 0, err
 	}
-	scope := fileScope(sources)
-	return s.cachedListingCount(ctx, "pending\x1d"+listingScopeKey(sources), pendingCountTTL, func(ctx context.Context) (int, error) {
+	scope := sources.fileScope("")
+	return s.cachedListingCount(ctx, "pending\x1d"+listingScopeKey(sources.all), pendingCountTTL, func(ctx context.Context) (int, error) {
 		return s.database.Movie.Query().
 			Where(movie.HasFilesWith(scope), movie.ScrapeStatusEQ(movie.ScrapeStatusPending)).
 			Count(ctx)
 	})
 }
 
-// scope aggregates files across the primary mount, configured cloud sources and
-// the local library, so every enabled source shows up in the media library. A
-// source lookup failure is returned instead of narrowing the scope, which would
-// make cloud movies silently disappear from listings.
 func (s *Service) scope(ctx context.Context) (predicate.File, error) {
-	sources, err := s.cloudSources(ctx)
+	sources, err := s.enabledSources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return fileScope(sources), nil
+	return sources.fileScope(""), nil
 }
 
-// cloudSources aggregates every mounted 115 account plus configured sources so
-// the library lists movies across all accounts, not just one primary mount.
 func (s *Service) cloudSources(ctx context.Context) ([]domain.LibrarySource, error) {
-	mounts, err := s.mountList(ctx)
-	if err != nil {
-		return nil, err
+	if s.sources != nil {
+		return s.sources(ctx)
 	}
-	return s.mergeSources(ctx, mounts)
-}
-
-// mountList loads every mounted 115 account's library source once. The drive
-// caches the list until a mount or account row changes.
-func (s *Service) mountList(ctx context.Context) ([]domain.LibrarySource, error) {
 	if s.drive == nil {
 		return nil, nil
 	}
@@ -447,50 +422,72 @@ func (s *Service) mountList(ctx context.Context) ([]domain.LibrarySource, error)
 	return mounts, nil
 }
 
-// mergeSources combines already-loaded mounted sources with configured sources,
-// de-duplicated by account and directory.
-func (s *Service) mergeSources(ctx context.Context, mounts []domain.LibrarySource) ([]domain.LibrarySource, error) {
-	seen := make(map[string]bool)
-	result := make([]domain.LibrarySource, 0, len(mounts))
-	add := func(src domain.LibrarySource) {
-		if src.Directory.ID == "" {
-			return
-		}
-		key := src.AccountID + "\x00" + src.Directory.ID
-		if seen[key] {
+type librarySources struct {
+	all       []domain.LibrarySource
+	scrapable map[[2]string]domain.LibrarySource
+}
+
+func (s *Service) enabledSources(ctx context.Context) (librarySources, error) {
+	cloud, err := s.cloudSources(ctx)
+	if err != nil {
+		return librarySources{}, err
+	}
+	result := librarySources{scrapable: make(map[[2]string]domain.LibrarySource)}
+	seen := make(map[[2]string]bool)
+	add := func(src domain.LibrarySource, metadataOnly bool) {
+		key := [2]string{src.AccountID, src.Directory.ID}
+		if src.AccountID == "" || src.Directory.ID == "" || seen[key] {
 			return
 		}
 		seen[key] = true
-		result = append(result, src)
+		result.all = append(result.all, src)
+		if !metadataOnly {
+			result.scrapable[key] = src
+		}
 	}
-	for _, mount := range mounts {
-		add(mount)
+	for _, source := range cloud {
+		add(source, false)
 	}
-	if s.sources != nil {
-		list, err := s.sources(ctx)
+	addLocal := func(path, name string, metadataOnly bool) {
+		if path == "" {
+			return
+		}
+		root, err := canonicalDirectory(path)
 		if err != nil {
-			return nil, fmt.Errorf("load configured sources: %w", err)
+			return
 		}
-		for _, source := range list {
-			add(source)
+		add(domain.LibrarySource{
+			AccountID: domain.LocalAccountID,
+			Directory: domain.LibraryDirectory{ID: root, Name: name, Path: root},
+		}, metadataOnly)
+	}
+	if s.localSources != nil {
+		targets, err := s.localSources(ctx)
+		if err != nil {
+			return librarySources{}, fmt.Errorf("load local sources: %w", err)
 		}
+		for _, target := range targets {
+			addLocal(target.Path, "本地目录", target.MetadataOnly)
+		}
+	}
+	if s.exportMgr != nil {
+		addLocal(s.exportMgr.Config().EmbyDir, embyLocalDirectoryName, false)
 	}
 	return result, nil
 }
 
 // firstSource returns the first mounted source for display, or nil.
 func firstSource(mounts []domain.LibrarySource) *domain.LibrarySource {
-	if len(mounts) == 0 {
-		return nil
+	for index := range mounts {
+		if mounts[index].AccountID != domain.LocalAccountID {
+			return &mounts[index]
+		}
 	}
-	return &mounts[0]
+	return nil
 }
 
-// Source returns one mounted library source (the first by account id) for
-// display; request paths load mounts once via mountList. The signature has no
-// error return, so a failed lookup degrades to nil here.
 func (s *Service) Source(ctx context.Context) *domain.LibrarySource {
-	mounts, err := s.mountList(ctx)
+	mounts, err := s.cloudSources(ctx)
 	if err != nil {
 		slog.WarnContext(ctx, "load mounted sources", "error", err)
 		return nil
@@ -498,22 +495,13 @@ func (s *Service) Source(ctx context.Context) *domain.LibrarySource {
 	return firstSource(mounts)
 }
 
-func fileScope(sources []domain.LibrarySource) predicate.File {
-	scopes := []predicate.File{file.AccountIDEQ(domain.LocalAccountID)}
-	for _, source := range sources {
-		scopes = append(scopes, database.LibraryFiles(source))
-	}
-	return file.Or(scopes...)
-}
-
-func cloudFileScopeProvider(sources []domain.LibrarySource, provider string) predicate.File {
-	preds := make([]predicate.File, 0, len(sources))
-	for _, source := range sources {
-		if source.AccountID == "" || source.AccountID == domain.LocalAccountID {
-			continue
-		}
+func (sources librarySources) fileScope(provider string) predicate.File {
+	preds := make([]predicate.File, 0, len(sources.all))
+	for _, source := range sources.all {
 		sourceProvider := source.Provider
-		if sourceProvider == "" {
+		if source.AccountID == domain.LocalAccountID {
+			sourceProvider = "local"
+		} else if sourceProvider == "" {
 			sourceProvider = "115"
 		}
 		if provider != "" && sourceProvider != provider {
@@ -522,7 +510,7 @@ func cloudFileScopeProvider(sources []domain.LibrarySource, provider string) pre
 		preds = append(preds, database.LibraryFiles(source))
 	}
 	if len(preds) == 0 {
-		return nil
+		return file.IDIn()
 	}
 	return file.Or(preds...)
 }
@@ -661,11 +649,11 @@ func (s *Service) TopRated(ctx context.Context, limit int) ([]Movie, error) {
 	if limit > 50 {
 		limit = 50
 	}
-	sources, err := s.cloudSources(ctx)
+	sources, err := s.enabledSources(ctx)
 	if err != nil {
 		return nil, err
 	}
-	scope := fileScope(sources)
+	scope := sources.fileScope("")
 	records, err := s.database.Movie.Query().
 		Where(movie.HasFilesWith(scope), movie.RatingNotNil(), movie.RatingGT(0)).
 		Select(browseScalarFields...).
@@ -727,16 +715,16 @@ func sourceBadgeMaps(sources []domain.LibrarySource) (map[string]string, map[[2]
 // uncensored, cracked) for one page of movies from a single files query, then
 // checks indexed sidecar subtitles. Keeping the badges batched per page keeps
 // the query count constant regardless of the number of cards.
-func (s *Service) markFileFlags(ctx context.Context, movies []Movie, sources []domain.LibrarySource) error {
+func (s *Service) markFileFlags(ctx context.Context, movies []Movie, sources librarySources) error {
 	if len(movies) == 0 {
 		return nil
 	}
-	providers, mounted := sourceBadgeMaps(sources)
+	providers, mounted := sourceBadgeMaps(sources.all)
 	ids := make([]int, len(movies))
 	for i := range movies {
 		ids[i] = movies[i].ID
 	}
-	flags, err := movieflags.Load(ctx, s.database, ids, providers, mounted)
+	flags, err := movieflags.Load(ctx, s.database, ids, providers, mounted, sources.fileScope(""))
 	if err != nil {
 		return err
 	}
@@ -842,27 +830,12 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 	}
 	filter.Sort = normalizeSort(filter.Sort)
 	filter.Source = normalizeSource(filter.Source)
-	mounts, err := s.mountList(ctx)
+	sources, err := s.enabledSources(ctx)
 	if err != nil {
 		return Page{}, err
 	}
-	sources, err := s.mergeSources(ctx, mounts)
-	if err != nil {
-		return Page{}, err
-	}
-	result := Page{Movies: []Movie{}, Page: filter.Page, Limit: filter.Limit, Source: firstSource(mounts)}
-	var scope predicate.File
-	switch filter.Source {
-	case "local":
-		scope = file.AccountIDEQ(domain.LocalAccountID)
-	case "115", "guangya", "pikpak":
-		scope = cloudFileScopeProvider(sources, filter.Source)
-		if scope == nil {
-			return result, nil
-		}
-	default:
-		scope = fileScope(sources)
-	}
+	result := Page{Movies: []Movie{}, Page: filter.Page, Limit: filter.Limit, Source: firstSource(sources.all)}
+	scope := sources.fileScope(filter.Source)
 
 	preds := []predicate.Movie{movie.HasFilesWith(scope)}
 	if q := strings.TrimSpace(filter.Query); q != "" {
@@ -904,7 +877,7 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 		preds = append(preds, movie.Rating10GTE(highRatedThreshold))
 	}
 
-	total, err := s.cachedListingCount(ctx, browseCountKey(filter, sources), listingCountTTL, func(ctx context.Context) (int, error) {
+	total, err := s.cachedListingCount(ctx, browseCountKey(filter, sources.all), listingCountTTL, func(ctx context.Context) (int, error) {
 		return s.database.Movie.Query().Where(preds...).Count(ctx)
 	})
 	if err != nil {
@@ -966,11 +939,11 @@ func (s *Service) FilterOptions(ctx context.Context) (FilterOptions, error) {
 		Makers: []FilterOption{},
 		Series: []FilterOption{},
 	}
-	sources, err := s.cloudSources(ctx)
+	sources, err := s.enabledSources(ctx)
 	if err != nil {
 		return result, err
 	}
-	scope := listingScopeKey(sources)
+	scope := listingScopeKey(sources.all)
 	version := s.listingVersion()
 	lookup := func() (FilterOptions, bool) {
 		s.filterMu.Lock()
@@ -1007,13 +980,13 @@ func (s *Service) FilterOptions(ctx context.Context) (FilterOptions, error) {
 	}
 }
 
-func (s *Service) loadFilterOptions(ctx context.Context, sources []domain.LibrarySource) (FilterOptions, error) {
+func (s *Service) loadFilterOptions(ctx context.Context, sources librarySources) (FilterOptions, error) {
 	result := FilterOptions{
 		Actors: []FilterOption{},
 		Makers: []FilterOption{},
 		Series: []FilterOption{},
 	}
-	movieInScope := movie.HasFilesWith(fileScope(sources))
+	movieInScope := movie.HasFilesWith(sources.fileScope(""))
 
 	actors, err := s.database.Actor.Query().
 		Where(actor.HasMoviesWith(movieInScope)).

@@ -8,9 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
-	"entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	subtitlemeta "github.com/ppxb/miyabi/internal/domain/subtitle"
@@ -86,7 +84,7 @@ func (s *LocalScanner) Scan(ctx context.Context, rootDir string) (*LocalScanResu
 
 	result := &LocalScanResult{}
 	dirs := make(map[string]*dirGroup)
-	mediaSeen := 0
+	mediaSeen := make(map[string]bool)
 
 	err = filepath.WalkDir(rootDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -106,13 +104,12 @@ func (s *LocalScanner) Scan(ctx context.Context, rootDir string) (*LocalScanResu
 			dirs[dir] = group
 		}
 		name := d.Name()
-		info, infoErr := d.Info()
-		if infoErr != nil {
-			return nil
-		}
-
 		if domain.IsMedia(name) {
-			mediaSeen++
+			mediaSeen[path] = true
+			info, infoErr := d.Info()
+			if infoErr != nil {
+				return infoErr
+			}
 			group.mediaFiles = append(group.mediaFiles, info)
 		} else if strings.EqualFold(filepath.Ext(name), ".nfo") {
 			group.nfoFiles = append(group.nfoFiles, path)
@@ -127,6 +124,9 @@ func (s *LocalScanner) Scan(ctx context.Context, rootDir string) (*LocalScanResu
 		return nil, fmt.Errorf("walk local directory %s: %w", rootDir, err)
 	}
 
+	if err := s.migrateLocalRoot(ctx, rootDir); err != nil {
+		return nil, err
+	}
 	batch := make([]localMedia, 0, localScanBatchSize)
 	for dir, group := range dirs {
 		if ctx.Err() != nil {
@@ -193,32 +193,20 @@ func (s *LocalScanner) Scan(ctx context.Context, rootDir string) (*LocalScanResu
 	return result, nil
 }
 
-// staleFileBatchSize bounds how many indexed paths are loaded per query, and
-// staleStatWorkers bounds how many of them are checked on disk at once.
-const (
-	staleFileBatchSize = 256
-	staleStatWorkers   = 8
-)
+func (s *LocalScanner) migrateLocalRoot(ctx context.Context, rootDir string) error {
+	base := strings.TrimSuffix(rootDir, string(filepath.Separator))
+	return s.db.File.Update().Where(
+		file.AccountIDEQ(domain.LocalAccountID), file.RootIDEQ(domain.LocalAccountID),
+		file.PathGTE(base+string(filepath.Separator)), file.PathLT(base+string(filepath.Separator+1)),
+	).SetRootID(rootDir).Exec(ctx)
+}
 
-// removeStaleLocalFiles deletes local file rows under rootDir whose path no
-// longer exists, then removes movies left without any files. Local sources
-// share one root, so the path scopes the delete to the scanned directory.
-func (s *LocalScanner) removeStaleLocalFiles(ctx context.Context, rootDir string, mediaSeen int) (removedFiles, removedMovies int, err error) {
-	prefix := strings.TrimSuffix(rootDir, string(filepath.Separator)) + string(filepath.Separator)
-	indexed := file.And(
-		file.AccountIDEQ(domain.LocalAccountID),
-		file.RootIDEQ(domain.LocalAccountID),
-		func(selector *sql.Selector) {
-			selector.Where(sql.ExprP("substr("+selector.C(file.FieldPath)+", 1, length(?)) = ?", prefix, prefix))
-		},
-	)
-	// Inspect the disk outside the write transaction: SQLite's writer lock is
-	// taken up front, and slow volumes must not hold it while paths are checked.
-	// Batches keep a large library from sitting in memory at once, and bounded
-	// concurrency overlaps stat latency on slow or network volumes.
+const staleFileBatchSize = 500
+
+func (s *LocalScanner) removeStaleLocalFiles(ctx context.Context, rootDir string, mediaSeen map[string]bool) (removedFiles, removedMovies int, err error) {
+	indexed := file.And(file.AccountIDEQ(domain.LocalAccountID), file.RootIDEQ(rootDir))
 	var missing []int
 	afterID := 0
-	sem := make(chan struct{}, staleStatWorkers)
 	for {
 		records, err := s.db.File.Query().
 			Where(indexed, file.IDGT(afterID)).
@@ -233,55 +221,41 @@ func (s *LocalScanner) removeStaleLocalFiles(ctx context.Context, rootDir string
 			break
 		}
 		afterID = records[len(records)-1].ID
-		fullBatch := len(records) == staleFileBatchSize
-
-		absent := make([]bool, len(records))
-		var group sync.WaitGroup
-		for i, record := range records {
-			group.Go(func() {
-				sem <- struct{}{}
-				defer func() { <-sem }()
-				// A file that still exists is kept even when this walk could not
-				// identify it, so a temporary NFO or stat failure cannot drop it.
-				info, statErr := os.Stat(record.Path)
-				absent[i] = os.IsNotExist(statErr) || statErr == nil && info.IsDir()
-			})
-		}
-		group.Wait()
-		for i, gone := range absent {
-			if gone {
-				missing = append(missing, records[i].ID)
+		for _, record := range records {
+			if !mediaSeen[record.Path] {
+				missing = append(missing, record.ID)
 			}
 		}
-		if err := ctx.Err(); err != nil {
-			return 0, 0, err
-		}
-		if !fullBatch {
+		if len(records) < staleFileBatchSize {
 			break
 		}
 	}
 	if len(missing) == 0 {
 		return 0, 0, nil
 	}
-	if mediaSeen == 0 {
+	if len(mediaSeen) == 0 {
 		// No media file anywhere in the walk usually means the volume is not
 		// mounted; deleting every indexed file then would empty the library.
 		return 0, 0, domain.E(domain.KindInvalid, "本地目录为空，已保留现有索引；请确认存储已挂载后重新扫描", nil)
 	}
 	err = ent.WithTx(ctx, s.db, func(tx *ent.Tx) error {
-		movieIDs, err := tx.File.Query().Where(file.IDIn(missing...)).QueryMovie().IDs(ctx)
-		if err != nil {
-			return fmt.Errorf("find removed local movie files: %w", err)
+		for batch := range slices.Chunk(missing, staleFileBatchSize) {
+			stale := file.And(indexed, file.IDIn(batch...))
+			movieIDs, err := tx.File.Query().Where(stale).QueryMovie().IDs(ctx)
+			if err != nil {
+				return fmt.Errorf("find removed local movie files: %w", err)
+			}
+			count, err := tx.File.Delete().Where(stale).Exec(ctx)
+			if err != nil {
+				return fmt.Errorf("remove missing local file indexes: %w", err)
+			}
+			codes, err := removeUnreferencedMovies(ctx, tx, movieIDs)
+			if err != nil {
+				return err
+			}
+			removedFiles += count
+			removedMovies += len(codes)
 		}
-		removedFiles, err = tx.File.Delete().Where(file.IDIn(missing...)).Exec(ctx)
-		if err != nil {
-			return fmt.Errorf("remove missing local file indexes: %w", err)
-		}
-		codes, err := removeUnreferencedMovies(ctx, tx, movieIDs)
-		if err != nil {
-			return err
-		}
-		removedMovies = len(codes)
 		return nil
 	})
 	return removedFiles, removedMovies, err

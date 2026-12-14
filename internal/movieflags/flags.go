@@ -9,6 +9,7 @@ import (
 	subtitlemeta "github.com/ppxb/miyabi/internal/domain/subtitle"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/file"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/subtitle"
 	"github.com/ppxb/miyabi/internal/magnet"
 )
@@ -29,7 +30,7 @@ type Flags struct {
 // Load derives flags for the given movies. providers maps cloud account IDs to
 // the source badge they show; mounted contains the account/directory pairs that
 // are currently mounted. Files outside a mounted source set no source badge.
-func Load(ctx context.Context, db *ent.Client, movieIDs []int, providers map[string]string, mounted map[[2]string]bool) (Flags, error) {
+func Load(ctx context.Context, db *ent.Client, movieIDs []int, providers map[string]string, mounted map[[2]string]bool, scope ...predicate.File) (Flags, error) {
 	flags := Flags{
 		Source:        make(map[int]string, len(movieIDs)),
 		Sources:       make(map[int][]string, len(movieIDs)),
@@ -41,7 +42,7 @@ func Load(ctx context.Context, db *ent.Client, movieIDs []int, providers map[str
 		return flags, nil
 	}
 	records, err := db.File.Query().
-		Where(file.MovieIDIn(movieIDs...)).
+		Where(file.MovieIDIn(movieIDs...)).Where(scope...).
 		Select(file.FieldMovieID, file.FieldName, file.FieldAccountID, file.FieldRootID).All(ctx)
 	if err != nil {
 		return Flags{}, fmt.Errorf("read media files: %w", err)

@@ -155,7 +155,7 @@ func (service *Service) publishLocal(ctx context.Context, job tasks.Job, input P
 		if record.ManualCode != input.ManualCode {
 			return domain.E(domain.KindConflict, "影片番号已纠正，请使用新的刮削任务", nil)
 		}
-		files, err := service.db.File.Query().Where(movieFiles(input.Source), file.MovieIDEQ(input.MovieID)).All(ctx)
+		files, err := service.db.File.Query().Where(database.LibraryFiles(input.Source), file.MovieIDEQ(input.MovieID)).All(ctx)
 		if err != nil {
 			return err
 		}

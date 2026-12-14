@@ -16,7 +16,6 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
-	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/export"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/nfo"
@@ -222,7 +221,7 @@ func (service *Service) Scrape(ctx context.Context, job tasks.Job) error {
 
 func (service *Service) prepareMetadata(ctx context.Context, commit func(func(*ent.Tx) error) error, taskID int, input *Payload) error {
 	record, err := service.db.Movie.Query().Where(movie.IDEQ(input.MovieID),
-		movie.HasFilesWith(movieFiles(input.Source))).Only(ctx)
+		movie.HasFilesWith(database.LibraryFiles(input.Source))).Only(ctx)
 	if err != nil {
 		return fmt.Errorf("load indexed movie for metadata: %w", err)
 	}
@@ -295,7 +294,7 @@ func (service *Service) Finished(ctx context.Context, tx *ent.Tx, job tasks.Job,
 	update := tx.Movie.Update().Where(
 		movie.IDEQ(input.MovieID),
 		movie.ManualCodeEQ(input.ManualCode),
-		movie.HasFilesWith(movieFiles(input.Source)),
+		movie.HasFilesWith(database.LibraryFiles(input.Source)),
 	)
 	if !input.Rebuild {
 		update.Where(movie.ScrapeStatusNEQ(movie.ScrapeStatusDone))
@@ -304,15 +303,6 @@ func (service *Service) Finished(ctx context.Context, tx *ent.Tx, job tasks.Job,
 		return 0, err
 	}
 	return tasks.ChangeLibrary, nil
-}
-
-// movieFiles scopes a movie's indexed files to the job's source. Local scans
-// index every directory under one shared root, unlike mounted 115 sources.
-func movieFiles(source domain.LibrarySource) predicate.File {
-	if source.AccountID == domain.LocalAccountID {
-		return file.AccountIDEQ(domain.LocalAccountID)
-	}
-	return database.LibraryFiles(source)
 }
 
 // MovieDirectory groups a movie's indexed videos with the current directory listing.

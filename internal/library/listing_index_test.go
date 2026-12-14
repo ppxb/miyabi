@@ -42,14 +42,16 @@ func TestLibraryListingUsesSortIndexAndKeepsScopeAndOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := time.Now()
+	service := &Service{database: client}
+	root := enableTestLocalRoot(t, service)
 	var ids []int
 	for i, entry := range []struct {
 		account, root string
 		created       time.Time
 	}{
-		{domain.LocalAccountID, "local", base.Add(-time.Hour)},
-		{domain.LocalAccountID, "local", base},
-		{domain.LocalAccountID, "local", base},
+		{domain.LocalAccountID, root, base.Add(-time.Hour)},
+		{domain.LocalAccountID, root, base},
+		{domain.LocalAccountID, root, base},
 		{"account", "root", base.Add(time.Hour)},
 		{"other-account", "root", base.Add(2 * time.Hour)},
 		{"account", "other-root", base.Add(3 * time.Hour)},
@@ -61,8 +63,7 @@ func TestLibraryListingUsesSortIndexAndKeepsScopeAndOrder(t *testing.T) {
 	}
 	client.Movie.Create().SetCode("ORPHAN-001").SetCreatedAt(base.Add(4 * time.Hour)).ExecX(ctx)
 	client.File.Create().SetFileID("second-part").SetName("TEST-002-part2.mp4").SetSize(1).
-		SetAccountID(domain.LocalAccountID).SetRootID("local").SetMovieID(ids[2]).ExecX(ctx)
-	service := &Service{database: client}
+		SetAccountID(domain.LocalAccountID).SetRootID(root).SetMovieID(ids[2]).ExecX(ctx)
 	for _, mounted := range []bool{false, true} {
 		want := []int{ids[2], ids[1], ids[0]}
 		if mounted {

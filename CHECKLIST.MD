@@ -336,14 +336,13 @@
 - **挂载范围** 仅本地文件和当前挂载的账号与目录组合贡献文件级中字、无修正和破解标记。影片关联的在线字幕独立判断。
 - **验证** `domain/subtitle`、`movieflags`、`library`、`playback` 和 `subtitle` 五个包的非 Live 测试通过，覆盖字幕后缀、语言冲突、同账号切换目录和本地文件保留。
 
-### `[CONS-008]` [P1] 本地文件 `RootID` 硬编码 `"local"` 致源作用域割裂，且重刮削遗漏本地源与非 115 云盘
-- **定位**：`internal/library/scan/local_ingest.go:382`、`internal/library/library.go:428-478, 500-506`、`internal/library/scan/local.go:206-288`、`internal/library/scan/movie_actions.go:133-151`、`internal/library/movie_actions.go:235-256, 293-301`
-- **问题**：
-  - 本地文件写入 `RootID = "local"` 而非目录路径 `rootDir`，迫使 `fileScope` 跳过 `RootID` 放行全部本地文件——**停用或删除本地源后影片永不消失**；`cloudSources` 也无条件合并全部 `drive.Mounts`，使已禁用云盘源继续留在列表范围。
-  - `removeStaleLocalFiles` 无法利用 `root_id` 索引，只能无索引 `substr(path,...)` 全扫并重复 `os.Stat` 且 `IDIn(missing...)` 未分批。
-  - `Scanner.RescrapeMovie` 写死 `AccountIDNEQ("local")` + `driveSvc.Mount`，导致本地与 `guangya`/`pikpak` 影片无法单部重刮削/改番号；`Service.rescrapeMounts` 同样漏掉 `s.sources` 其他云盘且未对 `s.drive` 判空。
-- **解决方案**：
-  - 本地文件统一写入 `RootID = rootDir`，`fileScope` 按启用中源精确过滤；`removeStaleLocalFiles` 复用当次扫描集合并按 500 分批删；统一源解析函数使单部与批量重刮削覆盖全部本地及云盘源。
+### `[CONS-008]` [P1] [已完成] 按启用源隔离媒体库，统一本地和云盘重刮削
+
+- **源作用域**。`Service.enabledSources` 按账号和根目录限定列表、详情、筛选及计数。停用或删除源后，仅属于该源的影片不再显示。仍有其他启用源提供文件的影片继续显示。
+- **旧索引迁移**。本地文件的 `RootID` 使用实际根目录。升级后，各目录首次成功遍历时，`migrateLocalRoot` 按路径边界迁移旧的 `RootID = "local"` 记录，无需手动修改数据库。迁移前，旧索引对应的影片可能暂时不可见。
+- **扫描清理**。`removeStaleLocalFiles` 按账号和根目录查询索引，复用本次遍历的媒体路径集合，每批最多清理 500 条失效索引。扫描未发现任何媒体时保留现有索引，防止存储未挂载时误清空媒体库。
+- **重刮削**。单部重刮削、改番号和批量重试共用 `rescrapeSource`，覆盖本地、115、光鸭和 PikPak。仅使用本地元数据的目录不参与在线重刮削。跨目录 STRM 引用不会触发其他目录影片的自动刮削或状态更新。
+- **回归验证**。`internal/library` 和 `internal/library/scan` 定向测试通过，覆盖停用源、旧索引迁移、分批清理、跨目录隔离和无云盘时的本地改番号。光鸭和 PikPak 已验证任务入队及来源归属，尚未使用真实云盘账号联调。
 
 ### `[CONS-009]` [P1] `monitor` 中 FANZA/JavDB 行优先级矛盾、启发式失效致每日重写，且取关转移归属漏判误删
 - **定位**：`internal/monitor/migrate.go:63-89`、`internal/monitor/subscribe.go:35-98, 253`、`internal/monitor/check.go:209-216`
