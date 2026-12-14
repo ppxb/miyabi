@@ -41,23 +41,23 @@ $wrapperPath = Join-Path $targetDir 'mpv-open.ps1'
 $wrapper = @'
 param([string]$Uri)
 $ua = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-if ($Uri -notmatch '^miyabi-mpv://') { exit }
-$qidx = $Uri.IndexOf('?')
-if ($qidx -lt 0) { exit }
-$query = $Uri.Substring($qidx + 1)
+if ($Uri -notmatch '^miyabi-mpv://play\?(.+)\z') { exit }
+$query = $Matches[1]
 $p = @{}
 foreach ($pair in $query.Split('&')) {
   $kv = $pair.Split('=', 2)
-  if ($kv[0]) { $p[$kv[0]] = [Uri]::UnescapeDataString($kv[1]) }
+  if ($kv.Length -ne 2 -or $kv[0] -notin 'u', 's') { continue }
+  $p[$kv[0]] = [Net.WebUtility]::UrlDecode($kv[1])
 }
-if ($p['u'] -notmatch '^https?://') { exit }
-$mpvArgs = @("--user-agent=$ua")
-if ($p['s'] -match '^https?://') { $mpvArgs += "--sub-file=$($p['s'])" }
+$httpUrl = '^https?://[^\s"<>\\\p{Cc}]+\z'
+if ($p['u'] -notmatch $httpUrl) { exit }
+$mpvArgs = @('"--user-agent={0}"' -f $ua)
+if ($p['s'] -match $httpUrl) { $mpvArgs += "--sub-file=$($p['s'])" }
 # Keep options before '--'; everything after it is a media argument.
 $mpvArgs += @('--', $p['u'])
 Start-Process -FilePath '__MPV__' -ArgumentList $mpvArgs
 '@
-$wrapper = $wrapper.Replace('__MPV__', $mpv)
+$wrapper = $wrapper.Replace('__MPV__', $mpv.Replace("'", "''"))
 Set-Content -Path $wrapperPath -Value $wrapper -Encoding UTF8
 
 $base = 'HKCU:\Software\Classes\miyabi-mpv'
