@@ -7,6 +7,7 @@ import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 
 export function AccessGate({ children }: PropsWithChildren) {
   const config = useAccessGateConfig()
@@ -62,14 +63,21 @@ export function AccessGate({ children }: PropsWithChildren) {
             </InlineError>
           ) : (
             <form className="space-y-4" onSubmit={handleSubmit}>
+              <Label htmlFor="access-password" className="sr-only">
+                访问密码
+              </Label>
               <Input
+                id="access-password"
                 type="password"
                 value={password}
                 placeholder="访问密码"
                 autoComplete="current-password"
                 autoFocus
                 disabled={login.isPending}
-                onChange={event => setPassword(event.target.value)}
+                onChange={event => {
+                  setPassword(event.target.value)
+                  if (login.isError) login.reset()
+                }}
               />
               {login.error ? <InlineError>{describeApiError(login.error)}</InlineError> : null}
               <Button type="submit" className="w-full" disabled={!password || login.isPending}>

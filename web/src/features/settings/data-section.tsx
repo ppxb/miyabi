@@ -67,6 +67,7 @@ export function DataSection() {
           variant="outline"
           size="icon"
           title="刷新统计"
+          aria-label="刷新统计"
           disabled={info.isFetching || refreshInfo.isPending || clearCache.isPending}
           onClick={() => refreshInfo.mutate()}
         >
@@ -88,6 +89,7 @@ export function DataSection() {
           variant="outline"
           size="icon"
           title="刷新日志"
+          aria-label="刷新日志"
           disabled={logs.isFetching}
           onClick={() => void logs.refetch()}
         >

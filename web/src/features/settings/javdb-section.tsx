@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { KeyRoundIcon, SaveIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -22,7 +22,7 @@ import {
   DialogHeader,
   DialogTitle
 } from '@/components/ui/dialog'
-import { Field, FieldError } from '@/components/ui/field'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { SettingRow, SettingsActions, SettingsLoading, SettingsSection } from './shared'
@@ -73,6 +73,7 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
   const [formError, setFormError] = useState<string | null>(null)
   const [captchaOpen, setCaptchaOpen] = useState(false)
   const [captcha, setCaptcha] = useState<JavDBCaptcha | null>(null)
+  const captchaId = useId()
   const [captchaCode, setCaptchaCode] = useState('')
   const [captchaError, setCaptchaError] = useState<string | null>(null)
   const [loginCredentials, setLoginCredentials] = useState<JavDBConfig | null>(null)
@@ -255,7 +256,11 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
               </Button>
             </div>
             <Field data-invalid={Boolean(captchaError)}>
+              <FieldLabel htmlFor={captchaId} className="sr-only">
+                验证码
+              </FieldLabel>
               <Input
+                id={captchaId}
                 value={captchaCode}
                 onChange={event => {
                   setCaptchaCode(event.target.value)
@@ -267,8 +272,9 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
                 autoFocus
                 disabled={login.isPending}
                 aria-invalid={Boolean(captchaError)}
+                aria-describedby={captchaError ? `${captchaId}-error` : undefined}
               />
-              {captchaError ? <FieldError>{captchaError}</FieldError> : null}
+              {captchaError ? <FieldError id={`${captchaId}-error`}>{captchaError}</FieldError> : null}
             </Field>
             <DialogFooter>
               <Button

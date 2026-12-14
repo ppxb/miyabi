@@ -29,11 +29,16 @@ export function ListPagination({
     if (scrollToTop) window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
+  const compactStart = Math.max(1, Math.min(page - 1, (totalPages ?? page) - 2))
+
   function renderPage(item: number) {
     const active = item === page
+    const compact = item >= compactStart && item < compactStart + 3
     return (
-      <PaginationItem key={item}>
+      <PaginationItem key={item} className={compact ? undefined : 'max-sm:hidden'}>
         <PaginationLink
+          size="default"
+          className="min-w-8 px-2 tabular-nums"
           isActive={active}
           disabled={disabled}
           onClick={active ? undefined : () => changePage(item)}
@@ -66,7 +71,7 @@ export function ListPagination({
           typeof item === 'number' ? (
             renderPage(item)
           ) : (
-            <PaginationItem key={item}>
+            <PaginationItem key={item} className="max-sm:hidden">
               <PaginationEllipsis />
             </PaginationItem>
           )

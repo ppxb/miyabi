@@ -13,6 +13,7 @@ import { MovieGridSkeleton } from '@/components/movie'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { DISCOVER_PAGE_SIZE } from './constants'
 import { MovieGrid } from './movie-grid'
 import type { JavDBSearch } from './javdb-search'
@@ -32,13 +33,15 @@ export function JavDBSearchPage({
   return (
     <AppPage>
       <PageHeader title="搜索" description="搜索 JavDB 影片" />
-      {/* Rebuild the input when the URL keyword changes (submit or back/forward). */}
-      <JavDBSearchForm
-        key={keyword}
-        keyword={keyword}
-        disabled={!authenticated}
-        onSubmit={next => onSearchChange({ q: next })}
-      />
+      {status.isPending && <Skeleton className="h-8 w-full rounded-lg sm:w-60" />}
+      {status.data !== undefined && (
+        <JavDBSearchForm
+          key={keyword}
+          keyword={keyword}
+          disabled={!authenticated}
+          onSubmit={next => onSearchChange({ q: next })}
+        />
+      )}
 
       {status.isPending ? null : status.isError ? (
         <ErrorState
@@ -83,6 +86,7 @@ function JavDBSearchForm({
     <form onSubmit={submit}>
       <Input
         aria-label="搜索 JavDB 影片"
+        enterKeyHint="search"
         className="w-full sm:w-60"
         placeholder={disabled ? '登录 JavDB 后可搜索' : '输入番号、影片名或演员搜索'}
         value={query}
@@ -103,7 +107,7 @@ function JavDBLoginPrompt({ configured }: { configured: boolean }) {
           ? 'JavDB 登录已失效，请前往设置重新登录后再搜索。'
           : '搜索由 JavDB 提供，请先在设置中配置账号并完成登录。'}
       </p>
-      <Button variant="outline" render={<Link to="/settings/javdb" />}>
+      <Button variant="outline" nativeButton={false} render={<Link to="/settings/javdb" />}>
         前往设置登录
       </Button>
     </div>

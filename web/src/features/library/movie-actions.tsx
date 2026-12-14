@@ -1,5 +1,5 @@
 import { CaptionsIcon, InfoIcon, PencilIcon, PlayIcon, RefreshCwIcon } from 'lucide-react'
-import { useContext, useEffect, useState } from 'react'
+import { useContext, useEffect, useId, useState } from 'react'
 import { toast } from 'sonner'
 
 import { describeApiError } from '@/api/client'
@@ -7,7 +7,7 @@ import { useRescrapeLibraryMovie, type LibraryMovie } from '@/api/library'
 import { fetchMpvLink } from '@/api/play'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
-import { Field, FieldError } from '@/components/ui/field'
+import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { ContextMenuContent, ContextMenuItem } from '@/components/ui/context-menu'
 import { Spinner } from '@/components/ui/spinner'
 import {
@@ -122,6 +122,7 @@ function CorrectionDialog({
   onClosed: () => void
 }) {
   const [open, setOpen] = useState(true)
+  const codeId = useId()
   const [code, setCode] = useState(movie.code)
   const [codeError, setCodeError] = useState<string | null>(null)
   const notifyScan = useNotifyScanTask()
@@ -168,7 +169,9 @@ function CorrectionDialog({
             }}
           >
             <Field data-invalid={Boolean(codeError)}>
+              <FieldLabel htmlFor={codeId}>新番号</FieldLabel>
               <Input
+                id={codeId}
                 value={code}
                 onChange={event => {
                   setCode(event.target.value)
@@ -177,9 +180,10 @@ function CorrectionDialog({
                 maxLength={120}
                 disabled={scrape.isPending}
                 aria-invalid={Boolean(codeError)}
+                aria-describedby={codeError ? `${codeId}-error` : undefined}
                 autoFocus
               />
-              {codeError ? <FieldError>{codeError}</FieldError> : null}
+              {codeError ? <FieldError id={`${codeId}-error`}>{codeError}</FieldError> : null}
             </Field>
             {scrape.error ? <InlineError>{describeApiError(scrape.error)}</InlineError> : null}
             <DialogFooter>
