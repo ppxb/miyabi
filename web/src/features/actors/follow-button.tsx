@@ -1,4 +1,5 @@
 import { BookmarkCheckIcon, BookmarkPlusIcon } from 'lucide-react'
+import { toast } from 'sonner'
 
 import { useAddSubscription, useRemoveSubscription, useSubscription } from '@/api/subscriptions'
 import { Button } from '@/components/ui/button'
@@ -23,7 +24,13 @@ export function FollowButton({ actorKey }: { actorKey: string }) {
     if (followed) {
       if (subscription) unfollow.mutate(subscription)
     } else {
-      follow.mutate(actorKey)
+      follow.mutate(actorKey, {
+        onSuccess: item => {
+          toast.success(`已关注 ${item.title}`, {
+            description: '正在后台检查作品；之后每天检查一次。'
+          })
+        }
+      })
     }
   }
 

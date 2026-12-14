@@ -367,14 +367,13 @@
 - **加载与重试**。`MovieFilterBar` 首次加载选项时显示骨架屏，搜索和清除操作仍可用。加载失败时展示接口错误详情和「重试筛选项」按钮，后台刷新失败时保留已有选项。
 - **回归验证**。`movies-search.test.ts` 和 `movies-filter.test.tsx` 共 8 个用例通过，覆盖特殊字符往返、旧链接解析、去重及加载失败时的界面状态。改动文件通过 Oxlint 和 `git diff --check`。全量类型检查仍受 `web/tests/task-submission-notification.test.tsx:89` 缺少 `menuOpen` 和 `onIdle` 两个属性影响。
 
-### `[CONS-012]` [P1] Settings 各 Section 表单交互模式、回车提交、输入校验与错误提示四轨分裂
-- **定位**：`web/src/features/settings/{emby,network,javdb,download,data,media-sync}-section.tsx`、`web/src/features/settings/source-toggle-list.tsx`、`web/src/api/{javdb,emby,network,sources,metadata,magnet-sources,pan,subscriptions}.ts`
-- **问题**：
-  - **开关保存语义分裂**：`EmbySection`/`NetworkSection` 顶部主开关“开启仅展开不保存、关闭立刻保存”，而同卡的「同步演员头像」又不自动保存；`DownloadSection`/`SourceToggleList` 则全即时保存。
-  - **缺失 `<form>` 与 URL 校验**：`EmbyForm`/`NetworkForm`/`JavDBForm` 均未包 `<form onSubmit>` 无法回车提交；`normalizeProxyInput` 不校验 URL 合法性。
-  - **错误与成功反馈分裂**：部分 mutation 走全局 `meta.errorTitle` 弹 toast，部分走组件 `<InlineError>`，`javdb-section` 手动弹 `toast.error`，`subscriptions.ts:193` 唯一在 `api/` 层直弹 `toast.success`，`useDisconnectPanAccount` 则无任何报错提示；且普通 Toast 与任务 Toast 关闭按钮位置样式不一致。
-- **解决方案**：
-  - 为三大表单包 `<form onSubmit>` 并加 `new URL(...)` 校验；明确并统一各设置区块“即时保存 vs 手动保存”约定；收敛无表单内联错误区的 mutation 统一走 `meta.errorTitle`（补齐 `useDisconnectPanAccount`），统一 Toast 关闭交互。
+### `[CONS-012]` [P1] [已完成] 明确设置开关的生效时机，统一表单提交和操作反馈
+
+- **配置型开关**。Emby 和网络代理打开后展开输入区，点击「保存并启用」或按回车后生效。已启用时按钮显示「保存」。同步演员头像随 Emby 配置保存，测试连接独立执行。关闭已启用的服务会立即提交停用请求，失败时恢复开关并保留输入草稿。
+- **独立设置**。数据源和下载偏好继续即时保存。下载偏好在提交期间显示所选值并禁用控件，成功后不再弹出通知，失败时恢复原值并提示原因。
+- **账号操作**。JavDB 登录表单支持回车进入验证码流程，验证码获取和登录错误在弹窗内显示。清除账号需单独点击并确认。各配置区沿用原有输入校验，未新增 URL 校验。
+- **操作反馈**。清除 JavDB 账号、退出网盘登录失败时由 `meta.errorTitle` 触发全局提示。关注成功提示由关注按钮发出。普通通知与任务通知共用 Sonner 关闭按钮，任务取消和重试仍为独立操作。
+- **回归验证**。8 个测试文件共 34 个用例通过，覆盖表单按钮语义、配置缓存恢复、通知关闭与任务操作等。Oxlint 和 `git diff --check` 通过。全量类型检查仍受 `web/tests/task-submission-notification.test.tsx:89` 缺少 `menuOpen` 和 `onIdle` 两个属性影响。
 
 ### `[CONS-013]` [P2] API 层错误码、缓存头、鉴权中间件、分页与校验规则多处不统一
 - **定位**：`internal/api/{error.go:52-54,121-135; auth.go:130,148,156; movie.go:59-64,152,232; router.go; data.go:25-45; subscription.go:62-71; playback.go:57-68,151; strm.go:30; mpv_link.go:19,83,94; actors.go:137; access_gate.go:33-35; jwt.go:49-56}`、`internal/emby/{config.go:47-50, service.go:194-201}`、`internal/config/config.go:44`

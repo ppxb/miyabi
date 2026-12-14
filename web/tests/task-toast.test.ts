@@ -84,6 +84,20 @@ test('failures keep the longer duration', () => {
   expect(optionsOf(toastMocks.error).duration).toBe(8000)
 })
 
+test('tasks use the shared close button independently of cancellation and retry', () => {
+  const onDismiss = vi.fn()
+  notifyOfflineTask({ ...offline, can_cancel: true }, { onDismiss })
+  const active = optionsOf(toastMocks.info)
+  expect(active.closeButton).toBeUndefined()
+  expect(active.onDismiss).toBe(onDismiss)
+  expect(active.action).toBeDefined()
+
+  notifyScanTask({ ...scan, status: 'failed', can_retry: true })
+  expect(optionsOf(toastMocks.error).action).toBeDefined()
+  notifyScanTask(scan)
+  expect(optionsOf(toastMocks.success).action).toBeUndefined()
+})
+
 test('cancelling an offline task dismisses quickly', () => {
   notifyOfflineTask({ ...offline, status: 'cancelled', phase: 'available' })
   const options = optionsOf(toastMocks.info)

@@ -1,5 +1,4 @@
-import { SquareIcon, XIcon } from 'lucide-react'
-import { toast } from 'sonner'
+import { SquareIcon } from 'lucide-react'
 
 import { useRetryTask } from '@/api/tasks'
 import { useOfflineControl } from '@/api/offline'
@@ -8,11 +7,9 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
 export function TaskToastActions({
-  id,
   retryTaskID,
   cancelTaskID
 }: {
-  id: string
   retryTaskID?: number
   cancelTaskID?: number
 }) {
@@ -52,22 +49,6 @@ export function TaskToastActions({
           重试
         </Button>
       )}
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="关闭通知"
-              onClick={() => toast.dismiss(id)}
-            />
-          }
-        >
-          <XIcon />
-        </TooltipTrigger>
-        <TooltipContent>关闭通知</TooltipContent>
-      </Tooltip>
     </div>
   )
 }

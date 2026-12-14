@@ -191,6 +191,7 @@ export function useDisconnectPanAccount(accountID: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => apiDelete<void>(`/api/pan/accounts/${encodeURIComponent(accountID)}`),
+    meta: { errorTitle: '网盘退出登录失败' },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: panKeys.accounts })
       void queryClient.removeQueries({ queryKey: panKeys.accountStatus(accountID) })

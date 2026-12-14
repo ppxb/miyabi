@@ -23,16 +23,19 @@ export function useUpdateNetworkConfig() {
     meta: { errorTitle: '网络代理设置保存失败' },
     onMutate: async next => {
       await queryClient.cancelQueries({ queryKey: settingsKeys.network })
-      queryClient.setQueryData<NetworkConfig>(settingsKeys.network, old => ({
+      const previous = queryClient.getQueryData<NetworkConfig>(settingsKeys.network)
+      queryClient.setQueryData<NetworkConfig>(settingsKeys.network, {
         enabled: next.enabled,
-        url: next.url || old?.url || ''
-      }))
+        url: next.url || previous?.url || ''
+      })
+      return previous
     },
     onSuccess: next => {
       queryClient.setQueryData(settingsKeys.network, next)
     },
-    onError: () => {
-      void queryClient.invalidateQueries({ queryKey: settingsKeys.network })
+    onError: (_error, _next, previous) => {
+      if (previous) queryClient.setQueryData(settingsKeys.network, previous)
+      return queryClient.invalidateQueries({ queryKey: settingsKeys.network })
     }
   })
 }

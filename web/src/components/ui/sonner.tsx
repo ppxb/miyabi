@@ -33,6 +33,7 @@ const Toaster = ({ ...props }: ToasterProps) => {
         } as React.CSSProperties
       }
       toastOptions={{
+        closeButtonAriaLabel: '关闭通知',
         classNames: {
           toast: 'rounded-xl! p-3!',
           title: 'truncate',

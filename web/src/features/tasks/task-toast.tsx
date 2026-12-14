@@ -32,9 +32,10 @@ function taskToastOptions(
     // Same-id toast updates merge options, so explicitly clear a previous spinner icon.
     icon: undefined,
     duration: active ? Infinity : attentionToastDuration,
-    closeButton: false,
     onDismiss: options.onDismiss,
-    action: <TaskToastActions id={id} retryTaskID={retryTaskID} cancelTaskID={cancelTaskID} />
+    action: retryTaskID !== undefined || cancelTaskID !== undefined ? (
+      <TaskToastActions retryTaskID={retryTaskID} cancelTaskID={cancelTaskID} />
+    ) : undefined
   }
 }
 

@@ -39,19 +39,26 @@ export function updateEmbyConfigOptions(queryClient: QueryClient) {
     meta: { errorTitle: 'Emby 设置保存失败' },
     onMutate: async next => {
       await queryClient.cancelQueries({ queryKey: settingsKeys.emby })
-      queryClient.setQueryData<EmbyConfig>(settingsKeys.emby, previous => ({
+      const previous = queryClient.getQueryData<EmbyConfig>(settingsKeys.emby)
+      queryClient.setQueryData<EmbyConfig>(settingsKeys.emby, {
         ...previous,
         ...next,
         local_dir: next.local_dir || previous?.local_dir
-      }))
+      })
+      return previous
     },
     onSuccess: next => {
       queryClient.setQueryData(settingsKeys.emby, next)
     },
-    onError: () => {
+    onError: async (_error, _next, previous) => {
       // The backend can save settings before reporting a scan enqueue failure,
       // so reconcile with the server instead of restoring a stale snapshot.
-      void queryClient.invalidateQueries({ queryKey: settingsKeys.emby })
+      const queryKey = settingsKeys.emby
+      await queryClient.invalidateQueries({ queryKey })
+      if (previous && queryClient.getQueryState(queryKey)?.status === 'error') {
+        queryClient.setQueryData(queryKey, previous)
+        await queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
+      }
     }
   })
 }

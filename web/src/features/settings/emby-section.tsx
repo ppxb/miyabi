@@ -58,7 +58,7 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
   const updateConfig = useUpdateEmbyConfig()
   const testConfig = useTestEmbyConfig()
 
-  const { initial, form, setForm, isDirty, updateField } = useSettingsForm(config, configToFormData)
+  const { initial, form, isDirty, updateField } = useSettingsForm(config, configToFormData)
   const [errors, setErrors] = useState<{ server_url?: string; api_key?: string }>({})
 
   const disabled = updateConfig.isPending
@@ -81,24 +81,14 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
 
   function handleToggle(checked: boolean) {
     setErrors({})
-    if (checked) {
-      updateField('enabled', true)
-      return
-    }
-
-    updateField('enabled', false)
-    if (!config.enabled) return
+    updateField('enabled', checked)
+    if (checked || !config.enabled) return
 
     updateConfig.mutate(
       { ...config, enabled: false },
       {
-        onSuccess: () => {
-          toast.success('已关闭 Emby')
-          onSaved()
-        },
-        onError: () => {
-          setForm(initial)
-        }
+        onSuccess: onSaved,
+        onError: () => updateField('enabled', true)
       }
     )
   }
@@ -131,7 +121,7 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
 
     updateConfig.mutate(payload, {
       onSuccess: () => {
-        toast.success('Emby 设置已保存')
+        toast.success(config.enabled ? 'Emby 设置已保存' : '已开启 Emby')
         onSaved()
       }
     })
@@ -149,7 +139,13 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
       </SettingRow>
 
       {form.enabled ? (
-        <>
+        <form
+          className="space-y-5"
+          onSubmit={event => {
+            event.preventDefault()
+            if (!disabled && isDirty) handleSave()
+          }}
+        >
           <SettingRow
             title="同步演员头像"
             description="自动匹配 GFriends 高清女优头像并同步至 Emby"
@@ -237,16 +233,16 @@ function EmbyForm({ config, onSaved }: { config: EmbyConfig; onSaved: () => void
               )}
               测试连接
             </Button>
-            <Button type="button" disabled={disabled || !isDirty} onClick={handleSave}>
+            <Button type="submit" disabled={disabled || !isDirty}>
               {updateConfig.isPending ? (
                 <Spinner data-icon="inline-start" />
               ) : (
                 <SaveIcon data-icon="inline-start" />
               )}
-              保存
+              {initial.enabled ? '保存' : '保存并启用'}
             </Button>
           </SettingsActions>
-        </>
+        </form>
       ) : null}
     </>
   )

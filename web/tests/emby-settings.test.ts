@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { onTestFinished, test, vi } from 'vitest'
 
 import { updateEmbyConfigOptions, type EmbyConfig } from '@/api/emby'
@@ -63,6 +63,21 @@ test('failed Emby saves invalidate cached settings for reconciliation', async ()
   // The cache keeps the optimistic values (no stale rollback) and is marked
   // invalid so the next read reconciles with the server's partially saved state.
   assert.deepEqual(client.getQueryData(settingsKeys.emby), optimistic)
+  assert.equal(client.getQueryState(settingsKeys.emby)?.isInvalidated, true)
+})
+
+test('failed reconciliation restores the last confirmed Emby settings for retry', async () => {
+  const { client, mutation } = fixture()
+  const observer = new QueryObserver(client, {
+    queryKey: settingsKeys.emby,
+    queryFn: async () => { throw new Error('offline') },
+    staleTime: Infinity,
+    retry: false
+  })
+  onTestFinished(observer.subscribe(() => {}))
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
+  await assert.rejects(mutation.execute({ ...previous, enabled: false }))
+  assert.deepEqual(client.getQueryData(settingsKeys.emby), previous)
   assert.equal(client.getQueryState(settingsKeys.emby)?.isInvalidated, true)
 })
 

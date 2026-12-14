@@ -1,5 +1,4 @@
 import { DownloadIcon } from 'lucide-react'
-import { toast } from 'sonner'
 
 import {
   type MagnetPreferences,
@@ -28,17 +27,12 @@ const uncensoredOptions = [
 export function DownloadSection() {
   const settings = useSubscriptionSettings()
   const update = useUpdateSubscriptionSettings()
-  const config = settings.data
+  const config = update.isPending ? update.variables : settings.data
   const disabled = settings.isLoading || settings.isError || update.isPending
 
   function save(patch: Partial<SubscriptionConfig>, preferences?: Partial<MagnetPreferences>) {
     if (!config) return
-    update.mutate(
-      { ...config, ...patch, preferences: { ...config.preferences, ...preferences } },
-      {
-        onSuccess: () => toast.success('下载设置已保存')
-      }
-    )
+    update.mutate({ ...config, ...patch, preferences: { ...config.preferences, ...preferences } })
   }
 
   return (

@@ -6,7 +6,6 @@ import {
   useQueryClient,
   type QueryClient
 } from '@tanstack/react-query'
-import { toast } from 'sonner'
 
 import { actorKeys, SUBSCRIPTION_PAGE_SIZE, subscriptionKeys, type SubscriptionKind } from './keys'
 import { apiDelete, apiGet, apiPost } from './client'
@@ -190,9 +189,6 @@ export function useAddSubscription() {
       )
       await refreshActorLists(queryClient)
       invalidateFollowedActorCatalogs(queryClient)
-      toast.success(`已关注 ${item.title}`, {
-        description: '正在后台检查作品；之后每天检查一次。'
-      })
     },
     meta: { errorTitle: '关注失败' }
   })

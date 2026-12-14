@@ -67,6 +67,7 @@ export function useUpdateJavDBConfig() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (config: JavDBConfig) => apiPut<JavDBConfig>('/api/settings/javdb', config),
+    meta: { errorTitle: '清除 JavDB 账号失败' },
     onSuccess: next => {
       queryClient.setQueryData(javdbKeys.config, next)
       void queryClient.invalidateQueries({ queryKey: javdbKeys.status })

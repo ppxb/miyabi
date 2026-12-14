@@ -47,31 +47,21 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
   const updateConfig = useUpdateNetworkConfig()
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const { initial, form, setForm, isDirty, updateField } = useSettingsForm(config, configToFormData)
+  const { initial, form, isDirty, updateField } = useSettingsForm(config, configToFormData)
   const [urlError, setUrlError] = useState<string | null>(null)
 
   const disabled = updateConfig.isPending
 
   function handleToggle(checked: boolean) {
     setUrlError(null)
-    if (checked) {
-      updateField('enabled', true)
-      return
-    }
-
-    updateField('enabled', false)
-    if (!config.enabled) return
+    updateField('enabled', checked)
+    if (checked || !config.enabled) return
 
     updateConfig.mutate(
       { ...config, enabled: false },
       {
-        onSuccess: () => {
-          toast.success('已关闭网络代理')
-          onSaved()
-        },
-        onError: () => {
-          setForm(initial)
-        }
+        onSuccess: onSaved,
+        onError: () => updateField('enabled', true)
       }
     )
   }
@@ -89,9 +79,7 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
       { enabled: form.enabled, url: normalized },
       {
         onSuccess: () => {
-          toast.success(
-            form.enabled ? (config.enabled ? '代理地址已保存' : '已开启网络代理') : '代理设置已保存'
-          )
+          toast.success(config.enabled ? '代理地址已保存' : '已开启网络代理')
           onSaved()
         }
       }
@@ -110,7 +98,13 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
       </SettingRow>
 
       {form.enabled ? (
-        <>
+        <form
+          className="space-y-5"
+          onSubmit={event => {
+            event.preventDefault()
+            if (!disabled && isDirty) handleSave()
+          }}
+        >
           <SettingRow
             title="代理地址"
             description="支持 HTTP、HTTPS 与 SOCKS5 代理协议"
@@ -131,16 +125,16 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
           </SettingRow>
 
           <SettingsActions>
-            <Button type="button" disabled={disabled || !isDirty} onClick={handleSave}>
+            <Button type="submit" disabled={disabled || !isDirty}>
               {updateConfig.isPending ? (
                 <Spinner data-icon="inline-start" />
               ) : (
                 <SaveIcon data-icon="inline-start" />
               )}
-              保存
+              {initial.enabled ? '保存' : '保存并启用'}
             </Button>
           </SettingsActions>
-        </>
+        </form>
       ) : null}
     </>
   )

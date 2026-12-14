@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { KeyRoundIcon, SaveIcon } from 'lucide-react'
+import { KeyRoundIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
 import { describeApiError } from '@/api/client'
@@ -12,6 +12,7 @@ import {
   useJavDBStatus,
   useUpdateJavDBConfig
 } from '@/api/javdb'
+import { ConfirmDialog } from '@/components/confirm-dialog'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import {
@@ -71,7 +72,7 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
   const status = useJavDBStatus()
   const { form, isDirty, updateField } = useSettingsForm(config, configToForm)
   const [formError, setFormError] = useState<string | null>(null)
-  const [captchaOpen, setCaptchaOpen] = useState(false)
+  const [confirmClear, setConfirmClear] = useState(false)
   const [captcha, setCaptcha] = useState<JavDBCaptcha | null>(null)
   const captchaId = useId()
   const [captchaCode, setCaptchaCode] = useState('')
@@ -83,7 +84,7 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
     busy ||
     status.isPending ||
     (authenticated && !isDirty) ||
-    (!form.username && !form.password && !isDirty)
+    (!form.username.trim() && !form.password.trim())
 
   function normalized(): JavDBConfig | null {
     const username = form.username.trim()
@@ -96,18 +97,12 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
     return { username, password }
   }
 
-  function openCaptcha(payload: JavDBConfig) {
+  function handleLogin() {
+    if (loginDisabled) return
+    const payload = normalized()
+    if (!payload) return
     setLoginCredentials(payload)
-    setCaptchaCode('')
-    setCaptchaError(null)
-    setCaptcha(null)
-    captchaRequest.mutate(undefined, {
-      onSuccess: challenge => {
-        setCaptcha(challenge)
-        setCaptchaOpen(true)
-      },
-      onError: error => toast.error(describeApiError(error))
-    })
+    refreshCaptcha()
   }
 
   function refreshCaptcha(clearError = true) {
@@ -120,24 +115,20 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
     })
   }
 
-  function handleSave() {
-    const payload = normalized()
-    if (!payload) return
-    if (!payload.username && !payload.password) {
-      updateConfig.mutate(payload, {
+  function handleClear() {
+    updateConfig.mutate(
+      { username: '', password: '' },
+      {
         onSuccess: () => {
           onSaved()
           toast.success('已清除 JavDB 账号')
-        },
-        onError: error => toast.error(describeApiError(error))
-      })
-      return
-    }
-    openCaptcha(payload)
+        }
+      }
+    )
   }
 
   function handleCaptchaSubmit() {
-    if (!loginCredentials || !captcha) return
+    if (busy || !loginCredentials || !captcha) return
     const code = captchaCode.trim()
     if (!code) {
       setCaptchaError('请输入验证码')
@@ -151,7 +142,6 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
       },
       {
         onSuccess: result => {
-          setCaptchaOpen(false)
           setCaptcha(null)
           setCaptchaCode('')
           setLoginCredentials(null)
@@ -169,51 +159,70 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
 
   return (
     <>
-      <SettingRow title="用户名" description="JavDB 注册时使用的用户名">
-        <Input
-          autoComplete="username"
-          value={form.username}
-          placeholder="请输入用户名"
-          disabled={busy}
-          aria-invalid={Boolean(formError)}
-          onChange={event => {
-            updateField('username', event.target.value)
-            setFormError(null)
-          }}
-        />
-      </SettingRow>
+      <form
+        className="space-y-5"
+        onSubmit={event => {
+          event.preventDefault()
+          handleLogin()
+        }}
+      >
+        <SettingRow title="用户名" description="JavDB 注册时使用的用户名">
+          <Input
+            autoComplete="username"
+            value={form.username}
+            placeholder="请输入用户名"
+            disabled={busy}
+            aria-invalid={Boolean(formError)}
+            onChange={event => {
+              updateField('username', event.target.value)
+              setFormError(null)
+            }}
+          />
+        </SettingRow>
 
-      <SettingRow title="密码" description="JavDB 注册时使用的密码">
-        <Input
-          type="password"
-          autoComplete="current-password"
-          value={form.password}
-          placeholder="请输入密码"
-          disabled={busy}
-          aria-invalid={Boolean(formError)}
-          onChange={event => {
-            updateField('password', event.target.value)
-            setFormError(null)
-          }}
-        />
-      </SettingRow>
+        <SettingRow title="密码" description="JavDB 注册时使用的密码">
+          <Input
+            type="password"
+            autoComplete="current-password"
+            value={form.password}
+            placeholder="请输入密码"
+            disabled={busy}
+            aria-invalid={Boolean(formError)}
+            onChange={event => {
+              updateField('password', event.target.value)
+              setFormError(null)
+            }}
+          />
+        </SettingRow>
 
-      {formError ? <FieldError>{formError}</FieldError> : null}
+        {formError ? <FieldError>{formError}</FieldError> : null}
 
-      <SettingsActions>
-        <Button type="button" disabled={loginDisabled} onClick={handleSave}>
-          {busy ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
-          {form.username || form.password ? '登录' : '清除账号'}
-        </Button>
-      </SettingsActions>
+        <SettingsActions>
+          {config.username || authenticated ? (
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmClear(true)}>
+              清除账号
+            </Button>
+          ) : null}
+          <Button type="submit" disabled={loginDisabled}>
+            登录
+          </Button>
+        </SettingsActions>
+      </form>
+
+      <ConfirmDialog
+        open={confirmClear}
+        onOpenChange={setConfirmClear}
+        title="清除 JavDB 账号"
+        description="清除后需要重新登录才能使用分类浏览和搜索。"
+        confirmLabel="清除账号"
+        pending={updateConfig.isPending}
+        onConfirm={handleClear}
+      />
 
       <Dialog
-        open={captchaOpen}
+        open={loginCredentials !== null}
         onOpenChange={open => {
-          if (!login.isPending) {
-            setCaptchaOpen(open)
-            if (!open) setCaptcha(null)
-          }
+          if (!open && !login.isPending) setLoginCredentials(null)
         }}
       >
         <DialogContent>
@@ -282,7 +291,7 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
                 type="button"
                 variant="outline"
                 disabled={login.isPending}
-                onClick={() => setCaptchaOpen(false)}
+                onClick={() => setLoginCredentials(null)}
               >
                 取消
               </Button>

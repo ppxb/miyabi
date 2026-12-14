@@ -22,10 +22,6 @@ vi.mock('@tanstack/react-query', async importOriginal => ({
   useMutation: vi.fn()
 }))
 
-vi.mock('sonner', () => ({
-  toast: { success: vi.fn() }
-}))
-
 type LooseOptions = {
   onMutate?: (...args: unknown[]) => unknown
   onSuccess?: (...args: unknown[]) => unknown
