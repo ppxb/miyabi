@@ -156,7 +156,8 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
           setCaptchaCode('')
           setLoginCredentials(null)
           onSaved()
-          toast.success(result.authenticated ? 'JavDB 登录成功' : 'JavDB 登录未完成')
+          if (result.authenticated) toast.success('JavDB 登录成功')
+          else toast.warning('JavDB 登录未完成')
         },
         onError: error => {
           setCaptchaError(describeApiError(error))

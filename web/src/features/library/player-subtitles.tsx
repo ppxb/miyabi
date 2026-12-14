@@ -36,11 +36,13 @@ function trackLabels(tracks: SubtitleTrack[]) {
 
 function shift(cues: SubtitlePlayerCue[], offset: number) {
   if (offset === 0) return cues
-  return cues.map(cue => ({
-    ...cue,
-    startTime: Math.max(0, cue.startTime + offset),
-    endTime: Math.max(0, cue.endTime + offset)
-  }))
+  return cues
+    .map(cue => ({
+      ...cue,
+      startTime: Math.max(0, cue.startTime + offset),
+      endTime: Math.max(0, cue.endTime + offset)
+    }))
+    .filter(cue => cue.endTime > cue.startTime)
 }
 
 const combineCues = (results: UseQueryResult<SubtitlePlayerCue[]>[]) => ({

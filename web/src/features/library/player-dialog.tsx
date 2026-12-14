@@ -152,13 +152,22 @@ export function LibraryPlayerBody({
     if (next) setSelectedLabel(next.label)
   }
   const error = playback.isError
+  const playerReady = !!source && !error && !waitingQuality
+  const focusedOnOpen = useRef(false)
 
   // The player mounts only after the playback source resolves; move focus onto
   // it so keyboard shortcuts work immediately instead of staying on the dialog.
   useEffect(() => {
-    if (!source || error) return
-    surfaceRef.current?.querySelector<HTMLElement>('.media-skin')?.focus({ preventScroll: true })
-  }, [source, error, surfaceRef])
+    if (!open) {
+      focusedOnOpen.current = false
+      return
+    }
+    if (!playerReady || focusedOnOpen.current) return
+    const skin = surfaceRef.current?.querySelector<HTMLElement>('[data-player-focus]')
+    if (!skin) return
+    focusedOnOpen.current = true
+    skin.focus({ preventScroll: true })
+  }, [open, playerReady, surfaceRef])
 
   const title = detail.data?.title || detail.data?.code || '播放'
   const hls = source?.type.includes('mpegurl') ?? false
@@ -170,10 +179,11 @@ export function LibraryPlayerBody({
         tabIndex={-1}
         className="relative flex aspect-video max-h-[55%] w-full shrink-0 items-center justify-center bg-black outline-none lg:aspect-auto lg:max-h-none lg:min-h-0 lg:w-auto lg:min-w-0 lg:flex-1"
       >
-        {source && !error && !waitingQuality ? (
+        {playerReady ? (
           <I18nProvider locale="zh-CN">
             <VideoPlayer title={title}>
               <VideoSkin
+                data-player-focus=""
                 className="aspect-video max-h-full w-full [font-family:var(--font-sans)] [--media-font-family:var(--font-sans)]"
                 qualityOptions={qualityOptions}
                 qualityValue={qualityValue}

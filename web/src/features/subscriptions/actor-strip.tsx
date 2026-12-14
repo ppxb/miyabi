@@ -41,7 +41,7 @@ export function ActorStrip({
   }, [])
 
   return (
-    <div ref={ref} className="scroll-fade-x flex gap-4 overflow-x-auto pb-2">
+    <div ref={ref} className="no-scrollbar scroll-fade-x flex gap-4 overflow-x-auto pb-2">
       {actors.map(actor => {
         const selected = actor.id === selectedID
         return (

@@ -83,7 +83,10 @@ export function DataSection() {
           </span>
         )}
       </SettingRow>
-      <SettingRow title="运行日志" description={logs.data?.path ?? '正在读取日志路径…'}>
+      <SettingRow
+        title="运行日志"
+        description={logs.data?.path ?? (logs.isPending ? '正在读取日志路径…' : '无法读取日志路径')}
+      >
         <Button
           type="button"
           variant="outline"
