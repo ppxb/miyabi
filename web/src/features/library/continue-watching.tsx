@@ -23,7 +23,7 @@ export const ContinueWatching = memo(function ContinueWatching({
         href="/history"
         onPlay={onPlay}
         isPending={history.isPending}
-        isError={history.isError}
+        error={history.error}
         onRetry={retry}
         retrying={history.isFetching}
       />

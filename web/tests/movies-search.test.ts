@@ -14,7 +14,11 @@ test('movie status filter round-trips through the URL search', () => {
   expect(moviesSearchFromFilter(filter).status).toBe('failed')
 })
 
-test('empty or invalid status is dropped', () => {
-  expect(validateMoviesSearch({}).status).toBeUndefined()
-  expect(() => validateMoviesSearch({ status: 'nope' })).toThrow('刮削状态无效')
+test('invalid movie filters are dropped independently', () => {
+  const search = validateMoviesSearch({
+    q: ' test ', sort: 'invalid', source: true, status: 'nope', page: '3'
+  })
+  expect(search).toEqual({ q: 'test', page: 3 })
+  expect(validateMoviesSearch({ sort: 'recent' }).sort).toBeUndefined()
+  expect(validateMoviesSearch({ page: -1, sort: 'rating' }).sort).toBe('rating')
 })

@@ -1,4 +1,4 @@
-import { parseSearchPage } from '@/lib/search-schema'
+import { parseSearchPage, parseSearchText } from '@/lib/search-schema'
 
 export type JavDBSearch = {
   q?: string
@@ -8,9 +8,8 @@ export type JavDBSearch = {
 export function validateJavDBSearch(search: Record<string, unknown>): JavDBSearch {
   // The router parses bare numeric query values (for example ?q=2024) as
   // numbers, so only strings are accepted as a keyword.
-  const q = typeof search.q === 'string' && search.q.trim() !== '' ? search.q.trim() : undefined
   return {
-    q,
+    q: parseSearchText(search.q),
     page: parseSearchPage(search.page)
   }
 }

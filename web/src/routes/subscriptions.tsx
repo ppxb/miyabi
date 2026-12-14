@@ -16,7 +16,9 @@ function SubscriptionsRoute() {
   return (
     <SubscriptionsPage
       search={search}
-      onSearchChange={next => void navigate({ search: next, resetScroll: false })}
+      onSearchChange={(next, options) =>
+        void navigate({ search: next, resetScroll: false, replace: options?.replace })
+      }
     />
   )
 }

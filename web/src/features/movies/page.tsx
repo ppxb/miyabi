@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 
+import { describeApiError } from '@/api/client'
 import { LIBRARY_PAGE_SIZE, useBrowseLibraryMovies, useLibraryFilterOptions } from '@/api/library'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
@@ -8,7 +9,7 @@ import { ListPagination } from '@/components/list-pagination'
 import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
-import { totalPages } from '@/lib/pagination'
+import { useListPagination } from '@/hooks/use-list-pagination'
 import { LibraryMovieCard } from '@/features/library/movie-card'
 import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
 import { MovieFilterBar } from '@/features/movies/filter-bar'
@@ -33,14 +34,12 @@ export function MoviesPage({
   const page = search.page ?? 1
   const movies = useBrowseLibraryMovies({ ...filters, page })
   const items = movies.data?.movies ?? []
-  const pageCount = totalPages(movies.data?.total, movies.data?.limit ?? LIBRARY_PAGE_SIZE)
+  const pagination = useListPagination(page, movies.data, movies, (next, options) =>
+    onSearchChange({ ...search, page: next > 1 ? next : undefined }, options)
+  )
 
   function handleFiltersChange(next: MoviesFilter, options?: { replace?: boolean }) {
     onSearchChange({ ...moviesSearchFromFilter(next), page: undefined }, options)
-  }
-
-  function handlePageChange(next: number) {
-    onSearchChange({ ...moviesSearchFromFilter(filters), page: next > 1 ? next : undefined })
   }
 
   return (
@@ -53,11 +52,11 @@ export function MoviesPage({
         <MovieGridSkeleton count={LIBRARY_PAGE_SIZE} />
       ) : movies.isError ? (
         <ErrorState
-          message="无法读取影片，请检查后端服务后重试"
+          message={describeApiError(movies.error)}
           onRetry={() => void movies.refetch()}
           retrying={movies.isFetching}
         />
-      ) : items.length === 0 ? (
+      ) : items.length === 0 && page === 1 ? (
         <EmptyState title="没有符合条件的影片" />
       ) : (
         <>
@@ -66,12 +65,7 @@ export function MoviesPage({
               <LibraryMovieCard key={movie.id} movie={movie} onPlay={playMovie} />
             ))}
           </MovieGridLayout>
-          <ListPagination
-            page={page}
-            totalPages={pageCount}
-            disabled={movies.isFetching}
-            onPageChange={handlePageChange}
-          />
+          <ListPagination {...pagination} />
         </>
       )}
 

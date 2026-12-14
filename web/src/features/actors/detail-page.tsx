@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import {
   CakeIcon,
   CalendarDaysIcon,
@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 
 import { useActorDetail } from '@/api/actors'
+import { describeApiError } from '@/api/client'
 import { actorSourceNames, sourceNames } from '@/api/metadata'
 import { ActorAvatar } from '@/components/actor-avatar'
 import { AppPage } from '@/components/app-page'
@@ -27,7 +28,7 @@ import { StatList } from '@/components/stat-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { totalPages } from '@/lib/pagination'
+import { useListPagination } from '@/hooks/use-list-pagination'
 import { LibraryMovieCard } from '@/features/library/movie-card'
 import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
 import { FollowButton } from './follow-button'
@@ -57,23 +58,12 @@ export function ActorDetailPage({
 }: {
   actorKey: string
   page: number
-  onPageChange: (page: number) => void
+  onPageChange: (page: number, options?: { replace?: boolean }) => void
 }) {
   const detail = useActorDetail(actorKey, page)
   const [playingId, setPlayingId] = useState<number | null>(null)
   const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
-  const currentPage = detail.data
-    ? detail.data.films.total > 0
-      ? detail.data.films.page
-      : 1
-    : page
-
-  // BrowseMovies clamps to the last page; bring the URL back in sync once the
-  // server response arrives (placeholder data still describes the old page).
-  useEffect(() => {
-    if (!detail.data || detail.isPlaceholderData || detail.isFetching) return
-    if (currentPage !== page) onPageChange(currentPage)
-  }, [currentPage, detail.data, detail.isFetching, detail.isPlaceholderData, onPageChange, page])
+  const pagination = useListPagination(page, detail.data?.films, detail, onPageChange)
 
   if (detail.isPending) {
     return (
@@ -107,7 +97,7 @@ export function ActorDetailPage({
       <AppPage>
         <PageBackButton fallback="/actors" />
         <ErrorState
-          message="无法读取演员，请检查后端服务后重试"
+          message={describeApiError(detail.error)}
           onRetry={() => void detail.refetch()}
           retrying={detail.isFetching}
           actions={
@@ -122,7 +112,6 @@ export function ActorDetailPage({
 
   const actor = detail.data
   const films = actor.films.movies
-  const pageCount = totalPages(actor.films.total, actor.films.limit)
   const sourceLinks = actor.source_links?.length
     ? actor.source_links
     : actor.source_url
@@ -210,12 +199,7 @@ export function ActorDetailPage({
           ))}
         </MovieGridLayout>
       )}
-      <ListPagination
-        page={currentPage}
-        totalPages={pageCount}
-        disabled={detail.isFetching}
-        onPageChange={onPageChange}
-      />
+      <ListPagination {...pagination} />
 
       <LazyLibraryPlayerDialog movieId={playingId} onClose={() => setPlayingId(null)} />
     </AppPage>

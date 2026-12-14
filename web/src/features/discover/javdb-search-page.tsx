@@ -45,7 +45,7 @@ export function JavDBSearchPage({
 
       {status.isPending ? null : status.isError ? (
         <ErrorState
-          message="无法读取 JavDB 登录状态，请检查后端服务后重试"
+          message={describeApiError(status.error)}
           onRetry={() => void status.refetch()}
           retrying={status.isFetching}
         />

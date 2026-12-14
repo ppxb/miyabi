@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
 
+import { describeApiError } from '@/api/client'
 import { useLibraryMovies, useRecentMovies, useTopRatedMovies } from '@/api/library'
 import { isTaskActive, useTasks, type LibrarySource } from '@/api/tasks'
 import { AppPage } from '@/components/app-page'
@@ -38,7 +39,7 @@ export function LibraryPage() {
 
       {library.isError ? (
         <ErrorState
-          message="无法读取媒体库，请检查后端服务后重试"
+          message={describeApiError(library.error)}
           onRetry={() => void library.refetch()}
           retrying={library.isFetching}
         />
@@ -55,7 +56,7 @@ export function LibraryPage() {
             title="最近加入"
             movies={recent.data?.movies ?? EMPTY_MOVIES}
             isPending={recent.isPending}
-            isError={recent.isError}
+            error={recent.error}
             onRetry={retryRecent}
             retrying={recent.isFetching}
             onPlay={playMovie}
@@ -64,7 +65,7 @@ export function LibraryPage() {
             title="高分影片"
             movies={topRated.data ?? EMPTY_MOVIES}
             isPending={topRated.isPending}
-            isError={topRated.isError}
+            error={topRated.error}
             onRetry={retryTopRated}
             retrying={topRated.isFetching}
             onPlay={playMovie}
@@ -83,7 +84,7 @@ function LibraryTaskError() {
   const tasks = useTasks()
 
   if (!tasks.isError) return null
-  return <InlineError>暂时无法获取任务状态，请检查后端服务后重试。</InlineError>
+  return <InlineError>暂时无法获取任务状态，{describeApiError(tasks.error)}</InlineError>
 }
 
 function LibraryEmptyState({ source }: { source?: LibrarySource }) {

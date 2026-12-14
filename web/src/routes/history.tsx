@@ -18,12 +18,16 @@ export const Route = createFileRoute('/history')({
     }
     // A failed prefetch keeps the page's inline error/retry UI; skip the
     // redirect so a flaky request never bounces the user to another page.
-    const data = await context.queryClient.ensureQueryData(options).catch(() => undefined)
+    const data = await context.queryClient.fetchQuery(options).catch(() => undefined)
     if (!data) return
     // The total lets an out-of-range page redirect before rendering an empty page.
     const pageCount = totalPages(data.total, data.limit)
     if (deps.page > pageCount) {
-      throw redirect({ search: {}, replace: true })
+      throw redirect({
+        search: pageCount > 1 ? { page: pageCount } : {},
+        replace: true,
+        resetScroll: false
+      })
     }
   },
   component: HistoryRoute

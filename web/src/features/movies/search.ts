@@ -1,7 +1,7 @@
 import type { SourceKind } from '@/api/sources'
 import { isScrapeStatus, type ScrapeStatus } from '@/lib/library'
 import { isSourceKind } from '@/lib/source'
-import { parseSearchPage } from '@/lib/search-schema'
+import { parseSearchPage, parseSearchText } from '@/lib/search-schema'
 import type { MoviesFilter } from './types'
 
 /** URL search state for the movies page. List filters are comma-joined strings. */
@@ -14,12 +14,6 @@ export type MoviesSearch = {
   makers?: string
   series?: string
   page?: number
-}
-
-function parseText(value: unknown): string | undefined {
-  if (typeof value !== 'string') return undefined
-  const trimmed = value.trim()
-  return trimmed === '' ? undefined : trimmed
 }
 
 function splitList(value?: string): string[] | undefined {
@@ -36,27 +30,16 @@ function joinList(value?: string[]): string | undefined {
 }
 
 export function validateMoviesSearch(search: Record<string, unknown>): MoviesSearch {
-  const sort = search.sort
-  const source = search.source
-  const status = search.status
-  if (sort !== undefined && sort !== 'recent' && sort !== 'rating' && sort !== 'release') {
-    throw new Error('排序无效')
-  }
-  if (source !== undefined && !isSourceKind(source)) {
-    throw new Error('来源无效')
-  }
-  if (status !== undefined && !isScrapeStatus(status)) {
-    throw new Error('刮削状态无效')
-  }
+  const { sort, source, status } = search
   return {
-    q: parseText(search.q),
+    q: parseSearchText(search.q),
     // 'recent' is the default sort, so it stays out of the URL.
-    sort: sort === 'recent' ? undefined : (sort as 'rating' | 'release' | undefined),
-    source,
-    status,
-    actors: parseText(search.actors),
-    makers: parseText(search.makers),
-    series: parseText(search.series),
+    sort: sort === 'rating' || sort === 'release' ? sort : undefined,
+    source: isSourceKind(source) ? source : undefined,
+    status: isScrapeStatus(status) ? status : undefined,
+    actors: parseSearchText(search.actors),
+    makers: parseSearchText(search.makers),
+    series: parseSearchText(search.series),
     page: parseSearchPage(search.page)
   }
 }

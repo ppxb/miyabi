@@ -24,8 +24,12 @@ function ActorDetailRoute() {
     <ActorDetailPage
       actorKey={key}
       page={search.page ?? 1}
-      onPageChange={next =>
-        void navigate({ search: { page: next > 1 ? next : undefined }, resetScroll: false })
+      onPageChange={(next, options) =>
+        void navigate({
+          search: { page: next > 1 ? next : undefined },
+          resetScroll: false,
+          replace: options?.replace
+        })
       }
     />
   )

@@ -30,9 +30,18 @@ test('category search keeps zone and tag filters', () => {
   })
 })
 
-test('invalid main and zone values are rejected', () => {
-  assert.throws(() => validateDiscoverSearch({ main: 'x' }), /通用筛选无效/)
-  assert.throws(() => validateDiscoverSearch({ zone: 'invalid' }), /影片分区无效/)
+test('invalid discover filters do not reset valid tags or other view pages', () => {
+  const search = validateDiscoverSearch({
+    view: 'unknown', zone: 'invalid', main: 'x', categoryID: [], tagID: 2024,
+    categoryPage: -1, upcomingPage: 3
+  })
+  assert.equal(search.view, undefined)
+  assert.equal(search.categoryPage, undefined)
+  assert.equal(search.upcomingPage, 3)
+  assert.deepEqual(categoryFromSearch(search), {
+    zone: 'censored', categoryID: '', tagID: '2024', main: ''
+  })
+  assert.equal(validateDiscoverSearch({ tagID: {} }).tagID, undefined)
 })
 
 test('changing a category filter resets the page', () => {

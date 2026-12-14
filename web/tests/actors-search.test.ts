@@ -8,6 +8,11 @@ test('actor follow filter round-trips through the URL search', () => {
   expect(validateActorsSearch({}).follow).toBeUndefined()
 })
 
-test('invalid actor follow filter is rejected', () => {
-  expect(() => validateActorsSearch({ follow: 'all' })).toThrow('关注筛选无效')
+test('invalid follow filters leave the trimmed actor query and valid page intact', () => {
+  expect(validateActorsSearch({ q: ' Alice ', follow: 'all', page: 2 })).toStrictEqual({
+    q: 'Alice',
+    follow: undefined,
+    page: 2
+  })
+  expect(validateActorsSearch({ q: '  ' }).q).toBeUndefined()
 })

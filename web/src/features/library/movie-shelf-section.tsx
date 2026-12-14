@@ -1,6 +1,7 @@
 import type { LinkProps } from '@tanstack/react-router'
 import { memo, type ReactNode } from 'react'
 
+import { describeApiError } from '@/api/client'
 import { InlineError } from '@/components/error-state'
 import { MovieCardSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { LibraryMovieCard, type LibraryMovieCardData } from '@/features/library/movie-card'
@@ -24,7 +25,7 @@ export const MovieShelfSection = memo(function MovieShelfSection({
   onPlay,
   href,
   isPending = false,
-  isError = false,
+  error,
   onRetry,
   retrying = false
 }: {
@@ -33,7 +34,7 @@ export const MovieShelfSection = memo(function MovieShelfSection({
   onPlay: (movieID: number) => void
   href?: LinkProps['to']
   isPending?: boolean
-  isError?: boolean
+  error: Error | null
   onRetry?: () => void
   retrying?: boolean
 }) {
@@ -48,12 +49,12 @@ export const MovieShelfSection = memo(function MovieShelfSection({
       </MovieShelf>
     )
   }
-  if (isError) {
+  if (error) {
     return (
       <section className="min-w-0 space-y-3">
         <h2 className="text-xl font-semibold tracking-normal">{title}</h2>
         <InlineError onRetry={onRetry} retrying={retrying}>
-          {title}加载失败，请检查后端服务
+          {describeApiError(error)}
         </InlineError>
       </section>
     )

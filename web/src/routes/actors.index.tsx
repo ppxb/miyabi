@@ -25,7 +25,9 @@ function ActorsRoute() {
       q={search.q}
       follow={search.follow}
       page={search.page ?? 1}
-      onSearchChange={next => void navigate({ search: next, resetScroll: false })}
+      onSearchChange={(next, options) =>
+        void navigate({ search: next, resetScroll: false, replace: options?.replace })
+      }
     />
   )
 }

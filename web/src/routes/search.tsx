@@ -14,7 +14,7 @@ function SearchRoute() {
   return (
     <JavDBSearchPage
       search={search}
-      onSearchChange={next => void navigate({ search: next satisfies JavDBSearch })}
+      onSearchChange={next => void navigate({ search: next satisfies JavDBSearch, resetScroll: false })}
     />
   )
 }

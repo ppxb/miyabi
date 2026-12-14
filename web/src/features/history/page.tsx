@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 
+import { describeApiError } from '@/api/client'
 import { HISTORY_PAGE_SIZE, useClearHistory, useHistory } from '@/api/history'
 import { AppPage } from '@/components/app-page'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -10,7 +11,7 @@ import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
-import { totalPages } from '@/lib/pagination'
+import { useListPagination } from '@/hooks/use-list-pagination'
 import { historyToCard } from '@/features/library/history-card'
 import { LibraryMovieCard } from '@/features/library/movie-card'
 import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
@@ -24,7 +25,7 @@ export function HistoryPage({
   onPageChange: (page: number, options?: { replace?: boolean }) => void
 }) {
   const history = useHistory(page)
-  const pageCount = totalPages(history.data?.total, history.data?.limit ?? HISTORY_PAGE_SIZE)
+  const pagination = useListPagination(page, history.data, history, onPageChange)
   const clear = useClearHistory()
   const [confirming, setConfirming] = useState(false)
   const [playingId, setPlayingId] = useState<number | null>(null)
@@ -41,7 +42,7 @@ export function HistoryPage({
   return (
     <AppPage>
       <PageHeader title="观看历史" description="继续观看与最近播放" inlineActions>
-        {history.data && history.data.items.length > 0 && (
+        {history.data && history.data.total > 0 && (
           <Button type="button" variant="destructive" onClick={() => setConfirming(true)}>
             <TrashIcon data-icon="inline-start" />
             清空历史
@@ -53,11 +54,11 @@ export function HistoryPage({
         <MovieGridSkeleton count={HISTORY_PAGE_SIZE} />
       ) : history.isError ? (
         <ErrorState
-          message="无法读取观看历史，请检查后端服务后重试"
+          message={describeApiError(history.error)}
           onRetry={() => void history.refetch()}
           retrying={history.isFetching}
         />
-      ) : history.data.items.length === 0 ? (
+      ) : history.data.items.length === 0 && page === 1 ? (
         <EmptyState title="还没有观看记录" />
       ) : (
         <>
@@ -71,12 +72,7 @@ export function HistoryPage({
               />
             ))}
           </MovieGridLayout>
-          <ListPagination
-            page={page}
-            totalPages={pageCount}
-            disabled={history.isFetching}
-            onPageChange={onPageChange}
-          />
+          <ListPagination {...pagination} />
         </>
       )}
 

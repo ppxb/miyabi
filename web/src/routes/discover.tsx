@@ -28,7 +28,9 @@ function DiscoverRoute() {
   return (
     <DiscoverPage
       search={search}
-      onSearchChange={(next, options) => void navigate({ search: next, replace: options?.replace })}
+      onSearchChange={(next, options) =>
+        void navigate({ search: next, resetScroll: false, replace: options?.replace })
+      }
     />
   )
 }
