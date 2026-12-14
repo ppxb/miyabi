@@ -416,13 +416,13 @@
 - **混扫与恢复**。PikPak 同层的 2 个番号目录与 1 个散落视频共计 3 部。115 目录模式提交 21 个占位符后中断，从根检查点重放仍为 21 部。普通模式从第 25 个目录检查点恢复，完成 30 个目录后仍为 53 个视频、21 部影片。
 - **覆盖边界**。线上样本均为单页目录，跨页去重由本地回归测试覆盖。暂停期间将已扫描视频移动到待扫目录的情形尚未实测，续扫时文件级计数可能重复，最终影片数按数据库关联去重。
 
-### `[RED-003]` [P1] 后端大量跨包机械复制模板（三大网盘、20+ 爬虫源、4 套手写 TTL 缓存、重复原子写盘）
-- **定位与问题**：
-  - 三大网盘重复：`internal/guangya/client.go` vs `internal/pikpak/client.go` vs `internal/pan/`（设备登录、磁力解析、空间换算、`apiError`、`OpenMedia`、`ReadMetadata`、进度钳位约 300–400 行重复）
-  - 元数据与爬虫重复：12+ 处重复域名后缀判定（且 `fc2`/`fc2db`/`h0930` 漏了 `u.Port() != ""` 校验）；`fc2`/`fc2db`/`heyzo` 重复 `meta()` 未复用 `heydouga.go:147`；`codeav`/`h0930group` 重复 `htmlx.RawText`；`duga`/`avleague`/`minnano` 三处重复解析日语日期；`pacopacomama` 与 `tenmusume`/`onepondo`/`muramura` 两套 `1pondo` API 解析；`catalogue/magnets.go:41` 与 `recommend.go:66` 重复查整行 `Movie` 只取 `JavdbID`
-  - 基础设施重复：4 套独立手写 TTL 缓存（`library.counts`/`filterCache`、`scrape.dirCache`、`image.negative`、`ttlcache`）；`image/cache.go:186-227` 未复用 `atomicfile.WriteFile` 且漏 `Sync()`（断电可遗留 0 字节文件并被 `os.Stat` 永久误判命中）
-- **解决方案**：
-  - 在 `internal/pan` 下收拢共享网盘工具与 OAuth Device Flow 辅助函数；在 `providers/urls.go` 提供统一 `hostMatches` 并收口 HTML/日期解析；收敛简单 TTL 缓存至修复后的 `ttlcache`；`image/cache.go` 直接复用 `atomicfile.WriteFile` 并校验 `info.Size() > 0`。
+### `[RED-003]` [P1] [已完成] 网盘与元数据来源复用公共逻辑，统一简单 TTL 缓存和图片原子写盘
+- **网盘**。光鸭和 PikPak 复用 `pan` 的设备登录、磁力解析、容量换算、错误映射、媒体请求和限长读取逻辑。115、光鸭和 PikPak 统一用 `ClampProgress` 将离线进度限制在 0–100%，保留来源提供的小数精度和进度未知标记。
+- **元数据与爬虫**。`hostMatches` 统一匹配域名及子域名，FC2、FC2DB 和 H0930 的图片地址拒绝显式端口。各来源复用 `metaContent`、`htmlx.RawText` 和日语日期解析函数。磁链和推荐查询通过 `storedJavDBID` 仅读取影片的 `Metadata` 字段。
+- **1pondo 系列**。Pacopacomama、10musume、OnePondo 和 Muramura 共用 `decodePondoMovie` 解码响应并核对 `MovieID` 和 `SiteID`，通过 `pondoDetails` 组装公共字段。身份不符时，Pacopacomama 报告响应错误，其余三站返回 `metadata.ErrNotFound`。
+- **TTL 缓存**。媒体库列表计数、筛选项和图片请求失败记录复用 `ttlcache`。列表计数支持按条目设置有效期，图片失败缓存满时拒绝写入。`scrape.dirCache` 独立管理目录数和文件总数两项上限，支持主动失效与强制刷新。
+- **图片写盘**。原图和缩略图通过 `atomicfile.WriteFile` 写入，临时文件同步到磁盘后再替换目标文件。零字节文件按缓存未命中处理，原图可在下次保存时重写，缩略图在下次请求时重新获取。
+- **验证**。`atomicfile`、`image`、`metadata/providers`、`pan`、`guangya`、`pikpak` 六个 Go 包的定向测试通过，覆盖替换失败清理、写入失败后重试、零字节图片恢复、影片身份校验、字符串数值解析和进度边界。
 
 ### `[RED-004]` [P1] 后端零引用死代码、不可达分支与膨胀接口清单
 - **定位与问题**：

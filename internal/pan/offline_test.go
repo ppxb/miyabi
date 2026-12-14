@@ -18,6 +18,12 @@ func TestOfflineProgressRetainsPrecisionAndRejectsNonFiniteValues(t *testing.T) 
 	if err != nil || !unknown.ProgressUnknown {
 		t.Fatal("missing progress was treated as zero")
 	}
+	for value, want := range map[string]int{"-0.5": 0, "100.5": 100} {
+		task, err := (offlineTaskWire{Progress: json.Number(value)}).task()
+		if err != nil || task.Progress != want || task.RawProgress != float64(want) || task.ProgressUnknown {
+			t.Fatalf("progress %s: %+v, %v", value, task, err)
+		}
+	}
 	for _, value := range []string{"NaN", "+Inf", "-Inf"} {
 		if _, err := (offlineTaskWire{Progress: json.Number(value)}).task(); err == nil {
 			t.Fatalf("accepted %s", value)

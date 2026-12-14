@@ -60,6 +60,10 @@ type pacopacomamaMovie struct {
 	Series, SeriesEn                string
 }
 
+func (movie *pacopacomamaMovie) identity() (string, int) {
+	return movie.MovieID, movie.SiteID
+}
+
 func (s *Pacopacomama) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	code := codeid.Normalize(ref.Code)
 	if !s.Supports(code) {
@@ -71,10 +75,11 @@ func (s *Pacopacomama) Fetch(ctx context.Context, ref domain.MovieRef) (domain.M
 		return domain.MovieMetadata{}, err
 	}
 	var movie pacopacomamaMovie
-	if err := json.Unmarshal(body, &movie); err != nil {
+	matched, err := decodePondoMovie(body, &movie, id, 2469)
+	if err != nil {
 		return domain.MovieMetadata{}, fmt.Errorf("解析 Pacopacomama 影片资料: %w", err)
 	}
-	if movie.MovieID != id || movie.SiteID != 2469 {
+	if !matched {
 		return domain.MovieMetadata{}, fmt.Errorf("Pacopacomama 影片身份与请求不一致")
 	}
 	if !movie.Status {

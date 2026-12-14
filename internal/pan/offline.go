@@ -38,6 +38,11 @@ type offlineTaskWire struct {
 	DirectoryID string      `json:"wp_path_id"`
 }
 
+// ClampProgress bounds a provider's percentage while retaining fractional progress.
+func ClampProgress[T int | float64](progress T) T {
+	return max(0, min(100, progress))
+}
+
 // 115 can return fractional percentages or numeric strings alongside integers.
 func (wire offlineTaskWire) task() (OfflineTask, error) {
 	var progress float64
@@ -51,9 +56,10 @@ func (wire offlineTaskWire) task() (OfflineTask, error) {
 			return OfflineTask{}, fmt.Errorf("115 returned non-finite offline progress")
 		}
 	}
+	progress = ClampProgress(progress)
 	return OfflineTask{
-		Hash: strings.ToLower(wire.Hash), Status: wire.Status, Progress: int(max(0, min(100, progress))),
-		RawProgress:     max(0, min(100, progress)),
+		Hash: strings.ToLower(wire.Hash), Status: wire.Status, Progress: int(progress),
+		RawProgress:     progress,
 		ProgressUnknown: wire.Progress == "",
 		FileID:          wire.FileID, DirectoryID: wire.DirectoryID,
 	}, nil

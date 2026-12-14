@@ -768,7 +768,7 @@ func (c *Client) OfflineTasks(ctx context.Context, accessToken string, page int)
 			continue
 		}
 		progress, hasProgress := numberFloat(task.Progress)
-		progress = max(0, min(100, progress))
+		progress = pan.ClampProgress(progress)
 		status := pan.OfflineStatusWaiting
 		switch task.Status {
 		case 0:

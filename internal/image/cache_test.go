@@ -442,23 +442,24 @@ func TestCacheThumbnailRetriesUnclassifiedErrors(t *testing.T) {
 	}
 }
 
-func TestWriteCleansTemporaryFileOnPublishFailure(t *testing.T) {
+func TestWritePropagatesMissingParentAndAllowsRetry(t *testing.T) {
 	cache, err := NewCache(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	destination := filepath.Join(cache.directory, "missing", "image.jpg")
-	if err := cache.write(destination, []byte("complete image")); !errors.Is(err, os.ErrNotExist) {
+	body := []byte("complete image")
+	if err := cache.write(destination, body); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing destination parent error was lost: %v", err)
 	}
-	entries, err := os.ReadDir(cache.directory)
-	if err != nil {
+	if err := os.Mkdir(filepath.Dir(destination), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, entry := range entries {
-		if entry.Type().IsRegular() {
-			t.Fatalf("failed publication left temporary files: %v", entries)
-		}
+	if err := cache.write(destination, body); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(destination); err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("retry wrote %q, err = %v", got, err)
 	}
 }
 

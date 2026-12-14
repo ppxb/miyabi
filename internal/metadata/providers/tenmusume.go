@@ -53,6 +53,26 @@ func fetchPondoJSON(ctx context.Context, c *client, code, movieID, providerID st
 	return parsePondoMovieJSON(body, code, movieID, providerID, siteID)
 }
 
+type pondoMovie interface {
+	identity() (movieID string, siteID int)
+}
+
+// Decode into the site's wire format. A valid response for another movie or
+// site is a lookup miss on some sites and an upstream error on Pacopacomama.
+func decodePondoMovie(body []byte, movie pondoMovie, movieID string, siteID int) (bool, error) {
+	if err := json.Unmarshal(body, movie); err != nil {
+		return false, err
+	}
+	id, site := movie.identity()
+	return id == movieID && site == siteID, nil
+}
+
+type pondoFields map[string]any
+
+func (doc pondoFields) identity() (string, int) {
+	return firstText(doc, "MovieID"), intFromAny(firstValue(doc, "SiteID"))
+}
+
 // pondoDetails normalizes the shared movie fields. Sites differ in how they
 // identify actors, tags and series, and in which cover variants they expose.
 type pondoDetails struct {
@@ -76,13 +96,12 @@ func (d pondoDetails) movie(code, provider string) domain.MovieDetail {
 // parsePondoMovieJSON reads the shared 1pondo-family movie JSON (used by
 // onepondo, 10musume and muramura).
 func parsePondoMovieJSON(body []byte, code, movieID, providerID string, expectedSiteID int) (domain.MovieMetadata, error) {
-	var doc map[string]any
-	if err := json.Unmarshal(body, &doc); err != nil {
+	var doc pondoFields
+	matched, err := decodePondoMovie(body, &doc, movieID, expectedSiteID)
+	if err != nil {
 		return domain.MovieMetadata{}, fmt.Errorf("parse %s response: %w", providerID, err)
 	}
-	// Hard identity: the JSON must name this very work and site, so a stray or
-	// mismatched response cannot attach another title to the requested code.
-	if firstText(doc, "MovieID") != movieID || intFromAny(firstValue(doc, "SiteID")) != expectedSiteID {
+	if !matched {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	title := firstText(doc, "Title", "TitleEn")

@@ -1058,7 +1058,7 @@ func (c *Client) offlineTasks(ctx context.Context, accessToken string) ([]pikpak
 			hash, _ := pan.MagnetHash(item.Params.URL)
 			all = append(all, pikpakOfflineTask{
 				ID: item.ID, Hash: hash, Status: offlineStatus(item.Phase),
-				Progress: max(0, min(100, item.Progress)), FileID: item.FileID,
+				Progress: pan.ClampProgress(item.Progress), FileID: item.FileID,
 				DirectoryID: item.ReferenceResource.ParentID,
 			})
 		}

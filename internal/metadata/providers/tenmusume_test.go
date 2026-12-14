@@ -47,6 +47,17 @@ func TestPondoMovieJSONParses(t *testing.T) {
 	}
 }
 
+func TestPondoMovieJSONAcceptsStringNumbers(t *testing.T) {
+	body := []byte(`{"MovieID":"042922_01","SiteID":"2471","TitleEn":"Title","Duration":"3600","AvgRating":"4.5"}`)
+	m, err := parsePondoMovieJSON(body, "042922-01", "042922_01", "10musume", 2471)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Detail.Code != "042922-01" || m.Detail.Title != "Title" || m.Detail.Duration != 60 || m.Detail.Rating != 4.5 {
+		t.Fatalf("unexpected movie: %+v", m.Detail)
+	}
+}
+
 func TestTenMusumeMuramuraSupports(t *testing.T) {
 	t10 := &TenMusume{}
 	mm := &MuraMura{}
