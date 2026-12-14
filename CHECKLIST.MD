@@ -318,16 +318,12 @@
 - **待复核** 已收紧媒体和字幕链接的输入校验。参数注入风险尚未独立验证，保留 P0 跟踪。
 - **生效方式** 已安装桥接程序的用户需重新运行新版 `install-mpv-bridge.ps1`，以更新本机的 `mpv-open.ps1`。
 
-### `[CONS-005]` [P1] 多个元数据 Provider 存在确定性字段、白名单、番号与编码缺陷
-- **定位**：`internal/metadata/providers/r18.go:22-24`、`internal/metadata/providers/codeav.go:111-129`、`internal/metadata/providers/onepondo.go:26-31`、`internal/metadata/providers/javbus.go:29-50`、`internal/javdb/tag.go:32` vs `wire.go:131-137`、`internal/metadata/providers/charset.go:18-37`
-- **问题**：
-  - **`R18` 封面全败**：仅白名单 `"r18.dev"`，遗漏实际图床 `"r18.com"`（`pics.r18.com`）与 `"dmm.co.jp"`，全部 `Media` 请求返回 `KindInvalid`。
-  - **`CodeAV` 颠倒标题**：将日文原题赋 `Title`、英文译名赋 `OriginTitle`，而 `merge.go:68-75` 优先取 `OriginTitle`，导致英文覆盖日文原题。
-  - **`OnePondo` 拒下划线番号**：正则 `^\d{6}-\d{3}$` 拒绝 `codeid.Normalize` 保留的原生下划线番号 `050826_001`（同族源均接受 `[-_]`）。
-  - **`JavBus` 容空不一致**：`NewJavBus` 仅在 `proxy != nil` 时初始化 `adapter.media`（其余 `New*` 构造器均支持 `proxy == nil` 直连），独立/测试传入 `nil` 时所有封面/预览请求必败，且缺少 `Close()`。
-  - **`javdb.tagCategoryDisplayName` 漏调用**：`tag.go:32` 写 `category.Name` 丢失繁体本地化；`charset.go` 丢弃 `Content-Type` 头，遇无前 4KB meta 的 Shift_JIS 页面硬转 EUC-JP 乱码；`fc2`/`heyzo`/`pacopacomama` 在 `Fetch` 中未调 `codeid.Normalize`，`javbooks`/`javbus` 用 `!=` 严等而非 `IsFormatEquivalent`，`codeav.go:50` 用 `==` 而非 `errors.Is`。
-- **解决方案**：
-  - `R18` 补 `"r18.com"`, `"dmm.co.jp"`；`CodeAV` 均优先填日文原题；`OnePondo` 正则改 `[-_]`；`NewJavBus` 无条件初始化 `media` 并补 `Close()`；`tag.go:32` 调 `tagCategoryDisplayName`；`client.get` 保留 `Content-Type` 并统一使用 `IsFormatEquivalent`/`errors.Is`。
+### `[CONS-005]` [P1] [已完成] 修复元数据 Provider 的图床、标题、番号、标签本地化与页面编码问题
+- **R18 图床** `internal/metadata/providers/r18.go` 将 `https://pics.r18.com/` 下的封面和预览图映射到白名单中的 `pics.dmm.co.jp`，保留路径和查询参数。`Media` 与 `MediaHeader` 同时兼容旧缓存地址。
+- **标题与标签** CodeAV 将日文原题写入 `OriginTitle`，`Title` 保留英文译名，缺失时回退到原题。合并时优先使用原题。CodeAV 用 `errors.Is` 判断未找到错误。`internal/javdb/tag.go` 优先采用繁体分类名，缺失时回退到原名。
+- **番号与媒体** OnePondo 接受 `050826_001` 和 `050826-001`。FC2、HEYZO、Pacopacomama 在 `Fetch` 入口调用 `codeid.Normalize`。JavBooks 和 JavBus 用 `IsFormatEquivalent` 核对详情页番号。JavBus 支持无代理直连，并通过 `Close()` 释放媒体客户端的空闲连接。
+- **页面编码** `internal/netx/polite.go` 保留响应头。`internal/metadata/providers/http.go` 的 `getHTML` 将 `Content-Type` 传给 `charset.go`，依次检查 BOM、HTTP 字符集和页面声明。无可用声明时保留有效 UTF-8，否则按 EUC-JP 解码。
+- **验证** `metadata/providers`、`metadata`、`netx` 和 `javdb` 四个包的非 Live 测试通过。经本机代理实测，`SSIS-001` 的旧图床 TLS 握手失败，映射后的封面和首张预览均可下载并解码为 JPEG。线上验证仅覆盖该样例。
 
 ### `[CONS-006]` [P1] `playback.Service.openFile` 漏选 `file.FieldFileID`，导致 `StartHLS` 丢 `file_id` 且文件夹/旧记录播放必败
 - **定位**：`internal/playback/files.go:53-59, 63, 75, 88`（`openFile`、`openFileRecord`、`StartHLS`）
