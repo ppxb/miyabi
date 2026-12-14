@@ -35,7 +35,7 @@ func (service *Service) addMovie(ctx context.Context, summary domain.MovieSummar
 		return Item{}, err
 	}
 	if found {
-		if opts.Source == "fanza" && workKey != "" && !isFanzaRow(existing, workKey) {
+		if opts.Source == "fanza" && workKey != "" && existing.Source != "fanza" {
 			return service.applyFanzaData(ctx, existing, summary, workKey)
 		}
 		return subscriptionItem(existing), nil
@@ -43,24 +43,22 @@ func (service *Service) addMovie(ctx context.Context, summary domain.MovieSummar
 	return service.createMovie(ctx, summary, opts)
 }
 
-// promoteFanza updates an existing JavDB row when FANZA later lists the same
-// work, including works the cursor already marked seen. It never creates a
-// row, so a work the user removed from the feed stays removed.
-func (service *Service) promoteFanza(ctx context.Context, movie domain.Movie) error {
-	workKey := codeid.Normalize(movie.Code)
-	if workKey == "" {
-		return nil
+func loadMovieRows(ctx context.Context, client *ent.SubscriptionClient, keys, targets []string) (map[string]*ent.Subscription, map[string]*ent.Subscription, error) {
+	rows, err := client.Query().Where(subscription.KindEQ(subscription.KindMovie),
+		subscription.Or(subscription.WorkKeyIn(keys...), subscription.TargetIDIn(targets...))).
+		Select(subscription.FieldID, subscription.FieldWorkKey, subscription.FieldTargetID, subscription.FieldSource).All(ctx)
+	if err != nil {
+		return nil, nil, err
 	}
-	existing, found, err := service.existingMovie(ctx, movie.ID, workKey)
-	if err != nil || !found {
-		return err
+	byKey := make(map[string]*ent.Subscription, len(rows))
+	byTarget := make(map[string]*ent.Subscription, len(rows))
+	for _, row := range rows {
+		if row.WorkKey != nil && *row.WorkKey != "" {
+			byKey[*row.WorkKey] = row
+		}
+		byTarget[row.TargetID] = row
 	}
-	if isFanzaRow(existing, workKey) {
-		return nil
-	}
-	summary := domain.MovieSummary{ID: movie.ID, Code: movie.Code, Title: movie.Title, Cover: movie.Cover, ReleaseDate: movie.ReleaseDate}
-	_, err = service.applyFanzaData(ctx, existing, summary, workKey)
-	return err
+	return byKey, byTarget, nil
 }
 
 func (service *Service) applyFanzaData(ctx context.Context, existing *ent.Subscription, summary domain.MovieSummary, workKey string) (Item, error) {
@@ -81,7 +79,10 @@ func (service *Service) applyFanzaData(ctx context.Context, existing *ent.Subscr
 
 func updateFanzaFields(existing *ent.Subscription, summary domain.MovieSummary, targetTaken bool) *ent.SubscriptionUpdateOne {
 	// Prefer FANZA's fields but never replace known data with an empty value.
-	update := existing.Update()
+	update := existing.Update().SetSource("fanza")
+	if existing.WorkKey == nil || *existing.WorkKey == "" {
+		update.SetWorkKey(codeid.Normalize(summary.Code))
+	}
 	if summary.Code != "" {
 		update = update.SetCode(summary.Code)
 	}
@@ -100,15 +101,11 @@ func updateFanzaFields(existing *ent.Subscription, summary domain.MovieSummary, 
 	return update
 }
 
-func isFanzaRow(record *ent.Subscription, workKey string) bool {
-	return codeid.Normalize(record.TargetID) == workKey
-}
-
-func movieCreate(client *ent.SubscriptionClient, summary domain.MovieSummary, workKey string, originID *int) *ent.SubscriptionCreate {
+func movieCreate(client *ent.SubscriptionClient, summary domain.MovieSummary, workKey string, opts AddMovieOptions) *ent.SubscriptionCreate {
 	create := client.Create().
 		SetKind(subscription.KindMovie).SetTargetID(summary.ID).SetCode(summary.Code).
 		SetTitle(summary.Title).SetCover(summary.Cover).SetReleaseDate(summary.ReleaseDate).
-		SetNillableOriginID(originID)
+		SetSource(opts.Source).SetNillableOriginID(opts.OriginID)
 	if workKey != "" {
 		create.SetWorkKey(workKey)
 	}
@@ -117,7 +114,7 @@ func movieCreate(client *ent.SubscriptionClient, summary domain.MovieSummary, wo
 
 func (service *Service) createMovie(ctx context.Context, summary domain.MovieSummary, opts AddMovieOptions) (Item, error) {
 	workKey := codeid.Normalize(summary.Code)
-	record, err := movieCreate(service.database.Subscription, summary, workKey, opts.OriginID).Save(ctx)
+	record, err := movieCreate(service.database.Subscription, summary, workKey, opts).Save(ctx)
 	if err != nil {
 		if ent.IsConstraintError(err) {
 			// Lost a race with a concurrent add; query the existing row once.
@@ -267,6 +264,9 @@ func (service *Service) Remove(ctx context.Context, id int) error {
 				if !ok {
 					// Older rows may predate the catalogue index; their cursor
 					// entries still identify another actor that saw the work.
+					owner, ok = cursorSeenBy[indexKey(work)]
+				}
+				if !ok {
 					owner, ok = cursorSeenBy[work.TargetID]
 				}
 				if ok {

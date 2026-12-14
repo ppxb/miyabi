@@ -22,6 +22,8 @@ const (
 	FieldKind = "kind"
 	// FieldTargetID holds the string denoting the target_id field in the database.
 	FieldTargetID = "target_id"
+	// FieldSource holds the string denoting the source field in the database.
+	FieldSource = "source"
 	// FieldWorkKey holds the string denoting the work_key field in the database.
 	FieldWorkKey = "work_key"
 	// FieldFanzaID holds the string denoting the fanza_id field in the database.
@@ -71,6 +73,7 @@ var Columns = []string{
 	FieldUpdatedAt,
 	FieldKind,
 	FieldTargetID,
+	FieldSource,
 	FieldWorkKey,
 	FieldFanzaID,
 	FieldJavdbID,
@@ -111,6 +114,8 @@ var (
 	UpdateDefaultUpdatedAt func() time.Time
 	// TargetIDValidator is a validator for the "target_id" field. It is called by the builders before save.
 	TargetIDValidator func(string) error
+	// DefaultSource holds the default value on creation for the "source" field.
+	DefaultSource string
 	// DefaultFanzaID holds the default value on creation for the "fanza_id" field.
 	DefaultFanzaID string
 	// DefaultJavdbID holds the default value on creation for the "javdb_id" field.
@@ -226,6 +231,11 @@ func ByKind(opts ...sql.OrderTermOption) OrderOption {
 // ByTargetID orders the results by the target_id field.
 func ByTargetID(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTargetID, opts...).ToFunc()
+}
+
+// BySource orders the results by the source field.
+func BySource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldSource, opts...).ToFunc()
 }
 
 // ByWorkKey orders the results by the work_key field.

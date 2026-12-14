@@ -13055,6 +13055,7 @@ type SubscriptionMutation struct {
 	updated_at             *time.Time
 	kind                   *subscription.Kind
 	target_id              *string
+	source                 *string
 	work_key               *string
 	fanza_id               *string
 	javdb_id               *string
@@ -13324,6 +13325,42 @@ func (m *SubscriptionMutation) OldTargetID(ctx context.Context) (v string, err e
 // ResetTargetID resets all changes to the "target_id" field.
 func (m *SubscriptionMutation) ResetTargetID() {
 	m.target_id = nil
+}
+
+// SetSource sets the "source" field.
+func (m *SubscriptionMutation) SetSource(s string) {
+	m.source = &s
+}
+
+// Source returns the value of the "source" field in the mutation.
+func (m *SubscriptionMutation) Source() (r string, exists bool) {
+	v := m.source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSource returns the old "source" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSource: %w", err)
+	}
+	return oldValue.Source, nil
+}
+
+// ResetSource resets all changes to the "source" field.
+func (m *SubscriptionMutation) ResetSource() {
+	m.source = nil
 }
 
 // SetWorkKey sets the "work_key" field.
@@ -14190,7 +14227,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 23)
+	fields := make([]string, 0, 24)
 	if m.created_at != nil {
 		fields = append(fields, subscription.FieldCreatedAt)
 	}
@@ -14202,6 +14239,9 @@ func (m *SubscriptionMutation) Fields() []string {
 	}
 	if m.target_id != nil {
 		fields = append(fields, subscription.FieldTargetID)
+	}
+	if m.source != nil {
+		fields = append(fields, subscription.FieldSource)
 	}
 	if m.work_key != nil {
 		fields = append(fields, subscription.FieldWorkKey)
@@ -14276,6 +14316,8 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.Kind()
 	case subscription.FieldTargetID:
 		return m.TargetID()
+	case subscription.FieldSource:
+		return m.Source()
 	case subscription.FieldWorkKey:
 		return m.WorkKey()
 	case subscription.FieldFanzaID:
@@ -14331,6 +14373,8 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldKind(ctx)
 	case subscription.FieldTargetID:
 		return m.OldTargetID(ctx)
+	case subscription.FieldSource:
+		return m.OldSource(ctx)
 	case subscription.FieldWorkKey:
 		return m.OldWorkKey(ctx)
 	case subscription.FieldFanzaID:
@@ -14405,6 +14449,13 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTargetID(v)
+		return nil
+	case subscription.FieldSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSource(v)
 		return nil
 	case subscription.FieldWorkKey:
 		v, ok := value.(string)
@@ -14683,6 +14734,9 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldTargetID:
 		m.ResetTargetID()
+		return nil
+	case subscription.FieldSource:
+		m.ResetSource()
 		return nil
 	case subscription.FieldWorkKey:
 		m.ResetWorkKey()

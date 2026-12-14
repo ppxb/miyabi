@@ -481,6 +481,7 @@ var (
 		{Name: "updated_at", Type: field.TypeTime},
 		{Name: "kind", Type: field.TypeEnum, Enums: []string{"movie", "actor"}, Default: "movie"},
 		{Name: "target_id", Type: field.TypeString},
+		{Name: "source", Type: field.TypeString, Default: ""},
 		{Name: "work_key", Type: field.TypeString, Nullable: true},
 		{Name: "fanza_id", Type: field.TypeString, Default: ""},
 		{Name: "javdb_id", Type: field.TypeString, Default: ""},
@@ -515,22 +516,22 @@ var (
 			{
 				Name:    "subscription_kind_work_key",
 				Unique:  true,
-				Columns: []*schema.Column{SubscriptionsColumns[3], SubscriptionsColumns[5]},
+				Columns: []*schema.Column{SubscriptionsColumns[3], SubscriptionsColumns[6]},
 			},
 			{
 				Name:    "subscription_status_next_check_at",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionsColumns[13], SubscriptionsColumns[15]},
+				Columns: []*schema.Column{SubscriptionsColumns[14], SubscriptionsColumns[16]},
 			},
 			{
 				Name:    "subscription_kind_release_date_id",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionsColumns[3], SubscriptionsColumns[11], SubscriptionsColumns[0]},
+				Columns: []*schema.Column{SubscriptionsColumns[3], SubscriptionsColumns[12], SubscriptionsColumns[0]},
 			},
 			{
 				Name:    "subscription_origin_id_release_date_id",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionsColumns[12], SubscriptionsColumns[11], SubscriptionsColumns[0]},
+				Columns: []*schema.Column{SubscriptionsColumns[13], SubscriptionsColumns[12], SubscriptionsColumns[0]},
 			},
 		},
 	}

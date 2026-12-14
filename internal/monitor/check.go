@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"entgo.io/ent/dialect/sql"
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
@@ -221,13 +222,8 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 	}
 	// Works already seen under a JavDB listing still need FANZA's fields when
 	// FANZA now lists them; promotion only updates an existing row.
-	for _, movie := range movies {
-		if movieSource(movie) != "fanza" || spawned[cursorMovieKey(movie)] {
-			continue
-		}
-		if err := service.promoteFanza(ctx, movie); err != nil {
-			spawnErrors = append(spawnErrors, err)
-		}
+	if err := service.promoteSeenFanza(ctx, movies, spawned); err != nil {
+		spawnErrors = append(spawnErrors, err)
 	}
 	update := record.Update().SetLastCheckedAt(now).SetNextCheckAt(nextDaily(now, checkTime)).
 		AddChecks(1).ClearError()
@@ -244,6 +240,43 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 		// The unchanged cursor keeps failed works new; successes are deduplicated
 		// by addMovie, so the next check retries only what is still missing.
 		return fmt.Errorf("subscription %s: %d works could not be tracked: %w", record.Code, len(spawnErrors), errors.Join(spawnErrors...))
+	}
+	return nil
+}
+
+func (service *Service) promoteSeenFanza(ctx context.Context, movies []domain.Movie, spawned map[string]bool) error {
+	var keys, targets []string
+	var candidates []domain.Movie
+	for _, movie := range movies {
+		key := codeid.Normalize(movie.Code)
+		if key == "" || movieSource(movie) != "fanza" || spawned[key] {
+			continue
+		}
+		keys = append(keys, key)
+		targets = append(targets, movie.ID)
+		candidates = append(candidates, movie)
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	byKey, byTarget, err := loadMovieRows(ctx, service.database.Subscription, keys, targets)
+	if err != nil {
+		return fmt.Errorf("load seen FANZA works: %w", err)
+	}
+	for index, movie := range candidates {
+		target := byTarget[movie.ID]
+		existing := byKey[keys[index]]
+		if existing == nil {
+			existing = target
+		}
+		if existing == nil || existing.Source == "fanza" {
+			continue
+		}
+		summary := domain.MovieSummary{ID: movie.ID, Code: movie.Code, Title: movie.Title, Cover: movie.Cover, ReleaseDate: movie.ReleaseDate}
+		update := updateFanzaFields(existing, summary, target != nil && target.ID != existing.ID)
+		if err := update.Where(subscription.SourceNEQ("fanza")).Exec(ctx); err != nil && !ent.IsNotFound(err) {
+			return fmt.Errorf("promote FANZA work %s: %w", keys[index], err)
+		}
 	}
 	return nil
 }

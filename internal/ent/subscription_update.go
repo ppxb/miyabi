@@ -62,6 +62,20 @@ func (_u *SubscriptionUpdate) SetNillableTargetID(v *string) *SubscriptionUpdate
 	return _u
 }
 
+// SetSource sets the "source" field.
+func (_u *SubscriptionUpdate) SetSource(v string) *SubscriptionUpdate {
+	_u.mutation.SetSource(v)
+	return _u
+}
+
+// SetNillableSource sets the "source" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableSource(v *string) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetSource(*v)
+	}
+	return _u
+}
+
 // SetWorkKey sets the "work_key" field.
 func (_u *SubscriptionUpdate) SetWorkKey(v string) *SubscriptionUpdate {
 	_u.mutation.SetWorkKey(v)
@@ -483,6 +497,9 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.TargetID(); ok {
 		_spec.SetField(subscription.FieldTargetID, field.TypeString, value)
 	}
+	if value, ok := _u.mutation.Source(); ok {
+		_spec.SetField(subscription.FieldSource, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.WorkKey(); ok {
 		_spec.SetField(subscription.FieldWorkKey, field.TypeString, value)
 	}
@@ -617,6 +634,20 @@ func (_u *SubscriptionUpdateOne) SetTargetID(v string) *SubscriptionUpdateOne {
 func (_u *SubscriptionUpdateOne) SetNillableTargetID(v *string) *SubscriptionUpdateOne {
 	if v != nil {
 		_u.SetTargetID(*v)
+	}
+	return _u
+}
+
+// SetSource sets the "source" field.
+func (_u *SubscriptionUpdateOne) SetSource(v string) *SubscriptionUpdateOne {
+	_u.mutation.SetSource(v)
+	return _u
+}
+
+// SetNillableSource sets the "source" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableSource(v *string) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetSource(*v)
 	}
 	return _u
 }
@@ -1071,6 +1102,9 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if value, ok := _u.mutation.TargetID(); ok {
 		_spec.SetField(subscription.FieldTargetID, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Source(); ok {
+		_spec.SetField(subscription.FieldSource, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.WorkKey(); ok {
 		_spec.SetField(subscription.FieldWorkKey, field.TypeString, value)

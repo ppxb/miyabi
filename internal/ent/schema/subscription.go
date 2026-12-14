@@ -24,6 +24,8 @@ func (Subscription) Fields() []ent.Field {
 		// for movies (a catalogue code on FANZA, JavDB's own id on JavDB).
 		field.String("target_id").
 			NotEmpty(),
+		field.String("source").
+			Default(""),
 		// work_key is the normalized catalogue number of a movie subscription.
 		// It is the cross-source identity: FANZA and JavDB list the same work
 		// under different target ids. Actor subscriptions leave it NULL.

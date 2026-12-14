@@ -76,11 +76,6 @@ func (service *Service) actorWorks(ctx context.Context, fanzaID, javdbID string)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("list FANZA actress %s works: %w", fanzaID, err))
 		} else {
-			for index := range movies {
-				if len(movies[index].Sources) == 0 {
-					movies[index].Sources = []domain.SourceID{{Provider: "fanza", ID: movies[index].ID}}
-				}
-			}
 			fanzaMovies, successes = movies, successes+1
 		}
 	}
@@ -115,10 +110,10 @@ func (service *Service) actorWorks(ctx context.Context, fanzaID, javdbID string)
 func mergeActorWorks(fanzaMovies, javdbMovies []domain.Movie) []domain.Movie {
 	merged := make([]domain.Movie, 0, len(fanzaMovies)+len(javdbMovies))
 	seen := make(map[string]bool, len(fanzaMovies)+len(javdbMovies))
-	add := func(movie domain.Movie, requireCode bool) {
+	add := func(movie domain.Movie, source string) {
 		key := codeid.Normalize(movie.Code)
 		if key == "" {
-			if requireCode {
+			if source == "javdb" {
 				return
 			}
 			key = movie.ID
@@ -127,13 +122,16 @@ func mergeActorWorks(fanzaMovies, javdbMovies []domain.Movie) []domain.Movie {
 			return
 		}
 		seen[key] = true
+		if movieSource(movie) != source {
+			movie.Sources = append([]domain.SourceID{{Provider: source, ID: movie.ID}}, movie.Sources...)
+		}
 		merged = append(merged, movie)
 	}
 	for _, movie := range fanzaMovies {
-		add(movie, false)
+		add(movie, "fanza")
 	}
 	for _, movie := range javdbMovies {
-		add(movie, true)
+		add(movie, "javdb")
 	}
 	return merged
 }
@@ -158,7 +156,7 @@ func (service *Service) spawnMovie(ctx context.Context, origin *ent.Subscription
 		slog.WarnContext(ctx, "actor subscription could not track a work", "actor", origin.Title, "code", movie.Code, "error", err)
 		return fmt.Errorf("track actor work %s: %w", movie.Code, err)
 	}
-	if err := service.recordActorWork(ctx, origin.ID, codeid.Normalize(movie.Code)); err != nil {
+	if err := service.recordActorWork(ctx, origin.ID, cursorMovieKey(movie)); err != nil {
 		return err
 	}
 	return nil

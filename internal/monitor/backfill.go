@@ -113,19 +113,9 @@ func importBackfillWorks(ctx context.Context, tx *ent.Tx, actorID int, movies []
 			preferred[movie.ID] = i
 		}
 	}
-	rows, err := tx.Subscription.Query().Where(subscription.KindEQ(subscription.KindMovie),
-		subscription.Or(subscription.WorkKeyIn(keys...), subscription.TargetIDIn(targets...))).
-		Select(subscription.FieldID, subscription.FieldWorkKey, subscription.FieldTargetID).All(ctx)
+	byKey, byTarget, err := loadMovieRows(ctx, tx.Subscription, keys, targets)
 	if err != nil {
 		return err
-	}
-	byKey := make(map[string]*ent.Subscription, len(rows))
-	byTarget := make(map[string]*ent.Subscription, len(rows))
-	for _, row := range rows {
-		if row.WorkKey != nil && *row.WorkKey != "" {
-			byKey[*row.WorkKey] = row
-		}
-		byTarget[row.TargetID] = row
 	}
 	var creates []*ent.SubscriptionCreate
 	var links []*ent.ActorWorkCreate
@@ -150,8 +140,8 @@ func importBackfillWorks(ctx context.Context, tx *ent.Tx, actorID int, movies []
 		}
 		summary := domain.MovieSummary{ID: movie.ID, Code: movie.Code, Title: movie.Title, Cover: movie.Cover, ReleaseDate: movie.ReleaseDate}
 		if existing == nil {
-			creates = append(creates, movieCreate(tx.Subscription, summary, key, &actorID))
-		} else if source == "fanza" && key != "" && !isFanzaRow(existing, key) {
+			creates = append(creates, movieCreate(tx.Subscription, summary, key, AddMovieOptions{OriginID: &actorID, Source: source}))
+		} else if source == "fanza" && key != "" && existing.Source != "fanza" {
 			target := byTarget[movie.ID]
 			if err := updateFanzaFields(existing, summary, target != nil && target.ID != existing.ID).Exec(ctx); err != nil {
 				return err

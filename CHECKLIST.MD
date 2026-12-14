@@ -344,14 +344,13 @@
 - **重刮削**。单部重刮削、改番号和批量重试共用 `rescrapeSource`，覆盖本地、115、光鸭和 PikPak。仅使用本地元数据的目录不参与在线重刮削。跨目录 STRM 引用不会触发其他目录影片的自动刮削或状态更新。
 - **回归验证**。`internal/library` 和 `internal/library/scan` 定向测试通过，覆盖停用源、旧索引迁移、分批清理、跨目录隔离和无云盘时的本地改番号。光鸭和 PikPak 已验证任务入队及来源归属，尚未使用真实云盘账号联调。
 
-### `[CONS-009]` [P1] `monitor` 中 FANZA/JavDB 行优先级矛盾、启发式失效致每日重写，且取关转移归属漏判误删
-- **定位**：`internal/monitor/migrate.go:63-89`、`internal/monitor/subscribe.go:35-98, 253`、`internal/monitor/check.go:209-216`
-- **问题**：
-  - `MigrateWorkKeys` 去重保留 JavDB 行、删 FANZA 行；但 `addMovie`/`promoteFanza` 反过来用 FANZA `TargetID` 覆盖 JavDB 行，策略矛盾。
-  - `isFanzaRow` 用 `codeid.Normalize(TargetID) == workKey` 判断，带前缀的 FANZA CID 恒返回 `false`，导致 `checkActor` 每天对全部 ~40 部作品重复 `Exist` + `UPDATE`。
-  - `Remove:253` 用 `cursorSeenBy[work.TargetID]` 兜底归属转移，但 `SeenMovieIDs` 存的是归一化 `WorkKey`，对 JavDB 随机串 `TargetID` 必然漏判误删作品。
-- **解决方案**：
-  - 统一 `TargetID` 保留策略并增设显式 `source` 字段替代 `isFanzaRow` 猜测；`checkActor` 改为单次 `WorkKeyIn` 批量筛选后再升级；`Remove` 同时按 `indexKey(work)` 与 `TargetID` 查询 `cursorSeenBy`。
+### `[CONS-009]` [P1] [已完成] 统一订阅作品来源优先级，避免每日重复写入和取关误删共享作品
+
+- **作品来源**。订阅表新增 `source` 字段。迁移、新作检查和历史回填按 `WorkKey` 识别同一作品，优先保留 FANZA 的 `TargetID` 和非空元数据，缺失的标题、封面、发行日期可沿用 JavDB 数据。
+- **旧库升级**。启动时，`MigrateWorkKeys` 在事务内回填来源、合并重复作品、保留演员关联，并将能匹配的旧游标 ID 转成 `WorkKey`。已执行过旧版迁移的数据库也会执行此次升级。仅迁移旧记录时需要根据番号和常见前缀 CID 格式推断来源。
+- **每日检查**。`promoteSeenFanza` 按 `WorkKey` 和 `TargetID` 一次批量查询已见作品，只升级尚未采用 FANZA 数据的已有记录。已移除的作品不会因此重新创建。
+- **取关转移**。`Remove` 优先查询演员作品索引，再依次按 `WorkKey` 和 `TargetID` 匹配其他演员的已见游标。仍有关联的作品转给其他已关注演员。
+- **回归验证**。`go test -mod=readonly ./internal/monitor` 通过。40 部已见作品的用例中，首次检查只写入 1 条需要升级的记录，重复检查执行 1 次批量查询、0 次作品写入。另覆盖旧库迁移、元数据补齐和来源升级后的取关转移。
 
 ### `[CONS-010]` [P1] 前端六大列表页在分页越界、非法 URL、搜索历史栈、错误透传与滚动重置上全面分裂
 - **定位**：`web/src/features/{movies,actors,history,subscriptions,discover,library}/*`、`web/src/routes/{movies,history,subscriptions,actors.index,actors.$key,discover,search}.tsx`

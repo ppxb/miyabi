@@ -70,6 +70,20 @@ func (_c *SubscriptionCreate) SetTargetID(v string) *SubscriptionCreate {
 	return _c
 }
 
+// SetSource sets the "source" field.
+func (_c *SubscriptionCreate) SetSource(v string) *SubscriptionCreate {
+	_c.mutation.SetSource(v)
+	return _c
+}
+
+// SetNillableSource sets the "source" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableSource(v *string) *SubscriptionCreate {
+	if v != nil {
+		_c.SetSource(*v)
+	}
+	return _c
+}
+
 // SetWorkKey sets the "work_key" field.
 func (_c *SubscriptionCreate) SetWorkKey(v string) *SubscriptionCreate {
 	_c.mutation.SetWorkKey(v)
@@ -383,6 +397,10 @@ func (_c *SubscriptionCreate) defaults() {
 		v := subscription.DefaultKind
 		_c.mutation.SetKind(v)
 	}
+	if _, ok := _c.mutation.Source(); !ok {
+		v := subscription.DefaultSource
+		_c.mutation.SetSource(v)
+	}
 	if _, ok := _c.mutation.FanzaID(); !ok {
 		v := subscription.DefaultFanzaID
 		_c.mutation.SetFanzaID(v)
@@ -464,6 +482,9 @@ func (_c *SubscriptionCreate) check() error {
 		if err := subscription.TargetIDValidator(v); err != nil {
 			return &ValidationError{Name: "target_id", err: fmt.Errorf(`ent: validator failed for field "Subscription.target_id": %w`, err)}
 		}
+	}
+	if _, ok := _c.mutation.Source(); !ok {
+		return &ValidationError{Name: "source", err: errors.New(`ent: missing required field "Subscription.source"`)}
 	}
 	if _, ok := _c.mutation.FanzaID(); !ok {
 		return &ValidationError{Name: "fanza_id", err: errors.New(`ent: missing required field "Subscription.fanza_id"`)}
@@ -569,6 +590,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.TargetID(); ok {
 		_spec.SetField(subscription.FieldTargetID, field.TypeString, value)
 		_node.TargetID = value
+	}
+	if value, ok := _c.mutation.Source(); ok {
+		_spec.SetField(subscription.FieldSource, field.TypeString, value)
+		_node.Source = value
 	}
 	if value, ok := _c.mutation.WorkKey(); ok {
 		_spec.SetField(subscription.FieldWorkKey, field.TypeString, value)
@@ -731,6 +756,18 @@ func (u *SubscriptionUpsert) SetTargetID(v string) *SubscriptionUpsert {
 // UpdateTargetID sets the "target_id" field to the value that was provided on create.
 func (u *SubscriptionUpsert) UpdateTargetID() *SubscriptionUpsert {
 	u.SetExcluded(subscription.FieldTargetID)
+	return u
+}
+
+// SetSource sets the "source" field.
+func (u *SubscriptionUpsert) SetSource(v string) *SubscriptionUpsert {
+	u.Set(subscription.FieldSource, v)
+	return u
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateSource() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldSource)
 	return u
 }
 
@@ -1100,6 +1137,20 @@ func (u *SubscriptionUpsertOne) SetTargetID(v string) *SubscriptionUpsertOne {
 func (u *SubscriptionUpsertOne) UpdateTargetID() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateTargetID()
+	})
+}
+
+// SetSource sets the "source" field.
+func (u *SubscriptionUpsertOne) SetSource(v string) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetSource(v)
+	})
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateSource() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateSource()
 	})
 }
 
@@ -1682,6 +1733,20 @@ func (u *SubscriptionUpsertBulk) SetTargetID(v string) *SubscriptionUpsertBulk {
 func (u *SubscriptionUpsertBulk) UpdateTargetID() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateTargetID()
+	})
+}
+
+// SetSource sets the "source" field.
+func (u *SubscriptionUpsertBulk) SetSource(v string) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetSource(v)
+	})
+}
+
+// UpdateSource sets the "source" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateSource() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateSource()
 	})
 }
 

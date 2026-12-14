@@ -1,12 +1,81 @@
 package monitor
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 )
+
+func TestPromoteSeenFanzaBatchesAndDoesNotRewritePrefixedIDs(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	var movies []domain.Movie
+	for index := 1; index <= actorFeedPageSize; index++ {
+		code := fmt.Sprintf("ABP-%03d", index)
+		cid := fmt.Sprintf("118abp%05d", index)
+		movies = append(movies, domain.Movie{ID: cid, Code: code})
+		if index == actorFeedPageSize {
+			continue
+		}
+		if index == 1 {
+			f.client.Subscription.Create().SetTargetID("xYz89").SetSource("javdb").SetCode(code).SetWorkKey(code).ExecX(ctx)
+			continue
+		}
+		f.client.Subscription.Create().SetTargetID(cid).SetSource("fanza").SetCode(code).SetWorkKey(code).ExecX(ctx)
+	}
+	queries, writes := 0, 0
+	f.client.Subscription.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, query ent.Query) (ent.Value, error) {
+			queries++
+			return next.Query(ctx, query)
+		})
+	}))
+	f.client.Subscription.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, mutation ent.Mutation) (ent.Value, error) {
+			writes++
+			return next.Mutate(ctx, mutation)
+		})
+	})
+	for run := range 2 {
+		queries, writes = 0, 0
+		if err := f.service.promoteSeenFanza(ctx, mergeActorWorks(movies, nil), nil); err != nil {
+			t.Fatal(err)
+		}
+		if queries != 1 || writes != 1-run {
+			t.Fatalf("run %d: queries=%d writes=%d", run, queries, writes)
+		}
+	}
+	row := f.client.Subscription.Query().Where(subscription.WorkKeyEQ("ABP-001")).OnlyX(ctx)
+	if row.Source != "fanza" || row.TargetID != "118abp00001" {
+		t.Fatalf("promoted to %s/%s", row.Source, row.TargetID)
+	}
+}
+
+func TestRemoveTransfersSharedWorksByCursorWithoutCatalogue(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	owner := f.client.Subscription.Create().SetKind(subscription.KindActor).SetTargetID("owner").SaveX(ctx)
+	cursor := ActorCursor{Initialized: true, SeenMovieIDs: []string{"ABP-123", "old-id"}}
+	other := f.client.Subscription.Create().SetKind(subscription.KindActor).SetTargetID("other").SetCursor(cursor.encode()).SaveX(ctx)
+	for key, target := range map[string]string{"ABP-123": "xYz89", "ABC-001": "old-id", "ABC-002": "private-id"} {
+		f.client.Subscription.Create().SetTargetID(target).SetWorkKey(key).SetOriginID(owner.ID).ExecX(ctx)
+	}
+	if err := f.service.Remove(ctx, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows := f.client.Subscription.Query().Where(subscription.KindEQ(subscription.KindMovie)).AllX(ctx)
+	if len(rows) != 2 {
+		t.Fatalf("kept %d works, want 2", len(rows))
+	}
+	for _, row := range rows {
+		if row.OriginID == nil || *row.OriginID != other.ID || row.TargetID == "private-id" {
+			t.Fatalf("incorrect transfer for %s", row.TargetID)
+		}
+	}
+}
 
 func TestCheckSkipsJavDBWhenAccountLoggedOut(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
