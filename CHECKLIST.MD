@@ -101,27 +101,29 @@
 - **解决方案**：
   - 将 `ActorCardSkeleton` 高度与间距对齐真实 `ActorCard`，删除详情页 L81 多余骨架行；详情页用 `actorSourceNames`/`sourceNames` 映射来源名，并给 `actor.key` 补充 `encodeURIComponent`。
 
-### `[UI-010]` [P2] 多处表单/分页/导航存在无障碍与移动端细节缺陷
-- **定位**：`web/src/features/access-gate/access-gate.tsx:65-75`、`web/src/components/overflow-tooltip.tsx:10-29`、`web/src/components/ui/pagination.tsx:7-45, 50, 69`、`web/src/components/ui/sidebar.tsx:188-191`、`web/src/components/ui/breadcrumb.tsx:8`、`web/src/features/discover/javdb-search-page.tsx:43, 64-94, 106`、`web/src/features/library/movie-actions.tsx:135`、`web/src/features/settings/javdb-section.tsx:258`、`web/src/features/settings/data-section.tsx:65-74, 85-95`
-- **问题**：
-  - `access-gate` 密码框、`movie-actions` 番号输入框、`javdb-section` 验证码框、`data-section` 两个刷新按钮均缺失 `<label>` 或 `aria-label`（`access-gate` 修改输入时不调用 `login.reset()` 清除旧错）。
-  - `OverflowTooltip` 将 `TooltipTrigger` 挂在不可聚焦的 `<p>` 上，键盘用户无法触发查看完整截断文本。
-  - `pagination.tsx:9` `<nav>` 缺少 `aria-label="分页"`，`PaginationLink` 固定 `size="icon"`（32px）致 4 位数页码溢出且 360px 窄屏易撑破；`sidebar.tsx:189-190`、`breadcrumb.tsx:8`、`pagination.tsx:50,69`、`command.tsx:29-30` 残留英文读屏文本。
-  - `javdb-search-page.tsx` 缺少显式搜索提交按钮，`status.isPending` 时误显“登录 JavDB 后可搜索”禁用态，且 L106 `<Button render={<Link ... />}>` 漏传 `nativeButton={false}` 导致向 `<a>` 注入非法 `type="button"`。
-- **解决方案**：
-  - 逐一补全 `aria-label`/关联 `<label>`、汉化读屏文本、给 `OverflowTooltip` 溢出态增加 `tabIndex={0}`；`PaginationLink` 改为 `min-w-8 px-2`；JavDB 搜索页补提交按钮、`nativeButton={false}` 与独立 pending 占位。
+### `[UI-010]` [P2] [部分完成] 表单无障碍、移动端分页与 JavDB 搜索
+- **已完成**
+  - `access-gate.tsx`、`movie-actions.tsx`、`javdb-section.tsx` 使用 shadcn `Label` 或 `FieldLabel` 关联输入框。「新番号」标签可见，访问密码和验证码标签仅供读屏。修改访问密码时清除旧登录错误，番号和验证码输入框关联各自的校验提示。
+  - `data-section.tsx` 为「刷新统计」和「刷新日志」两个图标按钮补充 `aria-label`。
+  - `list-pagination.tsx` 让页码按钮随数字宽度伸展，小屏最多显示三个连续页码，桌面端保留原有页码范围。
+  - `javdb-search-page.tsx` 在首次读取登录状态时显示骨架占位，后台刷新失败时保留搜索草稿。输入框增加 `enterKeyHint="search"`，设置跳转链接补充 `nativeButton={false}`。
+- **暂缓** `overflow-tooltip.tsx` 的截断文本仍无法通过键盘触发提示。为避免给列表中的普通文本逐项增加 Tab 停靠点，暂不添加 `tabIndex={0}`。
+- **保留现状** JavDB 搜索沿用回车提交，不增加独立按钮。shadcn 原生组件的 ARIA 属性与英文读屏文案保持不变。
 
-### `[UI-011]` [P2] 设置与详情页存在误导性状态反馈、层级失衡与焦点劫持
-- **定位**：`web/src/features/settings/javdb-section.tsx:158, 203-204`、`web/src/features/settings/data-section.tsx:85, 101, 147`、`web/src/features/settings/mpv-section.tsx:37-52`、`web/src/features/settings/tasks-section.tsx:33-38`、`web/src/features/sources/sources-section.tsx:178-180, 235-352, 454, 488`、`web/src/features/movie-detail/magnets.tsx:240`、`web/src/features/library/player-dialog.tsx:158-161`、`web/src/features/library/player-subtitles.tsx:37-44`、`web/src/features/subscriptions/actor-strip.tsx:44`
-- **问题**：
-  - `javdb-section.tsx:158` 在 `!result.authenticated` 时仍弹绿色 `toast.success('JavDB 登录未完成')`；L203 清空账号按钮仍配 `<SaveIcon />`。
-  - `data-section.tsx`：`logs.isError` 时副标题卡在“正在读取日志路径…”；日志 `<pre>` 用 `font-sans` 而非 `font-mono`；清理确认框在 `clearCache.isPending` 时未被阻止关闭。
-  - `mpv-section.tsx` 提供 Windows 专属 `.ps1` 却无系统提示，且安装/卸载同用实心主按钮 `variant="default"`。
-  - `tasks-section.tsx` 标题为「任务」但仅硬截断展示最近 3 条扫描任务（无离线任务、无“更多”提示）。
-  - `sources-section.tsx` 卡片不展示 `enabled === false` 停用状态、编辑框 `<Select>` 未随 `saving` 禁用、删除确认框在 `save.isPending` 期间可被 ESC 关闭。
-  - `magnets.tsx:240` 全文 `break-all` 展示含超长 tracker 的完整 `magnet:` 链接造成视觉噪音；`player-dialog.tsx:158-161` 在切换 `source`（画质）时硬查询 `.media-skin` 强夺设置菜单键盘焦点；`player-subtitles.tsx:37-44` 负偏移未过滤 `endTime <= startTime` 的 0 时长 cue；`actor-strip.tsx:44` 漏 `no-scrollbar`。
-- **解决方案**：
-  - 区分 `toast.warning`/`toast.error` 与清空图标；日志改 `font-mono` 并修复错误副标题与 pending 关窗守卫；MPV 补充 Windows 说明并降级卸载按钮为 `outline`；存储源卡片展示停用徽章；磁力卡截断/隐藏 tracker；仅在播放器弹窗首次打开时聚焦 `.media-skin`；字幕负偏移过滤无效 cue。
+### `[UI-011]` [P2] [部分完成] 设置反馈、播放器交互与详情页展示
+- **已完成**
+  - `javdb-section.tsx` 在登录成功时使用 `toast.success`，登录未完成时使用 `toast.warning`。
+  - `data-section.tsx` 在首次读取日志失败时显示「无法读取日志路径」，刷新失败时保留已有路径和日志内容。日志继续使用 `font-sans`。
+  - `mpv-section.tsx` 说明脚本仅适用于 Windows，并明确安装顺序。「下载卸载脚本」按钮改用 `outline`。
+  - `player-dialog.tsx` 每次打开弹窗后，待播放器就绪再自动聚焦一次，切换画质时不再重复抢占焦点。
+  - `player-subtitles.tsx` 将提前到零点之前的字幕起点裁至零，过滤偏移后 `endTime <= startTime` 的字幕，保留仍有有效时长的片段。
+  - `actor-strip.tsx` 使用 `no-scrollbar` 隐藏滚动条，保留边缘渐隐和横向滚动。
+- **已核实** 清理缓存与删除存储源共用 `ConfirmDialog`，操作进行中已阻止关闭，无需在业务层重复处理。
+- **待处理**
+  - `javdb-section.tsx` 的「登录」与「清除账号」仍共用 `SaveIcon`，需按操作区分图标。
+  - `tasks-section.tsx` 的标题和说明需明确仅展示最近 3 条媒体库扫描任务。
+  - `sources-section.tsx` 的卡片需标注已停用的存储源，保存期间需禁用存储类型和刮削模式两个 `Select`。
+  - `magnets.tsx` 需缩短含长 tracker 参数的磁力链接展示，同时保留完整链接的复制能力。
 
 ### `[UI-012]` [P2] [已完成] `globals.css` 全局通配滚动条规则冲突并覆写播放器皮肤，字体回退引用未安装字体
 - **定位**：`web/src/styles/globals.css:234-252, 284-293`
