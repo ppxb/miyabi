@@ -2,6 +2,7 @@
 package htmlx
 
 import (
+	"fmt"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -233,4 +234,26 @@ func Integer(s string) int {
 func IntegerPrefix(s string) int {
 	v, _ := strconv.Atoi(numberPattern.FindString(s))
 	return v
+}
+
+var (
+	japaneseDatePrefix = regexp.MustCompile(`^(\d{4})年(\d{1,2})月(\d{1,2})日`)
+	japaneseDateInText = regexp.MustCompile(`(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日`)
+)
+
+// JapaneseDate reads a date at the start of a field, ignoring a trailing age or label.
+func JapaneseDate(value string) string {
+	return formatJapaneseDate(japaneseDatePrefix.FindStringSubmatch(strings.TrimSpace(value)))
+}
+
+// FindJapaneseDate also accepts dates embedded in prose with spaces after 年 and 月.
+func FindJapaneseDate(value string) string {
+	return formatJapaneseDate(japaneseDateInText.FindStringSubmatch(value))
+}
+
+func formatJapaneseDate(parts []string) string {
+	if parts == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s-%02d-%02d", parts[1], Integer(parts[2]), Integer(parts[3]))
 }

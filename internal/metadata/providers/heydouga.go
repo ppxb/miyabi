@@ -144,10 +144,6 @@ func canonicalHref(doc *html.Node) string {
 	return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool { return n.Data == "link" && htmlx.Attr(n, "rel") == "canonical" }), "href")
 }
 
-func metaContent(doc *html.Node, property string) string {
-	return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool { return n.Data == "meta" && htmlx.Attr(n, "property") == property }), "content")
-}
-
 func cleanMaker(v string) string {
 	if i := strings.IndexAny(v, "（("); i >= 0 {
 		v = v[:i]
@@ -168,7 +164,7 @@ func isAllDigits(s string) bool {
 }
 
 func heydougaHost(host string) bool {
-	return host == "heydouga.com" || strings.HasSuffix(host, ".heydouga.com")
+	return hostMatches(host, "heydouga.com")
 }
 
 func heydougaImage(base, ref string) string {

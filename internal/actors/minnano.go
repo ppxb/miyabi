@@ -238,7 +238,7 @@ func minnanoProfile(doc *html.Node, pageURL, id string) (*Profile, error) {
 				p.Aliases = append(p.Aliases, alias)
 			}
 		case "生年月日":
-			p.Birthday = minnanoDate(value)
+			p.Birthday = htmlx.FindJapaneseDate(value)
 		case "サイズ":
 			p.Height, p.CupSize, p.Measurements = minnanoSizes(value)
 		case "血液型":
@@ -248,7 +248,7 @@ func minnanoProfile(doc *html.Node, pageURL, id string) (*Profile, error) {
 		case "趣味・特技":
 			p.Hobby = value
 		case "デビュー作品":
-			p.DebutDate = minnanoDate(value)
+			p.DebutDate = htmlx.FindJapaneseDate(value)
 		}
 	}
 	if images := minnanoImages(doc, p.Name, pageURL); len(images) > 0 {
@@ -257,18 +257,7 @@ func minnanoProfile(doc *html.Node, pageURL, id string) (*Profile, error) {
 	return p, nil
 }
 
-var (
-	minnanoDateRe = regexp.MustCompile(`(\d{4})年\s*(\d{1,2})月\s*(\d{1,2})日`)
-	minnanoCupRe  = regexp.MustCompile(`([A-Z])カップ`)
-)
-
-func minnanoDate(s string) string {
-	m := minnanoDateRe.FindStringSubmatch(s)
-	if m == nil {
-		return ""
-	}
-	return fmt.Sprintf("%04d-%02d-%02d", htmlx.Integer(m[1]), htmlx.Integer(m[2]), htmlx.Integer(m[3]))
-}
+var minnanoCupRe = regexp.MustCompile(`([A-Z])カップ`)
 
 // minnanoSizes parses "T159 / B88(Gカップ) / W57 / H83 / S23.5".
 func minnanoSizes(s string) (height int, cup, measurements string) {

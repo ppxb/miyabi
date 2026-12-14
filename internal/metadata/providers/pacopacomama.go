@@ -105,17 +105,12 @@ func (s *Pacopacomama) Fetch(ctx context.Context, ref domain.MovieRef) (domain.M
 }
 
 func pacopacomamaMetadata(source pacopacomamaMovie) domain.MovieMetadata {
-	title := (pacopacomamaName{source.Title, source.TitleEn}).name()
-	m := domain.MovieDetail{Movie: domain.Movie{
-		Code: source.MovieID, Title: title, OriginTitle: title,
-		Plot:        strings.TrimSpace(source.Desc),
-		Sources:     []domain.SourceID{{Provider: "pacopacomama", ID: source.MovieID}},
-		ReleaseDate: releaseDate(source.Release), Duration: source.Duration / 60,
-		Maker: &domain.Maker{Provider: "pacopacomama", ID: strconv.Itoa(source.SiteID), Name: "Pacopacomama"},
-	}, Zone: domain.ZoneUncensored}
-	if source.AvgRating > 0 && source.AvgRating <= 5 {
-		m.Rating, m.RatingMax, m.RatingSource = source.AvgRating, 5, "pacopacomama"
+	details := pondoDetails{
+		title: (pacopacomamaName{source.Title, source.TitleEn}).name(), plot: strings.TrimSpace(source.Desc),
+		release: source.Release, seconds: source.Duration, rating: source.AvgRating,
 	}
+	m := details.movie(source.MovieID, "pacopacomama")
+	m.Maker = &domain.Maker{Provider: "pacopacomama", ID: strconv.Itoa(source.SiteID), Name: "Pacopacomama"}
 	actors, tags := make(map[string]bool), make(map[string]bool)
 	for _, actorID := range source.ActorID {
 		id := strconv.Itoa(actorID)
@@ -151,7 +146,7 @@ func pacopacomamaMetadata(source pacopacomamaMovie) domain.MovieMetadata {
 }
 
 func pacopacomamaHost(host string) bool {
-	return host == "pacopacomama.com" || strings.HasSuffix(host, ".pacopacomama.com")
+	return hostMatches(host, "pacopacomama.com")
 }
 
 func pacopacomamaCoverURL(ref, movieID string) string {

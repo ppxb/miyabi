@@ -167,9 +167,8 @@ func parseTokyoHot(body, base, code string) (domain.MovieMetadata, error) {
 func tokyoHotMedia(base string, root *html.Node, id string) (cover, thumb string, previews []string) {
 	folder := "/" + strings.ToLower(id) + "/"
 	pick := func(raw string) string {
-		u, err := url.Parse(htmlx.Absolute(base, raw))
-		if err != nil || u.Scheme != "https" || u.User != nil ||
-			(u.Hostname() != "tokyo-hot.com" && !strings.HasSuffix(u.Hostname(), ".tokyo-hot.com")) {
+		u := mediaURL(base, raw, func(host string) bool { return hostMatches(host, "tokyo-hot.com") })
+		if u == nil {
 			return ""
 		}
 		if !strings.Contains(strings.ToLower(u.Path), folder) {

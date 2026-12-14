@@ -2,9 +2,25 @@ package providers
 
 import (
 	"net/url"
+	"strings"
 
 	"github.com/ppxb/miyabi/internal/htmlx"
 )
+
+// hostMatches accepts a configured domain and its subdomains.
+func hostMatches(host string, domains ...string) bool {
+	host = strings.ToLower(host)
+	for _, domain := range domains {
+		if domain != "" && (host == domain || strings.HasSuffix(host, "."+domain)) {
+			return true
+		}
+	}
+	return false
+}
+
+func validMediaURL(u *url.URL) bool {
+	return u.Scheme == "https" && u.User == nil && u.Port() == "" && !strings.HasSuffix(u.Host, ":")
+}
 
 // mediaURL resolves ref against base and returns it only when it is an https
 // URL free of credentials and explicit ports on a host accepted by allow.
@@ -14,7 +30,7 @@ func mediaURL(base, ref string, allow func(host string) bool) *url.URL {
 		return nil
 	}
 	u, err := url.Parse(htmlx.Absolute(base, ref))
-	if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" || !allow(u.Hostname()) {
+	if err != nil || !validMediaURL(u) || !allow(u.Hostname()) {
 		return nil
 	}
 	return u

@@ -22,6 +22,7 @@ config.local.*
 /.tmp/
 
 .openidea/
-backups/
+**/backups/*
+!backups/go.mod
 
 dist/

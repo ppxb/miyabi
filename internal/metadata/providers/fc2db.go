@@ -55,18 +55,13 @@ func parseFC2DB(body, base, productID string) (domain.MovieMetadata, error) {
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	meta := func(property string) string {
-		return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool {
-			return n.Data == "meta" && htmlx.Attr(n, "property") == property
-		}), "content")
-	}
 
 	// An og:url that names a different work or host means we scraped the wrong
 	// page. Fail loudly instead of trusting a coincidental h1.
 	confirmed := false
-	if ref := meta("og:url"); ref != "" {
+	if ref := metaContent(doc, "og:url"); ref != "" {
 		u, err := url.Parse(htmlx.Absolute(base, ref))
-		if err != nil || !fc2dbHost(u.Hostname()) || strings.TrimSuffix(u.Path, "/") != "/work/"+productID {
+		if err != nil || u.Port() != "" || !fc2dbHost(u.Hostname()) || strings.TrimSuffix(u.Path, "/") != "/work/"+productID {
 			return domain.MovieMetadata{}, fmt.Errorf("FC2DB 作品页身份与请求不一致")
 		}
 		confirmed = true
@@ -132,7 +127,7 @@ func parseFC2DB(body, base, productID string) (domain.MovieMetadata, error) {
 	m.Actors = collectFC2DBActors(doc, base)
 	m.Tags = collectFC2DBTags(doc, base)
 
-	if cover := fc2dbImage(base, meta("og:image")); cover != "" {
+	if cover := fc2dbImage(base, metaContent(doc, "og:image")); cover != "" {
 		m.Cover = cover
 		m.Thumbnail = cover
 	}
@@ -197,16 +192,9 @@ func pathOf(raw string) string {
 }
 
 func fc2dbHost(host string) bool {
-	return host == "fc2db.net" || strings.HasSuffix(host, ".fc2db.net")
+	return hostMatches(host, "fc2db.net")
 }
 
 func fc2dbImage(base, ref string) string {
-	if ref == "" {
-		return ""
-	}
-	u, err := url.Parse(htmlx.Absolute(base, ref))
-	if err != nil || u.Scheme != "https" || u.User != nil || !fc2dbHost(u.Hostname()) {
-		return ""
-	}
-	return u.String()
+	return mediaURLString(base, ref, fc2dbHost)
 }

@@ -110,6 +110,15 @@ func TestRebuildReplacesSavedMetadataAndPublishesNewPreviews(t *testing.T) {
 			if before.ScrapeStatus != movie.ScrapeStatusDone || len(before.Metadata.Previews) != 0 {
 				t.Fatal("fixture was not scraped")
 			}
+			// The initial scrape can also consult JavDB for a larger poster.
+			officialCalls, catalogueCalls := official.queries, catalogue.queries
+			wantCatalogueCalls := 1
+			if tc.provider == "fanza" {
+				wantCatalogueCalls = 2
+			}
+			if officialCalls != 1 || catalogueCalls != wantCatalogueCalls {
+				t.Fatalf("unexpected initial metadata calls: %d/%d", officialCalls, catalogueCalls)
+			}
 			official.fetchError, catalogue.fetchError = nil, nil
 			official.complete, catalogue.complete = true, true
 			// Ordinary scans intentionally preserve the old saved metadata.
@@ -117,8 +126,8 @@ func TestRebuildReplacesSavedMetadataAndPublishesNewPreviews(t *testing.T) {
 				t.Fatal(err)
 			}
 			f.runQueue(t)
-			if official.queries != 1 || catalogue.queries != 1 {
-				t.Fatal("ordinary scan repeated metadata requests")
+			if official.queries != officialCalls || catalogue.queries != catalogueCalls {
+				t.Fatalf("ordinary scan changed metadata calls from %d/%d to %d/%d", officialCalls, catalogueCalls, official.queries, catalogue.queries)
 			}
 			job, err := f.library.StartRebuild(ctx)
 			if err != nil || !job.Rebuild {
@@ -128,7 +137,7 @@ func TestRebuildReplacesSavedMetadataAndPublishesNewPreviews(t *testing.T) {
 			after := f.store.Client.Movie.Query().WithActors().WithTags().OnlyX(ctx)
 			if after.ID != before.ID || after.ScrapeStatus != movie.ScrapeStatusDone ||
 				after.Metadata.FieldSources["title"] != mergedSource || after.Edges.Tags[0].Provider != mergedSource || after.Edges.Actors[0].Provider != mergedSource ||
-				len(after.Metadata.Previews) != 1 || official.queries != 2 || catalogue.queries != 2 {
+				len(after.Metadata.Previews) != 1 || official.queries != officialCalls+1 || catalogue.queries != catalogueCalls+1 {
 				t.Fatalf("rebuild reused old metadata: id=%d status=%s fields=%v previews=%d calls=%d/%d", after.ID, after.ScrapeStatus, after.Metadata.FieldSources, len(after.Metadata.Previews), official.queries, catalogue.queries)
 			}
 			local, err := f.library.Movie(ctx, after.ID)

@@ -12,12 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/disintegration/imaging"
+	"github.com/ppxb/miyabi/internal/atomicfile"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/syncx"
+	"github.com/ppxb/miyabi/internal/ttlcache"
 	_ "golang.org/x/image/webp" // Register WebP decoding for covers and NFO artwork.
 	"golang.org/x/sync/singleflight"
 )
@@ -33,16 +34,10 @@ const (
 var imageWrites singleflight.Group
 
 type Cache struct {
-	directory  string
-	artwork    syncx.ContextRWLock
-	fetches    singleflight.Group
-	negativeMu sync.Mutex
-	negative   map[string]negativeEntry
-}
-
-type negativeEntry struct {
-	err     error
-	expires time.Time
+	directory string
+	artwork   syncx.ContextRWLock
+	fetches   singleflight.Group
+	negative  *ttlcache.Cache[string, error]
 }
 
 // Hold the shared artwork lock from cache writes through the commit of their
@@ -66,7 +61,10 @@ func NewCache(dataDir string) (*Cache, error) {
 	if err := os.MkdirAll(filepath.Join(directory, thumbnailDirectoryName), 0o755); err != nil {
 		return nil, fmt.Errorf("create image cache: %w", err)
 	}
-	return &Cache{directory: directory}, nil
+	return &Cache{
+		directory: directory,
+		negative:  ttlcache.New[string, error](negativeCacheTTL, negativeCacheLimit),
+	}, nil
 }
 
 func (cache *Cache) FromCover(body []byte, layout domain.CoverLayout) (Artwork, error) {
@@ -200,46 +198,53 @@ func (cache *Cache) saveBytes(body []byte) (string, error) {
 }
 
 func (cache *Cache) write(destination string, body []byte) error {
-	if info, err := os.Stat(destination); err == nil {
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("cached image is not a regular file")
+	if len(body) == 0 {
+		return fmt.Errorf("cannot cache an empty image")
+	}
+	hit, err := imageExists(destination)
+	if err != nil || hit {
+		return err
+	}
+	if err := atomicfile.WriteFile(destination, body, 0o600); err != nil {
+		if !matchesImage(destination, body) {
+			return err
 		}
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	temporary, err := os.CreateTemp(cache.directory, "image-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(temporary.Name())
-	_, writeErr := temporary.Write(body)
-	closeErr := temporary.Close()
-	if writeErr != nil {
-		return writeErr
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	if err := publishImage(temporary.Name(), destination, body); err != nil {
-		return fmt.Errorf("store image cache: %w", err)
 	}
 	return nil
 }
 
-func publishImage(temporary, destination string, body []byte) error {
-	err := os.Rename(temporary, destination)
-	if err == nil {
-		return nil
+// Empty files left by an interrupted write must be replaced on the next save.
+func imageExists(name string) (bool, error) {
+	info, err := os.Lstat(name)
+	if os.IsNotExist(err) {
+		return false, nil
 	}
-	// Concurrent writers can fail to replace the same file on Windows. Accept
-	// another writer's result only when it contains the complete expected image.
-	if info, statErr := os.Stat(destination); statErr == nil && info.Mode().IsRegular() && info.Size() == int64(len(body)) {
-		if saved, readErr := os.ReadFile(destination); readErr == nil && bytes.Equal(saved, body) {
-			return nil
-		}
+	if err != nil {
+		return false, err
 	}
-	return err
+	if !info.Mode().IsRegular() {
+		return false, fmt.Errorf("cached image is not a regular file")
+	}
+	return info.Size() > 0, nil
+}
+
+// Concurrent writers can fail to replace the same file on Windows. Accept
+// another writer's result only when it contains the complete expected image.
+func matchesImage(destination string, body []byte) bool {
+	info, err := os.Lstat(destination)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(body)) {
+		return false
+	}
+	saved, err := os.ReadFile(destination)
+	return err == nil && bytes.Equal(saved, body)
+}
+
+func readImage(name string) ([]byte, error) {
+	body, err := os.ReadFile(name)
+	if err == nil && len(body) == 0 {
+		return nil, &os.PathError{Op: "read", Path: name, Err: os.ErrNotExist}
+	}
+	return body, err
 }
 
 func (cache *Cache) Read(key string) ([]byte, error) {
@@ -247,7 +252,7 @@ func (cache *Cache) Read(key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(name)
+	return readImage(name)
 }
 
 // FetchMedia loads the original bytes for a remote image URL.
@@ -262,8 +267,10 @@ func (cache *Cache) Thumbnail(ctx context.Context, source string, width int, fet
 	if body, err := cache.readThumbnail(key); err == nil {
 		return cachedMedia(body), nil
 	}
-	if err := cache.negativeHit(key); err != nil {
-		return domain.Media{}, err
+	if cache.negative != nil {
+		if err, ok := cache.negative.Get(key); ok {
+			return domain.Media{}, err
+		}
 	}
 	value, err, _ := cache.fetches.Do(key, func() (any, error) {
 		// Another request may have filled the cache between the lookup and Do.
@@ -304,20 +311,6 @@ func cachedMedia(body []byte) domain.Media {
 	return domain.Media{Body: body, ContentType: http.DetectContentType(body)}
 }
 
-func (cache *Cache) negativeHit(key string) error {
-	cache.negativeMu.Lock()
-	defer cache.negativeMu.Unlock()
-	entry, ok := cache.negative[key]
-	if !ok {
-		return nil
-	}
-	if time.Now().Before(entry.expires) {
-		return entry.err
-	}
-	delete(cache.negative, key)
-	return nil
-}
-
 // rememberFailure keeps short-lived 404/502 responses from repeatedly reaching
 // the provider. Other errors may be transient and are retried immediately.
 func (cache *Cache) rememberFailure(key string, err error) {
@@ -325,21 +318,9 @@ func (cache *Cache) rememberFailure(key string, err error) {
 	if kind != domain.KindNotFound && kind != domain.KindUpstream {
 		return
 	}
-	now := time.Now()
-	cache.negativeMu.Lock()
-	defer cache.negativeMu.Unlock()
-	if cache.negative == nil {
-		cache.negative = make(map[string]negativeEntry, negativeCacheLimit)
+	if cache.negative != nil {
+		cache.negative.TrySet(key, err)
 	}
-	for existing, entry := range cache.negative {
-		if !now.Before(entry.expires) {
-			delete(cache.negative, existing)
-		}
-	}
-	if len(cache.negative) >= negativeCacheLimit {
-		return
-	}
-	cache.negative[key] = negativeEntry{err: err, expires: now.Add(negativeCacheTTL)}
 }
 
 // ThumbnailKey derives the cache key of a proxied image thumbnail. The version
@@ -355,7 +336,7 @@ func (cache *Cache) readThumbnail(key string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(name)
+	return readImage(name)
 }
 
 // writeThumbnail stores a resized image in the thumbnail namespace. Thumbnail
@@ -417,9 +398,7 @@ func (cache *Cache) Exists(artwork Artwork) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if _, err := os.Stat(name); os.IsNotExist(err) {
-			return false, nil
-		} else if err != nil {
+		if hit, err := imageExists(name); err != nil || !hit {
 			return false, err
 		}
 	}

@@ -32,6 +32,8 @@ func TestApplyLocalMetadataModeQueuesAfterPublishedCheckpoint(t *testing.T) {
 		AccountID: domain.LocalAccountID,
 		Directory: domain.LibraryDirectory{ID: t.TempDir(), Name: embyLocalDirectoryName},
 	}
+	lib.database.File.Create().SetFileID("local-video").SetName("ABP-001.mp4").SetSize(1).
+		SetAccountID(local.AccountID).SetRootID(local.Directory.ID).SetMovieID(film.ID).ExecX(ctx)
 	if err := lib.applyLocalMetadataMode(ctx, 7, domain.ScanPayload{Source: local}, []int{film.ID}); err != nil {
 		t.Fatal(err)
 	}

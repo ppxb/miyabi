@@ -3,7 +3,6 @@ package providers
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/url"
 	"regexp"
 	"strings"
@@ -79,7 +78,7 @@ func parseDuga(decoded, base, code, siteID, providerID string) (domain.MovieMeta
 		var data struct {
 			Description string `json:"description"`
 		}
-		if json.Unmarshal([]byte(strings.ReplaceAll(scriptText(script), "\n", "")), &data) == nil && data.Description != "" {
+		if json.Unmarshal([]byte(strings.ReplaceAll(htmlx.RawText(script), "\n", "")), &data) == nil && data.Description != "" {
 			m.Plot = data.Description
 			break
 		}
@@ -179,18 +178,15 @@ func parseDuga(decoded, base, code, siteID, providerID string) (domain.MovieMeta
 	return result, nil
 }
 
-var dugaDateRe = regexp.MustCompile(`^(\d{4})年(\d{1,2})月(\d{1,2})日`)
-
-// dugaDate accepts DUGA's Japanese date ("2022年06月06日") or a plain date.
 func dugaDate(value string) string {
-	if m := dugaDateRe.FindStringSubmatch(strings.TrimSpace(value)); m != nil {
-		return fmt.Sprintf("%04d-%02d-%02d", htmlx.IntegerPrefix(m[1]), htmlx.IntegerPrefix(m[2]), htmlx.IntegerPrefix(m[3]))
+	if date := htmlx.JapaneseDate(value); date != "" {
+		return date
 	}
 	return releaseDate(value)
 }
 
 func dugaHost(host string) bool {
-	return host == "duga.jp" || strings.HasSuffix(host, ".duga.jp")
+	return hostMatches(host, "duga.jp")
 }
 
 func dugaImage(base, ref string) string {

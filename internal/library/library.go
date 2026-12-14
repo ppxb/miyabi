@@ -27,6 +27,7 @@ import (
 	"github.com/ppxb/miyabi/internal/library/scan"
 	"github.com/ppxb/miyabi/internal/movieflags"
 	"github.com/ppxb/miyabi/internal/tasks"
+	"github.com/ppxb/miyabi/internal/ttlcache"
 )
 
 type Entity struct {
@@ -56,14 +57,6 @@ const (
 type listingCountEntry struct {
 	total   int
 	version uint64
-	expires time.Time
-}
-
-type filterOptionsEntry struct {
-	scope   string
-	version uint64
-	expires time.Time
-	options FilterOptions
 }
 
 type Movie struct {
@@ -141,12 +134,11 @@ type Service struct {
 	exportMgr    *export.Manager
 	sources      func(context.Context) ([]domain.LibrarySource, error)
 	localSources func(context.Context) ([]domain.LocalScanTarget, error)
-	countMu      sync.Mutex
-	counts       map[string]listingCountEntry
+	listingOnce  sync.Once
+	counts       *ttlcache.Cache[string, listingCountEntry]
 	countGroup   singleflight.Group
-	filterMu     sync.Mutex
 	filterGroup  singleflight.Group
-	filterCache  filterOptionsEntry
+	filterCache  *ttlcache.Cache[string, FilterOptions]
 }
 
 type Options struct {
@@ -569,44 +561,27 @@ func (s *Service) cachedListingCount(ctx context.Context, key string, ttl time.D
 	return value.(int), nil
 }
 
+func (s *Service) initListingCaches() {
+	s.listingOnce.Do(func() {
+		s.counts = ttlcache.New[string, listingCountEntry](listingCountTTL, listingCountCacheLimit)
+		s.filterCache = ttlcache.New[string, FilterOptions](filterOptionsTTL, 1)
+	})
+}
+
 func (s *Service) cachedListingTotal(key string, version uint64) (int, bool) {
-	s.countMu.Lock()
-	defer s.countMu.Unlock()
-	entry, ok := s.counts[key]
-	if !ok || entry.version != version || !time.Now().Before(entry.expires) {
+	s.initListingCaches()
+	entry, ok := s.counts.Get(key)
+	if !ok || entry.version != version {
 		return 0, false
 	}
 	return entry.total, true
 }
 
 func (s *Service) storeListingTotal(key string, total int, version uint64, ttl time.Duration) {
-	if s.listingVersion() != version {
-		return
+	if s.listingVersion() == version {
+		s.initListingCaches()
+		s.counts.SetWithTTL(key, listingCountEntry{total: total, version: version}, ttl)
 	}
-	now := time.Now()
-	s.countMu.Lock()
-	defer s.countMu.Unlock()
-	if _, exists := s.counts[key]; !exists && len(s.counts) >= listingCountCacheLimit {
-		for existing, entry := range s.counts {
-			if !now.Before(entry.expires) {
-				delete(s.counts, existing)
-			}
-		}
-		for len(s.counts) >= listingCountCacheLimit {
-			var oldestKey string
-			var oldest time.Time
-			for existing, entry := range s.counts {
-				if oldest.IsZero() || entry.expires.Before(oldest) {
-					oldestKey, oldest = existing, entry.expires
-				}
-			}
-			delete(s.counts, oldestKey)
-		}
-	}
-	if s.counts == nil {
-		s.counts = make(map[string]listingCountEntry)
-	}
-	s.counts[key] = listingCountEntry{total: total, version: version, expires: now.Add(ttl)}
 }
 
 // Movies lists library movies in the default browse order (newest addition
@@ -945,30 +920,20 @@ func (s *Service) FilterOptions(ctx context.Context) (FilterOptions, error) {
 	}
 	scope := listingScopeKey(sources.all)
 	version := s.listingVersion()
-	lookup := func() (FilterOptions, bool) {
-		s.filterMu.Lock()
-		defer s.filterMu.Unlock()
-		cached := s.filterCache
-		return cached.options, cached.scope == scope && cached.version == version && time.Now().Before(cached.expires)
-	}
-	if options, ok := lookup(); ok {
+	s.initListingCaches()
+	key := scope + "\x1d" + strconv.FormatUint(version, 10)
+	if options, ok := s.filterCache.Get(key); ok {
 		return options, nil
 	}
-	key := scope + "\x1d" + strconv.FormatUint(version, 10)
 	ready := s.filterGroup.DoChan(key, func() (any, error) {
-		if options, ok := lookup(); ok {
+		if options, ok := s.filterCache.Get(key); ok {
 			return options, nil
 		}
 		readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		options, err := s.loadFilterOptions(readCtx, sources)
 		if err == nil && s.listingVersion() == version {
-			s.filterMu.Lock()
-			s.filterCache = filterOptionsEntry{
-				scope: scope, version: version,
-				expires: time.Now().Add(filterOptionsTTL), options: options,
-			}
-			s.filterMu.Unlock()
+			s.filterCache.Set(key, options)
 		}
 		return options, err
 	})

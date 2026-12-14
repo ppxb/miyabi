@@ -201,8 +201,7 @@ func caribbeanCover(decoded, base, siteID string) string {
 }
 
 func caribbeanHost(host string) bool {
-	return host == "caribbeancom.com" || strings.HasSuffix(host, ".caribbeancom.com") ||
-		host == "caribbeancompr.com" || strings.HasSuffix(host, ".caribbeancompr.com")
+	return hostMatches(host, "caribbeancom.com", "caribbeancompr.com")
 }
 
 func caribbeanImage(base, ref string) string {

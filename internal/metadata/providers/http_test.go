@@ -2,8 +2,10 @@ package providers
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -13,7 +15,12 @@ import (
 )
 
 func mediaHeaderClient(server *httptest.Server) *client {
-	return &client{http: server.Client(), limiter: rate.NewLimiter(rate.Inf, 1), hosts: []string{"127.0.0.1"}}
+	// Route the portless media URL to the test listener without bypassing mediaTarget.
+	httpClient := server.Client()
+	httpClient.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	return &client{http: httpClient, limiter: rate.NewLimiter(rate.Inf, 1), hosts: []string{"127.0.0.1"}}
 }
 
 func TestMediaHeaderStreamsPrefixAndReportsCompleteness(t *testing.T) {
@@ -25,7 +32,7 @@ func TestMediaHeaderStreamsPrefixAndReportsCompleteness(t *testing.T) {
 	}))
 	defer server.Close()
 
-	media, complete, err := mediaHeaderClient(server).MediaHeader(t.Context(), server.URL+"/cover.jpg")
+	media, complete, err := mediaHeaderClient(server).MediaHeader(t.Context(), "https://127.0.0.1/cover.jpg")
 	if err != nil || complete || len(media.Body) != mediaHeaderBytes {
 		t.Fatalf("prefix = %d bytes, complete=%v, err=%v", len(media.Body), complete, err)
 	}
@@ -40,7 +47,7 @@ func TestMediaHeaderReportsSmallImagesComplete(t *testing.T) {
 	}))
 	defer server.Close()
 
-	media, complete, err := mediaHeaderClient(server).MediaHeader(t.Context(), server.URL+"/cover.jpg")
+	media, complete, err := mediaHeaderClient(server).MediaHeader(t.Context(), "https://127.0.0.1/cover.jpg")
 	if err != nil || !complete || string(media.Body) != "small image" {
 		t.Fatalf("media=%q complete=%v err=%v", media.Body, complete, err)
 	}
@@ -62,7 +69,7 @@ func TestMediaHeaderReadsPartialContent(t *testing.T) {
 			}))
 			defer server.Close()
 
-			media, complete, err := mediaHeaderClient(server).MediaHeader(t.Context(), server.URL+"/cover.jpg")
+			media, complete, err := mediaHeaderClient(server).MediaHeader(t.Context(), "https://127.0.0.1/cover.jpg")
 			if err != nil || complete != tc.complete || string(media.Body) != tc.body {
 				t.Fatalf("body=%q complete=%v err=%v", media.Body, complete, err)
 			}
@@ -74,8 +81,34 @@ func TestMediaHeaderMapsNotFound(t *testing.T) {
 	server := httptest.NewTLSServer(http.NotFoundHandler())
 	defer server.Close()
 
-	_, _, err := mediaHeaderClient(server).MediaHeader(t.Context(), server.URL+"/missing.jpg")
+	_, _, err := mediaHeaderClient(server).MediaHeader(t.Context(), "https://127.0.0.1/missing.jpg")
 	if !errors.Is(err, metadata.ErrNotFound) {
 		t.Fatalf("err = %v, want metadata.ErrNotFound", err)
+	}
+}
+
+func TestMediaHostAndPortRules(t *testing.T) {
+	c := client{hosts: []string{"fc2.com"}}
+	for _, test := range []struct {
+		target  string
+		allowed bool
+	}{
+		{"https://fc2.com/image.jpg", true},
+		{"https://CDN.FC2.COM/image.jpg", true},
+		{"https://otherfc2.com/image.jpg", false},
+		{"https://fc2.com.example/image.jpg", false},
+		{"https://fc2.com:443/image.jpg", false},
+		{"https://fc2.com:/image.jpg", false},
+		{"http://fc2.com/image.jpg", false},
+	} {
+		if ok := c.mediaTarget(test.target) == nil; ok != test.allowed {
+			t.Errorf("mediaTarget(%q) allowed=%t", test.target, ok)
+		}
+		if ok := fc2MediaURL("https://fc2.com/", test.target) != ""; ok != test.allowed {
+			t.Errorf("fc2MediaURL(%q) allowed=%t", test.target, ok)
+		}
+	}
+	if fc2dbImage("https://fc2db.net/", "https://fc2db.net:8443/image.jpg") != "" || h0930Image("https://h0930.com/", "//cdn.h0930.com:443/image.jpg", "h0930.com") != "" {
+		t.Fatal("explicit media port accepted")
 	}
 }

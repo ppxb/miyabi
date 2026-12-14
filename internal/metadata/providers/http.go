@@ -179,13 +179,11 @@ func (c *client) doWith(req *http.Request, source string, maxBody int64, status 
 // mediaTarget rejects image URLs outside the https hosts this source owns.
 func (c *client) mediaTarget(target string) error {
 	u, err := url.Parse(target)
-	if err != nil || u.Scheme != "https" || u.User != nil {
+	if err != nil || !validMediaURL(u) {
 		return domain.E(domain.KindInvalid, "无效的来源图片地址", err)
 	}
-	for _, host := range c.hosts {
-		if u.Hostname() == host || strings.HasSuffix(u.Hostname(), "."+host) {
-			return nil
-		}
+	if hostMatches(u.Hostname(), c.hosts...) {
+		return nil
 	}
 	return domain.E(domain.KindInvalid, "图片地址不属于此来源", nil)
 }

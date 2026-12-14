@@ -9,7 +9,6 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
-	"github.com/ppxb/miyabi/internal/ent/movie"
 )
 
 // CatalogueMagnetsByCode returns domain magnets for a catalogue code in a
@@ -38,9 +37,7 @@ func (service *Service) magnetsByCode(ctx context.Context, code, javdbID string)
 	}
 	javdbID = strings.TrimSpace(javdbID)
 	if javdbID == "" {
-		if record, err := service.database.Movie.Query().Where(movie.CodeEQ(code)).Only(ctx); err == nil && record.Metadata != nil {
-			javdbID = record.Metadata.SourceID(domain.MagnetSourceJavDB)
-		}
+		javdbID = service.storedJavDBID(ctx, code)
 	}
 	key := "code:" + code
 	if javdbID != "" {

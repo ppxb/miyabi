@@ -234,7 +234,7 @@ func jav321Mirror(base, src string) string {
 		return ""
 	}
 	u, err := url.Parse(htmlx.Absolute(base, src))
-	if err != nil || (u.Hostname() != "" && u.Hostname() != "dmm.co.jp" && !strings.HasSuffix(u.Hostname(), ".dmm.co.jp") && !jav321Host(u.Hostname())) {
+	if err != nil || (u.Hostname() != "" && !hostMatches(u.Hostname(), "dmm.co.jp", "jav321.com")) {
 		return ""
 	}
 	path := u.Path
@@ -248,7 +248,7 @@ func jav321Mirror(base, src string) string {
 }
 
 func jav321Host(host string) bool {
-	return host == "jav321.com" || strings.HasSuffix(host, ".jav321.com")
+	return hostMatches(host, "jav321.com")
 }
 
 func trimColon(value string) string {

@@ -125,3 +125,18 @@ func TestOfflineTasksDecodesMixedProgress(t *testing.T) {
 		})
 	}
 }
+
+func TestMagnetHash(t *testing.T) {
+	const want = "62cb85b6c39d7038b330ef922fe7bb830394e311"
+	for _, suffix := range []string{"", "&dn=x", "?dn=x", "#fragment"} {
+		got, ok := MagnetHash("  magnet:?xt=urn:BTIH:" + strings.ToUpper(want) + suffix + "  ")
+		if !ok || got != want {
+			t.Fatalf("suffix %q: hash=%q ok=%t", suffix, got, ok)
+		}
+	}
+	for _, bad := range []string{want, "btih:" + want[:39], "btih:" + want + "a", "btih:" + want[:39] + "z"} {
+		if _, ok := MagnetHash(bad); ok {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}

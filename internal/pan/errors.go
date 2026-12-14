@@ -59,19 +59,27 @@ func (err *apiError) Retryable() bool {
 }
 
 func (err *apiError) RetryWait() time.Duration {
-	if err.Retryable() {
+	return RateLimitWait(err.Message)
+}
+
+// RateLimitWait returns the cooldown for provider messages reporting a limit.
+func RateLimitWait(message string) time.Duration {
+	if IsRateLimitMessage(message) {
 		return RateLimitCooldown
 	}
 	return 0
 }
 
-func (err *apiError) DomainKind() domain.Kind {
+func (err *apiError) DomainKind() domain.Kind { return APIErrorKind(err) }
+
+// APIErrorKind lets each provider map its own codes via errors.Is.
+func APIErrorKind(err error) domain.Kind {
 	switch {
-	case err.Is(ErrUnauthorized):
+	case errors.Is(err, ErrUnauthorized):
 		return domain.KindUnauthorized
-	case err.Is(ErrNotFound):
+	case errors.Is(err, ErrNotFound):
 		return domain.KindNotFound
-	case err.Is(ErrOfflineExists):
+	case errors.Is(err, ErrOfflineExists):
 		return domain.KindConflict
 	default:
 		return domain.KindUpstream

@@ -53,12 +53,7 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	meta := func(property string) string {
-		return htmlx.Attr(htmlx.First(doc, func(n *html.Node) bool {
-			return n.Data == "meta" && htmlx.Attr(n, "property") == property
-		}), "content")
-	}
-	identity := heyzoURL(base, meta("og:url"))
+	identity := heyzoURL(base, metaContent(doc, "og:url"))
 	if identity == nil || identity.Path != "/moviepages/"+productID+"/index.html" {
 		return domain.MovieMetadata{}, fmt.Errorf("HEYZO 页面身份与请求不一致")
 	}
@@ -128,7 +123,7 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 	if value, err := strconv.ParseFloat(htmlx.TextSkippingHidden(rating), 64); err == nil && value > 0 && value <= 5 {
 		m.Rating, m.RatingMax, m.RatingSource = value, 5, "heyzo"
 	}
-	m.Cover = heyzoImageURL(base, meta("og:image"), productID, "images/")
+	m.Cover = heyzoImageURL(base, metaContent(doc, "og:image"), productID, "images/")
 	m.Thumbnail = m.Cover
 	result := domain.MovieMetadata{Detail: m}
 	if m.Cover != "" {
@@ -155,7 +150,7 @@ func parseHEYZO(body, base, productID string) (domain.MovieMetadata, error) {
 }
 
 func heyzoHost(host string) bool {
-	return host == "heyzo.com" || strings.HasSuffix(host, ".heyzo.com")
+	return hostMatches(host, "heyzo.com")
 }
 
 func heyzoURL(base, ref string) *url.URL {

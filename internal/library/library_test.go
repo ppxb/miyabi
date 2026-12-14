@@ -206,15 +206,9 @@ func TestLibraryListingReusesTheRecentTotalCount(t *testing.T) {
 func TestLibraryListingCountCacheEvictsInsteadOfClearing(t *testing.T) {
 	lib, _, _ := libraryFixture(t)
 	version := lib.listingVersion()
-	base := time.Now().Add(time.Minute)
-	lib.countMu.Lock()
-	lib.counts = make(map[string]listingCountEntry, listingCountCacheLimit)
 	for i := range listingCountCacheLimit {
-		lib.counts[fmt.Sprintf("filter-%d", i)] = listingCountEntry{
-			total: i, version: version, expires: base.Add(time.Duration(i) * time.Second),
-		}
+		lib.storeListingTotal(fmt.Sprintf("filter-%d", i), i, version, time.Minute+time.Duration(i)*time.Second)
 	}
-	lib.countMu.Unlock()
 
 	total, err := lib.cachedListingCount(t.Context(), "new-filter", time.Minute, func(context.Context) (int, error) {
 		return 99, nil
@@ -222,16 +216,14 @@ func TestLibraryListingCountCacheEvictsInsteadOfClearing(t *testing.T) {
 	if err != nil || total != 99 {
 		t.Fatalf("total = %d, err = %v", total, err)
 	}
-	lib.countMu.Lock()
-	defer lib.countMu.Unlock()
-	if len(lib.counts) != listingCountCacheLimit {
-		t.Fatalf("cache size = %d, want %d", len(lib.counts), listingCountCacheLimit)
+	for i := range listingCountCacheLimit {
+		value, ok := lib.cachedListingTotal(fmt.Sprintf("filter-%d", i), version)
+		if ok != (i != 0) || value != i {
+			t.Fatalf("filter-%d = %d, hit = %t", i, value, ok)
+		}
 	}
-	if _, ok := lib.counts["filter-0"]; ok {
-		t.Fatal("oldest entry was not evicted")
-	}
-	if entry, ok := lib.counts["new-filter"]; !ok || entry.total != 99 {
-		t.Fatalf("new entry = %+v, ok = %t", entry, ok)
+	if value, ok := lib.cachedListingTotal("new-filter", version); !ok || value != 99 {
+		t.Fatalf("new entry = %d, ok = %t", value, ok)
 	}
 }
 

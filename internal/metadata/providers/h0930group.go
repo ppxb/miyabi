@@ -120,7 +120,7 @@ func parseH0930(decoded, base, code, siteID, siteHost, providerID, defaultMaker 
 				RatingValue string `json:"ratingValue"`
 			} `json:"aggregateRating"`
 		}
-		if json.Unmarshal([]byte(strings.ReplaceAll(scriptText(script), "\n", "")), &data) != nil {
+		if json.Unmarshal([]byte(strings.ReplaceAll(htmlx.RawText(script), "\n", "")), &data) != nil {
 			continue
 		}
 		// Only consume the movie/video block; ignore WebSite/BreadcrumbList etc.
@@ -226,7 +226,7 @@ func parseH0930(decoded, base, code, siteID, siteHost, providerID, defaultMaker 
 	if gallery := htmlx.ElementByID(doc, "movieGallery"); gallery != nil {
 		seen := make(map[string]bool)
 		for _, script := range htmlx.Nodes(gallery, func(n *html.Node) bool { return n.Data == "script" }) {
-			for _, m2 := range h0930GalleryHref.FindAllStringSubmatch(scriptText(script), -1) {
+			for _, m2 := range h0930GalleryHref.FindAllStringSubmatch(htmlx.RawText(script), -1) {
 				if strings.Contains(m2[1], "member") {
 					continue
 				}
@@ -255,29 +255,6 @@ func splitGenres(s string) []string {
 	return out
 }
 
-// scriptText returns the raw text of a <script>, which htmlx.TextSkippingHidden
-// intentionally skips. Used to read JSON-LD and inline gallery markup.
-func scriptText(n *html.Node) string {
-	if n == nil {
-		return ""
-	}
-	var b strings.Builder
-	for c := n.FirstChild; c != nil; c = c.NextSibling {
-		if c.Type == html.TextNode {
-			b.WriteString(c.Data)
-		}
-	}
-	return b.String()
-}
-
 func h0930Image(base, ref, siteHost string) string {
-	if ref == "" {
-		return ""
-	}
-	u, err := url.Parse(htmlx.Absolute(base, ref))
-	if err != nil || u.Scheme != "https" || u.User != nil ||
-		(u.Hostname() != siteHost && !strings.HasSuffix(u.Hostname(), "."+siteHost)) {
-		return ""
-	}
-	return u.String()
+	return mediaURLString(base, ref, func(host string) bool { return hostMatches(host, siteHost) })
 }

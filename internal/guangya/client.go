@@ -107,24 +107,10 @@ func (e *apiError) PublicMessage() string { return e.msg }
 func (e *apiError) Retryable() bool { return pan.IsRateLimitMessage(e.msg) }
 
 func (e *apiError) RetryWait() time.Duration {
-	if e.Retryable() {
-		return pan.RateLimitCooldown
-	}
-	return 0
+	return pan.RateLimitWait(e.msg)
 }
 
-func (e *apiError) DomainKind() domain.Kind {
-	switch {
-	case e.Is(pan.ErrUnauthorized):
-		return domain.KindUnauthorized
-	case e.Is(pan.ErrNotFound):
-		return domain.KindNotFound
-	case e.Is(pan.ErrOfflineExists):
-		return domain.KindConflict
-	default:
-		return domain.KindUpstream
-	}
-}
+func (e *apiError) DomainKind() domain.Kind { return pan.APIErrorKind(e) }
 
 func (e *apiError) Is(target error) bool {
 	switch target {
@@ -362,23 +348,7 @@ func (c *Client) space(ctx context.Context, accessToken string) (pan.AccountSpac
 	if err := c.callAPI(ctx, accessToken, "/nd.bizassets.s/v1/get_assets", map[string]any{}, &data); err != nil {
 		return pan.AccountSpace{}, err
 	}
-	total := numberInt64(data.Total)
-	used := numberInt64(data.Used)
-	if total < 0 {
-		total = 0
-	}
-	if used < 0 {
-		used = 0
-	}
-	remaining := total - used
-	if remaining < 0 {
-		remaining = 0
-	}
-	return pan.AccountSpace{
-		Total:     pan.SpaceAmount{Bytes: total, Formatted: pan.FormatBytes(total)},
-		Used:      pan.SpaceAmount{Bytes: used, Formatted: pan.FormatBytes(used)},
-		Remaining: pan.SpaceAmount{Bytes: remaining, Formatted: pan.FormatBytes(remaining)},
-	}, nil
+	return pan.NewAccountSpace(numberInt64(data.Total), numberInt64(data.Used)), nil
 }
 
 func numberInt64(value json.Number) int64 {
@@ -414,16 +384,7 @@ func (c *Client) RefreshToken(ctx context.Context, refreshToken string) (pan.Tok
 	return result.Tokens("光鸭", refreshToken)
 }
 
-// DeviceLogin is the device authorization response behind the website's QR
-// login. VerificationURIComplete is the URL rendered as the QR code.
-type DeviceLogin struct {
-	DeviceCode              string `json:"device_code"`
-	UserCode                string `json:"user_code"`
-	ExpiresIn               int64  `json:"expires_in"`
-	Interval                int64  `json:"interval"`
-	VerificationURI         string `json:"verification_url"`
-	VerificationURIComplete string `json:"verification_uri_complete"`
-}
+type DeviceLogin = pan.DeviceLogin
 
 // BeginDeviceLogin starts the same device authorization flow the website uses
 // for QR login.
@@ -456,52 +417,11 @@ func (c *Client) PollDeviceLogin(ctx context.Context, deviceCode string) (pan.To
 	if err != nil {
 		return pan.Tokens{}, pan.LoginWaiting, err
 	}
-	var result struct {
-		AccessToken      string `json:"access_token"`
-		RefreshToken     string `json:"refresh_token"`
-		ExpiresIn        int64  `json:"expires_in"`
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
+	result, err := pan.DecodeDevicePoll(status, raw)
+	if err != nil {
+		return pan.Tokens{}, pan.LoginWaiting, domain.E(domain.KindUpstream, "解析光鸭登录响应失败", err)
 	}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &result); err != nil && status >= 200 && status < 300 {
-			return pan.Tokens{}, pan.LoginWaiting,
-				domain.E(domain.KindUpstream, "解析光鸭登录响应失败", err)
-		}
-	}
-	switch result.Error {
-	case "authorization_pending", "slow_down":
-		return pan.Tokens{}, pan.LoginWaiting, nil
-	case "access_denied":
-		return pan.Tokens{}, pan.LoginCanceled, nil
-	case "expired_token", "invalid_grant":
-		return pan.Tokens{}, pan.LoginExpired, nil
-	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return pan.Tokens{}, pan.LoginWaiting,
-			domain.E(domain.KindUpstream, "光鸭登录请求被拒绝", nil)
-	}
-	if status == http.StatusTooManyRequests {
-		return pan.Tokens{}, pan.LoginWaiting,
-			domain.E(domain.KindRateLimited, "光鸭登录请求过于频繁，请稍后再试", nil)
-	}
-	if status < 200 || status >= 300 {
-		detail := strings.TrimSpace(result.ErrorDescription)
-		if detail == "" {
-			detail = strings.TrimSpace(result.Error)
-		}
-		message := "光鸭登录失败"
-		if detail != "" {
-			message += ": " + detail
-		}
-		return pan.Tokens{}, pan.LoginWaiting, domain.E(domain.KindUpstream, message, nil)
-	}
-	if result.AccessToken == "" {
-		return pan.Tokens{}, pan.LoginWaiting,
-			domain.E(domain.KindUpstream, "光鸭登录未返回令牌", nil)
-	}
-	return pan.NewTokens(result.AccessToken, result.RefreshToken, result.ExpiresIn),
-		pan.LoginAuthorized, nil
+	return result.Result(status, "光鸭")
 }
 
 type fileItem struct {
@@ -701,26 +621,13 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 	if err != nil {
 		return nil, err
 	}
-	if limit <= 0 {
-		limit = 2 << 20
-	}
-	resp, err := c.OpenMedia(ctx, http.MethodGet, address, http.Header{"Range": {fmt.Sprintf("bytes=0-%d", limit-1)}})
-	if err != nil {
-		return nil, domain.E(domain.KindUpstream, "读取光鸭文件失败", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return nil, &statusError{
+	return pan.ReadMetadataRange(ctx, c.media, address, limit, "读取光鸭文件", func(resp *http.Response) error {
+		return &statusError{
 			message:    fmt.Sprintf("读取光鸭文件返回 HTTP %d", resp.StatusCode),
 			status:     resp.StatusCode,
 			retryAfter: domain.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
 		}
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
-	if err != nil {
-		return nil, domain.E(domain.KindUpstream, "读取光鸭文件内容失败", err)
-	}
-	return body, nil
+	})
 }
 
 // DownloadURL returns a direct media URL. Videos (identified by gcid) use the
@@ -789,7 +696,7 @@ type cloudTask struct {
 }
 
 func (c *Client) AddOffline(ctx context.Context, accessToken, uri, directoryID string) (string, error) {
-	hash, ok := magnetHash(uri)
+	hash, ok := pan.MagnetHash(uri)
 	if !ok {
 		return "", domain.E(domain.KindInvalid, "不是有效的磁力链", nil)
 	}
@@ -827,7 +734,7 @@ func (c *Client) RemoveOffline(ctx context.Context, accessToken, hash string) er
 	taskID := ""
 	err := c.walkCloudTasks(ctx, accessToken, func(tasks []cloudTask) (bool, error) {
 		for _, task := range tasks {
-			if strings.EqualFold(magnetHashOfTask(task), hash) {
+			if taskHash, ok := pan.MagnetHash(task.Res); ok && strings.EqualFold(taskHash, hash) {
 				taskID = task.TaskID
 				return false, nil
 			}
@@ -856,11 +763,12 @@ func (c *Client) OfflineTasks(ctx context.Context, accessToken string, page int)
 	}
 	result := pan.OfflinePage{PageCount: 1, Tasks: make([]pan.OfflineTask, 0, len(tasks)), OmitsTargetDirectory: true}
 	for _, task := range tasks {
-		hash := magnetHashOfTask(task)
-		if hash == "" {
+		hash, ok := pan.MagnetHash(task.Res)
+		if !ok {
 			continue
 		}
 		progress, hasProgress := numberFloat(task.Progress)
+		progress = max(0, min(100, progress))
 		status := pan.OfflineStatusWaiting
 		switch task.Status {
 		case 0:
@@ -877,8 +785,8 @@ func (c *Client) OfflineTasks(ctx context.Context, accessToken string, page int)
 		result.Tasks = append(result.Tasks, pan.OfflineTask{
 			Hash:            hash,
 			Status:          status,
-			Progress:        int(clampProgress(progress)),
-			RawProgress:     clampProgress(progress),
+			Progress:        int(progress),
+			RawProgress:     progress,
 			ProgressUnknown: !hasProgress,
 			FileID:          task.FileID,
 		})
@@ -1066,46 +974,4 @@ func numberFloat(value json.Number) (float64, bool) {
 		return 0, false
 	}
 	return number, true
-}
-
-func clampProgress(value float64) float64 {
-	if value < 0 {
-		return 0
-	}
-	if value > 100 {
-		return 100
-	}
-	return value
-}
-
-func magnetHash(uri string) (string, bool) {
-	lower := strings.ToLower(uri)
-	index := strings.Index(lower, "btih:")
-	if index < 0 {
-		return "", false
-	}
-	hash := lower[index+len("btih:"):]
-	if end := strings.IndexAny(hash, "&?"); end >= 0 {
-		hash = hash[:end]
-	}
-	if len(hash) != 40 || !isHex(hash) {
-		return "", false
-	}
-	return hash, true
-}
-
-func magnetHashOfTask(task cloudTask) string {
-	if hash, ok := magnetHash(task.Res); ok {
-		return hash
-	}
-	return ""
-}
-
-func isHex(value string) bool {
-	for _, char := range value {
-		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
-			return false
-		}
-	}
-	return true
 }

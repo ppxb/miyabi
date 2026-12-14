@@ -2,6 +2,7 @@ package pan
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -144,4 +145,22 @@ func (client *Client) OfflineTasks(ctx context.Context, accessToken string, page
 		pageResult.Tasks[i] = task
 	}
 	return pageResult, nil
+}
+
+// MagnetHash extracts the 40-digit BTIH used by offline task APIs.
+func MagnetHash(raw string) (string, bool) {
+	_, hash, ok := strings.Cut(strings.ToLower(strings.TrimSpace(raw)), "btih:")
+	if !ok {
+		return "", false
+	}
+	if end := strings.IndexAny(hash, "&?#"); end >= 0 {
+		hash = hash[:end]
+	}
+	if len(hash) != 40 {
+		return "", false
+	}
+	if _, err := hex.DecodeString(hash); err != nil {
+		return "", false
+	}
+	return hash, true
 }

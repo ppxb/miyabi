@@ -1,5 +1,4 @@
-// Package ttlcache provides a small in-process TTL cache shared by scrapers
-// that reuse one fetched page across calls.
+// Package ttlcache provides a small in-process TTL cache for short-lived results.
 package ttlcache
 
 import (
@@ -49,28 +48,50 @@ func (c *Cache[K, V]) Get(key K) (V, bool) {
 // Set stores value under key until the TTL expires. It does nothing when the
 // TTL is not positive.
 func (c *Cache[K, V]) Set(key K, value V) {
-	if c.ttl <= 0 {
-		return
+	c.SetWithTTL(key, value, c.ttl)
+}
+
+// SetWithTTL overrides the lifetime of this entry only.
+func (c *Cache[K, V]) SetWithTTL(key K, value V, ttl time.Duration) {
+	c.store(key, value, ttl, true)
+}
+
+// TrySet declines all writes at capacity, including renewals of live entries.
+func (c *Cache[K, V]) TrySet(key K, value V) bool {
+	return c.store(key, value, c.ttl, false)
+}
+
+func (c *Cache[K, V]) store(key K, value V, ttl time.Duration, evict bool) bool {
+	if ttl <= 0 {
+		return false
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := time.Now()
 	_, exists := c.entries[key]
-	full := !exists && c.limit > 0 && len(c.entries) >= c.limit
+	full := c.limit > 0 && len(c.entries) >= c.limit && (!exists || !evict)
 	if full || !now.Before(c.sweepAt) {
 		var oldest K
 		var earliest time.Time
 		for k, e := range c.entries {
 			if !now.Before(e.expires) {
 				delete(c.entries, k)
-			} else if full && (earliest.IsZero() || e.expires.Before(earliest)) {
+			} else if earliest.IsZero() || e.expires.Before(earliest) {
 				oldest, earliest = k, e.expires
 			}
 		}
+		c.sweepAt = earliest
 		if full && len(c.entries) >= c.limit {
+			if !evict {
+				return false
+			}
 			delete(c.entries, oldest)
 		}
-		c.sweepAt = now.Add(c.ttl)
 	}
-	c.entries[key] = entry[V]{value: value, expires: now.Add(c.ttl)}
+	expires := now.Add(ttl)
+	if c.sweepAt.IsZero() || expires.Before(c.sweepAt) {
+		c.sweepAt = expires
+	}
+	c.entries[key] = entry[V]{value: value, expires: expires}
+	return true
 }

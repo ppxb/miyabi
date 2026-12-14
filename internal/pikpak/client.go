@@ -368,17 +368,7 @@ func (c *Client) captchaToken(ctx context.Context, accessToken, action string) (
 	}
 }
 
-// DeviceLogin is the device authorization response behind the website's QR
-// login. VerificationURIComplete is the URL the web client renders as a QR code.
-type DeviceLogin struct {
-	DeviceCode              string `json:"device_code"`
-	UserCode                string `json:"user_code"`
-	ExpiresIn               int64  `json:"expires_in"`
-	Interval                int64  `json:"interval"`
-	VerificationURI         string `json:"verification_url"`
-	VerificationURIComplete string `json:"verification_uri_complete"`
-	ShortURIComplete        string `json:"short_uri_complete"`
-}
+type DeviceLogin = pan.DeviceLogin
 
 // BeginDeviceLogin starts the same device authorization flow as the official
 // website.
@@ -410,58 +400,21 @@ func (c *Client) PollDeviceLogin(ctx context.Context, deviceCode string) (pan.To
 	if err != nil {
 		return pan.Tokens{}, pan.LoginWaiting, err
 	}
-	var result struct {
-		AccessToken      string `json:"access_token"`
-		RefreshToken     string `json:"refresh_token"`
-		ExpiresIn        int64  `json:"expires_in"`
-		Sub              string `json:"sub"`
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
+	result, err := pan.DecodeDevicePoll(status, raw)
+	if err != nil {
+		return pan.Tokens{}, pan.LoginWaiting, domain.E(domain.KindUpstream, "解析 PikPak 登录响应失败", err)
 	}
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &result); err != nil && status >= 200 && status < 300 {
-			return pan.Tokens{}, pan.LoginWaiting,
-				domain.E(domain.KindUpstream, "解析 PikPak 登录响应失败", err)
-		}
-	}
-	switch result.Error {
-	case "authorization_pending", "slow_down":
-		return pan.Tokens{}, pan.LoginWaiting, nil
-	case "waiting_consent":
+	if result.Error == "waiting_consent" {
 		return pan.Tokens{}, pan.LoginScanned, nil
-	case "access_denied":
-		return pan.Tokens{}, pan.LoginCanceled, nil
-	case "expired_token", "invalid_grant":
-		return pan.Tokens{}, pan.LoginExpired, nil
 	}
-	if status == http.StatusUnauthorized || status == http.StatusForbidden {
-		return pan.Tokens{}, pan.LoginWaiting,
-			domain.E(domain.KindUpstream, "PikPak 登录请求被拒绝", nil)
+	tokens, state, err := result.Result(status, "PikPak ")
+	if domain.IsKind(err, domain.KindRateLimited) {
+		return pan.Tokens{}, pan.LoginWaiting, pan.NewRateLimitError("PikPak 登录请求过于频繁，请稍后再试")
 	}
-	if status == http.StatusTooManyRequests {
-		return pan.Tokens{}, pan.LoginWaiting,
-			pan.NewRateLimitError("PikPak 登录请求过于频繁，请稍后再试")
+	if state == pan.LoginAuthorized && tokens.RefreshToken == "" {
+		return pan.Tokens{}, pan.LoginWaiting, domain.E(domain.KindUpstream, "PikPak 登录未返回刷新令牌", nil)
 	}
-	if status < 200 || status >= 300 {
-		detail := strings.TrimSpace(result.ErrorDescription)
-		if detail == "" {
-			detail = strings.TrimSpace(result.Error)
-		}
-		message := "PikPak 登录失败"
-		if detail != "" {
-			message += ": " + detail
-		}
-		return pan.Tokens{}, pan.LoginWaiting, domain.E(domain.KindUpstream, message, nil)
-	}
-	if result.AccessToken == "" {
-		return pan.Tokens{}, pan.LoginWaiting,
-			domain.E(domain.KindUpstream, "PikPak 登录未返回令牌", nil)
-	}
-	if result.RefreshToken == "" {
-		return pan.Tokens{}, pan.LoginWaiting,
-			domain.E(domain.KindUpstream, "PikPak 登录未返回刷新令牌", nil)
-	}
-	return pan.NewTokens(result.AccessToken, result.RefreshToken, result.ExpiresIn), pan.LoginAuthorized, nil
+	return tokens, state, err
 }
 
 // userWire is the profile shape returned by /v1/user/me. Some PikPak web
@@ -578,23 +531,7 @@ func (c *Client) space(ctx context.Context, accessToken string) (pan.AccountSpac
 	if err != nil {
 		return pan.AccountSpace{}, err
 	}
-	total := int64(quota.Limit)
-	used := int64(quota.Usage)
-	if total < 0 {
-		total = 0
-	}
-	if used < 0 {
-		used = 0
-	}
-	remaining := total - used
-	if remaining < 0 {
-		remaining = 0
-	}
-	return pan.AccountSpace{
-		Total:     pan.SpaceAmount{Bytes: total, Formatted: pan.FormatBytes(total)},
-		Used:      pan.SpaceAmount{Bytes: used, Formatted: pan.FormatBytes(used)},
-		Remaining: pan.SpaceAmount{Bytes: remaining, Formatted: pan.FormatBytes(remaining)},
-	}, nil
+	return pan.NewAccountSpace(int64(quota.Limit), int64(quota.Usage)), nil
 }
 
 // RefreshToken refreshes an expired access token.
@@ -991,26 +928,13 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 	if err != nil {
 		return nil, err
 	}
-	if limit <= 0 {
-		limit = 2 << 20
-	}
-	resp, err := c.OpenMedia(ctx, http.MethodGet, address, http.Header{"Range": {fmt.Sprintf("bytes=0-%d", limit-1)}})
-	if err != nil {
-		return nil, domain.E(domain.KindUpstream, "读取 PikPak 文件失败", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		return nil, domain.E(domain.KindUpstream, fmt.Sprintf("读取 PikPak 文件返回 HTTP %d", resp.StatusCode), nil)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
-	if err != nil {
-		return nil, domain.E(domain.KindUpstream, "读取 PikPak 文件内容失败", err)
-	}
-	return body, nil
+	return pan.ReadMetadataRange(ctx, c.media, address, limit, "读取 PikPak 文件", func(resp *http.Response) error {
+		return domain.E(domain.KindUpstream, fmt.Sprintf("读取 PikPak 文件返回 HTTP %d", resp.StatusCode), nil)
+	})
 }
 
 func (c *Client) AddOffline(ctx context.Context, accessToken, uri, directoryID string) (string, error) {
-	hash, ok := pikpakMagnetHash(uri)
+	hash, ok := pan.MagnetHash(uri)
 	if !ok {
 		return "", domain.E(domain.KindInvalid, "不是有效的磁力链", nil)
 	}
@@ -1131,10 +1055,10 @@ func (c *Client) offlineTasks(ctx context.Context, accessToken string) ([]pikpak
 			return nil, err
 		}
 		for _, item := range result.Tasks {
-			hash, _ := pikpakMagnetHash(item.Params.URL)
+			hash, _ := pan.MagnetHash(item.Params.URL)
 			all = append(all, pikpakOfflineTask{
 				ID: item.ID, Hash: hash, Status: offlineStatus(item.Phase),
-				Progress: clampPercent(item.Progress), FileID: item.FileID,
+				Progress: max(0, min(100, item.Progress)), FileID: item.FileID,
 				DirectoryID: item.ReferenceResource.ParentID,
 			})
 		}
@@ -1160,37 +1084,6 @@ func offlineStatus(phase string) int {
 	default:
 		return pan.OfflineStatusFailed
 	}
-}
-
-func clampPercent(progress int) int {
-	if progress < 0 {
-		return 0
-	}
-	if progress > 100 {
-		return 100
-	}
-	return progress
-}
-
-func pikpakMagnetHash(raw string) (string, bool) {
-	lower := strings.ToLower(strings.TrimSpace(raw))
-	index := strings.Index(lower, "btih:")
-	if index < 0 {
-		return "", false
-	}
-	hash := lower[index+len("btih:"):]
-	if end := strings.IndexAny(hash, "&?#"); end >= 0 {
-		hash = hash[:end]
-	}
-	if len(hash) != 40 {
-		return "", false
-	}
-	for _, char := range hash {
-		if char < '0' || char > '9' && char < 'a' || char > 'f' {
-			return "", false
-		}
-	}
-	return hash, true
 }
 
 func (c *Client) PlayURL(ctx context.Context, accessToken, pickCode, _ string) ([]pan.PlaySource, error) {

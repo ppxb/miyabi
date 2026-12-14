@@ -80,3 +80,39 @@ func TestNonPositiveTTLDisablesStorage(t *testing.T) {
 		t.Fatal("stored value with disabled TTL")
 	}
 }
+
+func TestMixedLifetimesAndFullCache(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cache := New[string, int](time.Minute, 2)
+		cache.Set("long", 1)
+		cache.SetWithTTL("short", 2, 30*time.Second)
+		if cache.TrySet("extra", 3) || cache.TrySet("long", 4) {
+			t.Fatal("full cache accepted a write")
+		}
+		time.Sleep(30 * time.Second)
+		if !cache.TrySet("extra", 3) {
+			t.Fatal("expired entry still occupies capacity")
+		}
+		if v, ok := cache.Get("long"); !ok || v != 1 {
+			t.Fatal("live entry changed")
+		}
+		if _, ok := cache.Get("short"); ok {
+			t.Fatal("short entry survived expiration")
+		}
+	})
+}
+
+func TestSweepKeepsEarlierExpiryAfterLongWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := New[string, int](time.Minute, 0)
+		c.SetWithTTL("first", 1, time.Second)
+		c.SetWithTTL("second", 2, 2*time.Second)
+		time.Sleep(time.Second)
+		c.Set("long", 3)
+		time.Sleep(time.Second)
+		c.Set("later", 4)
+		if len(c.entries) != 2 {
+			t.Fatalf("retained %d entries, want 2", len(c.entries))
+		}
+	})
+}

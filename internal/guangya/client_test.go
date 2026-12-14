@@ -743,16 +743,6 @@ func TestPollDeviceLoginMapsUpstreamError(t *testing.T) {
 	}
 }
 
-func TestMagnetHash(t *testing.T) {
-	hash, ok := magnetHash("magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311&dn=x")
-	if !ok || hash != "62cb85b6c39d7038b330ef922fe7bb830394e311" {
-		t.Fatalf("hash = %q, ok = %v", hash, ok)
-	}
-	if _, ok := magnetHash("magnet:?xt=urn:btih:not-hex"); ok {
-		t.Fatal("accepted invalid hash")
-	}
-}
-
 func TestLongRetryAfterIsScheduledNotWaited(t *testing.T) {
 	attempts := 0
 	client := testClient(t, func(w http.ResponseWriter, _ *http.Request) {

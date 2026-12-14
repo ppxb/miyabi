@@ -64,6 +64,10 @@ func (service *Service) javdbIDForDetail(ctx context.Context, id, code string) s
 	if id = strings.TrimSpace(id); id != "" && !codeid.IsFormatEquivalent(id, code) {
 		return id
 	}
+	return service.storedJavDBID(ctx, code)
+}
+
+func (service *Service) storedJavDBID(ctx context.Context, code string) string {
 	if service.database != nil {
 		record, err := service.database.Movie.Query().Where(movie.CodeEQ(code)).Select(movie.FieldMetadata).Only(ctx)
 		if err == nil && record.Metadata != nil {

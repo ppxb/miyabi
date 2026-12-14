@@ -53,6 +53,26 @@ func fetchPondoJSON(ctx context.Context, c *client, code, movieID, providerID st
 	return parsePondoMovieJSON(body, code, movieID, providerID, siteID)
 }
 
+// pondoDetails normalizes the shared movie fields. Sites differ in how they
+// identify actors, tags and series, and in which cover variants they expose.
+type pondoDetails struct {
+	title, plot, release string
+	seconds              int
+	rating               float64
+}
+
+func (d pondoDetails) movie(code, provider string) domain.MovieDetail {
+	m := domain.MovieDetail{Movie: domain.Movie{
+		Code: code, Title: d.title, OriginTitle: d.title, Plot: d.plot,
+		ReleaseDate: releaseDate(d.release), Duration: d.seconds / 60,
+		Sources: []domain.SourceID{{Provider: provider, ID: code}},
+	}, Zone: domain.ZoneUncensored}
+	if d.rating > 0 && d.rating <= 5 {
+		m.Rating, m.RatingMax, m.RatingSource = d.rating, 5, provider
+	}
+	return m
+}
+
 // parsePondoMovieJSON reads the shared 1pondo-family movie JSON (used by
 // onepondo, 10musume and muramura).
 func parsePondoMovieJSON(body []byte, code, movieID, providerID string, expectedSiteID int) (domain.MovieMetadata, error) {
@@ -70,16 +90,12 @@ func parsePondoMovieJSON(body []byte, code, movieID, providerID string, expected
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	cover := firstText(doc, "ThumbHigh", "ThumbUltra", "MovieThumb", "ThumbLow")
-	m := domain.Movie{
-		Code: code, Title: title, OriginTitle: title,
-		Plot:        firstText(doc, "Desc", "DescEn"),
-		ReleaseDate: releaseDate(firstText(doc, "Release")),
-		// The API reports duration in seconds; the domain stores minutes.
-		Duration: intFromAny(firstValue(doc, "Duration")) / 60,
-		Cover:    cover,
-		Sources:  []domain.SourceID{{Provider: providerID, ID: code}},
+	details := pondoDetails{
+		title: title, plot: firstText(doc, "Desc", "DescEn"), release: firstText(doc, "Release"),
+		seconds: intFromAny(firstValue(doc, "Duration")), rating: ratingFromAny(firstValue(doc, "AvgRating")),
 	}
-	m.Thumbnail = cover
+	m := details.movie(code, providerID)
+	m.Cover, m.Thumbnail = cover, cover
 	for _, name := range stringValues(firstValue(doc, "ActressesJa", "ActressesEn")) {
 		m.Actors = append(m.Actors, domain.Actor{Provider: providerID, ID: name, Name: name})
 	}
@@ -89,27 +105,20 @@ func parsePondoMovieJSON(body []byte, code, movieID, providerID string, expected
 	if series := firstText(doc, "Series", "SeriesEn"); series != "" {
 		m.Series = &domain.Series{Provider: providerID, ID: series, Name: series}
 	}
-	if rating, ok := ratingFromAny(firstValue(doc, "AvgRating")); ok {
-		m.Rating, m.RatingMax, m.RatingSource = rating, 5, providerID
-	}
-
-	result := domain.MovieMetadata{Detail: domain.MovieDetail{Movie: m, Zone: domain.ZoneUncensored}}
+	result := domain.MovieMetadata{Detail: m}
 	if cover != "" {
 		result.Images = append(result.Images, domain.ImageCandidate{Provider: providerID, URL: cover, Role: "cover", Layout: domain.CoverSingle})
 	}
 	return result, nil
 }
 
-func ratingFromAny(value any) (float64, bool) {
+func ratingFromAny(value any) float64 {
 	switch typed := value.(type) {
 	case float64:
-		if typed > 0 && typed <= 5 {
-			return typed, true
-		}
+		return typed
 	case string:
-		if f, err := strconv.ParseFloat(strings.TrimSpace(typed), 64); err == nil && f > 0 && f <= 5 {
-			return f, true
-		}
+		rating, _ := strconv.ParseFloat(strings.TrimSpace(typed), 64)
+		return rating
 	}
-	return 0, false
+	return 0
 }

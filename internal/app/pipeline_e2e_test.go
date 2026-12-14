@@ -184,7 +184,8 @@ func (drive *fakeDrive) List(_ context.Context, _ string, directoryID string, of
 	if offset > len(entries) {
 		offset = len(entries)
 	}
-	return pan.FilePage{Files: entries[offset:end], Path: path, Total: len(entries), HasMore: end < len(entries)}, nil
+	hasMore := end < len(entries)
+	return pan.FilePage{Files: entries[offset:end], Path: path, Total: len(entries), HasMore: &hasMore}, nil
 }
 
 func (drive *fakeDrive) Info(_ context.Context, _ string, id string) (pan.FileInfo, error) {

@@ -350,14 +350,7 @@ func parseMeasurements(s string) (measurements, cup string) {
 
 var avLeagueMeasurements = regexp.MustCompile(`(\d+)（([A-Z])）`)
 
-var avLeagueDate = regexp.MustCompile(`^(\d{4})年(\d{1,2})月(\d{1,2})日`)
-
-func japaneseDate(s string) string {
-	if m := avLeagueDate.FindStringSubmatch(strings.TrimSpace(s)); m != nil {
-		return fmt.Sprintf("%04d-%02d-%02d", htmlx.Integer(m[1]), htmlx.Integer(m[2]), htmlx.Integer(m[3]))
-	}
-	return ""
-}
+func japaneseDate(s string) string { return htmlx.JapaneseDate(s) }
 
 // avLeagueMaxImages caps the gallery so a prolific actress doesn't flood it.
 const avLeagueMaxImages = 20

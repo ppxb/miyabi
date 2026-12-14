@@ -462,7 +462,7 @@ func TestWriteCleansTemporaryFileOnPublishFailure(t *testing.T) {
 	}
 }
 
-func TestPublishImageOnlyAcceptsMatchingCompletedFile(t *testing.T) {
+func TestMatchesImageOnlyAcceptsMatchingCompletedFile(t *testing.T) {
 	body := []byte("complete image")
 	for _, test := range []struct {
 		name      string
@@ -488,19 +488,67 @@ func TestPublishImageOnlyAcceptsMatchingCompletedFile(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			// A missing source forces a rename error on every platform, even when
-			// the destination already contains the exact image another writer saved.
-			temporary := filepath.Join(dir, "missing.tmp")
-			err := publishImage(temporary, destination, body)
-			if (err != nil) != test.wantErr {
-				t.Fatalf("publish error=%v, want error=%t", err, test.wantErr)
-			}
-			if test.wantErr {
-				var renameErr *os.LinkError
-				if !errors.As(err, &renameErr) || renameErr.Old != temporary || renameErr.New != destination {
-					t.Fatalf("original rename error was lost: %v", err)
-				}
+			if matched := matchesImage(destination, body); matched == test.wantErr {
+				t.Fatalf("matchesImage = %t, want %t", matched, !test.wantErr)
 			}
 		})
+	}
+}
+
+func TestEmptyArtworkIsRewritten(t *testing.T) {
+	cache, err := NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := testPNG(t, 24, 12)
+	url, err := cache.saveBytes(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := cache.filePath(strings.TrimPrefix(url, URLPrefix))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(name, 0); err != nil {
+		t.Fatal(err)
+	}
+	artwork := Artwork{Poster: url, Fanart: url, Thumbnail: url}
+	if hit, err := cache.Exists(artwork); err != nil || hit {
+		t.Fatalf("empty artwork hit=%t, err=%v", hit, err)
+	}
+	if _, err := cache.ReadURL(url); !os.IsNotExist(err) {
+		t.Fatalf("empty artwork read error = %v", err)
+	}
+	if _, err := cache.saveBytes(body); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := cache.ReadURL(url); err != nil || !bytes.Equal(got, body) {
+		t.Fatalf("failed to restore artwork: %v", err)
+	}
+}
+
+func TestEmptyThumbnailIsRefetched(t *testing.T) {
+	cache, err := NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const source = "https://cdn.example/thumbnail.png"
+	key := ThumbnailKey(source, 0)
+	name, err := cache.thumbnailPath(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(name, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	original := testPNG(t, 30, 20)
+	_, err = cache.Thumbnail(t.Context(), source, 0, func(context.Context, string) (domain.Media, error) {
+		return domain.Media{Body: original, ContentType: "image/png"}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := cache.readThumbnail(key); err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("failed to restore thumbnail: %v", err)
 	}
 }

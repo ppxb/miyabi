@@ -154,7 +154,7 @@ func TestLocalScannerBasicSTRMWithSidecars(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query file: %v", err)
 	}
-	if f.AccountID != "local" || f.RootID != "local" {
+	if f.AccountID != "local" || f.RootID != tempDir {
 		t.Fatalf("unexpected file account/root: %s, %s", f.AccountID, f.RootID)
 	}
 	if f.MovieID == nil || *f.MovieID != film.ID {

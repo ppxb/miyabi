@@ -103,7 +103,7 @@ func parseCodeAVHTML(body []byte, code string) (domain.MovieMetadata, error) {
 		return n.Data == "script" && htmlx.Attr(n, "type") == "application/ld+json"
 	}) {
 		var doc codeAVMovie
-		if err := json.Unmarshal([]byte(codeAVScriptText(script)), &doc); err != nil || doc.Type != "Movie" {
+		if err := json.Unmarshal([]byte(htmlx.RawText(script)), &doc); err != nil || doc.Type != "Movie" {
 			continue
 		}
 		if product := codeAVProductCode(doc.Identifier); product != "" && !codeid.IsFormatEquivalent(product, code) {
@@ -169,21 +169,6 @@ func parseCodeAVHTML(body []byte, code string) (domain.MovieMetadata, error) {
 		return result, nil
 	}
 	return domain.MovieMetadata{}, metadata.ErrNotFound
-}
-
-func codeAVScriptText(script *html.Node) string {
-	var builder strings.Builder
-	var walk func(*html.Node)
-	walk = func(n *html.Node) {
-		if n.Type == html.TextNode {
-			builder.WriteString(n.Data)
-		}
-		for child := n.FirstChild; child != nil; child = child.NextSibling {
-			walk(child)
-		}
-	}
-	walk(script)
-	return builder.String()
 }
 
 func codeAVStripCode(value, code string) string {

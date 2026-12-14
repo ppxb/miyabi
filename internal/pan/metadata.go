@@ -121,3 +121,25 @@ func (client *Client) readMetadataURL(ctx context.Context, address string, limit
 	}
 	return body, nil
 }
+
+// ReadMetadataRange reads at most limit bytes, even when the CDN ignores Range.
+// The provider supplies the HTTP error so its retry semantics are preserved.
+func ReadMetadataRange(ctx context.Context, media *http.Client, address string, limit int64, source string, statusError func(*http.Response) error) ([]byte, error) {
+	if limit <= 0 {
+		limit = 2 << 20
+	}
+	headers := http.Header{"Range": {fmt.Sprintf("bytes=0-%d", limit-1)}}
+	resp, err := OpenMedia(ctx, media, http.MethodGet, address, headers, MediaUserAgent)
+	if err != nil {
+		return nil, domain.E(domain.KindUpstream, source+"失败", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+		return nil, statusError(resp)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit))
+	if err != nil {
+		return nil, domain.E(domain.KindUpstream, source+"内容失败", err)
+	}
+	return body, nil
+}

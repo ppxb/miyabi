@@ -26,6 +26,14 @@ type SpaceAmount struct {
 	Formatted string
 }
 
+// NewAccountSpace converts provider byte counts to display values. Used space
+// can exceed the quota when a subscription expires.
+func NewAccountSpace(total, used int64) AccountSpace {
+	total, used = max(total, 0), max(used, 0)
+	amount := func(n int64) SpaceAmount { return SpaceAmount{Bytes: n, Formatted: FormatBytes(n)} }
+	return AccountSpace{Total: amount(total), Used: amount(used), Remaining: amount(max(total-used, 0))}
+}
+
 // FormatBytes renders a byte count with binary units for space displays.
 func FormatBytes(bytes int64) string {
 	if bytes <= 0 {

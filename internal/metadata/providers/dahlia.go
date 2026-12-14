@@ -142,8 +142,7 @@ func parseDahlia(decoded, base, code, siteID, providerID, defaultMaker string) (
 }
 
 func dahliaHost(host string) bool {
-	return host == "dahlia-av.jp" || strings.HasSuffix(host, ".dahlia-av.jp") ||
-		host == "faleno.net" || strings.HasSuffix(host, ".faleno.net")
+	return hostMatches(host, "dahlia-av.jp", "faleno.net")
 }
 
 func dahliaImage(base, ref string) string {
