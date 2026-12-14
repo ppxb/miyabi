@@ -352,15 +352,13 @@
 - **取关转移**。`Remove` 优先查询演员作品索引，再依次按 `WorkKey` 和 `TargetID` 匹配其他演员的已见游标。仍有关联的作品转给其他已关注演员。
 - **回归验证**。`go test -mod=readonly ./internal/monitor` 通过。40 部已见作品的用例中，首次检查只写入 1 条需要升级的记录，重复检查执行 1 次批量查询、0 次作品写入。另覆盖旧库迁移、元数据补齐和来源升级后的取关转移。
 
-### `[CONS-010]` [P1] 前端六大列表页在分页越界、非法 URL、搜索历史栈、错误透传与滚动重置上全面分裂
-- **定位**：`web/src/features/{movies,actors,history,subscriptions,discover,library}/*`、`web/src/routes/{movies,history,subscriptions,actors.index,actors.$key,discover,search}.tsx`
-- **问题**：
-  - **越界空页死胡同**：`movies/page.tsx:60`、`actors/catalog-page.tsx:73`、`history/page.tsx:44,60`、`subscriptions/page.tsx:75` 在 `page > 1 && items.length === 0` 时直接渲染 `EmptyState` 隐藏分页器（`history` 连「清空历史」也藏起），对比 `actors/detail-page.tsx:72` 自动回跳、`discover` 保留分页器。
-  - **历史栈污染**：`actors/catalog-page.tsx:32` 防抖搜索未传 `{ replace: true }`（对比 `movies/filter-bar.tsx:43` 有传），且 `actors/search.ts:12` 未 `trim()`。
-  - **非法参数行为割裂**：`movies`/`discover`/`actors`/`subscriptions` 的 search 校验遇到非法值直接 `throw Error` 炸入错误边界，而 `javdb-search`/`history` 优雅忽略。
-  - **错态吞详情**：除 Discover 外，其余 5 个列表页全部丢弃 `describeApiError(error)` 真实错误文案；`resetScroll: false` 仅配置在部分列表路由。
-- **解决方案**：
-  - 建立统一的列表页规范：URL 校验对非法筛选静默回退默认；`page > 1` 空页统一保留分页器或回退有效页；防抖搜索统一 `{ replace: true }`；`ErrorState` 统一展示 `describeApiError(error)`；统一路由 `resetScroll` 策略。
+### `[CONS-010]` [P1] [已完成] 统一前端列表页的分页越界处理、URL 校验、搜索历史、错误提示与滚动行为
+
+- **分页越界**。影片、演员列表与参演作品、观看历史、订阅作品共用 `useListPagination`。页码越界时保留筛选条件，回到最后有效页，无记录时回到首页。占位数据、刷新中的数据和失败的请求不会触发回退。探索与 JavDB 搜索只返回 `has_more`，非首页没有结果时仍可通过分页器返回上一页。
+- **URL 校验**。非法页码回退到首页，非法筛选项单独恢复默认值，其他有效参数保留。影片、演员和 JavDB 搜索统一去除关键词首尾空白。
+- **导航与滚动**。影片和演员的防抖搜索、自动页码纠正均用 `replace: true` 替换当前历史记录。列表路由更新查询参数时使用 `resetScroll: false`，用户主动翻页时由 `ListPagination` 平滑回顶。
+- **错误提示**。列表、媒体库各分区和 JavDB 搜索登录状态的错误提示使用 `describeApiError` 展示接口错误详情，保留原有重试入口。
+- **回归验证**。10 个测试文件中的 38 个用例全部通过，覆盖非法参数、越界回退、占位数据和请求失败等场景。改动文件通过 Oxlint 和 `git diff --check`。全量类型检查仍受 `web/tests/task-submission-notification.test.tsx:89` 缺少 `menuOpen` 和 `onIdle` 两个属性影响。
 
 ### `[CONS-011]` [P1] `Movies` 页 URL 多选筛选用逗号拼接撕裂含逗号名称，且选项加载失败静默无提示
 - **定位**：`web/src/features/movies/search.ts:25-36`、`web/src/features/movies/page.tsx:31, 50`、`web/src/features/movies/filter-multi-select.tsx:48-59`
