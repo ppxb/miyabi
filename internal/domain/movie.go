@@ -10,6 +10,8 @@ type MovieRef struct {
 	// JavdbID carries a known JavDB catalogue id so the JavDB magnet source can
 	// query opportunistically; empty means "no JavDB id, skip".
 	JavdbID string `json:"javdb_id,omitempty"`
+	// Only interactive catalogue details may use the signed-in search API.
+	SearchJavDB bool `json:"-"`
 }
 
 // NormalizeRating10 converts a source rating to a 10-point scale.

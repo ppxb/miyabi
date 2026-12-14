@@ -184,6 +184,8 @@ type TargetItem struct {
 	ID       int                 `json:"id"`
 	Kind     string              `json:"kind"`
 	TargetID string              `json:"target_id"`
+	Title    string              `json:"title,omitempty"`
+	Cover    string              `json:"cover,omitempty"`
 	OriginID *int                `json:"origin_id,omitempty"`
 	Status   subscription.Status `json:"status"`
 }
@@ -193,13 +195,18 @@ func (service *Service) Targets(ctx context.Context, kind string) ([]TargetItem,
 	if kind != "" {
 		query = query.Where(subscription.KindEQ(subscription.Kind(kind)))
 	}
-	records, err := query.Select(
+	fields := []string{
 		subscription.FieldID,
 		subscription.FieldKind,
 		subscription.FieldTargetID,
 		subscription.FieldOriginID,
 		subscription.FieldStatus,
-	).All(ctx)
+	}
+	if kind == string(subscription.KindActor) {
+		fields = append(fields, subscription.FieldTitle, subscription.FieldCover)
+		query = query.Order(ent.Desc(subscription.FieldID))
+	}
+	records, err := query.Select(fields...).All(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list subscription targets: %w", err)
 	}
@@ -209,6 +216,8 @@ func (service *Service) Targets(ctx context.Context, kind string) ([]TargetItem,
 			ID:       record.ID,
 			Kind:     string(record.Kind),
 			TargetID: record.TargetID,
+			Title:    record.Title,
+			Cover:    record.Cover,
 			OriginID: record.OriginID,
 			Status:   record.Status,
 		}

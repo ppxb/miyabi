@@ -87,6 +87,8 @@ function submission(action: 'rescrape' | 'scan' | 'rebuild') {
     tree =
       action === 'rescrape'
         ? LibraryMovieActions({
+            menuOpen: true,
+            onIdle: vi.fn(),
             movie: {
               id: 48,
               code: queued.code!
@@ -100,10 +102,16 @@ function submission(action: 'rescrape' | 'scan' | 'rebuild') {
       <Capture />
     </QueryClientProvider>
   )
-  const event = 'onClick'
-  const controls = elements(tree).filter(element => typeof element.props[event] === 'function')
-  // The section renders scan, rescrape and rebuild controls in that order.
-  ;(controls[action === 'rebuild' ? 2 : 0]!.props[event] as () => void)()
+  const controls = elements(tree)
+  const submit = action === 'rebuild'
+    ? controls.find(element => element.props.confirmLabel === '重建媒体库')?.props.onConfirm
+    : controls.find(element => typeof element.props.onClick === 'function')?.props.onClick
+  if (typeof submit !== 'function') throw new Error(`Missing ${action} control`)
+  submit()
+  expect(mutate).toHaveBeenCalledExactlyOnceWith(
+    action === 'rescrape' ? undefined : action === 'rebuild',
+    expect.objectContaining({ onSuccess: expect.any(Function) })
+  )
   const callbacks = mutate.mock.calls[0]![1] as { onSuccess: (task: ScanTask) => void }
   return { client, complete: () => callbacks.onSuccess(queued) }
 }

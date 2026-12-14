@@ -46,7 +46,7 @@ func TestDetailWithRecommendationsUsesMetadataAndLocalRecommendations(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolver.calls != 1 || resolver.ref.Code != "SSIS-001" {
+	if resolver.calls != 1 || resolver.ref.Code != "SSIS-001" || resolver.ref.SearchJavDB {
 		t.Fatalf("resolver call = %d ref = %+v", resolver.calls, resolver.ref)
 	}
 	if detail.Code != "SSIS-001" || detail.Title != "Title" || detail.Zone != domain.ZoneCensored {
@@ -60,6 +60,36 @@ func TestDetailWithRecommendationsUsesMetadataAndLocalRecommendations(t *testing
 	service.AttachRecommendations(ctx, meta, &saved)
 	if len(saved.ActorMovies) != 1 || saved.ActorMovies[0].Code != "SSIS-002" {
 		t.Fatalf("attached actor movies = %+v", saved.ActorMovies)
+	}
+}
+
+func TestSearchJavDBMovieIDRequiresUniqueMatchingSource(t *testing.T) {
+	card := func(code, id string) domain.Movie {
+		return domain.Movie{Code: code, ID: id, Sources: []domain.SourceID{{Provider: "javdb", ID: id}}}
+	}
+	for _, test := range []struct {
+		name   string
+		movies []domain.Movie
+		want   string
+	}{
+		{"similar", []domain.Movie{card("ABP-1234", "other")}, ""},
+		{"equivalent", []domain.Movie{card("ABP-124", "other"), card("ABP00123", "found"), card("ABP-123", "found")}, "found"},
+		{"ambiguous", []domain.Movie{card("ABP-123", "first"), card("ABP-123", "second")}, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			client := &actorSearchClient{movies: test.movies}
+			service := newService(nil, client, nil, unexpectedLocalState{t: t}, nil)
+			defer service.Close()
+			for range 2 {
+				id, err := service.SearchJavDBMovieID(t.Context(), "ABP-123")
+				if err != nil || id != test.want {
+					t.Fatalf("id=%q err=%v", id, err)
+				}
+			}
+			if len(client.keywords) != 1 || client.keywords[0] != "ABP-123" {
+				t.Fatalf("searches = %v", client.keywords)
+			}
+		})
 	}
 }
 

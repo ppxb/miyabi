@@ -86,13 +86,21 @@ test('following updates actor targets and refreshes only actor lists and filtere
   client.setQueryData(subscriptionKeys.targets('actor'), [previous])
   const calls = trackInvalidations(client)
   const options = captureOptions(client, useAddSubscription)
-  const item = makeItem({ id: 2, target_id: 'new-actor', title: 'New Actor' })
+  const item = makeItem({ id: 2, target_id: 'new-actor', title: 'New Actor', cover: 'avatar' })
 
   await options.onSuccess?.(item, 'new-actor')
 
   expect(client.getQueryData(subscriptionKeys.targets('actor'))).toStrictEqual([
-    previous,
-    { id: 2, kind: 'actor', target_id: 'new-actor', origin_id: undefined, status: 'active' }
+    {
+      id: 2,
+      kind: 'actor',
+      target_id: 'new-actor',
+      title: 'New Actor',
+      cover: 'avatar',
+      origin_id: undefined,
+      status: 'active'
+    },
+    previous
   ])
   expect(calls.map(call => call.queryKey)).toStrictEqual([
     [...subscriptionKeys.lists, 'actor'],

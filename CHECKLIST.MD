@@ -395,13 +395,11 @@
 
 ## 四、无效冗余（死代码、重复实现与未清理脚手架）
 
-### `[RED-001]` [P1] 订阅页点击已选演员取消选中与默认选中首项自相矛盾，产生死分支与截断隐患
-- **定位**：`web/src/features/subscriptions/page.tsx:20, 33, 62-66, 77, 95`、`web/src/features/subscriptions/actor-strip.tsx:55`
-- **问题**：
-  - `ActorStrip:55` 允许点击已选中演员传 `null` 取消选中，`SubscriptionsPage:65` 转为 `{ actorID: undefined }`，但 L33 紧接着写 `const selectedID = search.actorID ?? actors.data?.[0]?.id ?? null`。
-  - 结果：点第 1 位演员取消无反应，点第 2 位取消会跳回第 1 位，L77 `selectedID === null` 成为不可达死代码。另 L20 `ACTOR_LIMIT = 100` 静默截断超出 100 位的关注演员，URL 携带已取关 `actorID` 不回退，L95 硬编码 `rating: 0` 且漏传 `sources` 致详情丢 `javdbId`。
-- **解决方案**：
-  - 明确产品语义：若必选一位演员，移除二次点击取消与 L77 死分支并对失效 `actorID` 回退首项；若允许查看全部关注动态，则去除 `?? actors.data?.[0]?.id` 覆写。
+### `[RED-001]` [P1] [已完成] 关注页演员单选、完整头像列表与详情按需解析 JavDB 影片 ID
+- **演员选择**。`/api/subscriptions/targets?kind=actor` 按订阅 ID 倒序返回全部演员和头像。默认选中首位，重复点击保留页码，切换演员回到第一页，失效链接回退首位并清理 URL。选中演员后才加载其作品，同一演员翻页时保留上一页数据。
+- **头像横条**。鼠标悬停或键盘聚焦时显示姓名，窄屏副标题显示当前演员。选中头像滚入可视区域，缺图时显示姓名首字。
+- **影片详情**。关注卡片缺少评分时隐藏徽章。打开详情时优先复用已知 ID 和本地元数据缓存。JavDB 已登录且来源已启用时，缺少 ID 的请求可按番号搜索。仅采用唯一匹配的 ID，核对详情后写入 `MetadataCache`，首次磁链查询使用解析结果。
+- **验证**。`monitor`、`catalogue`、`metadata`、`metadata/providers` 四个 Go 包非 Live 测试、前端 21 项定向测试、定向 Oxlint 和全量 TypeScript 检查通过。JavDB 使用模拟响应验证。
 
 ### `[RED-002]` [P1] 云盘 `catalog.go` 与 `walker.go` 大段复制粘贴引发计数覆盖 Bug 与死 DB 查询
 - **定位**：`internal/library/scan/catalog.go:27-226, 246`、`internal/library/scan/walker.go:313-339, 350-512`

@@ -17,6 +17,7 @@ import {
   useSubscriptionTargets,
   type SubscriptionTarget
 } from '@/api/subscriptions'
+import { SubscriptionsPage } from '@/features/subscriptions/page'
 
 // Run the hook's actual query options through QueryObserver without a browser.
 vi.mock('@tanstack/react-query', async importOriginal => ({
@@ -113,6 +114,31 @@ test.each([
     assert.equal(data.map.get('missing-target'), undefined)
   }
 )
+
+test.each([
+  { loading: true, actorID: undefined, expected: undefined },
+  { loading: false, actorID: undefined, expected: subscriptionKeys.feed(101, 3) },
+  { loading: false, actorID: 1, expected: subscriptionKeys.feed(1, 3) },
+  { loading: false, actorID: 102, expected: subscriptionKeys.feed(101, 1) }
+])('follow page selects a valid actor before loading a feed ($loading, $actorID)', ({ loading, actorID, expected }) => {
+  const list = Array.from({ length: 101 }, (_, index) => ({
+    id: 101 - index,
+    title: `Actor ${101 - index}`,
+    target_id: `actor-${101 - index}`
+  }))
+  const query = vi.mocked(useQuery, { partial: true })
+  query.mockReturnValueOnce(loading ? { isPending: true } : { data: { list }, isSuccess: true })
+  if (expected) query.mockReturnValueOnce({ isPending: true })
+  const html = renderToStaticMarkup(
+    createElement(SubscriptionsPage, { search: { actorID, page: 3 }, onSearchChange: vi.fn() })
+  )
+  assert.deepEqual(query.mock.calls[0]?.[0].queryKey, subscriptionKeys.targets('actor'))
+  assert.deepEqual(query.mock.calls[1]?.[0].queryKey, expected)
+  if (expected) {
+    assert.equal(html.match(/aria-pressed="true"/g)?.length, 1)
+    assert.ok(html.includes('aria-label="Actor 1"'))
+  }
+})
 
 test('subscriptionKeys.all invalidates all target and paginated list queries', async () => {
   const client = createTestClient()

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 
@@ -92,10 +93,10 @@ test('known identities open details by id', () => {
   expect(useDiscoverMovie).toHaveBeenCalledWith('catalogue-movie', undefined, undefined)
 })
 
-test('code targets open detail directly by code without a lookup step', () => {
+test('code targets wait for the detail to resolve a JavDB id before fetching magnets', () => {
   renderToStaticMarkup(<MovieDetailContent movie={{ code: 'ABP-123' }} />)
   expect(useDiscoverMovie).toHaveBeenCalledWith('ABP-123', 'ABP-123', undefined)
-  expect(useDiscoverMagnets).toHaveBeenCalledWith('ABP-123', 'ABP-123', undefined)
+  expect(useDiscoverMagnets).toHaveBeenCalledWith('ABP-123', undefined, undefined)
   expect(useRecordMovieView).toHaveBeenCalledWith('ABP-123')
 })
 
@@ -105,4 +106,41 @@ test('identified targets forward the known JavDB id to the magnet lookup', () =>
   )
   expect(useDiscoverMovie).toHaveBeenCalledWith('catalogue-movie', 'ABP-123', 'JAVDB-1')
   expect(useDiscoverMagnets).toHaveBeenCalledWith('catalogue-movie', 'ABP-123', 'JAVDB-1')
+})
+
+test.each([undefined, 'found'])('loaded details forward the resolved id during refresh (%s)', id => {
+  vi.mocked(useDiscoverMovie, { partial: true }).mockReturnValue({
+    data: {
+      id: 'ABP-123',
+      code: 'ABP-123',
+      title: 'Title',
+      origin_title: '',
+      cover: '',
+      thumbnail: '',
+      release_date: '',
+      release_status: 'unknown',
+      duration: 0,
+      rating: 0,
+      preview_video: '',
+      magnets_count: 0,
+      has_subtitle: false,
+      has_preview: false,
+      zone: 'unknown',
+      actors: [],
+      tags: [],
+      preview_images: [],
+      actor_movies: [],
+      related_movies: [],
+      sources: id ? [{ provider: 'javdb', id }] : []
+    },
+    isFetching: true,
+    isPending: false
+  })
+  vi.mocked(useDiscoverMagnets, { partial: true }).mockReturnValue({ isPending: true })
+  renderToStaticMarkup(
+    <QueryClientProvider client={new QueryClient()}>
+      <MovieDetailContent movie={{ code: 'ABP-123' }} />
+    </QueryClientProvider>
+  )
+  expect(useDiscoverMagnets).toHaveBeenCalledWith('ABP-123', 'ABP-123', id)
 })

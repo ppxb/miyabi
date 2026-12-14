@@ -10,11 +10,17 @@ import (
 )
 
 type javdbStub struct {
+	searched    string
 	refreshes   int
 	detail      domain.MovieDetail
 	details     int
 	err         error
 	requestedID string
+}
+
+func (s *javdbStub) SearchJavDBMovieID(_ context.Context, code string) (string, error) {
+	s.searched = code
+	return s.detail.ID, s.err
 }
 
 func (s *javdbStub) CatalogueDetail(_ context.Context, id string) (domain.MovieDetail, error) {
@@ -53,8 +59,21 @@ func TestJavDBRefreshRequestsFreshCatalogueDetail(t *testing.T) {
 func TestJavDBWithoutIDIsMetadataMiss(t *testing.T) {
 	s := &javdbStub{detail: domain.MovieDetail{Movie: domain.Movie{ID: "known", Code: "ABP-123", Title: "Title"}}}
 	_, err := NewJavDB(s).Fetch(t.Context(), domain.MovieRef{Code: "ABP-123"})
-	if !errors.Is(err, metadata.ErrNotFound) || s.details != 0 {
+	if !errors.Is(err, metadata.ErrNotFound) || s.details != 0 || s.searched != "" {
 		t.Fatalf("missing id error = %v, detail calls = %d", err, s.details)
+	}
+}
+
+func TestJavDBInteractiveLookupVerifiesDetail(t *testing.T) {
+	s := &javdbStub{detail: domain.MovieDetail{Movie: domain.Movie{ID: "found", Code: "ABP-123", Title: "Title"}}}
+	ref := domain.MovieRef{Code: "abp-123", SearchJavDB: true}
+	result, err := NewJavDB(s).Fetch(t.Context(), ref)
+	if err != nil || s.searched != "ABP-123" || s.requestedID != "found" || result.Detail.Sources[0].ID != "found" {
+		t.Fatalf("search=%q detail=%q result=%+v err=%v", s.searched, s.requestedID, result, err)
+	}
+	s.detail.Code = "ABP-124"
+	if _, err := NewJavDB(s).Fetch(t.Context(), ref); !errors.Is(err, metadata.ErrNotFound) {
+		t.Fatal("accepted a different movie after searching by code")
 	}
 }
 

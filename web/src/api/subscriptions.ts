@@ -44,6 +44,8 @@ export type SubscriptionTarget = {
   id: number
   kind: SubscriptionKind
   target_id: string
+  title?: string
+  cover?: string
   origin_id?: number
   status: SubscriptionStatus
 }
@@ -63,7 +65,8 @@ function indexTargets(targets: SubscriptionTarget[]) {
   for (const item of targets) {
     map.set(item.target_id, item)
   }
-  return { list: targets, map }
+  // Optimistic follows belong in the button lookup, but have no feed yet.
+  return { list: targets.filter(item => item.id > 0), map }
 }
 
 export function useSubscriptionTargets(kind?: SubscriptionKind) {
@@ -131,6 +134,8 @@ function toTarget(item: SubscriptionItem): SubscriptionTarget {
     id: item.id,
     kind: item.kind,
     target_id: item.target_id,
+    title: item.title,
+    cover: item.cover,
     origin_id: item.origin_id,
     status: item.status
   }
@@ -180,10 +185,10 @@ export function useAddSubscription() {
       queryClient.setQueryData<SubscriptionTarget[]>(subscriptionKeys.targets('actor'), targets =>
         targets
           ? [
+              toTarget(item),
               ...targets.filter(
                 target => target.target_id !== item.target_id && target.target_id !== actorKey
-              ),
-              toTarget(item)
+              )
             ]
           : targets
       )

@@ -126,7 +126,10 @@ function IdentifiedMovieDetail({
   javdbId?: string
 }) {
   const detail = useDiscoverMovie(movieId, code, javdbId)
-  const magnets = useDiscoverMagnets(movieId, detail.data?.code ?? code, javdbId)
+  const resolvedID = javdbId ?? detail.data?.sources?.find(source => source.provider === 'javdb' && source.id)?.id
+  // A code-only detail can discover a JavDB ID. Use it on the first magnet request.
+  const magnetCode = !resolvedID && detail.isPending ? undefined : detail.data?.code ?? code
+  const magnets = useDiscoverMagnets(movieId, magnetCode, resolvedID)
   useRecordMovieView(movieId)
 
   if (!detail.data && detail.isPending) return <MovieDetailSkeleton />

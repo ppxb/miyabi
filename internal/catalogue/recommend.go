@@ -43,7 +43,9 @@ func (service *Service) DetailWithRecommendations(ctx context.Context, id, code 
 	if service.metadata == nil {
 		return MovieDetail{}, domain.E(domain.KindUnexpected, "metadata resolver is not configured", nil)
 	}
-	meta, err := service.metadata.Resolve(ctx, domain.MovieRef{Code: code, JavdbID: service.javdbIDForDetail(ctx, id, code)})
+	ref := domain.MovieRef{Code: code, JavdbID: service.javdbIDForDetail(ctx, id, code)}
+	ref.SearchJavDB = ref.JavdbID == "" && service.JavdbAvailable(ctx)
+	meta, err := service.metadata.Resolve(ctx, ref)
 	if err != nil {
 		return MovieDetail{}, err
 	}
@@ -63,12 +65,37 @@ func (service *Service) javdbIDForDetail(ctx context.Context, id, code string) s
 		return id
 	}
 	if service.database != nil {
-		record, err := service.database.Movie.Query().Where(movie.CodeEQ(code)).Only(ctx)
+		record, err := service.database.Movie.Query().Where(movie.CodeEQ(code)).Select(movie.FieldMetadata).Only(ctx)
 		if err == nil && record.Metadata != nil {
 			return record.Metadata.SourceID(domain.MagnetSourceJavDB)
 		}
 	}
 	return ""
+}
+
+// SearchJavDBMovieID accepts a single distinct identity for the requested code.
+// SearchPage projects the card ID to a code, so read the original source ID.
+func (service *Service) SearchJavDBMovieID(ctx context.Context, code string) (string, error) {
+	page, err := service.SearchPage(ctx, code, domain.SearchOptions{Page: 1, Limit: 50})
+	if err != nil {
+		return "", err
+	}
+	var match string
+	for _, item := range page.Movies {
+		if !codeid.IsFormatEquivalent(item.Code, code) {
+			continue
+		}
+		for _, source := range item.Sources {
+			if source.Provider != "javdb" || source.ID == "" {
+				continue
+			}
+			if match != "" && match != source.ID {
+				return "", nil
+			}
+			match = source.ID
+		}
+	}
+	return match, nil
 }
 
 // AttachRecommendations fills a saved-library detail with recommendations

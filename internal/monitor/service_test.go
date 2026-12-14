@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -271,6 +272,24 @@ func TestSubscriptionSettings(t *testing.T) {
 		if _, err := f.service.UpdateConfig(ctx, bad); !domain.IsKind(err, domain.KindInvalid) {
 			t.Errorf("%s: expected KindInvalid, got %v", name, err)
 		}
+	}
+}
+
+func TestActorTargetsIncludeAllAvatarsNewestFirst(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	var actors []*ent.SubscriptionCreate
+	for i := range 101 {
+		key := strconv.Itoa(i)
+		actors = append(actors, f.client.Subscription.Create().SetKind(subscription.KindActor).
+			SetTargetID(key).SetTitle("Actor "+key).SetCover("avatar-"+key).SetStatus(subscription.StatusActive))
+	}
+	f.client.Subscription.CreateBulk(actors...).ExecX(ctx)
+	targets, err := f.service.Targets(ctx, "actor")
+	if err != nil || len(targets) != 101 {
+		t.Fatalf("actor count=%d err=%v", len(targets), err)
+	}
+	if targets[0].Title != "Actor 100" || targets[0].Cover != "avatar-100" || targets[100].TargetID != "0" {
+		t.Fatalf("first=%+v last=%+v", targets[0], targets[100])
 	}
 }
 

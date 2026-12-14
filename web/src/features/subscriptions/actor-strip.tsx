@@ -1,9 +1,8 @@
-import { UserRoundIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 
-import type { SubscriptionItem } from '@/api/subscriptions'
+import type { SubscriptionTarget } from '@/api/subscriptions'
 import { ActorAvatar } from '@/components/actor-avatar'
-import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from 'cn'
 
 // One row of followed actors. A vertical wheel scrolls it sideways until an
@@ -13,11 +12,16 @@ export function ActorStrip({
   selectedID,
   onSelect
 }: {
-  actors: SubscriptionItem[]
-  selectedID: number | null
-  onSelect: (id: number | null) => void
+  actors: SubscriptionTarget[]
+  selectedID: number
+  onSelect: (id: number) => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const selectedRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    selectedRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [selectedID])
 
   useEffect(() => {
     const element = ref.current
@@ -41,37 +45,33 @@ export function ActorStrip({
   }, [])
 
   return (
-    <div ref={ref} className="no-scrollbar scroll-fade-x flex gap-4 overflow-x-auto pb-2">
+    <div ref={ref} className="no-scrollbar scroll-fade-x flex gap-4 overflow-x-auto p-1.5">
       {actors.map(actor => {
         const selected = actor.id === selectedID
+        const name = actor.title || actor.target_id
         return (
-          <Button
-            key={actor.id}
-            type="button"
-            variant="ghost"
-            title={actor.title}
-            aria-pressed={selected}
-            className="h-auto w-20 flex-col gap-2 rounded-xl p-2"
-            onClick={() => onSelect(selected ? null : actor.id)}
-          >
-            <ActorAvatar
-              name={actor.title}
-              avatar={actor.cover}
-              className={cn(
-                'size-14 ring-2 ring-offset-2 ring-offset-background transition',
-                selected ? 'ring-primary' : 'ring-transparent'
-              )}
-              fallback={<UserRoundIcon className="size-6" />}
-            />
-            <span
-              className={cn(
-                'w-full truncate text-center text-xs',
-                selected ? 'font-semibold text-foreground' : 'text-muted-foreground'
-              )}
+          <Tooltip key={actor.id}>
+            <TooltipTrigger
+              render={<button type="button" />}
+              ref={selected ? selectedRef : undefined}
+              aria-label={name}
+              aria-pressed={selected}
+              className="shrink-0 cursor-pointer scroll-mx-2 rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+              onClick={() => {
+                if (!selected) onSelect(actor.id)
+              }}
             >
-              {actor.title}
-            </span>
-          </Button>
+              <ActorAvatar
+                name={name}
+                avatar={actor.cover}
+                className={cn(
+                  'size-14 ring-2 ring-offset-2 ring-offset-background transition-shadow',
+                  selected ? 'ring-primary' : 'ring-transparent hover:ring-muted-foreground/40'
+                )}
+              />
+            </TooltipTrigger>
+            <TooltipContent>{name}</TooltipContent>
+          </Tooltip>
         )
       })}
     </div>

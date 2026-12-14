@@ -377,8 +377,10 @@ func (s *Service) resolveLayer(ctx context.Context, source Source, ref domain.Mo
 		if !source.Supports(code) {
 			continue
 		}
-		ref.Code = code
-		result, err := s.fetch(ctx, source, ref, prefetched)
+		candidate := ref
+		candidate.Code = code
+		candidate.SearchJavDB = ref.SearchJavDB && code == ref.Code
+		result, err := s.fetch(ctx, source, candidate, prefetched)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}
@@ -425,13 +427,24 @@ func (s *Service) Fallback(ctx context.Context, ref domain.MovieRef) (domain.Mov
 	return attachSourceIdentity(result), nil
 }
 
+func usableCacheEntry(entry *ent.MetadataCache, ref domain.MovieRef) bool {
+	if entry == nil || !time.Now().Before(entry.ExpiresAt) {
+		return false
+	}
+	if entry.Provider != "javdb" {
+		return true
+	}
+	// Older JavDB misses include requests that had neither an ID nor access to search.
+	return entry.Result != nil && (ref.JavdbID == "" || entry.Result.Detail.ID == ref.JavdbID)
+}
+
 func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef, prefetched map[string]*ent.MetadataCache) (domain.MovieMetadata, error) {
 	code := codeid.Normalize(ref.Code)
 	ref.Code = code
 	key := source.ID() + ":" + code
 	if ref.Refresh {
 		key += ":refresh"
-	} else if entry := prefetched[key]; entry != nil && time.Now().Before(entry.ExpiresAt) {
+	} else if entry := prefetched[key]; usableCacheEntry(entry, ref) {
 		// The layer prefetch already read this row; answer from it instead of
 		// entering the shared request. Close still wins over a cached row, as it
 		// does inside the shared request.
@@ -445,6 +458,10 @@ func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef,
 			return domain.MovieMetadata{}, ErrNotFound
 		}
 		return *entry.Result, nil
+	}
+	if source.ID() == "javdb" {
+		// A concurrent anonymous lookup cannot answer a search or an explicit ID.
+		key += fmt.Sprintf(":%s:%t", ref.JavdbID, ref.SearchJavDB)
 	}
 
 	s.mu.Lock()
@@ -518,7 +535,7 @@ func (s *Service) runFetch(
 			flight.err = err
 			return
 		}
-		if entry != nil && time.Now().Before(entry.ExpiresAt) {
+		if usableCacheEntry(entry, ref) {
 			if entry.Result == nil {
 				flight.err = ErrNotFound
 				return
@@ -558,6 +575,12 @@ func (s *Service) runFetch(
 		return
 	}
 	s.recordSuccess(source.ID())
+	if err != nil && source.ID() == "javdb" {
+		// SearchPage caches empty searches. A miss must never overwrite a
+		// confirmed detail saved by a concurrent request with a known ID.
+		flight.err = err
+		return
+	}
 
 	// Successful source results are reused by later scrapes (e.g. after a
 	// movie is added to the drive), so keep them for a week; negative results

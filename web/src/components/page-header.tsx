@@ -4,7 +4,7 @@ import { cn } from 'cn'
 
 type PageHeaderProps = {
   title: string
-  description: string
+  description: ReactNode
   children?: ReactNode
   inlineActions?: boolean
 }

@@ -20,13 +20,13 @@ vi.mock('@tanstack/react-query', async importOriginal => ({
   )
 }))
 
-function Probe() {
-  useDiscoverMagnets('movie-one', 'ABC-123')
+function Probe({ javdbID }: { javdbID?: string }) {
+  useDiscoverMagnets('movie-one', 'ABC-123', javdbID)
   return null
 }
 
-function magnetQueryKey() {
-  renderToStaticMarkup(<Probe />)
+function magnetQueryKey(javdbID?: string) {
+  renderToStaticMarkup(<Probe javdbID={javdbID} />)
   const options = vi.mocked(useQuery).mock.calls.at(-1)![0] as { queryKey: readonly unknown[] }
   return options.queryKey
 }
@@ -51,4 +51,9 @@ test('the magnet query key stays stable when the detail cache resolves the JavDB
   })
 
   expect(magnetQueryKey()).toEqual(discoverKeys.magnets('movie-one', 'ABC-123'))
+})
+
+test('a confirmed JavDB id has a separate result from a code-only magnet lookup', () => {
+  expect(magnetQueryKey('found')).not.toEqual(magnetQueryKey())
+  expect(magnetQueryKey('found')).not.toEqual(magnetQueryKey('other'))
 })

@@ -61,6 +61,45 @@ func fixture(provider, code, title string) domain.MovieMetadata {
 	return domain.MovieMetadata{Detail: domain.MovieDetail{Movie: domain.Movie{Code: code, Title: title, Sources: []domain.SourceID{{Provider: provider, ID: code}}}}}
 }
 
+func TestJavDBDetailReplacesAnonymousMissAndReusesConfirmedMetadata(t *testing.T) {
+	source := &sourceStub{id: "javdb", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		return fixture("javdb", code, "Found"), nil
+	}}
+	s := newTestService(t, source)
+	ctx := t.Context()
+	s.db.MetadataCache.Create().SetProvider("javdb").SetCode("ABP-123").SetExpiresAt(time.Now().Add(time.Hour)).ExecX(ctx)
+	for _, search := range []bool{true, false} {
+		result, err := s.Resolve(ctx, domain.MovieRef{Code: "ABP-123", SearchJavDB: search})
+		if err != nil || result.Detail.Title != "Found" || source.calls.Load() != 1 {
+			t.Fatalf("search=%v calls=%d result=%+v err=%v", search, source.calls.Load(), result, err)
+		}
+	}
+}
+
+func TestExplicitJavDBIDOverridesDifferentCachedID(t *testing.T) {
+	source := &sourceStub{id: "javdb", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		result := fixture("javdb", code, "Confirmed")
+		result.Detail.ID = "current"
+		result.Detail.Sources[0].ID = "current"
+		return result, nil
+	}}
+	s := newTestService(t, source)
+	ctx := t.Context()
+	for i, code := range []string{"ABP-123", "ABP-124"} {
+		previous := fixture("javdb", code, "Previous")
+		previous.Detail.ID = "old"
+		s.db.MetadataCache.Create().SetProvider("javdb").SetCode(code).SetResult(&previous).SetExpiresAt(time.Now().Add(time.Hour)).ExecX(ctx)
+		var prefetched map[string]*ent.MetadataCache
+		if i == 0 {
+			prefetched = s.prefetchLayer(ctx, []string{code}, false)
+		}
+		got, err := s.fetch(ctx, source, domain.MovieRef{Code: code, JavdbID: "current"}, prefetched)
+		if err != nil || got.Detail.ID != "current" {
+			t.Fatalf("code=%s id=%s err=%v", code, got.Detail.ID, err)
+		}
+	}
+}
+
 func TestRefreshBypassesSuccessfulAndMissingSourceCaches(t *testing.T) {
 	for _, missing := range []bool{false, true} {
 		t.Run(map[bool]string{false: "success", true: "miss"}[missing], func(t *testing.T) {
