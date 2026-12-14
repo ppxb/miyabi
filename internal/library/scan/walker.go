@@ -5,11 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"math/rand/v2"
 	"path"
 	"slices"
 	"strings"
-	"time"
 
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
@@ -26,19 +24,6 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
-
-// DefaultPacing is an optional extra delay between scan pages. Transports
-// already throttle requests, so callers that need 115 risk-control pacing
-// should construct a longer cooldown pacer explicitly.
-func DefaultPacing(ctx context.Context) error {
-	delay := 350*time.Millisecond + time.Duration(rand.N(150))*time.Millisecond
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-time.After(delay):
-		return nil
-	}
-}
 
 // Scanner encapsulates the dependencies required to execute library scan jobs.
 type Scanner struct {

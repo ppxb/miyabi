@@ -21,10 +21,6 @@ type Candidate struct {
 	Score    int
 }
 
-func (c Candidate) Kind() subtitlemeta.Kind {
-	return subtitlemeta.Kind{Language: c.Language, Version: c.Version, Format: c.Format}
-}
-
 // Rank keeps candidates that name the movie's catalogue number and orders
 // them by relevance. Provider search is fuzzy: querying ABP-1 also returns
 // ABP-123, so the catalogue number parsed from each name must be equivalent

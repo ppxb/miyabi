@@ -100,13 +100,6 @@ type Service struct {
 	mediaNotifier export.MediaNotifier
 }
 
-func (service *Service) exportConfig() export.Config {
-	if service.exportMgr != nil {
-		return service.exportMgr.Config()
-	}
-	return export.Config{}
-}
-
 type Dependencies struct {
 	ExportManager *export.Manager
 	MediaNotifier export.MediaNotifier
@@ -312,12 +305,9 @@ type MovieDirectory struct {
 	Files    []pan.File
 }
 
-// Directories returns all directories containing media files for the movie.
+// Directories lists a movie's media directories and verifies live video
+// positions when reusing a cached listing.
 func (service *Service) Directories(ctx context.Context, sess drive.Session, input MetadataPayload) ([]MovieDirectory, error) {
-	return service.movieDirectories(ctx, sess, input, false)
-}
-
-func (service *Service) movieDirectories(ctx context.Context, sess drive.Session, input MetadataPayload, verify bool) ([]MovieDirectory, error) {
 	files, err := service.db.File.Query().Where(database.LibraryFiles(input.Source), file.MovieIDEQ(input.MovieID)).
 		Order(ent.Asc(file.FieldParentID), ent.Asc(file.FieldFileID)).All(ctx)
 	if err != nil {
@@ -395,7 +385,7 @@ func (service *Service) movieDirectories(ctx context.Context, sess drive.Session
 			if !allVideosPresent(files, directory.VideoIDs) {
 				return domain.E(domain.KindNotFound, "视频文件已删除或移动，请重新扫描", nil)
 			}
-			if verify && cached {
+			if cached {
 				verified, err := service.verifyCachedVideos(groupCtx, sess, directory.ID, directory.VideoIDs, files)
 				if err != nil {
 					return err
@@ -461,12 +451,6 @@ func allVideosPresent(files []pan.File, videoIDs map[string]bool) bool {
 		}
 	}
 	return len(matched) == len(videoIDs)
-}
-
-// directoryEntries retrieves directory entries using a short-lived cache to avoid redundant pagination of large folders.
-func (service *Service) directoryEntries(ctx context.Context, sess drive.Session, dirID string) ([]pan.File, error) {
-	files, _, err := service.loadDirectoryEntries(ctx, sess, dirID, false)
-	return files, err
 }
 
 func (service *Service) loadDirectoryEntries(ctx context.Context, sess drive.Session, dirID string, refresh bool) ([]pan.File, bool, error) {

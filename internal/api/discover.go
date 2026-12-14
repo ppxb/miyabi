@@ -14,9 +14,9 @@ import (
 )
 
 type CatalogueManager interface {
-	Browse(context.Context, domain.BrowseOptions) ([]catalogue.Movie, error)
 	BrowsePage(context.Context, domain.BrowseOptions) (catalogue.MoviePage, error)
-	MovieDetail(context.Context, string) (catalogue.MovieDetail, error)
+	SearchPage(context.Context, string, domain.SearchOptions) (catalogue.MoviePage, error)
+	Tags(context.Context, domain.Zone) ([]domain.TagCategory, error)
 	MovieStates(context.Context, []catalogue.MovieIdentity) ([]catalogue.MovieStateItem, error)
 	MagnetsByCode(ctx context.Context, code, javdbID string) ([]catalogue.Magnet, error)
 	Media(context.Context, string) (domain.Media, error)
@@ -58,12 +58,6 @@ type discoverSearchQuery struct {
 
 type discoverTagsQuery struct {
 	Zone string `form:"zone,default=censored"`
-}
-
-// movieSearcher is optional on CatalogueManager so test doubles that do not
-// exercise search keep their minimal shape, matching the tags handler.
-type movieSearcher interface {
-	SearchPage(context.Context, string, domain.SearchOptions) (catalogue.MoviePage, error)
 }
 
 func (q discoverBrowseQuery) validate() error {
@@ -123,14 +117,7 @@ func discoverTagsHandler(discover CatalogueManager) gin.HandlerFunc {
 			c.Error(badRequest(err))
 			return
 		}
-		tagger, ok := discover.(interface {
-			Tags(context.Context, domain.Zone) ([]domain.TagCategory, error)
-		})
-		if !ok {
-			respond(c, nil, domain.E(domain.KindUnexpected, "JavDB 分类不可用", nil))
-			return
-		}
-		categories, err := tagger.Tags(c.Request.Context(), domain.Zone(query.Zone))
+		categories, err := discover.Tags(c.Request.Context(), domain.Zone(query.Zone))
 		respond(c, categories, err)
 	}
 }
@@ -181,12 +168,7 @@ func discoverSearchHandler(discover CatalogueManager) gin.HandlerFunc {
 			c.Error(badRequest(errors.New("搜索关键词不能为空")))
 			return
 		}
-		searcher, ok := discover.(movieSearcher)
-		if !ok {
-			respond(c, nil, domain.E(domain.KindUnexpected, "JavDB 搜索不可用", nil))
-			return
-		}
-		page, err := searcher.SearchPage(c.Request.Context(), keyword, domain.SearchOptions{
+		page, err := discover.SearchPage(c.Request.Context(), keyword, domain.SearchOptions{
 			Page:  query.Page,
 			Limit: query.Limit,
 		})
@@ -240,18 +222,13 @@ func discoverMovieHandler(discover CatalogueManager) gin.HandlerFunc {
 	}
 }
 
-type discoverMagnetsQuery struct {
-	Code    string `form:"code" binding:"omitempty,max=200"`
-	JavdbID string `form:"javdb_id" binding:"omitempty,max=64"`
-}
-
 func discoverMagnetsHandler(discover CatalogueManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[movieURI](c)
 		if !ok {
 			return
 		}
-		query, ok := bindQuery[discoverMagnetsQuery](c)
+		query, ok := bindQuery[discoverMovieQuery](c)
 		if !ok {
 			return
 		}

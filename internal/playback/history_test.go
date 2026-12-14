@@ -77,7 +77,7 @@ func TestWatchHistoryScopesDuplicateFileIDs(t *testing.T) {
 		if row.AccountID != domain.LocalAccountID {
 			continue
 		}
-		local, err := service.startLocalPlayback(ctx, row, nil)
+		local, err := startLocalPlayback(row, row.Path, nil)
 		if err != nil || local.Sources[0].Src != "/api/play-local/same" {
 			t.Fatalf("local playback: %v", err)
 		}

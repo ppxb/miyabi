@@ -236,22 +236,11 @@ func (s *Service) Cues(ctx context.Context, movieID, trackID int) ([]TimedCue, e
 	if err != nil {
 		return nil, err
 	}
-	info, err := os.Stat(track.StoragePath)
-	if err != nil || info.IsDir() {
-		return nil, domain.E(domain.KindNotFound, "字幕文件不存在", err)
-	}
-	if info.Size() > maxSize {
-		return nil, domain.E(domain.KindInvalid, "字幕文件过大", nil)
-	}
-	raw, err := os.ReadFile(track.StoragePath)
+	decoded, err := readSubtitleText(track)
 	if err != nil {
-		return nil, fmt.Errorf("read subtitle: %w", err)
+		return nil, err
 	}
-	text, err := DecodeToUTF8(raw)
-	if err != nil {
-		return nil, domain.E(domain.KindInvalid, "字幕文件无法解码", err)
-	}
-	return parseCues(text, track.Format), nil
+	return parseCues(decoded.Text, decoded.Format), nil
 }
 
 // SubtitleText is a saved track decoded to UTF-8, for external players.
@@ -271,6 +260,10 @@ func (s *Service) Text(ctx context.Context, trackID int) (SubtitleText, error) {
 	if err != nil {
 		return SubtitleText{}, err
 	}
+	return readSubtitleText(track)
+}
+
+func readSubtitleText(track *ent.Subtitle) (SubtitleText, error) {
 	info, err := os.Stat(track.StoragePath)
 	if err != nil || info.IsDir() {
 		return SubtitleText{}, domain.E(domain.KindNotFound, "字幕文件不存在", err)

@@ -81,10 +81,9 @@ func sourceList(ctx context.Context, query *ent.StorageSourceQuery) ([]Source, e
 	return sources, nil
 }
 
-// Replace rewrites the whole ordered source list in one transaction. changed
-// reports whether scan targets were added, removed or edited; when they were,
-// an incremental library scan is queued after the commit.
-func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, bool, error) {
+// Replace saves the ordered source list in one transaction and queues an
+// incremental scan after commit if the scan targets changed.
+func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, error) {
 	if sources == nil {
 		sources = []Source{}
 	}
@@ -94,11 +93,11 @@ func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, bool
 			sources[i].ID = uuid.NewString()
 		}
 		if seen[sources[i].ID] {
-			return nil, false, domain.E(domain.KindInvalid, "存储源 ID 重复", nil)
+			return nil, domain.E(domain.KindInvalid, "存储源 ID 重复", nil)
 		}
 		seen[sources[i].ID] = true
 		if err := validate(sources[i]); err != nil {
-			return nil, false, err
+			return nil, err
 		}
 	}
 	var changed bool
@@ -121,14 +120,14 @@ func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, bool
 		return tx.StorageSource.CreateBulk(builders...).Exec(ctx)
 	})
 	if err != nil {
-		return nil, false, err
+		return nil, err
 	}
 	if changed && s.sync != nil {
 		if _, err := s.sync.StartIncrementalSync(ctx); err != nil {
 			s.logger.WarnContext(ctx, "queue scans after saving sources failed", "error", err)
 		}
 	}
-	return sources, changed, nil
+	return sources, nil
 }
 
 // scanTargetsChanged reports whether a save adds or removes a source or edits

@@ -520,13 +520,13 @@ func (c *Client) Info(ctx context.Context, accessToken, fileID string) (pan.File
 }
 
 type videoResource struct {
-	GCID              string `json:"gcid"`
-	MediaID           string `json:"media_id"`
-	DefaultResolution bool   `json:"defaultResolution"`
-	VideoResourceInfo `json:"info"`
+	GCID              string            `json:"gcid"`
+	MediaID           string            `json:"media_id"`
+	DefaultResolution bool              `json:"defaultResolution"`
+	Info              videoResourceInfo `json:"info"`
 }
 
-type VideoResourceInfo struct {
+type videoResourceInfo struct {
 	Source            json.Number `json:"source"`
 	DefaultResolution bool        `json:"defaultResolution"`
 	Resolution        *struct {
@@ -545,7 +545,7 @@ func (resource videoResource) id() string {
 }
 
 func (resource videoResource) source() int {
-	value, err := resource.Source.Int64()
+	value, err := resource.Info.Source.Int64()
 	if err != nil {
 		return 0
 	}
@@ -553,15 +553,15 @@ func (resource videoResource) source() int {
 }
 
 func (resource videoResource) defaultResolution() bool {
-	return resource.DefaultResolution || resource.VideoResourceInfo.DefaultResolution
+	return resource.DefaultResolution || resource.Info.DefaultResolution
 }
 
 func (resource videoResource) pixels() int {
-	if resource.Resolution != nil && resource.Resolution.Width > 0 && resource.Resolution.Height > 0 {
-		return resource.Resolution.Width * resource.Resolution.Height
+	if resolution := resource.Info.Resolution; resolution != nil && resolution.Width > 0 && resolution.Height > 0 {
+		return resolution.Width * resolution.Height
 	}
-	if resource.Width > 0 && resource.Height > 0 {
-		return resource.Width * resource.Height
+	if resource.Info.Width > 0 && resource.Info.Height > 0 {
+		return resource.Info.Width * resource.Info.Height
 	}
 	return int(^uint(0) >> 1)
 }

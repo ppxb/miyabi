@@ -239,12 +239,6 @@ func (service *Service) List(ctx context.Context, kind string, page, limit int) 
 	return items(records), nil
 }
 
-// ActorFeed lists the movie subscriptions spawned by one actor subscription (or all actors if actorSubscriptionID <= 0).
-func (service *Service) ActorFeed(ctx context.Context, actorSubscriptionID, page, limit int) ([]Item, error) {
-	result, err := service.ActorFeedPage(ctx, actorSubscriptionID, page, limit)
-	return result.Items, err
-}
-
 // ActorFeedPage lists one actor feed page with a total over the same filter.
 func (service *Service) ActorFeedPage(ctx context.Context, actorSubscriptionID, page, limit int) (ItemPage, error) {
 	page = max(page, 1)

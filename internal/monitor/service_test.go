@@ -195,6 +195,29 @@ func newFixture(t *testing.T) fixture {
 	return f
 }
 
+func (service *Service) ActorFeed(ctx context.Context, actorSubscriptionID, page, limit int) ([]Item, error) {
+	result, err := service.ActorFeedPage(ctx, actorSubscriptionID, page, limit)
+	return result.Items, err
+}
+
+func TestEmptyUpdateLeavesSubscriptionAndNotificationsUntouched(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	item, err := f.addMovie(ctx, "m1", AddMovieOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := f.client.Subscription.GetX(ctx, item.ID)
+	version := f.tasks.Version()
+	got, err := f.service.Update(ctx, item.ID, UpdateOptions{})
+	if err != nil || got.ID != item.ID || !got.UpdatedAt.Equal(before.UpdatedAt) {
+		t.Fatalf("empty update returned %+v, %v", got, err)
+	}
+	after := f.client.Subscription.GetX(ctx, item.ID)
+	if !after.UpdatedAt.Equal(before.UpdatedAt) || f.tasks.Version() != version {
+		t.Fatal("empty update wrote or published a change")
+	}
+}
+
 func TestMovieSubscriptionLifecycle(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	item, err := f.addMovie(ctx, "m1", AddMovieOptions{})

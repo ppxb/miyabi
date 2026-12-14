@@ -424,13 +424,12 @@
 - **图片写盘**。原图和缩略图通过 `atomicfile.WriteFile` 写入，临时文件同步到磁盘后再替换目标文件。零字节文件按缓存未命中处理，原图可在下次保存时重写，缩略图在下次请求时重新获取。
 - **验证**。`atomicfile`、`image`、`metadata/providers`、`pan`、`guangya`、`pikpak` 六个 Go 包的定向测试通过，覆盖替换失败清理、写入失败后重试、零字节图片恢复、影片身份校验、字符串数值解析和进度边界。
 
-### `[RED-004]` [P1] 后端零引用死代码、不可达分支与膨胀接口清单
-- **定位与问题**：
-  - **不可达/不可能分支**：`internal/actors/reconcile.go:633-647`（L570 已提前 return）；`internal/playback/proxy.go:86-94`（L73-76 已 return）；`internal/playback/files.go:349`（L343 已解引用 `service.drive`）
-  - **包内/全仓零生产引用符号**：`internal/library/scrape/scrape.go:102-107`（`exportConfig`）、`406-409`（`directoryEntries`）、`317`（`Directories`）；`internal/emby/actors.go:364`（`clearCache`）；`internal/library/scan/walker.go:30`（`DefaultPacing`）；`internal/nfo/movie.go:112`（`Poster`）；`internal/subtitle/candidate.go:24`（`Kind`）；`internal/monitor/service.go`（`ActorFeed`）；`internal/drive/drive.go:199-207`（115 专属旧 `OpenMedia`）；`internal/pan/client.go:30`（仅测试断言的 `requestGap`）；`internal/guangya/client.go:605`（多余导出 `VideoResourceInfo`）；`internal/api/source.go:28`（丢弃 `Replace` 返回的 `changed bool`）
-  - **膨胀接口与文件内重复**：`internal/api/discover.go:17,19`（`CatalogueManager` 声明未用的 `Browse`/`MovieDetail`，却把实际使用的 `Tags`/`SearchPage` 做运行时断言）；`internal/api/movie.go:26`（未用的 `StartIncrementalSync`）；`internal/api/discover.go:219-246`（`discoverMovieQuery` 与 `discoverMagnetsQuery` 完全一致）；`internal/subtitle/service.go:175-234`（`Cues`/`Text` 重复读盘解码）；`internal/playback/files.go:210-215, 509-515`（`StartMovie` 定位本地文件后丢弃再二次 `LocateLocalFile` 与 `Stat`，且与 `PrimaryFile` 逻辑重复）；`internal/emby/actors.go:376`（紧接 L185 后重复调 `isAvatarNotFound`）；`internal/emby/service.go:244-264`（重复 `filepath.Rel` 且 3 处手写目录包含判断）；`internal/monitor/subscribe.go:154-185`（`opts.Status == nil` 无变更仍写库广播）
-- **解决方案**：
-  - 删除确认的死代码、不可达分支与冗余接口方法；合并 `Cues`/`Text` 读文件、合并 `StartMovie`/`PrimaryFile` 候选解析并透传已定位路径；`monitor.Update` 无字段变更直接返回。
+### `[RED-004]` [P1] [已完成] 精简后端接口和冗余分支，复用播放候选解析与字幕解码
+- **播放与字幕**。`StartMovie` 和 `PrimaryFile` 共用文件查询、目录展开及候选排序。播放保留续播优先和副本回退，识别 STRM 时复用已定位的路径。MPV 直接使用打开文件时取得的网盘来源。HLS 代理移除不可达的转发分支。`Cues` 和 `Text` 共用读盘和解码逻辑，`Cues` 按影片和字幕 ID 查询。
+- **API 与订阅**。`CatalogueManager` 直接声明 `Tags` 和 `SearchPage`，移除未消费的 `Browse`、`MovieDetail`。详情和磁链共用查询参数。`LibraryManager` 移除 `StartIncrementalSync` 声明，存储源 `Replace` 在内部判断是否触发增量扫描。空订阅更新直接返回已有记录，显式恢复订阅仍重新调度并清除错误。
+- **目录与缓存**。发布流程和跨包测试共用 `scrape.Directories`，命中目录缓存时核验视频的实时位置。Emby 路径映射只计算一次相对路径。切换服务器时通过 `clearCache` 清空头像缓存，并发任务执行时再次检查期间新增的未命中记录。
+- **代码清理**。移除 `exportConfig`、`directoryEntries`、`DefaultPacing`、`Candidate.Kind`、旧版 `Drive.OpenMedia` 和 `pan.requestGap`。`ActorFeed` 移入测试，光鸭的 `videoResourceInfo` 改为私有类型。演员全量合并仍使用分组循环，多个包的测试通过 `nfo.Movie.Poster` 读取海报路径。
+- **验证**。`api`、`source`、`playback`、`monitor`、`subtitle`、`emby`、`library/scrape`、`library/scan`、`guangya`、`drive`、`pan` 共 11 个包的测试通过（跳过 `Live` 和 `Integration`）。`app` 定向测试覆盖视频移动或删除、保存存储源触发扫描和启动时按来源增量同步。
 
 ### `[RED-005]` [P2] 前端 VideoJS 脚手架死代码与 `globals.css` 大量未使用规则
 - **定位**：`web/src/components/videojs/styles/audio/theme.css:1-61`、`web/src/components/videojs/styles/video/{theme,captions}.css`、`web/src/components/videojs/styles/base.css:79-90,111-113`、`web/src/components/videojs/ui/*.tsx`、`web/src/styles/globals.css:301-431, 491-500`

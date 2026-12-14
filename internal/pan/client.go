@@ -26,8 +26,6 @@ const (
 	// requestTimeout bounds network I/O after throttling; media transfers only bound the
 	// wait for response headers because video bodies stream for hours.
 	requestTimeout = netx.DefaultTimeout
-	// requestGap is retained for tests that assert the shared throttle policy.
-	requestGap = netx.DefaultRequestGap
 )
 
 // New creates a 115 client. 115 is always reached directly: routing it through

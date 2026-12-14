@@ -24,7 +24,6 @@ type LibraryManager interface {
 	Preview(context.Context, int, int) (domain.ImageCandidate, error)
 	StartScan(context.Context) (domain.TaskInfo, error)
 	StartRebuild(context.Context) (domain.TaskInfo, error)
-	StartIncrementalSync(context.Context) (int, error)
 	PendingCount(context.Context) (int, error)
 	RescrapeMovie(context.Context, int, string) (domain.TaskInfo, error)
 	RescrapeFailed(context.Context) (created, reused, skipped int, err error)

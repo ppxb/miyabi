@@ -83,15 +83,8 @@ func (service *Service) Stream(ctx context.Context, id string, index int, method
 		return nil, fmt.Errorf("read media: %w", err)
 	}
 	if !bytes.Equal(prefix, []byte("#EXTM3U")) {
-		if resource.playlist {
-			response.Body.Close()
-			return nil, fmt.Errorf("provider returned an invalid HLS playlist")
-		}
-		response.Body = struct {
-			io.Reader
-			io.Closer
-		}{reader, response.Body}
-		return response, nil
+		response.Body.Close()
+		return nil, fmt.Errorf("provider returned an invalid HLS playlist")
 	}
 	body, err := io.ReadAll(io.LimitReader(reader, maxPlaylistSize+1))
 	response.Body.Close()

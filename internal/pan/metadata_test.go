@@ -57,7 +57,7 @@ func TestReadMetadataOnlyThrottlesDownloadURL(t *testing.T) {
 				t.Fatalf("body=%q err=%v", body, err)
 			}
 		}
-		if len(requestedAt) != 2 || requestedAt[0] != 0 || requestedAt[1] != requestGap {
+		if len(requestedAt) != 2 || requestedAt[0] != 0 || requestedAt[1] != netx.DefaultRequestGap {
 			t.Fatalf("expected only API requests to be throttled, CDN times=%v", requestedAt)
 		}
 		if client.media.Timeout != 0 {

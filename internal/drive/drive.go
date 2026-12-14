@@ -200,16 +200,6 @@ func (d *Drive) Commit(ctx context.Context, fn func(tx *ent.Tx) error) error {
 	return ent.WithTx(ctx, d.database, fn)
 }
 
-// OpenMedia streams media from the default 115 client. Callers that may handle
-// other providers should use OpenMediaFor.
-func (d *Drive) OpenMedia(ctx context.Context, method, address string, headers http.Header) (*http.Response, error) {
-	client, ok := d.providerClient(Provider115)
-	if !ok {
-		return nil, domain.E(domain.KindInvalid, "115 client is not configured", nil)
-	}
-	return client.OpenMedia(ctx, method, address, headers)
-}
-
 // OpenMediaFor streams media through the client that owns accountID.
 func (d *Drive) OpenMediaFor(ctx context.Context, accountID, method, address string, headers http.Header) (*http.Response, error) {
 	record, err := d.accountRecord(ctx, accountID)

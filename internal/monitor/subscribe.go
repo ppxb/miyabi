@@ -167,25 +167,25 @@ func (service *Service) Update(ctx context.Context, id int, opts UpdateOptions) 
 	if err != nil {
 		return Item{}, err
 	}
-	update := record.Update()
-	if opts.Status != nil {
-		status := subscription.Status(*opts.Status)
-		if record.Kind != subscription.KindActor || (status != subscription.StatusActive && status != subscription.StatusPaused) {
-			return Item{}, domain.E(domain.KindInvalid, "只有演员订阅可以暂停或恢复", nil)
+	if opts.Status == nil {
+		return subscriptionItem(record), nil
+	}
+	status := subscription.Status(*opts.Status)
+	if record.Kind != subscription.KindActor || (status != subscription.StatusActive && status != subscription.StatusPaused) {
+		return Item{}, domain.E(domain.KindInvalid, "只有演员订阅可以暂停或恢复", nil)
+	}
+	update := record.Update().SetStatus(status)
+	if status == subscription.StatusActive {
+		next := nextDaily(time.Now(), service.config(ctx).CheckTime)
+		cursor, err := decodeCursor(record.Cursor)
+		if err != nil {
+			return Item{}, fmt.Errorf("decode subscription %d cursor: %w", id, err)
 		}
-		update.SetStatus(status)
-		if status == subscription.StatusActive {
-			next := nextDaily(time.Now(), service.config(ctx).CheckTime)
-			cursor, err := decodeCursor(record.Cursor)
-			if err != nil {
-				return Item{}, fmt.Errorf("decode subscription %d cursor: %w", id, err)
-			}
-			if !cursor.Initialized {
-				// Paused before its first check: the baseline is still due now.
-				next = time.Now()
-			}
-			update.SetNextCheckAt(next).ClearError()
+		if !cursor.Initialized {
+			// Paused before its first check: the baseline is still due now.
+			next = time.Now()
 		}
+		update.SetNextCheckAt(next).ClearError()
 	}
 	updated, err := update.Save(ctx)
 	if err != nil {

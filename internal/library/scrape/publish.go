@@ -32,7 +32,7 @@ func (service *Service) publishMovie(ctx context.Context, sess drive.Session, jo
 	}
 	// Reuse the short-lived directory cache to avoid re-listing shared folders,
 	// while verifying each target video's live remote position before export.
-	directories, err := service.movieDirectories(ctx, sess, input.MetadataPayload, true)
+	directories, err := service.Directories(ctx, sess, input.MetadataPayload)
 	if err != nil {
 		return err
 	}

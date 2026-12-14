@@ -9,7 +9,7 @@ import (
 
 type SourceManager interface {
 	List(context.Context) ([]source.Source, error)
-	Replace(context.Context, []source.Source) ([]source.Source, bool, error)
+	Replace(context.Context, []source.Source) ([]source.Source, error)
 }
 
 func sourceListHandler(sources SourceManager) gin.HandlerFunc {
@@ -25,7 +25,7 @@ func sourceUpdateHandler(sources SourceManager) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		list, _, err := sources.Replace(c.Request.Context(), body)
+		list, err := sources.Replace(c.Request.Context(), body)
 		respond(c, list, err)
 	}
 }

@@ -21,13 +21,13 @@ func (stub *sourceStoreStub) List(context.Context) ([]source.Source, error) {
 	return stub.replaced, nil
 }
 
-func (stub *sourceStoreStub) Replace(_ context.Context, sources []source.Source) ([]source.Source, bool, error) {
+func (stub *sourceStoreStub) Replace(_ context.Context, sources []source.Source) ([]source.Source, error) {
 	stub.replaced = sources
 	saved := append([]source.Source(nil), sources...)
 	if len(saved) > 0 {
 		saved[0].Name = "Saved by service"
 	}
-	return saved, true, nil
+	return saved, nil
 }
 
 func TestSourceUpdateReturnsSavedList(t *testing.T) {

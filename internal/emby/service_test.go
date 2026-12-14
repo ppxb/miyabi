@@ -196,6 +196,20 @@ func TestEmbyConfig_Normalize(t *testing.T) {
 }
 
 func TestEmbyService_TranslatePath(t *testing.T) {
+	root, err := filepath.Abs("data/emby")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := translatePath(root, "data/emby", "/media/"); got != "/media" {
+		t.Errorf("mapped root = %q", got)
+	}
+	if got := translatePath("data/emby/movie", root, "/"); got != "/movie" {
+		t.Errorf("mapped relative file = %q", got)
+	}
+	if filepath.Separator == '\\' && translatePath(`D:\movies\file`, `C:\movies`, "/media") != "" {
+		t.Error("mapped a file from another volume")
+	}
+
 	// Standard relative inside localDir
 	got := translatePath("/app/data/emby/IPX/IPX-123", "/app/data/emby", "/media")
 	if got != "/media/IPX/IPX-123" {
