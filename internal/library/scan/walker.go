@@ -2,6 +2,7 @@ package scan
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"math/rand/v2"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"entgo.io/ent/dialect"
+	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -114,21 +117,20 @@ func (s *Scanner) Run(ctx context.Context, job tasks.Job) error {
 	if payload.TargetID != "" {
 		return run.runTarget(ctx, isResume)
 	}
-	if payload.FolderCatalog {
-		return run.catalog(ctx)
-	}
 	return run.walk(ctx, Directory{ID: source.Directory.ID, Path: source.Directory.Path}, isResume)
 }
 
 // scanRun holds mutable state for one job; none of it is shared across runs.
 type scanRun struct {
-	scanner     *Scanner
-	session     drive.Session
-	taskID      int
-	payload     *domain.ScanPayload
-	directories []Directory
-	seen        map[string]bool
-	codes       map[string]bool
+	scanner         *Scanner
+	session         drive.Session
+	taskID          int
+	payload         *domain.ScanPayload
+	directories     []Directory
+	seenDirectories map[string]bool
+	seenVideos      map[string]bool
+	movieIDs        map[int]struct{}
+	catalog         *catalogIndex
 	// skippedDirectories holds already-indexed directories skipped by an
 	// incremental scan; their files are retained before reconciliation.
 	skippedDirectories []Directory
@@ -269,6 +271,9 @@ const retainBatchSize = 100
 // here too: chunk commits keep rewriting the payload while later directories
 // are indexed, and their counters must match the checkpoint they carry.
 func (r *scanRun) saveCheckpoint(ctx context.Context, next int) error {
+	if err := r.retainSkippedDirectories(ctx); err != nil {
+		return err
+	}
 	progress := r.payload.Scan
 	r.checkpointProgress = &progress
 	if err := SaveScanCheckpoint(ctx, r.scanner.db, r.taskID, *r.payload, r.directories[next:]); err != nil {
@@ -315,18 +320,19 @@ func (r *scanRun) retainSkippedDirectories(ctx context.Context) error {
 		return nil
 	}
 	directories := r.skippedDirectories
+	retained := make(map[int]struct{})
 	if err := r.withCommit(ctx, func(tx *ent.Tx) error {
 		for start := 0; start < len(directories); start += retainBatchSize {
 			batch := directories[start:min(start+retainBatchSize, len(directories))]
-			conditions := make([]predicate.File, 0, len(batch)*2)
+			parents := make([]string, 0, len(batch))
+			conditions := make([]predicate.File, 0, len(batch)+1)
 			for _, directory := range batch {
-				prefix := strings.TrimSuffix(directory.Path, "/") + "/"
-				conditions = append(conditions, file.ParentIDEQ(directory.ID), file.PathHasPrefix(prefix))
+				parents = append(parents, directory.ID)
+				conditions = append(conditions, filesUnderDirectory(directory.Path))
 			}
-			if _, err := tx.File.Update().
-				Where(database.LibraryFiles(r.payload.Source), file.Or(conditions...)).
-				SetScanID(r.payload.ScanID).
-				Save(ctx); err != nil {
+			conditions = append(conditions, file.ParentIDIn(parents...))
+			scope := file.And(database.LibraryFiles(r.payload.Source), file.Or(conditions...))
+			if err := retainFiles(ctx, tx, scope, r.payload.ScanID, retained); err != nil {
 				return fmt.Errorf("retain skipped directories: %w", err)
 			}
 		}
@@ -334,8 +340,36 @@ func (r *scanRun) retainSkippedDirectories(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+	for id := range retained {
+		r.movieIDs[id] = struct{}{}
+	}
+	r.payload.Scan.Movies = len(r.movieIDs)
 	r.skippedDirectories = nil
 	return nil
+}
+
+// RETURNING collects movie IDs without evaluating the subtree predicates twice.
+func retainFiles(ctx context.Context, tx *ent.Tx, scope predicate.File, scanID string, retained map[int]struct{}) error {
+	builder := entsql.Dialect(dialect.SQLite)
+	selector := builder.Select().From(builder.Table(file.Table))
+	scope(selector)
+	query, args := builder.Update(file.Table).Set(file.FieldScanID, scanID).
+		Where(selector.P()).Returning(file.FieldMovieID).Query()
+	rows, err := tx.Client().QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var movieID sql.Null[int]
+		if err := rows.Scan(&movieID); err != nil {
+			return err
+		}
+		if movieID.Valid {
+			retained[movieID.V] = struct{}{}
+		}
+	}
+	return rows.Err()
 }
 
 // checkpoint yields to a pause. It prefers the queue's cached flag, so walking
@@ -347,33 +381,50 @@ func (r *scanRun) checkpoint(ctx context.Context) error {
 	return tasks.Checkpoint(ctx, r.scanner.db)
 }
 
+func (r *scanRun) scannedMovies() *ent.MovieQuery {
+	return r.scanner.db.Movie.Query().Where(movie.HasFilesWith(
+		database.LibraryFiles(r.payload.Source), file.ScanIDEQ(r.payload.ScanID),
+	))
+}
+
+func (r *scanRun) recordMovies(ids []int) {
+	for _, id := range ids {
+		r.movieIDs[id] = struct{}{}
+	}
+	r.payload.Scan.Movies = len(r.movieIDs)
+}
+
 func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) error {
-	r.seen = make(map[string]bool)
 	directories, err := LoadScanCheckpoint(ctx, r.scanner.db, r.taskID)
 	if err != nil {
 		return err
 	}
+	r.seenDirectories = map[string]bool{start.ID: true}
+	r.seenVideos = make(map[string]bool)
 	r.directories = directories
-	for _, d := range r.directories {
-		r.seen[d.ID] = true
-	}
 	if len(r.directories) == 0 {
 		r.directories = []Directory{start}
-		r.seen[start.ID] = true
 	}
-	r.codes = make(map[string]bool)
+	for _, d := range r.directories {
+		r.seenDirectories[d.ID] = true
+	}
+	r.movieIDs = make(map[int]struct{})
 	if isResume {
-		existing, err := r.scanner.db.Movie.Query().Where(movie.HasFilesWith(file.ScanIDEQ(r.payload.ScanID))).Select(movie.FieldCode).Strings(ctx)
+		ids, err := r.scannedMovies().IDs(ctx)
 		if err != nil {
-			return fmt.Errorf("load indexed movie codes: %w", err)
+			return fmt.Errorf("load indexed movie IDs: %w", err)
 		}
-		for _, code := range existing {
-			r.codes[code] = true
+		r.recordMovies(ids)
+	}
+	// Targeted downloads must enumerate the actual files even on catalog sources.
+	if r.payload.FolderCatalog && r.payload.TargetID == "" {
+		r.catalog, err = r.loadCatalogIndex(ctx)
+		if err != nil {
+			return fmt.Errorf("load catalog file index: %w", err)
 		}
 	}
 	var indexedParents map[string]bool
 	if r.payload.Incremental {
-		var err error
 		indexedParents, err = r.indexedParentSet(ctx)
 		if err != nil {
 			return fmt.Errorf("load indexed directories: %w", err)
@@ -385,20 +436,12 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 		// Pause checks are cheap and run for every directory; progress and
 		// checkpoint writes are throttled because the queue grows with the source.
 		if err := r.checkpoint(ctx); err != nil {
-			// Retain files skipped before this resume point, then persist the
-			// exact resume point before yielding to the pause.
-			if retainErr := r.retainSkippedDirectories(ctx); retainErr != nil {
-				return errors.Join(err, retainErr)
-			}
 			if saveErr := r.saveCheckpoint(ctx, next); saveErr != nil {
 				return errors.Join(err, saveErr)
 			}
 			return err
 		}
 		if next%checkpointEvery == 0 {
-			if err := r.retainSkippedDirectories(ctx); err != nil {
-				return err
-			}
 			if err := r.saveCheckpoint(ctx, next); err != nil {
 				return err
 			}
@@ -406,7 +449,7 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 		// An incremental scan treats a directory with indexed files as already
 		// indexed; a full scan still traverses it and detects deletions or
 		// replacements.
-		if r.payload.Incremental && directory.ID != r.payload.Source.Directory.ID && indexedParents[directory.ID] {
+		if directory.ID != start.ID && indexedParents[directory.ID] {
 			r.skippedDirectories = append(r.skippedDirectories, directory)
 			r.payload.Scan.DirectoriesSkipped++
 			continue
@@ -419,6 +462,12 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 		return err
 	}
 
+	// Include retained subtrees and drop associations superseded during replay.
+	count, err := r.scannedMovies().Count(ctx)
+	if err != nil {
+		return fmt.Errorf("count scanned movies: %w", err)
+	}
+	r.payload.Scan.Movies = count
 	r.payload.Scan.Stage = "reconciling"
 	r.payload.Scan.CurrentPath = r.payload.Source.Directory.Path
 	if err := FinishScanTraversal(ctx, r.scanner.db, r.taskID, *r.payload, r.scanner.tasksSvc); err != nil {
@@ -431,6 +480,8 @@ func (r *scanRun) walk(ctx context.Context, start Directory, isResume bool) erro
 }
 
 func (r *scanRun) indexDirectory(ctx context.Context, directory Directory) error {
+	seenOtherFiles := make(map[string]bool)
+	var pending []catalogFolderEntry
 	var directoryVideos []Video
 	var sidecars []pan.File // names only; cloud NFO contents are never downloaded
 
@@ -451,20 +502,28 @@ func (r *scanRun) indexDirectory(ctx context.Context, directory Directory) error
 		return page, nil
 	}, func(page pan.FilePage) (bool, error) {
 		for _, entry := range page.Files {
-			if r.seen[entry.ID] {
-				continue
-			}
-			r.seen[entry.ID] = true
 			if entry.IsDirectory {
-				r.directories = append(r.directories, Directory{ID: entry.ID, Path: path.Join(directory.Path, entry.Name)})
-				r.payload.Scan.DirectoriesDiscovered++
+				if err := r.discoverDirectory(ctx, directory, entry, &pending); err != nil {
+					return false, err
+				}
 				continue
 			}
+			// A video can move between two listings. Preserve the first association
+			// across directories, but release auxiliary file IDs after this listing.
+			video := domain.IsVideo(entry.Name)
+			seen := seenOtherFiles
+			if video {
+				seen = r.seenVideos
+			}
+			if seen[entry.ID] {
+				continue
+			}
+			seen[entry.ID] = true
 			r.payload.Scan.FilesScanned++
 			if strings.EqualFold(path.Ext(entry.Name), ".nfo") {
 				sidecars = append(sidecars, entry)
 			}
-			if !domain.IsVideo(entry.Name) {
+			if !video {
 				continue
 			}
 			r.payload.Scan.VideoFiles++
@@ -476,35 +535,29 @@ func (r *scanRun) indexDirectory(ctx context.Context, directory Directory) error
 		return fmt.Errorf("scan %s: %w", directory.Path, err)
 	}
 	r.payload.Scan.DirectoriesScanned++
-
+	if err := r.saveCatalogFolders(ctx, directory.ID, pending); err != nil {
+		return err
+	}
+	if len(directoryVideos) == 0 {
+		return nil
+	}
 	if err := resolveDirectoryParts(ctx, r.scanner.db, r.payload.Source.AccountID, directory.Path, directoryVideos, sidecars); err != nil {
 		return err
 	}
-	// Apply single-NFO tolerance matching to establish standard catalogue identity.
-	if len(sidecars) > 0 {
-		if err := applyKnownCodes(ctx, r.scanner.db, r.payload.Source.AccountID, directoryVideos, r.payload.OfflineTaskID == 0); err != nil {
-			return err
-		}
-	}
-
-	// Save directory videos in chunks of 100.
-	for startIdx := 0; startIdx < len(directoryVideos); startIdx += 100 {
-		chunk := directoryVideos[startIdx:min(startIdx+100, len(directoryVideos))]
+	for chunk := range slices.Chunk(directoryVideos, 100) {
+		matched := 0
 		if err := r.savePage(ctx, directory.Path, chunk, func(identified []Video) []Video {
 			for _, video := range identified {
 				if video.Code != "" {
-					r.payload.Scan.MatchedFiles++
-					r.codes[video.Code] = true
-				} else {
-					r.payload.Scan.UnmatchedFiles++
+					matched++
 				}
 			}
-
-			r.payload.Scan.Movies = len(r.codes)
 			return identified
 		}); err != nil {
 			return err
 		}
+		r.payload.Scan.MatchedFiles += matched
+		r.payload.Scan.UnmatchedFiles += len(chunk) - matched
 	}
 	return nil
 }

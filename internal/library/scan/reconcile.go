@@ -31,16 +31,20 @@ func ReconcileScan(ctx context.Context, db *ent.Client, taskID int, payload *dom
 	return run.reconcile(ctx)
 }
 
+func filesUnderDirectory(directory string) predicate.File {
+	prefix := strings.TrimSuffix(directory, "/") + "/"
+	return func(s *sql.Selector) {
+		s.Where(sql.ExprP("substr("+s.C(file.FieldPath)+", 1, length(?)) = ?", prefix, prefix))
+	}
+}
+
 func (r *scanRun) staleFiles() predicate.File {
 	stale := file.And(database.LibraryFiles(r.payload.Source), file.ScanIDNEQ(r.payload.ScanID))
 	if r.payload.TargetID != "" {
 		if r.payload.TargetFile {
 			stale = file.And(stale, file.FileIDEQ(r.payload.TargetID))
 		} else {
-			prefix := strings.TrimSuffix(r.payload.TargetPath, "/") + "/"
-			stale = file.And(stale, func(s *sql.Selector) {
-				s.Where(sql.ExprP("substr("+s.C(file.FieldPath)+", 1, length(?)) = ?", prefix, prefix))
-			})
+			stale = file.And(stale, filesUnderDirectory(r.payload.TargetPath))
 		}
 	}
 	return stale

@@ -96,6 +96,9 @@ func (r *scanRun) processPageTx(ctx context.Context, tx *ent.Tx, directoryPath s
 			}
 			maps.Copy(codes, indexed)
 		}
+		if r.movieIDs != nil {
+			r.trackMovies(tx, codes)
+		}
 		builders := make([]*ent.FileCreate, 0, len(videos))
 		var unchanged []string
 		var previousMovies []int
@@ -179,6 +182,23 @@ func (r *scanRun) processPageTx(ctx context.Context, tx *ent.Tx, directoryPath s
 	}
 	r.notifyAfterCommit(tx, change, false)
 	return nil
+}
+
+// Folder aliases and video names may resolve to the same movie. Only count
+// their final associations once the batch has committed.
+func (r *scanRun) trackMovies(tx *ent.Tx, ids map[string]int) {
+	tx.OnCommit(func(next ent.Committer) ent.Committer {
+		return ent.CommitFunc(func(ctx context.Context, tx *ent.Tx) error {
+			if err := next.Commit(ctx, tx); err != nil {
+				return err
+			}
+			for _, id := range ids {
+				r.movieIDs[id] = struct{}{}
+			}
+			r.payload.Scan.Movies = len(r.movieIDs)
+			return nil
+		})
+	})
 }
 
 // Keep revisions and wakeups consistent with committed scan data.

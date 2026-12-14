@@ -401,14 +401,20 @@
 - **影片详情**。关注卡片缺少评分时隐藏徽章。打开详情时优先复用已知 ID 和本地元数据缓存。JavDB 已登录且来源已启用时，缺少 ID 的请求可按番号搜索。仅采用唯一匹配的 ID，核对详情后写入 `MetadataCache`，首次磁链查询使用解析结果。
 - **验证**。`monitor`、`catalogue`、`metadata`、`metadata/providers` 四个 Go 包非 Live 测试、前端 21 项定向测试、定向 Oxlint 和全量 TypeScript 检查通过。JavDB 使用模拟响应验证。
 
-### `[RED-002]` [P1] 云盘 `catalog.go` 与 `walker.go` 大段复制粘贴引发计数覆盖 Bug 与死 DB 查询
-- **定位**：`internal/library/scan/catalog.go:27-226, 246`、`internal/library/scan/walker.go:313-339, 350-512`
-- **问题**：
-  - `catalog.go` 与 `walker.go` 复制粘贴整套分页遍历框架，已产生明显漂移：`catalogFolder:246` 递增 `Movies++` 未写 `r.codes`，遇到散落视频时 `catalogDirectory:219` 执行 `Movies = len(r.codes)` 直接清零此前目录影片数；`catalogDirectory` 漏计 `VideoFiles++`；`catalog()` 续扫漏重加载 `r.codes`。
-  - `walker.go:486-490` 与 `catalog.go:203-207` 仍保留已弃用的 `applyKnownCodes` 查库调用（其唯一消费方 `ResolveNFOCodes` 已移除，且下一行 `savePage` 立即重查相同表）。
-  - `retainSkippedDirectories:324` 用 `LIKE`（受 `_`/`%` 与大小写影响）拼 200 个 `OR` 扫表，与 `reconcile.go:42`/`local.go:212` 的 `substr(...)` 前缀判定分裂。
-- **解决方案**：
-  - 合并 `catalog` 与 `walk` 为统一 BFS 遍历器（通过 `folderCatalog` 开关分支）；删除两处死 `applyKnownCodes`；`r.seen` 拆分为目录级与单目录局部去重减少内存；`retainSkippedDirectories` 统一改 `substr(...)`。
+### `[RED-002]` [P1] [已完成] 云盘扫描统一遍历，修复目录与散落视频混扫计数覆盖
+- **扫描流程**。`internal/library/scan/walker.go` 统一普通与目录模式的分页、暂停、续扫和对账。`catalog.go` 对番号目录保留已有文件或每 100 个目录批量写入占位符。目录遍历移除重复的 `applyKnownCodes` 预查，单文件目标扫描仍在读取 NFO 前检查已有身份。
+- **统计口径**。`Movies` 按当前账号、挂载根目录及 `ScanID` 关联的唯一 Movie ID 统计，含新增、已有及增量保留的影片。`persist.go` 在提交成功后计入影片，续扫时从数据库恢复。`VideoFiles` 只计本轮实际列出的视频，等于匹配与未匹配之和。目录和视频 ID 在本次遍历内去重，辅助文件在单目录内去重。
+- **目录保留**。父目录 ID 合并为 `IN`，子路径与 `reconcile.go` 共用带目录分隔符的 `substr` 精确匹配。`UPDATE … RETURNING` 同时取回保留的影片 ID，计入检查点。
+- **2026-12-14 线上实测**。通过本机 Miyabi 的网盘列表接口读取三个已挂载目录，工作区 `scanRun.walk` 在隔离 SQLite 库执行扫描和对账。三家各跑目录全量、目录增量、普通全量中断恢复、普通增量，另在 115 补测两种恢复场景。14 组均到达 `done`，任务影片数与库中实际关联的唯一影片数一致。
+
+| 网盘 | 目录全量占位符 | 目录全量视频 | 普通全量视频（匹配 / 未匹配） | 四组各自的影片数 |
+| --- | ---: | ---: | ---: | ---: |
+| 115 | 21 | 1 | 53（21 / 32） | 21 |
+| 光鸭 | 12 | 0 | 31（12 / 19） | 12 |
+| PikPak | 2 | 1 | 5（3 / 2） | 3 |
+
+- **混扫与恢复**。PikPak 同层的 2 个番号目录与 1 个散落视频共计 3 部。115 目录模式提交 21 个占位符后中断，从根检查点重放仍为 21 部。普通模式从第 25 个目录检查点恢复，完成 30 个目录后仍为 53 个视频、21 部影片。
+- **覆盖边界**。线上样本均为单页目录，跨页去重由本地回归测试覆盖。暂停期间将已扫描视频移动到待扫目录的情形尚未实测，续扫时文件级计数可能重复，最终影片数按数据库关联去重。
 
 ### `[RED-003]` [P1] 后端大量跨包机械复制模板（三大网盘、20+ 爬虫源、4 套手写 TTL 缓存、重复原子写盘）
 - **定位与问题**：

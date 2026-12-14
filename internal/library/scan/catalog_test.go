@@ -2,13 +2,16 @@ package scan
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
+	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/file"
+	"github.com/ppxb/miyabi/internal/export"
 	"github.com/ppxb/miyabi/internal/pan"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
@@ -91,26 +94,159 @@ func TestCatalogIndexFindsDirectAndNestedFiles(t *testing.T) {
 
 type catalogSessionStub struct {
 	drive.Session
-	files   []pan.File
-	commits int
+	db       *ent.Client
+	files    []pan.File
+	children map[string][]pan.File
+	listErr  error
+	commits  int
 }
 
-func (s *catalogSessionStub) List(_ context.Context, _ string, offset int) (pan.FilePage, error) {
-	if offset >= len(s.files) {
-		return pan.FilePage{Path: []pan.Directory{{ID: "root", Name: "Movies"}}, Total: len(s.files)}, nil
+func (s *catalogSessionStub) Commit(ctx context.Context, fn func(*ent.Tx) error) error {
+	return ent.WithTx(ctx, s.db, fn)
+}
+
+func (s *catalogSessionStub) List(_ context.Context, id string, offset int) (pan.FilePage, error) {
+	files := s.files
+	if id != "root" {
+		if id == "next" && s.listErr != nil {
+			return pan.FilePage{}, s.listErr
+		}
+		files = s.children[id]
 	}
-	end := min(offset+100, len(s.files))
+	end := min(offset+100, len(files))
 	return pan.FilePage{
-		Files:   s.files[offset:end],
+		Files:   files[offset:end],
 		Path:    []pan.Directory{{ID: "root", Name: "Movies"}},
-		Total:   len(s.files),
-		HasMore: new(end < len(s.files)),
+		Total:   len(files),
+		HasMore: new(end < len(files)),
 	}, nil
 }
 
 func (s *catalogSessionStub) WithSource(_ context.Context, fn func() error) error {
 	s.commits++
 	return fn()
+}
+
+func TestCatalogMixedScanResumesWithDistinctMovies(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	db := store.Client
+	job := db.Task.Create().SetType(tasks.KindScan.String()).SaveX(ctx)
+	source := domain.LibrarySource{AccountID: "account", Directory: domain.LibraryDirectory{ID: "root", Path: "/Movies"}}
+	payload := domain.ScanPayload{Source: source, ScanID: "current", FolderCatalog: true, Incremental: true}
+	payload.Scan.DirectoriesDiscovered = 1
+	retained := db.Movie.Create().SetCode("OLD-001").SaveX(ctx)
+	db.File.Create().SetAccountID("account").SetRootID("root").SetFileID("old").SetParentID("indexed").
+		SetName("OLD-001.mp4").SetSize(domain.MinVideoSize).SetMovieID(retained.ID).SetScanID("previous").ExecX(ctx)
+	sess := &catalogSessionStub{db: db, files: []pan.File{
+		{ID: "a", Name: "ABC-001", IsDirectory: true},
+		{ID: "b", Name: "259LUXU-1899", IsDirectory: true},
+		{ID: "alias", Name: "LUXU-1899.mp4", ParentID: "root", Size: domain.MinVideoSize},
+		{ID: "extra", Name: "XYZ-002.mp4", ParentID: "root", Size: domain.MinVideoSize},
+		{ID: "small", Name: "sample.mp4", ParentID: "root", Size: 1},
+		{ID: "sidecar", Name: "XYZ-002.nfo", ParentID: "root"},
+	}}
+	// The next listing fails just after the first periodic checkpoint.
+	sess.files = append(sess.files, pan.File{ID: "indexed", Name: "Collection", IsDirectory: true})
+	for i := 2; i < checkpointEvery; i++ {
+		sess.files = append(sess.files, pan.File{ID: fmt.Sprint(i), Name: fmt.Sprintf("Collection %d", i), IsDirectory: true})
+	}
+	sess.files = append(sess.files, pan.File{ID: "next", Name: "Other", IsDirectory: true})
+	scanner := &Scanner{db: db, exportMgr: export.NewManager(export.Config{})}
+	start := Directory{ID: "root", Path: "/Movies"}
+	sess.listErr = errors.New("interrupted listing")
+	run := scanRun{scanner: scanner, session: sess, payload: &payload, taskID: job.ID}
+	if err := run.walk(ctx, start, false); !errors.Is(err, sess.listErr) {
+		t.Fatalf("first walk = %v", err)
+	}
+	if payload.Scan.Movies != 4 || payload.Scan.VideoFiles != 3 || payload.Scan.MatchedFiles != 2 || payload.Scan.UnmatchedFiles != 1 {
+		t.Fatalf("mixed listing = %+v", payload.Scan)
+	}
+	resumed, err := tasks.DecodePayload[domain.ScanPayload](db.Task.GetX(ctx, job.ID).Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resumed.Scan.Movies != 4 || resumed.Scan.DirectoriesScanned != checkpointEvery-1 {
+		t.Fatalf("checkpoint = %+v", resumed.Scan)
+	}
+	sess.listErr = nil
+	sess.children = map[string][]pan.File{"next": {{ID: "last", Name: "DEF-003.mp4", ParentID: "next", Size: domain.MinVideoSize}}}
+	retry := scanRun{scanner: scanner, session: sess, payload: &resumed, taskID: job.ID}
+	if err := retry.walk(ctx, start, true); err != nil {
+		t.Fatal(err)
+	}
+	result, err := tasks.DecodePayload[domain.ScanPayload](db.Task.GetX(ctx, job.ID).Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := result.Scan
+	if p.Stage != "done" || p.Movies != 5 || p.VideoFiles != 4 || p.FilesScanned != 5 || p.MatchedFiles != 3 || p.UnmatchedFiles != 1 || p.DirectoriesSkipped != 3 {
+		t.Fatalf("resumed scan = %+v", p)
+	}
+}
+
+func TestTargetWalkExpandsCatalogFoldersAndDeduplicatesPages(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	db := store.Client
+	job := db.Task.Create().SetType(tasks.KindScan.String()).SaveX(ctx)
+	video := pan.File{ID: "video", Name: "ABC-001.mp4", ParentID: "film", Size: domain.MinVideoSize}
+	files := []pan.File{video}
+	for i := 1; i < 100; i++ {
+		files = append(files, pan.File{ID: fmt.Sprint(i), Name: "extra.txt"})
+	}
+	sess := &catalogSessionStub{db: db, children: map[string][]pan.File{
+		"target": {{ID: "film", Name: "ABC-001", IsDirectory: true}, {ID: "other", Name: "Other", IsDirectory: true}},
+		"film":   append(files, video, pan.File{ID: "target", Name: "Target", IsDirectory: true}),
+		"other":  {{ID: video.ID, Name: video.Name, ParentID: "other", Size: video.Size}},
+	}}
+	payload := domain.ScanPayload{
+		Source: domain.LibrarySource{AccountID: "account", Directory: domain.LibraryDirectory{ID: "root", Path: "/Movies"}},
+		ScanID: "current", TargetID: "target", TargetPath: "/Movies/Target", FolderCatalog: true,
+	}
+	run := scanRun{scanner: &Scanner{db: db, exportMgr: export.NewManager(export.Config{})}, session: sess, payload: &payload, taskID: job.ID}
+	if err := run.walk(ctx, Directory{ID: payload.TargetID, Path: payload.TargetPath}, false); err != nil {
+		t.Fatal(err)
+	}
+	if p := payload.Scan; p.DirectoriesScanned != 3 || p.FilesScanned != 100 || p.VideoFiles != 1 || p.Movies != 1 {
+		t.Fatalf("target scan = %+v", p)
+	}
+	if record := db.File.Query().OnlyX(ctx); record.IsFolder || record.FileID != video.ID {
+		t.Fatal("target scan must index the video inside a numbered folder")
+	}
+}
+
+func TestCatalogRollbackDoesNotCountMovies(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	db := store.Client
+	job := db.Task.Create().SetType(tasks.KindScan.String()).SaveX(ctx)
+	run := scanRun{scanner: &Scanner{db: db}, taskID: job.ID, movieIDs: make(map[int]struct{}), payload: &domain.ScanPayload{
+		ScanID: "current", Source: domain.LibrarySource{AccountID: "account", Directory: domain.LibraryDirectory{ID: "root"}},
+	}}
+	rollback := errors.New("rollback")
+	err = ent.WithTx(ctx, db, func(tx *ent.Tx) error {
+		videos := []Video{{File: pan.File{ID: "v", Name: "ABC-001.mp4", Size: domain.MinVideoSize}, Code: "ABC-001"}}
+		if err := run.processPageTx(ctx, tx, "/Movies", videos, nil); err != nil {
+			return err
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) || len(run.movieIDs) != 0 || run.payload.Scan.Movies != 0 {
+		t.Fatalf("rollback = %v, movie IDs = %v, progress = %+v", err, run.movieIDs, run.payload.Scan)
+	}
 }
 
 func TestCatalogDirectoryBatchesFolderCommitsAndNotifications(t *testing.T) {
@@ -121,7 +257,7 @@ func TestCatalogDirectoryBatchesFolderCommitsAndNotifications(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 
-	// Seed one pre-existing movie so newly-created movie counting is verified.
+	// Existing and newly created movies both count towards the scan.
 	if err := store.Client.Movie.Create().SetCode("ABC-001").SetTitle("ABC-001").Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -146,10 +282,10 @@ func TestCatalogDirectoryBatchesFolderCommitsAndNotifications(t *testing.T) {
 	tasksSvc := tasks.NewService(store.Client, tasks.NewRegistry())
 	beforeRev := tasksSvc.Revisions().Library
 	run := &scanRun{
-		scanner: &Scanner{db: store.Client, tasksSvc: tasksSvc},
-		session: sess,
-		seen:    map[string]bool{"root": true},
-		codes:   make(map[string]bool),
+		scanner:         &Scanner{db: store.Client, tasksSvc: tasksSvc},
+		session:         sess,
+		seenDirectories: map[string]bool{"root": true},
+		movieIDs:        make(map[int]struct{}),
 		payload: &domain.ScanPayload{
 			ScanID: "scan-1",
 			Source: domain.LibrarySource{
@@ -163,7 +299,8 @@ func TestCatalogDirectoryBatchesFolderCommitsAndNotifications(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := run.catalogDirectory(ctx, Directory{ID: "root", Path: "/Movies"}, nil, indexed); err != nil {
+	run.catalog = indexed
+	if err := run.indexDirectory(ctx, Directory{ID: "root", Path: "/Movies"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -174,9 +311,8 @@ func TestCatalogDirectoryBatchesFolderCommitsAndNotifications(t *testing.T) {
 	if gotRev := tasksSvc.Revisions().Library - beforeRev; gotRev != 2 {
 		t.Fatalf("library notifications = %d, want 2", gotRev)
 	}
-	// 124 unique codes total, 1 pre-existing -> 123 newly created movies.
-	if run.payload.Scan.Movies != 123 {
-		t.Fatalf("Scan.Movies = %d, want 123", run.payload.Scan.Movies)
+	if run.payload.Scan.Movies != 124 {
+		t.Fatalf("Scan.Movies = %d, want 124", run.payload.Scan.Movies)
 	}
 	placeholders, err := store.Client.File.Query().Where(file.IsFolderEQ(true)).Count(ctx)
 	if err != nil {

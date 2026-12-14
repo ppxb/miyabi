@@ -81,6 +81,20 @@ func TestRetainSkippedDirectoriesCoversEveryBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	create("keep", "unrelated", "/Movies/keep/video.mp4")
+	directories = append(directories, Directory{ID: "literal", Path: "/Movies/Films_50%/"})
+	create("literal", "nested", "/Movies/Films_50%/sub/video.mp4")
+	create("case", "nested", "/Movies/films_50%/sub/video.mp4")
+	create("wildcard", "nested", "/Movies/FilmsX500/sub/video.mp4")
+	create("sibling", "nested", "/Movies/Films_50%Extra/video.mp4")
+	create("parent-only", "literal", "")
+	for _, scope := range []struct{ id, account, root string }{
+		{"other-account", "other", "root"},
+		{"other-root", "account", "other"},
+	} {
+		store.Client.File.Create().SetFileID(scope.id).SetName("other.mp4").SetSize(1).
+			SetParentID("literal").SetPath("/Movies/Films_50%/other.mp4").SetScanID("previous").
+			SetAccountID(scope.account).SetRootID(scope.root).ExecX(ctx)
+	}
 
 	run := &scanRun{scanner: &Scanner{db: store.Client}, payload: &domain.ScanPayload{
 		ScanID: "current",
@@ -99,6 +113,13 @@ func TestRetainSkippedDirectoriesCoversEveryBatch(t *testing.T) {
 		{"nested", "current"},
 		{"placeholder", "current"},
 		{"keep", "previous"},
+		{"literal", "current"},
+		{"case", "previous"},
+		{"wildcard", "previous"},
+		{"sibling", "previous"},
+		{"parent-only", "current"},
+		{"other-account", "previous"},
+		{"other-root", "previous"},
 	} {
 		record, err := store.Client.File.Query().Where(file.FileIDEQ(tc.fileID)).Only(ctx)
 		if err != nil {
