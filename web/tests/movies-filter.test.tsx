@@ -20,20 +20,20 @@ test('pending options keep the search and reset controls available', () => {
   expect(html).toContain('正在加载影片筛选项')
   expect(html).toContain('搜索番号或标题')
   expect(html).toContain('清除')
-  expect(html).not.toContain('制片商')
+  expect(html).not.toContain('厂商')
 })
 
 test('failed options show the API message and a retry action', () => {
   const html = renderFilters(undefined, new ApiError('读取失败', 500))
   expect(html).toContain('读取失败')
   expect(html).toContain('重试筛选项')
-  expect(html).not.toContain('制片商')
+  expect(html).not.toContain('厂商')
 })
 
 test('cached options remain available when refreshing fails', () => {
   const data = { actors: [], makers: [{ id: 'ABC, Inc.', name: 'ABC, Inc.' }], series: [] }
   const html = renderFilters(data, new ApiError('刷新失败', 500))
-  expect(html).toContain('制片商(1)')
+  expect(html).toContain('厂商(1)')
   expect(html).toContain('重试筛选项')
   expect(renderFilters(data)).not.toContain('重试筛选项')
 })

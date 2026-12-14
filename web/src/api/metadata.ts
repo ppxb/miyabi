@@ -4,7 +4,7 @@ import { toggleListApi, type ToggleSource } from './toggle-list'
 
 export { sourceNames }
 
-export const movieLabels = { maker: '制片商', empty: '暂无' }
+export const movieLabels = { maker: '厂商', empty: 'N/A' }
 
 // Settings toggles share one shape; this is distinct from the actor profile
 // source (`ActorSource`) exported by api/actors.

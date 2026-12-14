@@ -74,7 +74,7 @@ export function LibraryMovieCardView({
             coverOverlay={
               <>
                 <MovieRatingPill rating={movie.rating} />
-                <MovieCoverCaption title={title} subtitle={actors || '暂无'}>
+                <MovieCoverCaption title={title} subtitle={actors || 'N/A'}>
                   {progress !== undefined ? (
                     <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-cover-track">
                       <div
