@@ -171,6 +171,9 @@ func TestOpenMediaStreamsRangeAndHeadWithoutCredentials(t *testing.T) {
 				if request.Method != method || request.UserAgent() != "" || request.Header.Get("Range") != "bytes=2-5" || request.Header.Get("If-Range") != `"fixture-etag"` {
 					t.Errorf("method or media headers were lost: %s %#v", request.Method, request.Header)
 				}
+				if request.Header.Get("Accept-Encoding") != "identity" || len(request.Header) != 4 {
+					t.Error("expected only the four media headers with identity encoding")
+				}
 				if request.Header.Get("Authorization") != "" || request.Header.Get("Cookie") != "" {
 					t.Error("browser credentials were forwarded to the CDN")
 				}
@@ -196,6 +199,22 @@ func TestOpenMediaStreamsRangeAndHeadWithoutCredentials(t *testing.T) {
 	}
 }
 
+func TestMediaClientWithCustomDefaultTransport(t *testing.T) {
+	previous := http.DefaultTransport
+	defer func() { http.DefaultTransport = previous }()
+	http.DefaultTransport = offlineRoundTrip(func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected default transport call")
+		return nil, nil
+	})
+	api, media := NewHTTPClients()
+	defer api.CloseIdleConnections()
+	defer media.CloseIdleConnections()
+	transport, ok := media.Transport.(*http.Transport)
+	if !ok || transport.Proxy != nil || transport.ResponseHeaderTimeout != requestTimeout || media.Timeout != 0 {
+		t.Fatal("expected direct streaming transport with header timeout only")
+	}
+}
+
 func TestMediaRequestErrorRedactsURLAndPreservesCancellation(t *testing.T) {
 	client := New()
 	defer client.Close()
@@ -205,6 +224,21 @@ func TestMediaRequestErrorRedactsURLAndPreservesCancellation(t *testing.T) {
 	_, err := client.OpenMedia(t.Context(), http.MethodGet, "https://cdn.example/video?secret=fixture", nil)
 	if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "cdn.example") {
 		t.Fatalf("unsafe or unrecognizable media error: %v", err)
+	}
+}
+
+func TestMediaRequestRedactsMalformedRedirect(t *testing.T) {
+	client := New()
+	defer client.Close()
+	client.media.Transport = offlineRoundTrip(func(request *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusFound, Request: request, Body: http.NoBody,
+			Header: http.Header{"Location": {"https://cdn.example/%zz?sign=fixture"}},
+		}, nil
+	})
+	_, err := client.OpenMedia(t.Context(), http.MethodGet, "https://origin.example/video", nil)
+	if err == nil || strings.Contains(err.Error(), "example") || strings.Contains(err.Error(), "fixture") {
+		t.Fatal("malformed redirect must fail without exposing either URL")
 	}
 }
 

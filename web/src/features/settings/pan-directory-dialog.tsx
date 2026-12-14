@@ -5,7 +5,6 @@ import { usePanAccountFiles, useSelectPanAccountDirectory, type PanDirectory } f
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
-import { totalPages } from '@/lib/pagination'
 import {
   Dialog,
   DialogContent,
@@ -59,15 +58,18 @@ function DirectoryPicker({
   mountedID?: string
   onSelected: () => void
 }) {
-  const [location, setLocation] = useState({ id: initialID, page: 1 })
-  const files = usePanAccountFiles(accountID, location.id, location.page)
+  const [location, setLocation] = useState({ id: initialID, offsets: [0] })
+  const page = location.offsets.length
+  const files = usePanAccountFiles(accountID, location.id, page)
   const select = useSelectPanAccountDirectory(accountID)
   const mounted = location.id === mountedID
-  const pageCount = totalPages(files.data?.total, files.data?.limit ?? 1)
+  const count = files.data?.files?.length ?? 0
+  const received = (location.offsets.at(-1) ?? 0) + count
+  const hasNext = count > 0 && received < (files.data?.total ?? 0)
 
-  function navigate(id: string, page = 1) {
+  function navigate(id: string, offsets = [0]) {
     select.reset()
-    setLocation({ id, page })
+    setLocation({ id, offsets })
   }
 
   return (
@@ -83,7 +85,7 @@ function DirectoryPicker({
 
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs text-muted-foreground">
-          第 {location.page} 页{files.data ? ` · 共 ${files.data.total} 项` : ''}
+          第 {page} 页{files.data ? ` · 共 ${files.data.total} 项` : ''}
         </span>
         <div className="flex items-center gap-1">
           <Button
@@ -91,8 +93,8 @@ function DirectoryPicker({
             variant="ghost"
             size="icon"
             aria-label="上一页"
-            disabled={location.page === 1 || files.isFetching || select.isPending}
-            onClick={() => navigate(location.id, location.page - 1)}
+            disabled={page === 1 || files.isFetching || select.isPending}
+            onClick={() => navigate(location.id, location.offsets.slice(0, -1))}
           >
             <ChevronLeftIcon />
           </Button>
@@ -101,10 +103,8 @@ function DirectoryPicker({
             variant="ghost"
             size="icon"
             aria-label="下一页"
-            disabled={
-              location.page >= pageCount || files.isError || files.isFetching || select.isPending
-            }
-            onClick={() => navigate(location.id, location.page + 1)}
+            disabled={!hasNext || files.isError || files.isFetching || select.isPending}
+            onClick={() => navigate(location.id, [...location.offsets, received])}
           >
             <ChevronRightIcon />
           </Button>

@@ -119,14 +119,6 @@ func (_c *ActorImageCreate) SetActorID(id int) *ActorImageCreate {
 	return _c
 }
 
-// SetNillableActorID sets the "actor" edge to the ActorProfile entity by ID if the given value is not nil.
-func (_c *ActorImageCreate) SetNillableActorID(id *int) *ActorImageCreate {
-	if id != nil {
-		_c = _c.SetActorID(*id)
-	}
-	return _c
-}
-
 // SetActor sets the "actor" edge to the ActorProfile entity.
 func (_c *ActorImageCreate) SetActor(v *ActorProfile) *ActorImageCreate {
 	return _c.SetActorID(v.ID)
@@ -220,6 +212,9 @@ func (_c *ActorImageCreate) check() error {
 	}
 	if _, ok := _c.mutation.Position(); !ok {
 		return &ValidationError{Name: "position", err: errors.New(`ent: missing required field "ActorImage.position"`)}
+	}
+	if len(_c.mutation.ActorIDs()) == 0 {
+		return &ValidationError{Name: "actor", err: errors.New(`ent: missing required edge "ActorImage.actor"`)}
 	}
 	return nil
 }

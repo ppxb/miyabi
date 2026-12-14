@@ -70,7 +70,7 @@ func TestOpenSourceForRegisteredAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if session.Source().AccountID != "A" || session.Source().Directory.ID != "10" {
+	if session.Source().Provider != Provider115 || session.Source().AccountID != "A" || session.Source().Directory.ID != "10" {
 		t.Fatalf("session source = %+v", session.Source())
 	}
 	if _, err := session.List(ctx, "10", 0); err != nil {

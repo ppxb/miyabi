@@ -55,9 +55,7 @@ func (d *Drive) OpenSource(ctx context.Context, expected domain.LibrarySource) (
 	if !ok {
 		return nil, domain.E(domain.KindInvalid, "存储账号的来源不受支持", nil)
 	}
-	if record.Provider != Provider115 {
-		expected.Provider = record.Provider
-	}
+	expected.Provider = record.Provider
 	return &accountSession{
 		drive:       d,
 		client:      client,

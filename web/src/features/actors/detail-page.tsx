@@ -14,7 +14,7 @@ import {
 
 import { useActorDetail } from '@/api/actors'
 import { describeApiError } from '@/api/client'
-import { actorSourceNames, sourceNames } from '@/api/metadata'
+import { actorSourceName } from '@/api/metadata'
 import { ActorAvatar } from '@/components/actor-avatar'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
@@ -137,9 +137,7 @@ export function ActorDetailPage({
             <span>{actor.movie_count} 部作品</span>
             {actor.sources.map(source => (
               <Badge key={`${source.provider}:${source.source_id}`}>
-                {actorSourceNames[source.provider] ??
-                  sourceNames[source.provider] ??
-                  source.provider}
+                {actorSourceName(source.provider)}
               </Badge>
             ))}
             {sourceLinks.length ? (
@@ -152,9 +150,7 @@ export function ActorDetailPage({
                     nativeButton={false}
                     render={<a href={link.url} target="_blank" rel="noreferrer" />}
                   >
-                    {actorSourceNames[link.provider] ??
-                      sourceNames[link.provider] ??
-                      (link.provider || '资料来源')}
+                    {actorSourceName(link.provider) || '资料来源'}
                     <ExternalLinkIcon data-icon="inline-end" />
                   </Button>
                 ))}

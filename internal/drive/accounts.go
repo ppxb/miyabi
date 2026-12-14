@@ -33,16 +33,12 @@ func recordOf(row *ent.PanAccount) accountRecord {
 	if provider == "" {
 		provider = Provider115
 	}
-	mountProvider := provider
-	if provider == Provider115 {
-		mountProvider = ""
-	}
 	return accountRecord{
 		Provider: provider,
 		Tokens:   pan.Tokens{AccessToken: row.AccessToken, RefreshToken: row.RefreshToken, ExpiresAt: row.ExpiresAt},
 		Directory: mountRecord{
 			AccountID:        row.AccountID,
-			Provider:         mountProvider,
+			Provider:         provider,
 			LibraryDirectory: domain.LibraryDirectory{ID: row.DirectoryID, Name: row.DirectoryName, Path: row.DirectoryPath},
 		},
 	}

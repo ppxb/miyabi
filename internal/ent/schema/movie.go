@@ -115,6 +115,9 @@ func (Movie) Hooks() []ent.Hook {
 // raw rating is written without metadata it falls back to the 5-point default,
 // matching how an absent metadata snapshot is normalized elsewhere.
 func deriveRating10(m ent.Mutation) error {
+	if m.FieldCleared("rating") {
+		return m.SetField("rating10", 0.0)
+	}
 	if meta, ok := m.Field("metadata"); ok {
 		var max, rating float64
 		doc, _ := meta.(*nfo.Movie)

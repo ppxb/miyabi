@@ -1,7 +1,10 @@
 import { settingsKeys } from './keys'
+import { sourceNames } from './source-names'
 import { toggleListApi, type ToggleSource } from './toggle-list'
 
-export { sourceNames } from './source-names'
+export { sourceNames }
+
+export const movieLabels = { maker: '制片商', empty: '暂无' }
 
 // Settings toggles share one shape; this is distinct from the actor profile
 // source (`ActorSource`) exported by api/actors.
@@ -12,6 +15,10 @@ export const actorSourceNames: Record<string, string> = {
   'av-league': 'AV-LEAGUE',
   'minnano-av': 'MINNANO-AV',
   gfriends: 'gfriends'
+}
+
+export function actorSourceName(provider: string) {
+  return actorSourceNames[provider] ?? sourceNames[provider] ?? provider
 }
 
 const scrapingApi = toggleListApi<ScrapingSource>('/api/settings/scraping', settingsKeys.scraping)

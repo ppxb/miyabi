@@ -31,7 +31,11 @@ func NewRestyClient(manager *ProxyManager, options RestyOptions) *resty.Client {
 // NewTransport resolves the configured proxy for each request. A nil manager
 // always connects directly, ignoring HTTP_PROXY and HTTPS_PROXY.
 func NewTransport(manager *ProxyManager) *http.Transport {
-	transport := http.DefaultTransport.(*http.Transport).Clone()
+	base, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		base = &http.Transport{ForceAttemptHTTP2: true}
+	}
+	transport := base.Clone()
 	transport.Proxy = nil
 	if manager != nil {
 		transport.Proxy = func(*http.Request) (*url.URL, error) {

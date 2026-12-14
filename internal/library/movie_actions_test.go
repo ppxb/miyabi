@@ -381,10 +381,22 @@ func TestLocalCorrectionWithoutDrive(t *testing.T) {
 func TestRescrapeUsesConfiguredCloudProviderAndRoot(t *testing.T) {
 	for _, provider := range []string{"guangya", "pikpak"} {
 		t.Run(provider, func(t *testing.T) {
-			lib, record, payload := movieActionFixture(t)
+			lib, _, payload := libraryFixture(t)
 			ctx := t.Context()
 			source := payload.Source
+			source.AccountID = "account-" + provider
 			source.Provider = provider
+			lib.database.PanAccount.Create().SetAccountID(source.AccountID).SetProvider(provider).
+				SetAccessToken(t.Name()).SetDirectoryID(source.Directory.ID).ExecX(ctx)
+			record := lib.database.Movie.Create().SetCode("ABP-001").SetScrapeStatus(movie.ScrapeStatusDone).SaveX(ctx)
+			lib.database.File.Create().SetFileID("original").SetName("ABP-001.mp4").SetSize(1).
+				SetAccountID(source.AccountID).SetRootID(source.Directory.ID).SetMovieID(record.ID).ExecX(ctx)
+			registry, err := drive.New(ctx, lib.database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(registry.Close)
+			lib.Service = New(lib.database, registry, lib.tasks, lib.images, Options{})
 			lib.sources = func(context.Context) ([]domain.LibrarySource, error) {
 				return []domain.LibrarySource{source}, nil
 			}

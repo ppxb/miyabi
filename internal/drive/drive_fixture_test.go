@@ -15,6 +15,7 @@ import (
 )
 
 var testSource = domain.LibrarySource{
+	Provider:  Provider115,
 	AccountID: "100",
 	Directory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"},
 }

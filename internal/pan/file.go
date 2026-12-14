@@ -32,10 +32,11 @@ type File struct {
 }
 
 type FilePage struct {
-	Files   []File
-	Path    []Directory
-	Total   int
-	HasMore bool
+	Files      []File
+	Path       []Directory
+	Total      int
+	HasMore    bool
+	NextOffset int
 }
 
 func (client *Client) List(ctx context.Context, accessToken, directoryID string, offset, limit int) (FilePage, error) {

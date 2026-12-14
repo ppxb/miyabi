@@ -72,6 +72,6 @@ func (ActorProfile) Edges() []ent.Edge {
 		edge.From("sources", Actor.Type).
 			Ref("profile"),
 		edge.To("aliases", ActorAlias.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
-		edge.To("images", ActorImage.Type),
+		edge.To("images", ActorImage.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }

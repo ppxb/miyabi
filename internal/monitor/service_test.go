@@ -312,7 +312,7 @@ func TestSubscriptionTargetsAndPagination(t *testing.T) {
 	}
 
 	// Pagination test
-	page1, err := f.service.List(ctx, "movie", 1, 2)
+	page1, err := f.service.List(ctx, "movie", -1, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -362,7 +362,10 @@ func TestActorFeedPageReportsTotalWithoutOverlappingPages(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	first, err := f.service.ActorFeedPage(ctx, actor.ID, 1, 1)
+	first, err := f.service.ActorFeedPage(ctx, actor.ID, 0, 1)
+	if first.Page != 1 {
+		t.Fatalf("non-positive page was not normalized: %d", first.Page)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

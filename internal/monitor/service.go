@@ -217,6 +217,7 @@ func (service *Service) Targets(ctx context.Context, kind string) ([]TargetItem,
 }
 
 func (service *Service) List(ctx context.Context, kind string, page, limit int) ([]Item, error) {
+	page = max(page, 1)
 	query := service.database.Subscription.Query()
 	if kind != "" {
 		query = query.Where(subscription.KindEQ(subscription.Kind(kind)))
@@ -237,6 +238,7 @@ func (service *Service) ActorFeed(ctx context.Context, actorSubscriptionID, page
 
 // ActorFeedPage lists one actor feed page with a total over the same filter.
 func (service *Service) ActorFeedPage(ctx context.Context, actorSubscriptionID, page, limit int) (ItemPage, error) {
+	page = max(page, 1)
 	query := service.database.Subscription.Query().
 		Where(subscription.KindEQ(subscription.KindMovie)).
 		Order(ent.Desc(subscription.FieldReleaseDate), ent.Desc(subscription.FieldID))

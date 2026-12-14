@@ -33,6 +33,25 @@ func TestFilePaginationRejectsIncompletePagesBeforeVisitingThem(t *testing.T) {
 	}
 }
 
+func TestFilePaginationSeparatesRequestOffsetFromReceivedCount(t *testing.T) {
+	var visited int
+	err := WalkFilePages(t.Context(), func(offset int) (pan.FilePage, error) {
+		if offset != visited*3 || visited >= 4 {
+			t.Fatalf("unexpected offset %d at page %d", offset, visited)
+		}
+		return pan.FilePage{Files: []pan.File{{ID: fmt.Sprint(offset)}}, Total: 4, NextOffset: offset + 3}, nil
+	}, func(page pan.FilePage) (bool, error) {
+		visited++
+		if page.HasMore != (visited < 4) {
+			t.Fatalf("unexpected HasMore after %d files", visited)
+		}
+		return true, nil
+	})
+	if err != nil || visited != 4 {
+		t.Fatalf("visited=%d err=%v", visited, err)
+	}
+}
+
 func TestFilePaginationStopsForResultsCancellationAndVisitorErrors(t *testing.T) {
 	for _, action := range []string{"complete", "found", "cancel", "error"} {
 		t.Run(action, func(t *testing.T) {

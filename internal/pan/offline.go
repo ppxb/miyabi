@@ -73,8 +73,9 @@ func (client *Client) RemoveOffline(ctx context.Context, accessToken, hash strin
 }
 
 type OfflinePage struct {
-	PageCount int
-	Tasks     []OfflineTask
+	PageCount            int
+	Tasks                []OfflineTask
+	OmitsTargetDirectory bool
 }
 
 func (client *Client) AddOffline(ctx context.Context, accessToken, uri, directoryID string) (string, error) {

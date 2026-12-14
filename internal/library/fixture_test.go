@@ -213,7 +213,7 @@ func libraryFixture(t testing.TB) (*libraryTestService, domain.TaskInfo, domain.
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	source := domain.LibrarySource{AccountID: "100", Directory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"}}
+	source := domain.LibrarySource{Provider: drive.Provider115, AccountID: "100", Directory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"}}
 	driveSvc := newMountedDrive(t, store.Client, &panStub{}, source)
 	taskSvc := tasks.NewService(store.Client, tasks.NewRegistry())
 	images, err := mediaimage.NewCache(t.TempDir())

@@ -567,9 +567,10 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 		return pan.FilePage{}, err
 	}
 	result := pan.FilePage{
-		Files:   make([]pan.File, len(data.List)),
-		Total:   data.Total,
-		HasMore: offset+len(data.List) < data.Total,
+		Files:      make([]pan.File, len(data.List)),
+		Total:      data.Total,
+		HasMore:    offset+len(data.List) < data.Total,
+		NextOffset: (page + 1) * limit,
 	}
 	scope := directoryScope(accessToken)
 	for i, item := range data.List {
@@ -704,13 +705,7 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 	if limit <= 0 {
 		limit = 2 << 20
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("range", fmt.Sprintf("bytes=0-%d", limit-1))
-	req.Header.Set("user-agent", pan.MediaUserAgent)
-	resp, err := c.media.Do(req)
+	resp, err := c.OpenMedia(ctx, http.MethodGet, address, http.Header{"Range": {fmt.Sprintf("bytes=0-%d", limit-1)}})
 	if err != nil {
 		return nil, domain.E(domain.KindUpstream, "读取光鸭文件失败", err)
 	}
@@ -860,7 +855,7 @@ func (c *Client) OfflineTasks(ctx context.Context, accessToken string, page int)
 	if err != nil {
 		return pan.OfflinePage{}, err
 	}
-	result := pan.OfflinePage{PageCount: 1, Tasks: make([]pan.OfflineTask, 0, len(tasks))}
+	result := pan.OfflinePage{PageCount: 1, Tasks: make([]pan.OfflineTask, 0, len(tasks)), OmitsTargetDirectory: true}
 	for _, task := range tasks {
 		hash := magnetHashOfTask(task)
 		if hash == "" {
@@ -941,19 +936,7 @@ func (c *Client) walkCloudTasks(ctx context.Context, accessToken string, visit f
 }
 
 func (c *Client) OpenMedia(ctx context.Context, method, address string, headers http.Header) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, address, nil)
-	if err != nil {
-		return nil, err
-	}
-	for key, values := range headers {
-		for _, value := range values {
-			req.Header.Add(key, value)
-		}
-	}
-	if req.Header.Get("user-agent") == "" {
-		req.Header.Set("user-agent", pan.MediaUserAgent)
-	}
-	return c.media.Do(req)
+	return pan.OpenMedia(ctx, c.media, method, address, headers, pan.MediaUserAgent)
 }
 
 func (c *Client) rememberDirectory(scope string, item fileItem, parentsKnown bool) nameCacheEntry {
@@ -1032,7 +1015,7 @@ func (c *Client) directory(ctx context.Context, accessToken, scope, id string, n
 
 func (c *Client) pathFor(ctx context.Context, accessToken, scope, directoryID string, entries []fileItem) []pan.Directory {
 	if directoryID == "" || directoryID == "0" {
-		return nil
+		return []pan.Directory{{ID: "0", Name: "光鸭根目录"}}
 	}
 	var ids []string
 	for _, entry := range entries {

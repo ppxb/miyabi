@@ -10,7 +10,7 @@ import (
 // when its search is complete. Each page is validated before visiting so incomplete
 // listings cannot commit a scan or authorize removing offline history.
 func WalkFilePages(ctx context.Context, fetch func(offset int) (pan.FilePage, error), visit func(pan.FilePage) (bool, error)) error {
-	total, offset := -1, 0
+	total, offset, received := -1, 0, 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -22,9 +22,14 @@ func WalkFilePages(ctx context.Context, fetch func(offset int) (pan.FilePage, er
 		if total == -1 {
 			total = page.Total
 		}
-		offset += len(page.Files)
-		if page.Total != total || total < 0 || offset > total ||
-			page.HasMore && len(page.Files) == 0 || !page.HasMore && offset != total {
+		received += len(page.Files)
+		next := offset + len(page.Files)
+		if page.NextOffset != 0 {
+			next = page.NextOffset
+			page.HasMore = received < total
+		}
+		if page.Total != total || total < 0 || received > total || page.HasMore != (received < total) ||
+			page.HasMore && (len(page.Files) == 0 || next <= offset) {
 			return ErrDirectoryIncomplete
 		}
 		more, err := visit(page)
@@ -34,6 +39,7 @@ func WalkFilePages(ctx context.Context, fetch func(offset int) (pan.FilePage, er
 		if !more || !page.HasMore {
 			return nil
 		}
+		offset = next
 	}
 }
 

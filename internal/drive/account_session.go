@@ -218,9 +218,7 @@ func (s *accountSession) OfflineTasks(ctx context.Context, page int) (pan.Offlin
 	if err != nil {
 		return result, err
 	}
-	if s.provider == ProviderGuangya {
-		// Guangya's task list does not expose the target directory. All tasks
-		// observed through this session belong to the mounted source.
+	if result.OmitsTargetDirectory {
 		for i := range result.Tasks {
 			if result.Tasks[i].DirectoryID == "" {
 				result.Tasks[i].DirectoryID = s.source.Directory.ID

@@ -69,6 +69,10 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		client.Close()
 		return nil, err
 	}
+	if err := recycleOrphanActorImages(ctx, db); err != nil {
+		client.Close()
+		return nil, fmt.Errorf("move unowned actor images to recycle bin: %w", err)
+	}
 	if err := client.Schema.Create(ctx); err != nil {
 		client.Close()
 		return nil, fmt.Errorf("initialize database schema: %w", err)
@@ -102,6 +106,28 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 
 func (store *Store) Close() error {
 	return store.Client.Close()
+}
+
+func recycleOrphanActorImages(ctx context.Context, db *sql.DB) error {
+	var nullable bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM pragma_table_info('actor_images') WHERE name = 'actor_profile_images' AND "notnull" = 0
+	)`).Scan(&nullable); err != nil || !nullable {
+		return err
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS actor_images_recycle AS SELECT * FROM actor_images WHERE 0;
+		INSERT INTO actor_images_recycle SELECT * FROM actor_images WHERE actor_profile_images IS NULL;
+		DELETE FROM actor_images WHERE actor_profile_images IS NULL;
+	`); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // dropConflictingActorAliases removes rows that cannot satisfy the unique

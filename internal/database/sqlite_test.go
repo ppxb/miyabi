@@ -200,6 +200,75 @@ func TestScanCheckpointCascadesWithTaskDeletion(t *testing.T) {
 	}
 }
 
+func TestClearRatingResetsNormalizedScore(t *testing.T) {
+	store, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	for _, withMetadata := range []bool{false, true} {
+		movie := store.Client.Movie.Create().SetCode(fmt.Sprintf("SCORE-%v", withMetadata)).SetRating(4.5).SaveX(t.Context())
+		if movie.Rating10 != 9 {
+			t.Fatalf("initial rating = %v", movie.Rating10)
+		}
+		update := movie.Update().ClearRating()
+		if withMetadata {
+			update.SetMetadata(&nfo.Movie{Rating: 4.5, RatingMax: 5})
+		}
+		updated := update.SaveX(t.Context())
+		if updated.Rating != nil || updated.Rating10 != 0 {
+			t.Fatalf("cleared rating retains score %v", updated.Rating10)
+		}
+	}
+}
+
+func TestActorImageOwnershipSurvivesUpgrade(t *testing.T) {
+	ctx := t.Context()
+	directory := t.TempDir()
+	store, err := Open(ctx, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := store.Client.ActorProfile.Create().SetMatchKey("owner").SetName("Owner").SaveX(ctx)
+	_, err = store.db.ExecContext(ctx, `ALTER TABLE actor_images RENAME TO empty_images;
+		CREATE TABLE actor_images (
+			id integer PRIMARY KEY AUTOINCREMENT, created_at datetime NOT NULL, updated_at datetime NOT NULL,
+			provider text NOT NULL DEFAULT '', source_id text NOT NULL DEFAULT '', url text NOT NULL,
+			role text NOT NULL DEFAULT '', position integer NOT NULL DEFAULT 0, actor_profile_images integer NULL,
+			CONSTRAINT actor_images_actor_profiles_images FOREIGN KEY(actor_profile_images) REFERENCES actor_profiles(id) ON DELETE SET NULL
+		);
+		DROP TABLE empty_images;
+		INSERT INTO actor_images(created_at,updated_at,url,actor_profile_images) VALUES
+			(CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'portrait',?), (CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,'orphan',NULL)`, profile.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(ctx, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.Client.ActorImage.Create().SetURL("unowned").Save(ctx); err == nil {
+		t.Fatal("image without owner accepted")
+	}
+	if store.Client.ActorProfile.GetX(ctx, profile.ID).QueryImages().OnlyX(ctx).URL != "portrait" {
+		t.Fatal("image lost during upgrade")
+	}
+	var recycled string
+	if err := store.db.QueryRowContext(ctx, `SELECT url FROM actor_images_recycle`).Scan(&recycled); err != nil || recycled != "orphan" {
+		t.Fatalf("orphan image was not preserved: %v", err)
+	}
+	if err := store.Client.ActorProfile.DeleteOneID(profile.ID).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if store.Client.ActorImage.Query().ExistX(ctx) {
+		t.Fatal("images survived profile removal")
+	}
+}
+
 func TestActorAliasesEnforceUniqueAndCascade(t *testing.T) {
 	store, err := Open(t.Context(), t.TempDir())
 	if err != nil {

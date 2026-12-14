@@ -5,7 +5,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/ppxb/miyabi/internal/netx"
 )
@@ -40,10 +39,14 @@ func ReadBody(body io.Reader) ([]byte, error) {
 // NewHTTPClients builds the provider API client under the shared throttle
 // policy and the media client that only bounds the wait for response headers.
 func NewHTTPClients() (api, media *http.Client) {
-	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(http.DefaultTransport))
-	mediaTransport := http.DefaultTransport.(*http.Transport).Clone()
-	mediaTransport.ResponseHeaderTimeout = 35 * time.Second
-	return &http.Client{Transport: apiTransport}, &http.Client{Transport: mediaTransport}
+	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(netx.NewTransport(nil)))
+	return &http.Client{Transport: apiTransport}, newMediaClient()
+}
+
+func newMediaClient() *http.Client {
+	transport := netx.NewTransport(nil)
+	transport.ResponseHeaderTimeout = requestTimeout
+	return &http.Client{Transport: transport}
 }
 
 // UpstreamDetail renders a short ": detail" suffix for an upstream error body,

@@ -16,6 +16,7 @@ import { toast } from 'sonner'
 import { describeApiError } from '@/api/client'
 import { useLibraryMovie } from '@/api/library'
 import { refreshCardBadges } from '@/api/history'
+import { movieLabels } from '@/api/metadata'
 import { savePlaybackProgress, usePlayQualities } from '@/api/play'
 import type { Playback, PlaybackResume } from '@/api/play'
 import { useMovieSubtitles } from '@/api/subtitles'
@@ -541,8 +542,8 @@ function MovieInfo({ movieId }: { movieId: number }) {
 
       <MovieStats movie={movie} />
 
-      <InfoRow label="厂商">{movie.maker?.name || '暂无'}</InfoRow>
-      <InfoRow label="系列">{movie.series?.name || '暂无'}</InfoRow>
+      <InfoRow label={movieLabels.maker}>{movie.maker?.name || movieLabels.empty}</InfoRow>
+      <InfoRow label="系列">{movie.series?.name || movieLabels.empty}</InfoRow>
 
       <InfoRow label="演员">
         {movie.actors.length > 0 ? (
@@ -558,7 +559,7 @@ function MovieInfo({ movieId }: { movieId: number }) {
             ))}
           </span>
         ) : (
-          <span className="text-muted-foreground">暂无</span>
+          <span className="text-muted-foreground">{movieLabels.empty}</span>
         )}
       </InfoRow>
 
@@ -572,7 +573,7 @@ function MovieInfo({ movieId }: { movieId: number }) {
             ))}
           </span>
         ) : (
-          <span className="text-muted-foreground">暂无</span>
+          <span className="text-muted-foreground">{movieLabels.empty}</span>
         )}
       </InfoRow>
 

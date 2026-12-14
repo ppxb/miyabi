@@ -130,7 +130,7 @@ func PlanScrapes(ctx context.Context, tx *ent.Tx, jobs []ScrapeJob, policy Scrap
 			continue
 		}
 		reusable := policy.Reuse ||
-			(policy.ReuseSameSourceRebuild && job.Rebuild && item.Rebuild && item.Source == job.Source)
+			(policy.ReuseSameSourceRebuild && job.Rebuild && item.Rebuild && sameMount(item.Source, job.Source))
 		if !reusable {
 			return ScrapePlan{}, domain.E(domain.KindConflict, "该影片正在处理中，请完成后再操作", nil)
 		}

@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 
 import type { ActorSummary } from '@/api/actors'
-import { sourceNames } from '@/api/metadata'
+import { actorSourceName } from '@/api/metadata'
 import { ActorAvatar } from '@/components/actor-avatar'
 import { Badge } from '@/components/ui/badge'
 import { SpotlightCard } from '@/components/ui/spotlight-card'
@@ -34,7 +34,7 @@ export function ActorCard({ actor }: { actor: ActorSummary }) {
         <div className="flex flex-wrap gap-1">
           {providers.map(provider => (
             <Badge key={provider} variant="secondary" className="max-w-full">
-              {sourceNames[provider] ?? provider}
+              {actorSourceName(provider)}
             </Badge>
           ))}
         </div>

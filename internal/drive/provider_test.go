@@ -41,7 +41,10 @@ func TestFilesForRoutesToAccountProvider(t *testing.T) {
 		},
 	}
 	clientGuangya := &stubClient{
-		list: func(context.Context, string, string, int, int) (pan.FilePage, error) {
+		list: func(_ context.Context, _, _ string, offset, _ int) (pan.FilePage, error) {
+			if offset != 0 {
+				t.Errorf("first page offset = %d", offset)
+			}
 			used = ProviderGuangya
 			return pan.FilePage{}, nil
 		},
@@ -64,7 +67,7 @@ func TestFilesForRoutesToAccountProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := d.FilesFor(t.Context(), "gy-account", "dir", 1); err != nil {
+	if _, err := d.FilesFor(t.Context(), "gy-account", "dir", 0); err != nil {
 		t.Fatal(err)
 	}
 	if used != ProviderGuangya {
@@ -134,7 +137,7 @@ func TestOfflineTasksDirectoryHandling(t *testing.T) {
 
 			client := &stubClient{
 				offlineTasks: func(context.Context, string, int) (pan.OfflinePage, error) {
-					return pan.OfflinePage{PageCount: 1, Tasks: []pan.OfflineTask{{
+					return pan.OfflinePage{PageCount: 1, OmitsTargetDirectory: test.provider == ProviderGuangya, Tasks: []pan.OfflineTask{{
 						Hash: "hash", Status: pan.OfflineStatusRunning, DirectoryID: test.remoteDir,
 					}}}, nil
 				},

@@ -38,6 +38,7 @@ func (ActorImage) Edges() []ent.Edge {
 	return []ent.Edge{
 		edge.From("actor", ActorProfile.Type).
 			Ref("images").
-			Unique(),
+			Unique().
+			Required(),
 	}
 }

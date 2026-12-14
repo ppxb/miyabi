@@ -96,7 +96,7 @@ var (
 		{Name: "url", Type: field.TypeString},
 		{Name: "role", Type: field.TypeString, Default: ""},
 		{Name: "position", Type: field.TypeInt, Default: 0},
-		{Name: "actor_profile_images", Type: field.TypeInt, Nullable: true},
+		{Name: "actor_profile_images", Type: field.TypeInt},
 	}
 	// ActorImagesTable holds the schema information for the "actor_images" table.
 	ActorImagesTable = &schema.Table{
@@ -108,7 +108,7 @@ var (
 				Symbol:     "actor_images_actor_profiles_images",
 				Columns:    []*schema.Column{ActorImagesColumns[8]},
 				RefColumns: []*schema.Column{ActorProfilesColumns[0]},
-				OnDelete:   schema.SetNull,
+				OnDelete:   schema.Cascade,
 			},
 		},
 		Indexes: []*schema.Index{

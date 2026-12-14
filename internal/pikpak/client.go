@@ -994,13 +994,7 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 	if limit <= 0 {
 		limit = 2 << 20
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("range", fmt.Sprintf("bytes=0-%d", limit-1))
-	req.Header.Set("user-agent", pan.MediaUserAgent)
-	resp, err := c.media.Do(req)
+	resp, err := c.OpenMedia(ctx, http.MethodGet, address, http.Header{"Range": {fmt.Sprintf("bytes=0-%d", limit-1)}})
 	if err != nil {
 		return nil, domain.E(domain.KindUpstream, "读取 PikPak 文件失败", err)
 	}
@@ -1234,17 +1228,5 @@ func (c *Client) DownloadURL(ctx context.Context, accessToken, pickCode, _ strin
 }
 
 func (c *Client) OpenMedia(ctx context.Context, method, address string, headers http.Header) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, address, nil)
-	if err != nil {
-		return nil, err
-	}
-	for key, values := range headers {
-		for _, value := range values {
-			req.Header.Add(key, value)
-		}
-	}
-	if req.Header.Get("user-agent") == "" {
-		req.Header.Set("user-agent", pan.MediaUserAgent)
-	}
-	return c.media.Do(req)
+	return pan.OpenMedia(ctx, c.media, method, address, headers, pan.MediaUserAgent)
 }

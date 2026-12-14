@@ -154,6 +154,14 @@ func TestPlanScrapesManualPolicyConflictsUnlessSameSourceRebuild(t *testing.T) {
 	if err != nil || len(plan.Create) != 0 || plan.Reused[31].ScanTaskID != 77 || plan.Reused[31].TaskID != active.ID {
 		t.Fatalf("manual job did not join its rebuild: %+v %v", plan, err)
 	}
+	renamed := enqueueSourceA
+	renamed.Provider = "115"
+	renamed.Directory.Name = "New name"
+	renamed.Directory.Path = "/renamed"
+	plan, err = runPlan(t, client, []ScrapeJob{{MovieID: 31, Source: renamed, Rebuild: true}}, ManualScrapePolicy)
+	if err != nil || plan.Reused[31].TaskID != active.ID {
+		t.Fatalf("renamed mount did not reuse the legacy task: %v", err)
+	}
 	if _, err := runPlan(t, client, []ScrapeJob{{MovieID: 31, Source: enqueueSourceB, Rebuild: true}}, ManualScrapePolicy); !domain.IsKind(err, domain.KindConflict) {
 		t.Fatalf("other source rebuild did not conflict: %v", err)
 	}

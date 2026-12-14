@@ -98,6 +98,29 @@ func TestAccount(t *testing.T) {
 	}
 }
 
+func TestListAdvancesByPageAfterShortResponses(t *testing.T) {
+	client := testClient(t, func(writer http.ResponseWriter, request *http.Request) {
+		var body struct{ Page int }
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		writeJSON(writer, fmt.Sprintf(`{"msg":"success","data":{"total":3,"list":[{"fileId":"%d","resType":1}]}}`, body.Page+1))
+	})
+	defer client.Close()
+	offset := 0
+	for _, want := range []string{"1", "2", "3"} {
+		page, err := client.List(t.Context(), t.Name(), "0", offset, 3)
+		if err != nil || len(page.Files) != 1 || page.Files[0].ID != want {
+			t.Fatalf("offset=%d want file %s err=%v", offset, want, err)
+		}
+		if len(page.Path) != 1 || page.Path[0].ID != "0" || page.Path[0].Name != "光鸭根目录" {
+			t.Fatalf("root path = %+v", page.Path)
+		}
+		offset = page.NextOffset
+	}
+}
+
 func TestListUsesFileIDAsPickCodeAndBuildsPath(t *testing.T) {
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

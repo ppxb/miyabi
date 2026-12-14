@@ -122,6 +122,7 @@ const FilesPageSize = 100
 
 // FilesFor lists a directory of a stored account.
 func (d *Drive) FilesFor(ctx context.Context, accountID, directoryID string, page int) (pan.FilePage, error) {
+	page = max(page, 1)
 	session, err := d.accountSessionFor(ctx, accountID)
 	if err != nil {
 		return pan.FilePage{}, err
@@ -143,31 +144,22 @@ func (d *Drive) SelectDirectoryForAccount(ctx context.Context, accountID, direct
 	if err != nil {
 		return domain.LibraryDirectory{}, fmt.Errorf("get media directory: %w", err)
 	}
-	mountProvider := session.provider
-	if mountProvider == Provider115 {
-		mountProvider = ""
+	if len(files.Path) == 0 {
+		return domain.LibraryDirectory{}, domain.E(domain.KindNotFound, "目录不存在或已被移除", nil)
 	}
-	var directory domain.LibraryDirectory
-	if directoryID == "0" && session.provider == ProviderGuangya {
-		directory = domain.LibraryDirectory{ID: "0", Name: "光鸭根目录", Path: "/"}
-	} else {
-		if len(files.Path) == 0 {
-			return domain.LibraryDirectory{}, domain.E(domain.KindNotFound, "目录不存在或已被移除", nil)
-		}
-		directory = domain.LibraryDirectory{
-			ID:   directoryID,
-			Name: files.Path[len(files.Path)-1].Name,
-			Path: directoryPath(files.Path),
-		}
+	directory := domain.LibraryDirectory{
+		ID:   directoryID,
+		Name: files.Path[len(files.Path)-1].Name,
+		Path: directoryPath(files.Path),
 	}
-	record := mountRecord{AccountID: accountID, Provider: mountProvider, LibraryDirectory: directory}
+	record := mountRecord{AccountID: accountID, Provider: session.provider, LibraryDirectory: directory}
 	if err := d.saveAccountMount(ctx, accountID, record); err != nil {
 		return domain.LibraryDirectory{}, err
 	}
 	// The library queues its scan from this event; a stored mount alone is silent.
 	// The mount above is already persisted, so a failure here is surfaced to the
 	// caller without rolling that change back.
-	if err := d.publishMount(ctx, domain.LibrarySource{Provider: mountProvider, AccountID: accountID, Directory: directory}); err != nil {
+	if err := d.publishMount(ctx, record.source()); err != nil {
 		return domain.LibraryDirectory{}, err
 	}
 	return directory, nil

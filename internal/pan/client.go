@@ -38,11 +38,9 @@ func New() *Client {
 	httpClient := netx.NewRestyClient(nil, netx.RestyOptions{}).SetPreRequestHook(preserveEmptyUserAgent)
 	httpClient.SetTransport(netx.NewThrottleTransport(netx.DefaultThrottleOptions(httpClient.GetClient().Transport)))
 
-	mediaTransport := netx.NewTransport(nil)
-	mediaTransport.ResponseHeaderTimeout = requestTimeout
 	return &Client{
 		http:  httpClient,
-		media: &http.Client{Transport: mediaTransport},
+		media: newMediaClient(),
 	}
 }
 

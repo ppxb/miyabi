@@ -2,10 +2,8 @@ package pan
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -93,29 +91,36 @@ func (client *Client) PlayURL(ctx context.Context, accessToken, pickCode, userAg
 	return result.Data.Sources, nil
 }
 
+func (client *Client) OpenMedia(ctx context.Context, method, address string, headers http.Header) (*http.Response, error) {
+	return OpenMedia(ctx, client.media, method, address, headers, "")
+}
+
+type mediaRequestError struct{ cause error }
+
+func (mediaRequestError) Error() string     { return "media request failed" }
+func (err mediaRequestError) Unwrap() error { return err.cause }
+
 // OpenMedia streams CDN responses without the API rate limiter or OAuth headers.
 // The caller owns the body, including for unsuccessful HTTP responses.
-func (client *Client) OpenMedia(ctx context.Context, method, address string, headers http.Header) (*http.Response, error) {
+func OpenMedia(ctx context.Context, media *http.Client, method, address string, headers http.Header, defaultUserAgent string) (*http.Response, error) {
 	request, err := http.NewRequestWithContext(ctx, method, address, nil)
-	var response *http.Response
-	if err == nil {
-		// An explicitly empty value suppresses net/http's default User-Agent.
-		request.Header.Set("User-Agent", strings.TrimSpace(headers.Get("User-Agent")))
-		request.Header.Set("Accept-Encoding", "identity")
-		for _, name := range []string{"Range", "If-Range"} {
-			if value := headers.Get(name); value != "" {
-				request.Header.Set(name, value)
-			}
-		}
-		response, err = client.media.Do(request)
-	}
 	if err != nil {
-		// net/http includes signed CDN URLs in url.Error; keep only its underlying cause.
-		var requestError *url.Error
-		if errors.As(err, &requestError) {
-			err = requestError.Err
+		return nil, mediaRequestError{err}
+	}
+	userAgent := strings.TrimSpace(headers.Get("User-Agent"))
+	if userAgent == "" {
+		userAgent = defaultUserAgent
+	}
+	request.Header.Set("User-Agent", userAgent)
+	request.Header.Set("Accept-Encoding", "identity")
+	for _, name := range []string{"Range", "If-Range"} {
+		if value := headers.Get(name); value != "" {
+			request.Header.Set(name, value)
 		}
-		return nil, fmt.Errorf("request 115 media: %w", err)
+	}
+	response, err := media.Do(request)
+	if err != nil {
+		return nil, mediaRequestError{err}
 	}
 	return response, nil
 }

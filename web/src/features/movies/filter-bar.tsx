@@ -2,6 +2,7 @@ import { XIcon } from 'lucide-react'
 
 import { describeApiError } from '@/api/client'
 import { useLibraryFilterOptions } from '@/api/library'
+import { movieLabels } from '@/api/metadata'
 import { InlineError } from '@/components/error-state'
 import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
@@ -113,7 +114,7 @@ export function MovieFilterBar({
             onChange={next => onChange({ ...value, actorNames: next.length ? next : undefined })}
           />
           <FilterMultiSelect
-            label="制片商"
+            label={movieLabels.maker}
             options={options.data.makers ?? []}
             value={value.makerNames ?? []}
             onChange={next => onChange({ ...value, makerNames: next.length ? next : undefined })}

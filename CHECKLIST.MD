@@ -384,14 +384,12 @@
 - **地址校验**由 Emby 启用保存和测试连接共用，服务器地址须使用 HTTP 或 HTTPS 且包含主机名。禁用时仍可保存未填完整的配置。默认 `PublicURL` 使用 `net.JoinHostPort` 拼接主机和端口。
 - **回归验证**已通过 `go test -mod=readonly ./internal/api ./internal/emby ./internal/config` 和 `git diff --check`。
 
-### `[CONS-014]` [P2] 领域模型、存储约束与界面术语存在多处微分裂
-- **定位**：`internal/drive/{accounts.go:36-39, account_ops.go:146-153, drive.go:136-142, account_session.go:221-229}`、`internal/pan/play.go:98-121` vs `internal/guangya/client.go:925-939` & `internal/pikpak/client.go:1066-1080`、`internal/ent/schema/actorimage.go:39-41`、`internal/ent/schema/movie.go:117-136`、`internal/library/scan/enqueue.go:133`、`internal/guangya/client.go:546`、`web/src/features/{movie-detail/metadata.tsx:19, library/player-dialog.tsx:534, movies/filter-bar.tsx:101, actors/actor-card.tsx:5,50}`
-- **问题**：
-  - `Provider115` 在 `LibrarySource` 中多处被抹成 `""` 再还原，并在 `drive` 层散落 `ProviderGuangya` 特判；115 `OpenMedia` 做 header 白名单、`identity` 编码与 URL 脱敏，光鸭/PikPak 盲透传全部 header 并原样在错误中暴露带签名 URL；`pan.NewHTTPClients` 强转 `http.DefaultTransport` 且硬编码 35s，与 115 `netx.NewTransport` 不一致。
-  - `ActorImage` 缺 `OnDelete(Cascade)` 且边非 `Required()`；`deriveRating10` 未处理 `m.FieldCleared("rating")`；`enqueue.go:133` 用结构体直等 `item.Source == job.Source` 与 `sameMount` 冲突；`guangya.List:546` 用 `offset/limit` 算页码在单页不满 `limit` 时重复拉页；分页入口 `FilesFor`/`monitor.List`/`ActorFeedPage` 未防御 `page <= 0`。
-  - 前端 `maker` 分称「厂牌」「厂商」「制片商」，空值分称 `N/A` 与 `暂无`；`actor-card.tsx:5,50` 仅用 `sourceNames` 映射演员来源（不含 `actorSourceNames` 的 `av-league`/`minnano-av`/`gfriends`）。
-- **解决方案**：
-  - 统一 `LibrarySource.Provider` 显式存 `"115"` 并抽出共享 `pan.OpenMedia` 与 `netx.NewTransport`；补齐 `ActorImage` 级联与 `deriveRating10` 清空处理；`enqueue.go:133` 改用 `sameMount`；服务分页入口统一钳位正值；前端统一术语表与来源名称表。
+### `[CONS-014]` [P2] [已完成] 统一网盘来源、存储约束、分页与界面术语
+- **网盘来源** 挂载和会话显式返回 `115`，兼容旧记录的空来源。光鸭客户端提供根目录信息，并声明离线任务缺少目标目录。手动重刮按账号与目录 ID 判断是否复用任务。
+- **媒体请求** 三家网盘共用 `pan.OpenMedia` 和 `netx.NewTransport`。仅转发播放所需的请求头，使用 `identity` 编码，保留各自的默认 UA。请求失败和重定向异常不在错误文案中显示签名地址。
+- **存储约束** 演员图片必须归属档案，随档案级联清理。升级时将旧库中归属为空的图片记录移至 `actor_images_recycle`。清空评分时同步将 `rating10` 归零。
+- **分页和显示** 非正页码从第一页开始。光鸭按远端页号推进，扫描和选目录按累计收到的条数判断是否继续。影片详情、播放器和筛选统一使用「制片商」，缺失字段显示「暂无」。演员卡片与详情共用来源名称映射。
+- **验证** 网盘、网络、数据库和订阅相关包，以及媒体库来源、重刮去重定向测试通过。扩大检查时仍有两个本地扫描用例失败，前端类型检查在 `task-submission-notification.test.tsx:89` 报缺少 `menuOpen` 和 `onIdle`。
 
 ---
 

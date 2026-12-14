@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 
 import type { Zone } from '@/api/discover'
 import type { LibraryEntity } from '@/api/library'
+import { movieLabels } from '@/api/metadata'
 import { Badge } from '@/components/ui/badge'
 
 export type MovieMetadataValues = {
@@ -16,19 +17,11 @@ export type MovieMetadataValues = {
 export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {
   return (
     <dl className="space-y-3 text-sm">
-      <EntityRow label="厂牌">
-        {movie.maker ? (
-          <EntityLink entity={movie.maker} />
-        ) : (
-          <span className="text-muted-foreground">N/A</span>
-        )}
+      <EntityRow label={movieLabels.maker}>
+        <EntityLink entity={movie.maker} />
       </EntityRow>
       <EntityRow label="系列">
-        {movie.series ? (
-          <EntityLink entity={movie.series} />
-        ) : (
-          <span className="text-muted-foreground">N/A</span>
-        )}
+        <EntityLink entity={movie.series} />
       </EntityRow>
       {movie.actors.length > 0 ? (
         <EntityRow label="演员">
@@ -44,11 +37,7 @@ export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {
         </EntityRow>
       ) : null}
       <EntityRow label="导演">
-        {movie.director ? (
-          <EntityLink entity={movie.director} />
-        ) : (
-          <span className="text-muted-foreground">N/A</span>
-        )}
+        <EntityLink entity={movie.director} />
       </EntityRow>
       {movie.tags.length > 0 ? (
         <div className="flex items-start gap-4">
@@ -66,7 +55,8 @@ export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {
   )
 }
 
-function EntityLink({ entity }: { entity: LibraryEntity }) {
+function EntityLink({ entity }: { entity?: LibraryEntity }) {
+  if (!entity?.name) return <span className="text-muted-foreground">{movieLabels.empty}</span>
   return <span className="max-w-full wrap-break-word">{entity.name}</span>
 }
 
