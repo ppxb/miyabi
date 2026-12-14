@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
@@ -60,10 +61,11 @@ type pacopacomamaMovie struct {
 }
 
 func (s *Pacopacomama) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
-	if !s.Supports(ref.Code) {
+	code := codeid.Normalize(ref.Code)
+	if !s.Supports(code) {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	id := strings.ReplaceAll(ref.Code, "-", "_")
+	id := strings.ReplaceAll(code, "-", "_")
 	body, err := fetchPondoBody(ctx, &s.client, id)
 	if err != nil {
 		return domain.MovieMetadata{}, err

@@ -23,7 +23,7 @@ func NewOnePondo(proxy *netx.ProxyManager) *OnePondo {
 
 func (*OnePondo) ID() string { return "onepondo" }
 
-var onePondoCode = regexp.MustCompile(`^\d{6}-\d{3}$`)
+var onePondoCode = regexp.MustCompile(`^\d{6}[-_]\d{3}$`)
 
 func (*OnePondo) Supports(code string) bool {
 	upper := strings.ToUpper(code)

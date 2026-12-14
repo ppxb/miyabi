@@ -258,6 +258,16 @@ func TestRequiresWebFallbackRecognizesAuthActions(t *testing.T) {
 	}
 }
 
+func TestTagsPrefersLocalizedCategory(t *testing.T) {
+	transport := &fixtureTransport{responses: map[string][]byte{
+		"/api/v2/tags": []byte(`{"success":true,"data":{"tags":[{"category":"Body","category_zht":"身材"}]}}`),
+	}}
+	categories, err := clientWithTransport(transport).Tags(t.Context(), domain.ZoneCensored)
+	if err != nil || len(categories) != 1 || categories[0].Name != "身材" {
+		t.Fatalf("localized categories = %#v, %v", categories, err)
+	}
+}
+
 func TestTagsParsesTaxonomy(t *testing.T) {
 	transport := &fixtureTransport{responses: map[string][]byte{
 		"/api/v2/tags": fixtureFile(t, "tags_zh.json"),
@@ -268,7 +278,7 @@ func TestTagsParsesTaxonomy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(categories) != 1 || categories[0].ID != "category-1" || len(categories[0].Tags) != 2 {
+	if len(categories) != 1 || categories[0].ID != "category-1" || categories[0].Name != "身材" || len(categories[0].Tags) != 2 {
 		t.Fatalf("categories = %#v", categories)
 	}
 	if categories[0].Tags[0].Name != "高挑" {

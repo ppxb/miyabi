@@ -13,6 +13,21 @@ func TestCodeAVSlugs(t *testing.T) {
 	}
 }
 
+func TestCodeAVSingleTitle(t *testing.T) {
+	for _, test := range []struct {
+		fields, title, original string
+	}{
+		{`"name":"SSIS-001 - English"`, "English", ""},
+		{`"image":[{"caption":"SSIS-001 - 原題"}]`, "原題", "原題"},
+	} {
+		body := `<script type="application/ld+json">{"@type":"Movie",` + test.fields + `}</script>`
+		result, err := parseCodeAVHTML([]byte(body), "SSIS-001")
+		if err != nil || result.Detail.Title != test.title || result.Detail.OriginTitle != test.original {
+			t.Errorf("titles = %q / %q, %v", result.Detail.Title, result.Detail.OriginTitle, err)
+		}
+	}
+}
+
 func TestParseCodeAVFixture(t *testing.T) {
 	body, err := os.ReadFile("testdata/codeav_ssis-001.html")
 	if err != nil {
@@ -26,7 +41,7 @@ func TestParseCodeAVFixture(t *testing.T) {
 	if movie.Code != "SSIS-001" || movie.ReleaseDate != "2021-02-18" || movie.Duration != 147 {
 		t.Fatalf("scalars = %+v", movie)
 	}
-	if !strings.Contains(movie.Title, "一ヶ月間") || !strings.Contains(movie.OriginTitle, "After a Month") {
+	if !strings.Contains(movie.Title, "After a Month") || !strings.Contains(movie.OriginTitle, "一ヶ月間") {
 		t.Fatalf("titles = %q / %q", movie.Title, movie.OriginTitle)
 	}
 	if movie.Maker == nil || movie.Maker.Name != "エスワン ナンバーワンスタイル" {

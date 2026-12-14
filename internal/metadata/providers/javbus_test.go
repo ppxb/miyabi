@@ -3,7 +3,10 @@ package providers
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -54,6 +57,34 @@ func TestJavBusFetchParsesDetailFixture(t *testing.T) {
 	}
 	if len(result.Images) == 0 || result.Images[0].Role != "cover" {
 		t.Fatalf("images = %+v", result.Images)
+	}
+}
+
+func TestJavBusDirectMediaAndEquivalentCode(t *testing.T) {
+	provider := NewJavBus(stubJavBus{body: javbusFixture(t)}, nil)
+	defer provider.Close()
+	result, err := provider.Fetch(t.Context(), domain.MovieRef{Code: "SSIS-1"})
+	if err != nil || result.Detail.Code != "SSIS-1" || strings.HasPrefix(result.Detail.Title, "SSIS-001") {
+		t.Fatalf("equivalent code: %q %q %v", result.Detail.Code, result.Detail.Title, err)
+	}
+	provider.media.http.Transport = providerTransport(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("image"))}, nil
+	})
+	if _, err := provider.Media(t.Context(), result.Detail.Cover); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := provider.MediaHeader(t.Context(), result.Detail.Cover); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJavBusTitleWithLowercasePageCode(t *testing.T) {
+	page := `<h3>SSIS-001 Example</h3><div class="info"><p><span class="header">識別碼:</span> ssis-001</p></div>`
+	provider := NewJavBus(stubJavBus{body: page}, nil)
+	defer provider.Close()
+	result, err := provider.Fetch(t.Context(), domain.MovieRef{Code: "SSIS-001"})
+	if err != nil || result.Detail.Title != "Example" {
+		t.Fatalf("title = %q, %v", result.Detail.Title, err)
 	}
 }
 

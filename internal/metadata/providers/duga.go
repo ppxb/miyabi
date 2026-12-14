@@ -40,11 +40,11 @@ func (s *Duga) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMeta
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	siteID := strings.ToLower(code)
-	body, err := s.get(ctx, s.base+"ppv/"+url.PathEscape(siteID)+"/")
+	body, err := s.getHTML(ctx, s.base+"ppv/"+url.PathEscape(siteID)+"/")
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	return parseDuga(decodeHTML(body), s.base, code, siteID, "duga")
+	return parseDuga(body, s.base, code, siteID, "duga")
 }
 
 func parseDuga(decoded, base, code, siteID, providerID string) (domain.MovieMetadata, error) {

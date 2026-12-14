@@ -96,6 +96,13 @@ func TestJavBooksDetailParsesFixture(t *testing.T) {
 	}
 }
 
+func TestJavBooksDetailAcceptsEquivalentCode(t *testing.T) {
+	result, err := javbooksDetail(javbooksFixture(t, "javbooks_ssis-001.html"), "SSIS-1")
+	if err != nil || result.Detail.Code != "SSIS-1" {
+		t.Fatalf("equivalent code: %q %v", result.Detail.Code, err)
+	}
+}
+
 func TestJavBooksDetailRejectsMismatchedCode(t *testing.T) {
 	if _, err := javbooksDetail(javbooksFixture(t, "javbooks_ssis-001.html"), "SSIS-002"); !errors.Is(err, metadata.ErrNotFound) {
 		t.Fatalf("err = %v, want not found", err)

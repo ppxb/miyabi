@@ -27,12 +27,10 @@ type JavBus struct {
 }
 
 func NewJavBus(fetcher JavBusClient, proxy *netx.ProxyManager) *JavBus {
-	adapter := &JavBus{client: fetcher}
-	if proxy != nil {
-		adapter.media = newClient(proxy, javbusBase, "", "javbus.com")
-	}
-	return adapter
+	return &JavBus{client: fetcher, media: newClient(proxy, javbusBase, "", "javbus.com")}
 }
+
+func (s *JavBus) Close() { s.media.Close() }
 
 func (*JavBus) ID() string { return "javbus" }
 
@@ -69,16 +67,21 @@ func (s *JavBus) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMe
 	if info == nil {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	if got := codeid.Normalize(javbusField(info, "識別碼")); got != code {
+	pageCode := javbusField(info, "識別碼")
+	if !codeid.IsFormatEquivalent(pageCode, code) {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 
 	title := htmlx.TextSkippingHidden(htmlx.Tag(root, "h3"))
-	title = strings.TrimSpace(strings.TrimPrefix(title, code))
+	if rest, ok := strings.CutPrefix(title, pageCode); ok {
+		title = rest
+	} else {
+		title = strings.TrimPrefix(title, code)
+	}
 
 	movie := domain.Movie{
 		Code:        code,
-		Title:       title,
+		Title:       strings.TrimSpace(title),
 		ReleaseDate: releaseDate(javbusField(info, "發行日期")),
 		Duration:    parseDuration(javbusField(info, "長度")),
 		Cover:       javbusCover(root),

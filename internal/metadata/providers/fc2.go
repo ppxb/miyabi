@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
@@ -26,7 +27,7 @@ var fc2ProductID = regexp.MustCompile(`^(?:FC2(?:[- ]*PPV)?[- ]*)?([0-9]+)$`)
 
 func (*FC2) Supports(code string) bool { return fc2Code.MatchString(code) }
 func (s *FC2) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
-	parts := fc2Code.FindStringSubmatch(ref.Code)
+	parts := fc2Code.FindStringSubmatch(codeid.Normalize(ref.Code))
 	if parts == nil {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}

@@ -102,7 +102,7 @@ func javbooksDetail(body []byte, code string) (domain.MovieMetadata, error) {
 	if err != nil {
 		return domain.MovieMetadata{}, fmt.Errorf("parse javbooks page: %w", err)
 	}
-	if got := codeid.Normalize(javbooksFieldValue(root, "番號：")); got != code {
+	if !codeid.IsFormatEquivalent(javbooksFieldValue(root, "番號："), code) {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 

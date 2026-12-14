@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -47,7 +48,7 @@ func (s *CodeAV) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMe
 	for _, slug := range codeAVSlugs(code) {
 		body, err := s.client.get(ctx, codeAVBase+"en/movie/"+slug)
 		if err != nil {
-			if err == metadata.ErrNotFound {
+			if errors.Is(err, metadata.ErrNotFound) {
 				continue
 			}
 			return domain.MovieMetadata{}, err
@@ -108,24 +109,22 @@ func parseCodeAVHTML(body []byte, code string) (domain.MovieMetadata, error) {
 		if product := codeAVProductCode(doc.Identifier); product != "" && !codeid.IsFormatEquivalent(product, code) {
 			return domain.MovieMetadata{}, metadata.ErrNotFound
 		}
-		original := codeAVStripCode(doc.Name, code)
+		title := codeAVStripCode(doc.Name, code)
+		original := ""
 		if len(doc.Image) > 0 {
-			if caption := codeAVStripCode(doc.Image[0].Caption, code); caption != "" {
-				original = caption
-			}
+			original = codeAVStripCode(doc.Image[0].Caption, code)
 		}
-		english := codeAVStripCode(doc.Name, code)
+		if title == "" {
+			title = original
+		}
 		movie := domain.Movie{
 			Code:        code,
-			Title:       original,
-			OriginTitle: english,
+			Title:       title,
+			OriginTitle: original,
 			Plot:        strings.TrimSpace(doc.Description),
 			ReleaseDate: releaseDate(doc.DatePublished),
 			Duration:    codeAVDurationMinutes(doc.Duration),
 			Sources:     []domain.SourceID{{Provider: "codeav", ID: code}},
-		}
-		if movie.Title == "" {
-			movie.Title = english
 		}
 		if len(doc.Image) > 0 {
 			movie.Cover = doc.Image[0].URL

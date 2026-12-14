@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/metadata"
@@ -36,7 +37,7 @@ var (
 func (*HEYZO) Supports(code string) bool { return heyzoCode.MatchString(code) }
 
 func (s *HEYZO) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
-	parts := heyzoCode.FindStringSubmatch(ref.Code)
+	parts := heyzoCode.FindStringSubmatch(codeid.Normalize(ref.Code))
 	if parts == nil {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}

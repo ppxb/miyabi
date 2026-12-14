@@ -82,7 +82,7 @@ func pacopacomamaFixtureHandler(t *testing.T, calls *atomic.Int32) http.HandlerF
 func TestPacopacomamaFetchesConfirmedMetadataAndPublicOriginals(t *testing.T) {
 	var calls atomic.Int32
 	s := testPacopacomama(t, pacopacomamaFixtureHandler(t, &calls))
-	m, err := s.Fetch(t.Context(), domain.MovieRef{Code: "010126-100"})
+	m, err := s.Fetch(t.Context(), domain.MovieRef{Code: " 010126－100 "})
 	if err != nil {
 		t.Fatal(err)
 	}

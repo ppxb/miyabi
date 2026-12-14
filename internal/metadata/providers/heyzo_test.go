@@ -164,7 +164,7 @@ func TestHEYZOFetchAndRouting(t *testing.T) {
 	if calls != 0 {
 		t.Fatal("invalid codes caused requests")
 	}
-	m, err := s.Fetch(t.Context(), domain.MovieRef{Code: "HEYZO-1234"})
+	m, err := s.Fetch(t.Context(), domain.MovieRef{Code: " heyzo-1234 "})
 	if err != nil || m.Detail.Code != "HEYZO-1234" {
 		t.Fatalf("fetch failed: %+v %v", m, err)
 	}

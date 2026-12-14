@@ -64,11 +64,11 @@ func (s *h0930Source) Fetch(ctx context.Context, ref domain.MovieRef) (domain.Mo
 	if sid == "" || !s.gate.MatchString(sid) {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	body, err := s.get(ctx, s.base+"moviepages/"+url.PathEscape(sid)+"/index.html")
+	body, err := s.getHTML(ctx, s.base+"moviepages/"+url.PathEscape(sid)+"/index.html")
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	return parseH0930(decodeHTML(body), s.base, code, sid, s.siteHost, s.id, s.defaultMaker)
+	return parseH0930(body, s.base, code, sid, s.siteHost, s.id, s.defaultMaker)
 }
 
 // h0930SiteID normalizes a catalogue code into the site's lowercase id: strip

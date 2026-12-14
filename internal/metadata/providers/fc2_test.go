@@ -6,6 +6,8 @@ import (
 	"errors"
 	"image"
 	_ "image/jpeg"
+	"io"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -50,6 +52,21 @@ func TestFC2UsesDeclaredOriginalAndReadsSiblingProductDetails(t *testing.T) {
 	m, err = parseFC2(body, "https://adult.contents.fc2.com/", "1234567")
 	if err != nil || m.Detail.Cover != m.Detail.Thumbnail || len(m.Images) != 2 {
 		t.Fatalf("thumbnail fallback lost: %+v %v", m, err)
+	}
+}
+
+func TestFC2FetchNormalizesCode(t *testing.T) {
+	provider := NewFC2(nil)
+	defer provider.Close()
+	provider.http.Transport = providerTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/article/1234567/" {
+			t.Fatalf("unexpected path: %s", req.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(fc2ProductPage))}, nil
+	})
+	result, err := provider.Fetch(t.Context(), domain.MovieRef{Code: " fc2-ppv-1234567 "})
+	if err != nil || result.Detail.Code != "FC2-1234567" {
+		t.Fatalf("code = %q, %v", result.Detail.Code, err)
 	}
 }
 

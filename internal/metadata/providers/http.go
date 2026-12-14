@@ -73,14 +73,27 @@ func newClient(proxy *netx.ProxyManager, base, cookie string, hosts ...string) c
 }
 
 func (c *client) get(ctx context.Context, target string) ([]byte, error) {
+	body, _, err := c.getWithHeaders(ctx, target)
+	return body, err
+}
+
+func (c *client) getHTML(ctx context.Context, target string) (string, error) {
+	body, header, err := c.getWithHeaders(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	return decodeHTML(body, header.Get("Content-Type")), nil
+}
+
+func (c *client) getWithHeaders(ctx context.Context, target string) ([]byte, http.Header, error) {
 	if err := c.admit(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	req, err := c.request(ctx, target)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return c.do(req)
+	return c.doWith(req, "metadata", 16<<20, metadataStatus)
 }
 
 // request builds the GET used for pages and images, carrying the source's
@@ -132,7 +145,8 @@ func (c *client) postJSONWith(ctx context.Context, target string, payload any, h
 			req.Header.Add(key, value)
 		}
 	}
-	return c.doWith(req, source, maxBody, status)
+	result, _, err := c.doWith(req, source, maxBody, status)
+	return result, err
 }
 
 // metadataStatus maps provider statuses the way they have always been mapped:
@@ -144,26 +158,22 @@ func metadataStatus(response *http.Response) error {
 	return &domain.HTTPError{Source: "metadata", StatusCode: response.StatusCode, RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
 }
 
-func (c *client) do(req *http.Request) ([]byte, error) {
-	return c.doWith(req, "metadata", 16<<20, metadataStatus)
-}
-
 // doWith runs req through the shared polite client. source labels HTTP and
 // oversized-response errors, maxBody caps the response body and status maps
 // non-200 responses (nil keeps netx.PoliteClient's default).
-func (c *client) doWith(req *http.Request, source string, maxBody int64, status func(*http.Response) error) ([]byte, error) {
+func (c *client) doWith(req *http.Request, source string, maxBody int64, status func(*http.Response) error) ([]byte, http.Header, error) {
 	polite := netx.PoliteClient{HTTP: c.http, MaxBody: maxBody, Source: source, Status: status}
-	body, err := polite.Do(req.Context(), req)
+	body, header, err := polite.DoWithHeaders(req.Context(), req)
 	if err != nil {
 		if errors.Is(err, metadata.ErrNotFound) {
-			return nil, err
+			return nil, nil, err
 		}
 		if errors.Is(err, netx.ErrBodyTooLarge) {
-			return nil, fmt.Errorf("%s response exceeds %d MiB", source, maxBody>>20)
+			return nil, nil, fmt.Errorf("%s response exceeds %d MiB", source, maxBody>>20)
 		}
-		return nil, c.failed(err)
+		return nil, nil, c.failed(err)
 	}
-	return body, nil
+	return body, header, nil
 }
 
 // mediaTarget rejects image URLs outside the https hosts this source owns.

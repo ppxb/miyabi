@@ -34,28 +34,33 @@ type PoliteClient struct {
 // read and are mapped by Status. A body larger than MaxBody yields
 // ErrBodyTooLarge rather than a silently truncated page.
 func (c *PoliteClient) Do(ctx context.Context, req *http.Request) ([]byte, error) {
+	body, _, err := c.DoWithHeaders(ctx, req)
+	return body, err
+}
+
+func (c *PoliteClient) DoWithHeaders(ctx context.Context, req *http.Request) ([]byte, http.Header, error) {
 	if c.Limiter != nil {
 		if err := c.Limiter.Wait(ctx); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if c.Status != nil {
-			return nil, c.Status(resp)
+			return nil, nil, c.Status(resp)
 		}
-		return nil, &domain.HTTPError{Source: c.Source, StatusCode: resp.StatusCode, RetryAfter: domain.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
+		return nil, nil, &domain.HTTPError{Source: c.Source, StatusCode: resp.StatusCode, RetryAfter: domain.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, c.MaxBody+1))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if int64(len(body)) > c.MaxBody {
-		return nil, fmt.Errorf("%w: %d > %d bytes", ErrBodyTooLarge, len(body), c.MaxBody)
+		return nil, nil, fmt.Errorf("%w: %d > %d bytes", ErrBodyTooLarge, len(body), c.MaxBody)
 	}
-	return body, nil
+	return body, resp.Header, nil
 }

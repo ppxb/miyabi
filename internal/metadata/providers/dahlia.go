@@ -35,11 +35,11 @@ func (s *Dahlia) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMe
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	siteID := strings.ToLower(strings.NewReplacer("-", "", "_", "").Replace(code))
-	body, err := s.get(ctx, s.base+"works/"+url.PathEscape(siteID)+"/")
+	body, err := s.getHTML(ctx, s.base+"works/"+url.PathEscape(siteID)+"/")
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	return parseDahlia(decodeHTML(body), s.base, code, siteID, "dahlia", "DAHLIA")
+	return parseDahlia(body, s.base, code, siteID, "dahlia", "DAHLIA")
 }
 
 func parseDahlia(decoded, base, code, siteID, providerID, defaultMaker string) (domain.MovieMetadata, error) {

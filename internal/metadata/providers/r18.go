@@ -20,7 +20,7 @@ type R18 struct {
 }
 
 func NewR18(proxy *netx.ProxyManager) *R18 {
-	return &R18{client: newClient(proxy, "https://r18.dev/", "", "r18.dev")}
+	return &R18{client: newClient(proxy, "https://r18.dev/", "", "r18.dev", "pics.dmm.co.jp")}
 }
 
 func (*R18) ID() string { return "r18dev" }
@@ -30,12 +30,19 @@ func (*R18) Supports(code string) bool {
 	return upper != "" && !strings.HasPrefix(upper, "FC2") && !strings.HasPrefix(upper, "HEYZO")
 }
 
+func r18ImageURL(raw string) string {
+	if path, ok := strings.CutPrefix(raw, "https://pics.r18.com/"); ok {
+		return "https://pics.dmm.co.jp/" + path
+	}
+	return raw
+}
+
 func (s *R18) Media(ctx context.Context, target string) (domain.Media, error) {
-	return s.client.Media(ctx, target)
+	return s.client.Media(ctx, r18ImageURL(target))
 }
 
 func (s *R18) MediaHeader(ctx context.Context, target string) (domain.Media, bool, error) {
-	return s.client.MediaHeader(ctx, target)
+	return s.client.MediaHeader(ctx, r18ImageURL(target))
 }
 
 type r18Named struct {
@@ -113,7 +120,7 @@ func parseR18JSON(body []byte, code, contentID string) (domain.MovieMetadata, er
 		Title:       doc.Title,
 		ReleaseDate: releaseDate(doc.ReleaseDate),
 		Duration:    htmlx.IntegerPrefix(doc.RuntimeMinutes),
-		Cover:       doc.Images.CoverImage.Large,
+		Cover:       r18ImageURL(doc.Images.CoverImage.Large),
 		Sources:     []domain.SourceID{{Provider: "r18dev", ID: contentID}},
 	}
 	movie.Thumbnail = movie.Cover
@@ -145,7 +152,7 @@ func parseR18JSON(body []byte, code, contentID string) (domain.MovieMetadata, er
 	}
 	for _, image := range doc.Gallery {
 		if image.Large != "" {
-			result.Images = append(result.Images, domain.ImageCandidate{Provider: "r18dev", URL: image.Large, Role: "preview"})
+			result.Images = append(result.Images, domain.ImageCandidate{Provider: "r18dev", URL: r18ImageURL(image.Large), Role: "preview"})
 		}
 	}
 	return result, nil

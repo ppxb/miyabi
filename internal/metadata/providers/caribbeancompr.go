@@ -29,9 +29,9 @@ func (s *CaribbeancomPremium) Fetch(ctx context.Context, ref domain.MovieRef) (d
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
 	siteID := strings.ReplaceAll(code, "-", "_")
-	body, err := s.get(ctx, s.base+"moviepages/"+url.PathEscape(siteID)+"/index.html")
+	body, err := s.getHTML(ctx, s.base+"moviepages/"+url.PathEscape(siteID)+"/index.html")
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	return parseCaribbean(decodeHTML(body), s.base, code, siteID, "caribbeancompr", "カリビアンコムプレミアム")
+	return parseCaribbean(body, s.base, code, siteID, "caribbeancompr", "カリビアンコムプレミアム")
 }

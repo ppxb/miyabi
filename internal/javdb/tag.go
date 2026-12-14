@@ -29,7 +29,7 @@ func (c *Client) Tags(ctx context.Context, zone domain.Zone) ([]domain.TagCatego
 	for categoryIndex, category := range data.Tags {
 		result := domain.TagCategory{
 			ID:   category.ID,
-			Name: category.Name,
+			Name: tagCategoryDisplayName(category),
 			Tags: make([]domain.TagOption, len(category.Tags)),
 		}
 		for tagIndex, tag := range category.Tags {
