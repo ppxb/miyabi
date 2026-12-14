@@ -375,14 +375,14 @@
 - **操作反馈**。清除 JavDB 账号、退出网盘登录失败时由 `meta.errorTitle` 触发全局提示。关注成功提示由关注按钮发出。普通通知与任务通知共用 Sonner 关闭按钮，任务取消和重试仍为独立操作。
 - **回归验证**。8 个测试文件共 34 个用例通过，覆盖表单按钮语义、配置缓存恢复、通知关闭与任务操作等。Oxlint 和 `git diff --check` 通过。全量类型检查仍受 `web/tests/task-submission-notification.test.tsx:89` 缺少 `menuOpen` 和 `onIdle` 两个属性影响。
 
-### `[CONS-013]` [P2] API 层错误码、缓存头、鉴权中间件、分页与校验规则多处不统一
-- **定位**：`internal/api/{error.go:52-54,121-135; auth.go:130,148,156; movie.go:59-64,152,232; router.go; data.go:25-45; subscription.go:62-71; playback.go:57-68,151; strm.go:30; mpv_link.go:19,83,94; actors.go:137; access_gate.go:33-35; jwt.go:49-56}`、`internal/emby/{config.go:47-50, service.go:194-201}`、`internal/config/config.go:44`
-- **问题**：
-  - `error.go:121-135` 一边硬编码 5 个跨包 `errors.Is`（耦合 `drive`/`pan`/`javdb`），一边定义 `codedError` 接口却只有 `auth.go:130` 实现；`requestError.PublicMessage` 泄露 Gin validator 英文原错与 Go 结构体名，且 `MaxBytesError` 返回 400 而非 413；`sameOriginMiddleware` 绕过 `errorMiddleware` 漏打日志。
-  - 受 `authMiddleware` 保护的 `/api/library/artwork/:key` 设 `Cache-Control: public`（与 `helpers.go:93` `private` 冲突）；`router.go` 中动态 GET 接口 `noStore()` 分布零散，`mpv_link.go:94` 重复设置 `no-store`。
-  - `strmAuthorized` 在 3 处内联且与 `bindURI` 顺序不一；`data.go:45` 手写精确 ETag 比较未复用 `etagMatches` 且先 `LogMeta` 读盘后校验 query；`subscriptionListHandler` 收 `page`/`limit` 却返裸切片；`libraryScrapeFailedHandler` 异步任务返 200 而非 202；`actors.go:137`/`movie.go:152` 校验提示为英文；`X-Forwarded-Proto` 未受 `TrustedProxies` 约束即被信任；`emby/config.go:47` 未校验 scheme 必为 `http/https` 且 `Test()` 无校验；`config.go:44` 拼 IPv6 `PublicURL` 未用 `net.JoinHostPort`；`jwt.go:49-56` 未校验 `Issuer`/`Subject`。
-- **解决方案**：
-  - 让需错误码的领域错误统一实现 `Code() string` 移除 `error.go` 跨包 `switch` 并补齐 413 与中文校验映射；`strmAuthorized` 收敛为中间件；`/artwork/:key` 改 `private`；`dataLogsHandler` 先校验后读盘并复用 `etagMatches`；统一 `isHTTPS(c)`、`emby` URL 校验与 `net.JoinHostPort`。
+### `[CONS-013]` [P2] [已完成] 统一 API 错误响应、缓存策略、播放鉴权与配置校验
+
+- **错误响应**统一由 `errorCode()` 映射业务错误码，保留 `errors.Is` 的自定义匹配语义和 `codedError` 接口。请求绑定失败、头像及预览图宽度无效时返回中文提示。请求体超限返回 413，跨来源修改请求被拒绝时保留 403 和 `CROSS_ORIGIN_DENIED`，并记录错误诊断。
+- **缓存策略**以 `/api` 路由组的 `no-store` 为默认值。媒体库封面改为 `private, max-age=31536000, immutable`，其他图片、播放流、事件流和日志沿用各自的缓存策略。日志查询先校验 `limit`，再读取元数据，复用 `etagMatches()` 匹配弱标签、多个候选值和通配符，命中时返回 304。
+- **播放与登录**共用一致的请求协议判断。登录 Cookie 和 MPV 链接仅在直连 TLS 或可信代理转发 HTTPS 时按 HTTPS 处理。JWT 校验签发方和主体。STRM、本地播放与字幕文件路由统一在绑定路径参数前执行播放鉴权。
+- **接口兼容性**方面，批量重刮入队后返回 202，保留 `created`、`reused` 和 `skipped` 三项计数。`GET /api/subscriptions` 继续按 `page` 和 `limit` 分页，返回前端约定的 `SubscriptionItem[]`，无需额外查询总数。
+- **地址校验**由 Emby 启用保存和测试连接共用，服务器地址须使用 HTTP 或 HTTPS 且包含主机名。禁用时仍可保存未填完整的配置。默认 `PublicURL` 使用 `net.JoinHostPort` 拼接主机和端口。
+- **回归验证**已通过 `go test -mod=readonly ./internal/api ./internal/emby ./internal/config` 和 `git diff --check`。
 
 ### `[CONS-014]` [P2] 领域模型、存储约束与界面术语存在多处微分裂
 - **定位**：`internal/drive/{accounts.go:36-39, account_ops.go:146-153, drive.go:136-142, account_session.go:221-229}`、`internal/pan/play.go:98-121` vs `internal/guangya/client.go:925-939` & `internal/pikpak/client.go:1066-1080`、`internal/ent/schema/actorimage.go:39-41`、`internal/ent/schema/movie.go:117-136`、`internal/library/scan/enqueue.go:133`、`internal/guangya/client.go:546`、`web/src/features/{movie-detail/metadata.tsx:19, library/player-dialog.tsx:534, movies/filter-bar.tsx:101, actors/actor-card.tsx:5,50}`

@@ -11,6 +11,23 @@ import (
 	"time"
 )
 
+func TestJWTRequiresExpectedIdentity(t *testing.T) {
+	signingKey := make([]byte, 32)
+	for _, identity := range []struct{ issuer, subject string }{
+		{"", jwtSubject}, {jwtIssuer, ""}, {"other", jwtSubject}, {jwtIssuer, "other"},
+	} {
+		signed, err := signToken(signingKey, jwtClaims{
+			Issuer: identity.issuer, Subject: identity.subject, ExpiresAt: time.Now().Add(time.Hour).Unix(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := verifyToken(signingKey, signed); err == nil {
+			t.Error("expected identity mismatch to be rejected")
+		}
+	}
+}
+
 func TestJWT_SignAndVerify(t *testing.T) {
 	secret := []byte("super-secret-key-32-bytes-long!")
 	now := time.Now().Unix()

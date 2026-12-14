@@ -60,7 +60,7 @@ func libraryRebuildHandler(library LibraryManager) gin.HandlerFunc {
 func libraryScrapeFailedHandler(library LibraryManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		created, reused, skipped, err := library.RescrapeFailed(c.Request.Context())
-		respond(c, gin.H{"created": created, "reused": reused, "skipped": skipped}, err)
+		accepted(c, gin.H{"created": created, "reused": reused, "skipped": skipped}, err)
 	}
 }
 
@@ -150,7 +150,7 @@ func libraryMovieHandler(library LibraryManager, discover CatalogueManager) gin.
 	}
 }
 
-var errPreviewWidth = errors.New("preview width must be 320 or 480")
+var errPreviewWidth = errors.New("预览图宽度仅支持 320 或 480")
 
 // previewWidth maps the requested preview variant to a width; zero means the
 // original image.
@@ -237,7 +237,7 @@ func libraryArtworkHandler(artwork ArtworkReader) gin.HandlerFunc {
 			c.Error(err)
 			return
 		}
-		c.Header("Cache-Control", "public, max-age=31536000, immutable")
+		c.Header("Cache-Control", "private, max-age=31536000, immutable")
 		c.Data(http.StatusOK, "image/jpeg", body)
 	}
 }

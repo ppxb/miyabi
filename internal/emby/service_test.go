@@ -178,6 +178,17 @@ func TestEmbyConfig_Normalize(t *testing.T) {
 	}
 
 	// Disabled does not require URL or key
+	for _, address := range []string{"ftp://example.org", "http://:8096", "example.org"} {
+		invalid := cfg
+		invalid.ServerURL = address
+		if err := invalid.Normalize(); err == nil {
+			t.Errorf("save accepted invalid address %q", address)
+		}
+		invalid.Enabled = false
+		if _, err := new(Service).Test(t.Context(), invalid); err == nil {
+			t.Errorf("test accepted invalid address %q", address)
+		}
+	}
 	disabled := Config{Enabled: false}
 	if err := disabled.Normalize(); err != nil {
 		t.Errorf("expected no error for disabled config, got %v", err)

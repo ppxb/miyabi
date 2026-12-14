@@ -23,6 +23,8 @@ type jwtClaims struct {
 
 // jwtClockSkew tolerates small clock differences when checking expiration.
 const jwtClockSkew = 60 * time.Second
+const jwtIssuer = "miyabi"
+const jwtSubject = "admin"
 
 // signToken generates an HS256 JWT string for the session claims.
 func signToken(secret []byte, claims jwtClaims) (string, error) {
@@ -52,6 +54,8 @@ func verifyToken(secret []byte, tokenString string) (*jwtClaims, error) {
 		func(*jwt.Token) (any, error) { return secret, nil },
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithExpirationRequired(),
+		jwt.WithIssuer(jwtIssuer),
+		jwt.WithSubject(jwtSubject),
 		jwt.WithLeeway(jwtClockSkew),
 	)
 	if err != nil {

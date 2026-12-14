@@ -16,19 +16,26 @@ type STRMRelay interface {
 	MPVTargets(ctx context.Context, fileID, provider string, local bool, base, token, userAgent string) (videoURL, relayURL string)
 }
 
+func strmAuthMiddleware(token string, gate AccessGate) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !strmAuthorized(c, token, gate) {
+			c.Error(domain.E(domain.KindUnauthorized, "无效的播放令牌", nil))
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 // strmStreamHandler redirects media servers to a valid 115 stream URL.
 // HEAD requests are answered from the CDN so clients can probe the stream
 // without following the redirect.
-func strmStreamHandler(relay STRMRelay, token string, gate AccessGate) gin.HandlerFunc {
+func strmStreamHandler(relay STRMRelay) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[struct {
 			FileID string `uri:"fileID" binding:"required,max=512"`
 		}](c)
 		if !ok {
-			return
-		}
-		if !strmAuthorized(c, token, gate) {
-			c.Error(domain.E(domain.KindUnauthorized, "无效的播放令牌", nil))
 			return
 		}
 		streamURL, err := relay.StreamURL(c.Request.Context(), uri.FileID, c.Request.UserAgent())

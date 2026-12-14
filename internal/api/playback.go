@@ -146,12 +146,8 @@ func playReleaseHandler(play PlayManager) gin.HandlerFunc {
 // external player (MPV) without a session cookie can use it, and a signed-in
 // cookie for the built-in player. Only paths inside a configured local source
 // directory (validated by LocateLocalFile) are served.
-func localStreamHandler(play PlayManager, token string, gate AccessGate) gin.HandlerFunc {
+func localStreamHandler(play PlayManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !strmAuthorized(c, token, gate) {
-			c.Error(domain.E(domain.KindUnauthorized, "无效的播放令牌", nil))
-			return
-		}
 		uri, ok := bindURI[struct {
 			FileID string `uri:"fileID" binding:"required,max=128"`
 		}](c)

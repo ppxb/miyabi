@@ -22,15 +22,15 @@ type LogReader interface {
 
 func dataLogsHandler(logs LogReader) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		meta, err := logs.LogMeta(c.Request.Context())
-		if err != nil {
-			c.Error(err)
-			return
-		}
 		query, ok := bindQuery[struct {
 			Limit int `form:"limit,default=500" binding:"min=1,max=2000"`
 		}](c)
 		if !ok {
+			return
+		}
+		meta, err := logs.LogMeta(c.Request.Context())
+		if err != nil {
+			c.Error(err)
 			return
 		}
 		limit := query.Limit
@@ -42,7 +42,7 @@ func dataLogsHandler(logs LogReader) gin.HandlerFunc {
 		if !meta.ModTime.IsZero() {
 			c.Header("Last-Modified", meta.ModTime.UTC().Format(http.TimeFormat))
 		}
-		if c.GetHeader("If-None-Match") == etag {
+		if etagMatches(c.Request.Header.Values("If-None-Match"), etag) {
 			c.Status(http.StatusNotModified)
 			return
 		}

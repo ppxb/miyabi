@@ -24,6 +24,32 @@ func (s *movieActionStub) RescrapeMovie(_ context.Context, id int, code string) 
 	return domain.TaskInfo{ID: 7, Type: "scan", Status: "queued", MovieID: id, Code: code, Rebuild: true}, s.err
 }
 
+func (stub *movieActionStub) RescrapeFailed(context.Context) (int, int, int, error) {
+	return 2, 1, 3, stub.err
+}
+
+func (stub *movieActionStub) Artwork(string) ([]byte, error) {
+	return []byte("image"), stub.err
+}
+
+func TestLibraryActionAndArtworkCachePolicy(t *testing.T) {
+	stub := &movieActionStub{}
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""), Library: stub, Artwork: stub,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	queued := httptest.NewRecorder()
+	router.ServeHTTP(queued, httptest.NewRequest(http.MethodPost, "/api/library/scrape-failed", nil))
+	if queued.Code != http.StatusAccepted || queued.Header().Get("Cache-Control") != "no-store" || queued.Body.String() != `{"created":2,"reused":1,"skipped":3}` {
+		t.Fatalf("queue response: status=%d body=%s", queued.Code, queued.Body)
+	}
+	image := httptest.NewRecorder()
+	router.ServeHTTP(image, httptest.NewRequest(http.MethodGet, "/api/library/artwork/"+strings.Repeat("a", 64), nil))
+	if image.Code != http.StatusOK || image.Header().Get("Cache-Control") != "private, max-age=31536000, immutable" {
+		t.Fatalf("image response: status=%d cache=%q", image.Code, image.Header().Get("Cache-Control"))
+	}
+}
+
 func TestMovieActionsValidateInputAndReturnQueuedWorkflow(t *testing.T) {
 	for _, tc := range []struct {
 		path, body string

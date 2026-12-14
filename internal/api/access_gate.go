@@ -64,8 +64,8 @@ func (gate *AccessGateService) GenerateToken() (string, int64, error) {
 	now := time.Now().Unix()
 	expiresAt := now + int64(defaultTokenTTL.Seconds())
 	claims := jwtClaims{
-		Subject:   "admin",
-		Issuer:    "miyabi",
+		Subject:   jwtSubject,
+		Issuer:    jwtIssuer,
 		IssuedAt:  now,
 		ExpiresAt: expiresAt,
 	}

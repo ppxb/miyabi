@@ -41,8 +41,8 @@ func TestLoginRejectsOversizedRequestBody(t *testing.T) {
 	response := httptest.NewRecorder()
 	router.ServeHTTP(response, login)
 
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want 400", response.Code)
+	if response.Code != http.StatusRequestEntityTooLarge || response.Body.String() != `{"error":"请求数据过大"}` {
+		t.Fatalf("status = %d, want 413 with public message", response.Code)
 	}
 }
 

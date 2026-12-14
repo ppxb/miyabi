@@ -45,6 +45,74 @@ func errorRouter(handler gin.HandlerFunc) *gin.Engine {
 	return router
 }
 
+func TestBindingErrorsHavePublicMessages(t *testing.T) {
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	for _, test := range []struct{ method, path, body, message string }{
+		{http.MethodGet, "/api/subscriptions?limit=101", "", "请求参数超出允许范围"},
+		{http.MethodGet, "/api/subscriptions?kind=unknown", "", "请求参数值不合法"},
+		{http.MethodGet, "/api/library/movies/abc", "", "请求参数类型不正确"},
+		{http.MethodPost, "/api/subscriptions", `{}`, "缺少必填参数"},
+		{http.MethodPost, "/api/subscriptions", `{"kind":1}`, "请求参数类型不正确"},
+		{http.MethodPost, "/api/subscriptions", `{`, "请求数据格式不正确"},
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(test.method, test.path, strings.NewReader(test.body)))
+		if response.Code != http.StatusBadRequest || response.Body.String() != `{"error":"`+test.message+`"}` {
+			t.Errorf("%s: status=%d body=%s", test.path, response.Code, response.Body)
+		}
+	}
+}
+
+func TestCrossOriginErrorHasDiagnostics(t *testing.T) {
+	var logs bytes.Buffer
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+	request := httptest.NewRequest(http.MethodPost, "/api/subscriptions", nil)
+	request.Header.Set("Sec-Fetch-Site", "cross-site")
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "CROSS_ORIGIN_DENIED") || !strings.Contains(logs.String(), "不允许跨来源修改请求") {
+		t.Errorf("expected diagnosed cross-origin denial, status=%d", response.Code)
+	}
+}
+
+func TestExternalMediaRoutesRequireAccessBeforeBinding(t *testing.T) {
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""), STRMToken: t.Name(),
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	for _, path := range []string{"/api/subtitle-file/invalid", "/api/play-local/123", "/api/strm/play/123/file.mp4"} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusUnauthorized || response.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: status=%d cache=%q", path, response.Code, response.Header().Get("Cache-Control"))
+		}
+	}
+}
+
+func TestRequestBaseRespectsTrustedProxies(t *testing.T) {
+	router := gin.New()
+	router.GET("/", forwardedHTTPS([]string{"192.0.2.1", "2001:db8::/64", "::ffff:198.51.100.0/120"}), func(c *gin.Context) {
+		c.String(http.StatusOK, requestBase(c))
+	})
+	for _, test := range []struct{ scheme, peer, proto, want string }{
+		{"http", "192.0.2.1:80", "https", "https"},
+		{"http", "[2001:db8::1]:80", "https", "https"},
+		{"http", "198.51.100.1:80", "https", "https"},
+		{"http", "192.0.2.2:80", "https", "http"},
+		{"http", "192.0.2.1:80", "http", "http"},
+		{"https", "192.0.2.2:80", "http", "https"},
+	} {
+		request := httptest.NewRequest(http.MethodGet, test.scheme+"://example.org/", nil)
+		request.RemoteAddr = test.peer
+		request.Header.Set("X-Forwarded-Proto", test.proto)
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Body.String() != test.want+"://example.org" {
+			t.Errorf("%s: got %s, expected %s", test.peer, response.Body, test.want)
+		}
+	}
+}
+
 func TestErrorMiddlewareMapsDomainErrorsToStatusAndMessage(t *testing.T) {
 	for _, scenario := range []struct {
 		name    string

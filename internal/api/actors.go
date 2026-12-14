@@ -134,7 +134,7 @@ func actorImageHandler(manager ActorManager) gin.HandlerFunc {
 	}
 }
 
-var errAvatarWidth = errors.New("avatar width must be 128 or 256")
+var errAvatarWidth = errors.New("头像宽度仅支持 128 或 256")
 
 func actorAvatarHandler(manager ActorManager) gin.HandlerFunc {
 	return func(c *gin.Context) {

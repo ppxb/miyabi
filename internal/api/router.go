@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"path"
 	"regexp"
 	"strings"
@@ -49,6 +50,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	if err := router.SetTrustedProxies(deps.TrustedProxies); err != nil {
 		// Config validation should prevent this; fall back to trusting no proxy.
 		deps.Logger.Error("apply trusted proxies", "error", err)
+		deps.TrustedProxies = nil
 		_ = router.SetTrustedProxies(nil)
 	}
 
@@ -63,18 +65,19 @@ func NewRouter(deps Dependencies) *gin.Engine {
 
 	loginLimiter := newLoginRateLimiter(5, 5*time.Minute, 24*time.Hour)
 
-	api := router.Group("/api", sameOriginMiddleware())
+	api := router.Group("/api", noStore(), sameOriginMiddleware(), forwardedHTTPS(deps.TrustedProxies))
 
-	authAPI := api.Group("/auth", noStore())
+	authAPI := api.Group("/auth")
 	authAPI.GET("/config", accessConfigHandler(deps.Access))
 	authAPI.POST("/login", accessLoginHandler(deps.Access, loginLimiter))
 
 	// Local media for external players (no session cookie) and the built-in
 	// player; uses the same token/session policy as the STRM relay.
-	localHandler := localStreamHandler(deps.Play, deps.STRMToken, deps.Access)
+	media := api.Group("", strmAuthMiddleware(deps.STRMToken, deps.Access))
+	localHandler := localStreamHandler(deps.Play)
 	// Exported .strm files keep this path; it must stay stable across releases.
 	// Local file IDs are served from disk, everything else is a 115 file.
-	relayHandler := strmStreamHandler(deps.STRM, deps.STRMToken, deps.Access)
+	relayHandler := strmStreamHandler(deps.STRM)
 	strmHandler := func(c *gin.Context) {
 		if strings.HasPrefix(c.Param("fileID"), domain.LocalFileIDPrefix) {
 			localHandler(c)
@@ -82,20 +85,20 @@ func NewRouter(deps Dependencies) *gin.Engine {
 		}
 		relayHandler(c)
 	}
-	api.GET("/strm/play/:fileID", noStore(), strmHandler)
-	api.HEAD("/strm/play/:fileID", noStore(), strmHandler)
-	api.GET("/strm/play/:fileID/*filename", noStore(), strmHandler)
-	api.HEAD("/strm/play/:fileID/*filename", noStore(), strmHandler)
+	media.GET("/strm/play/:fileID", strmHandler)
+	media.HEAD("/strm/play/:fileID", strmHandler)
+	media.GET("/strm/play/:fileID/*filename", strmHandler)
+	media.HEAD("/strm/play/:fileID/*filename", strmHandler)
 
 	// External players cannot send the session cookie; serve a subtitle as
 	// UTF-8 text using the same token policy as the STRM relay.
-	api.GET("/subtitle-file/:trackID", noStore(), subtitleFileHandler(deps.Subtitles, deps.STRMToken, deps.Access))
-	api.GET("/play-local/:fileID", noStore(), localHandler)
-	api.HEAD("/play-local/:fileID", noStore(), localHandler)
+	media.GET("/subtitle-file/:trackID", subtitleFileHandler(deps.Subtitles))
+	media.GET("/play-local/:fileID", localHandler)
+	media.HEAD("/play-local/:fileID", localHandler)
 
 	protected := api.Group("", authMiddleware(deps.Access))
 
-	settingsAPI := protected.Group("/settings", noStore())
+	settingsAPI := protected.Group("/settings")
 	settingsAPI.GET("/scraping", metadataSettingsHandler(deps.Metadata))
 	settingsAPI.PUT("/scraping", metadataUpdateHandler(deps.Metadata))
 	settingsAPI.GET("/magnet-sources", magnetSourceSettingsHandler(deps.Catalogue))
@@ -121,8 +124,8 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.PUT("/sources", sourceUpdateHandler(deps.Sources))
 
 	// MPV bridge installer scripts, downloaded from the Outputs settings page.
-	protected.GET("/mpv-bridge/install.ps1", noStore(), mpvBridgeScriptHandler(mpvBridgeInstall, "install-mpv-bridge.ps1"))
-	protected.GET("/mpv-bridge/uninstall.ps1", noStore(), mpvBridgeScriptHandler(mpvBridgeUninstall, "uninstall-mpv-bridge.ps1"))
+	protected.GET("/mpv-bridge/install.ps1", mpvBridgeScriptHandler(mpvBridgeInstall, "install-mpv-bridge.ps1"))
+	protected.GET("/mpv-bridge/uninstall.ps1", mpvBridgeScriptHandler(mpvBridgeUninstall, "uninstall-mpv-bridge.ps1"))
 
 	protected.GET("/library/movies", libraryMoviesHandler(deps.Library))
 	protected.GET("/library/browse", libraryBrowseHandler(deps.Library))
@@ -131,7 +134,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	protected.GET("/library/movies/:id", libraryMovieHandler(deps.Library, deps.Catalogue))
 	protected.POST("/library/movies/:id/scrape", libraryMovieScrapeHandler(deps.Library))
 	protected.GET("/library/movies/:id/previews/:index", libraryPreviewHandler(deps.Library, deps.Metadata, deps.Images))
-	subtitlesAPI := protected.Group("/library/movies/:id/subtitles", noStore())
+	subtitlesAPI := protected.Group("/library/movies/:id/subtitles")
 	subtitlesAPI.GET("", subtitleListHandler(deps.Subtitles))
 	subtitlesAPI.GET("/search", subtitleSearchHandler(deps.Subtitles))
 	subtitlesAPI.POST("/preview", subtitlePreviewHandler(deps.Subtitles))
@@ -145,7 +148,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	protected.POST("/library/rebuild", libraryRebuildHandler(deps.Library))
 	protected.GET("/library/artwork/:key", libraryArtworkHandler(deps.Artwork))
 
-	actorsAPI := protected.Group("/actors", noStore())
+	actorsAPI := protected.Group("/actors")
 	{
 		actorsAPI.GET("", actorListHandler(deps.Actors))
 		actorsAPI.POST("/rebuild", actorRebuildHandler(deps.Actors))
@@ -155,28 +158,28 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	}
 
 	playAPI := protected.Group("/play")
-	playAPI.GET("/start", noStore(), playStartMovieHandler(deps.Play))
-	playAPI.GET("/qualities", noStore(), playQualitiesHandler(deps.Play))
-	playAPI.DELETE("/:id", noStore(), playReleaseHandler(deps.Play))
+	playAPI.GET("/start", playStartMovieHandler(deps.Play))
+	playAPI.GET("/qualities", playQualitiesHandler(deps.Play))
+	playAPI.DELETE("/:id", playReleaseHandler(deps.Play))
 	playAPI.GET("/:id/stream/:resource", playStreamHandler(deps.Play))
 	playAPI.HEAD("/:id/stream/:resource", playStreamHandler(deps.Play))
-	playAPI.POST("/progress", noStore(), playProgressHandler(deps.Play))
+	playAPI.POST("/progress", playProgressHandler(deps.Play))
 
 	// Builds the miyabi-mpv:// deep link used by the movie card context menu.
-	protected.GET("/mpv-link", noStore(), mpvLinkHandler(deps.Play, deps.STRM, deps.Subtitles, deps.STRMToken))
+	protected.GET("/mpv-link", mpvLinkHandler(deps.Play, deps.STRM, deps.Subtitles, deps.STRMToken))
 
-	protected.GET("/history", noStore(), historyHandler(deps.Play))
+	protected.GET("/history", historyHandler(deps.Play))
 	protected.DELETE("/history", historyClearHandler(deps.Play))
 
-	protected.GET("/tasks", noStore(), tasksHandler(deps.Tasks))
+	protected.GET("/tasks", tasksHandler(deps.Tasks))
 	protected.POST("/tasks/:id/retry", taskRetryHandler(deps.Tasks))
 	protected.PUT("/tasks/library-control", taskLibraryControlHandler(deps.Tasks))
 	protected.GET("/tasks/events", taskEventsHandler(deps.Tasks, deps.Monitor))
-	protected.GET("/offline/tasks", noStore(), offlineActivityHandler(deps.Offline))
+	protected.GET("/offline/tasks", offlineActivityHandler(deps.Offline))
 	protected.POST("/offline/tasks/:id/cancel", offlineControlHandler(deps.Offline, false))
 	protected.POST("/offline/tasks/:id/next", offlineControlHandler(deps.Offline, true))
 
-	subscriptionsAPI := protected.Group("/subscriptions", noStore())
+	subscriptionsAPI := protected.Group("/subscriptions")
 	subscriptionsAPI.GET("", subscriptionListHandler(deps.Monitor))
 	subscriptionsAPI.GET("/targets", subscriptionTargetsHandler(deps.Monitor))
 	subscriptionsAPI.POST("", subscriptionCreateHandler(deps.Monitor))
@@ -188,15 +191,15 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	protected.GET("/discover/movies", discoverBrowseHandler(deps.Catalogue))
 	protected.GET("/discover/search", discoverSearchHandler(deps.Catalogue))
 	protected.GET("/discover/tags", discoverTagsHandler(deps.Catalogue))
-	protected.POST("/discover/movie-states", noStore(), discoverMovieStatesHandler(deps.Catalogue))
-	protected.GET("/discover/viewed", noStore(), discoverViewedHandler(deps.Library))
+	protected.POST("/discover/movie-states", discoverMovieStatesHandler(deps.Catalogue))
+	protected.GET("/discover/viewed", discoverViewedHandler(deps.Library))
 	protected.POST("/discover/viewed", discoverAddViewedHandler(deps.Library))
 	protected.GET("/discover/movies/:id", discoverMovieHandler(deps.Catalogue))
 	protected.GET("/discover/movies/:id/magnets", discoverMagnetsHandler(deps.Catalogue))
 	protected.POST("/discover/movies/:id/offline", offlineAddHandler(deps.Offline))
 	protected.GET("/image", imageHandler(deps.Catalogue, deps.Images))
 
-	panAPI := protected.Group("/pan", noStore())
+	panAPI := protected.Group("/pan")
 	panAPI.GET("/accounts", panAccountsHandler(deps.Drive))
 	panAPI.GET("/accounts/:accountID", panAccountStatusHandler(deps.Drive))
 	panAPI.GET("/accounts/:accountID/files", panAccountFilesHandler(deps.Drive))
@@ -282,6 +285,40 @@ func requestBodyLimitMiddleware(max int64) gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+func forwardedHTTPS(proxies []string) gin.HandlerFunc {
+	prefixes := make([]netip.Prefix, 0, len(proxies))
+	for _, proxy := range proxies {
+		if addr, err := netip.ParseAddr(proxy); err == nil {
+			addr = addr.Unmap()
+			prefixes = append(prefixes, netip.PrefixFrom(addr, addr.BitLen()))
+		} else if prefix, err := netip.ParsePrefix(proxy); err == nil {
+			if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+				prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
+			}
+			prefixes = append(prefixes, prefix)
+		}
+	}
+	return func(c *gin.Context) {
+		if len(prefixes) == 0 || !strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+			return
+		}
+		peer, err := netip.ParseAddr(c.RemoteIP())
+		if err != nil {
+			return
+		}
+		for _, prefix := range prefixes {
+			if prefix.Contains(peer.Unmap()) {
+				c.Set("forwardedHTTPS", true)
+				return
+			}
+		}
+	}
+}
+
+func isHTTPS(c *gin.Context) bool {
+	return c.Request.TLS != nil || c.GetBool("forwardedHTTPS")
 }
 
 func securityHeadersMiddleware() gin.HandlerFunc {

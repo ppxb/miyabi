@@ -211,12 +211,10 @@ func (s *Service) startSTRMRewrite(mgr *export.Manager, cfg export.Config) {
 
 // Test validates connection parameters by querying /System/Info.
 func (s *Service) Test(ctx context.Context, cfg Config) (ServerInfo, error) {
-	serverURL := strings.TrimRight(strings.TrimSpace(cfg.ServerURL), "/")
-	apiKey := strings.TrimSpace(cfg.APIKey)
-	if serverURL == "" || apiKey == "" {
-		return ServerInfo{}, domain.E(domain.KindInvalid, "请先填写 Emby 服务器地址与 API Key", nil)
+	if err := cfg.normalizeConnection(true); err != nil {
+		return ServerInfo{}, err
 	}
-	return s.client.ping(ctx, Config{ServerURL: serverURL, APIKey: apiKey})
+	return s.client.ping(ctx, cfg)
 }
 
 func (s *Service) sendBatch(ctx context.Context, cfg Config, localPaths []string) error {

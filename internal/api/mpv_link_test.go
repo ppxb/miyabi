@@ -26,7 +26,7 @@ func TestSubtitleFileEncodesContentDispositionFilename(t *testing.T) {
 	for _, name := range []string{`中文 "字幕".srt`, `my "best" sub.srt`} {
 		router := gin.New()
 		router.GET("/subtitle-file/:trackID",
-			subtitleFileHandler(&subtitleFileStub{text: subtitle.SubtitleText{Name: name, Text: "body"}}, "", NewAccessGateService("", "")))
+			subtitleFileHandler(&subtitleFileStub{text: subtitle.SubtitleText{Name: name, Text: "body"}}))
 
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/subtitle-file/9", nil))

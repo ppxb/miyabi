@@ -15,7 +15,7 @@ import (
 func bindJSON[T any](c *gin.Context) (T, bool) {
 	var target T
 	if err := c.ShouldBindJSON(&target); err != nil {
-		c.Error(badRequest(err))
+		c.Error(bindingError(err))
 		return target, false
 	}
 	return target, true
@@ -26,7 +26,7 @@ func bindJSON[T any](c *gin.Context) (T, bool) {
 func bindQuery[T any](c *gin.Context) (T, bool) {
 	var target T
 	if err := c.ShouldBindQuery(&target); err != nil {
-		c.Error(badRequest(err))
+		c.Error(bindingError(err))
 		return target, false
 	}
 	return target, true
@@ -37,7 +37,7 @@ func bindQuery[T any](c *gin.Context) (T, bool) {
 func bindURI[T any](c *gin.Context) (T, bool) {
 	var target T
 	if err := c.ShouldBindUri(&target); err != nil {
-		c.Error(badRequest(err))
+		c.Error(bindingError(err))
 		return target, false
 	}
 	return target, true

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -16,7 +15,7 @@ import (
 // playback machine can reach.
 func requestBase(c *gin.Context) string {
 	scheme := "http"
-	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
+	if isHTTPS(c) {
 		scheme = "https"
 	}
 	return scheme + "://" + c.Request.Host
@@ -72,16 +71,12 @@ func mpvLinkHandler(play PlayManager, relay STRMRelay, subtitles SubtitleManager
 // subtitleFileHandler serves a saved subtitle decoded to UTF-8 for external
 // players. It skips the cookie auth because players cannot sign in; it uses the
 // same token/session policy as the STRM relay instead.
-func subtitleFileHandler(subtitles SubtitleManager, token string, gate AccessGate) gin.HandlerFunc {
+func subtitleFileHandler(subtitles SubtitleManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[struct {
 			TrackID int `uri:"trackID" binding:"min=1"`
 		}](c)
 		if !ok {
-			return
-		}
-		if !strmAuthorized(c, token, gate) {
-			c.Error(domain.E(domain.KindUnauthorized, "无效的播放令牌", nil))
 			return
 		}
 		text, err := subtitles.Text(c.Request.Context(), uri.TrackID)
@@ -91,7 +86,6 @@ func subtitleFileHandler(subtitles SubtitleManager, token string, gate AccessGat
 		}
 		c.Header("Content-Type", "text/plain; charset=utf-8")
 		c.Header("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": text.Name}))
-		c.Header("Cache-Control", "no-store")
 		c.String(http.StatusOK, text.Text)
 	}
 }

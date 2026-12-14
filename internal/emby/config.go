@@ -30,8 +30,6 @@ func (c *Config) IsSyncActors() bool {
 
 // Normalize trims inputs and validates required fields when enabled.
 func (c *Config) Normalize() error {
-	c.ServerURL = strings.TrimRight(strings.TrimSpace(c.ServerURL), "/")
-	c.APIKey = strings.TrimSpace(c.APIKey)
 	c.MediaPath = strings.TrimSpace(c.MediaPath)
 	c.LocalDir = strings.TrimSpace(c.LocalDir)
 	c.PublicURL = strings.TrimRight(strings.TrimSpace(c.PublicURL), "/")
@@ -40,17 +38,24 @@ func (c *Config) Normalize() error {
 		c.SyncActors = &defaultSync
 	}
 
-	if c.Enabled {
-		if c.ServerURL == "" {
-			return domain.E(domain.KindInvalid, "启用 Emby 时必须填写服务器地址", nil)
-		}
-		u, err := url.Parse(c.ServerURL)
-		if err != nil || u.Scheme == "" || u.Host == "" {
-			return domain.E(domain.KindInvalid, "Emby 服务器地址格式不正确，需包含 http:// 或 https://", nil)
-		}
-		if c.APIKey == "" {
-			return domain.E(domain.KindInvalid, "启用 Emby 时必须填写 API Key", nil)
-		}
+	return c.normalizeConnection(c.Enabled)
+}
+
+func (c *Config) normalizeConnection(required bool) error {
+	c.ServerURL = strings.TrimRight(strings.TrimSpace(c.ServerURL), "/")
+	c.APIKey = strings.TrimSpace(c.APIKey)
+	if !required {
+		return nil
+	}
+	if c.ServerURL == "" {
+		return domain.E(domain.KindInvalid, "请填写 Emby 服务器地址", nil)
+	}
+	server, err := url.Parse(c.ServerURL)
+	if err != nil || (server.Scheme != "http" && server.Scheme != "https") || server.Hostname() == "" {
+		return domain.E(domain.KindInvalid, "Emby 服务器地址格式不正确，需包含 http:// 或 https://", nil)
+	}
+	if c.APIKey == "" {
+		return domain.E(domain.KindInvalid, "请填写 Emby API Key", nil)
 	}
 	return nil
 }
