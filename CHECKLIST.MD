@@ -325,12 +325,10 @@
 - **页面编码** `internal/netx/polite.go` 保留响应头。`internal/metadata/providers/http.go` 的 `getHTML` 将 `Content-Type` 传给 `charset.go`，依次检查 BOM、HTTP 字符集和页面声明。无可用声明时保留有效 UTF-8，否则按 EUC-JP 解码。
 - **验证** `metadata/providers`、`metadata`、`netx` 和 `javdb` 四个包的非 Live 测试通过。经本机代理实测，`SSIS-001` 的旧图床 TLS 握手失败，映射后的封面和首张预览均可下载并解码为 JPEG。线上验证仅覆盖该样例。
 
-### `[CONS-006]` [P1] `playback.Service.openFile` 漏选 `file.FieldFileID`，导致 `StartHLS` 丢 `file_id` 且文件夹/旧记录播放必败
-- **定位**：`internal/playback/files.go:53-59, 63, 75, 88`（`openFile`、`openFileRecord`、`StartHLS`）
-- **问题**：
-  - `openFile` 的 `Select(...)` 漏选 `file.FieldFileID`（同文件 `StartMovie:182`、`PrimaryFile:320` 均有选），使 `record.FileID` 恒为空串：导致 `GET /api/play/qualities` 丢 `FileID`，遇文件夹占位符调 `ResolveFolder` 与旧记录缺 `PickCode` 调 `sess.Info` 全部传入空 ID 失败。
-- **解决方案**：
-  - 在 `openFile` 的 `Select(...)` 中补上 `file.FieldFileID`。
+### `[CONS-006]` [P1] [已完成] `openFile` 查询已包含 HLS 播放所需的文件 ID
+- **源码核对** `internal/playback/files.go:55` 的 `openFile` 已选取 `file.FieldFileID`，与 `StartMovie`、`PrimaryFile` 一致。
+- **文件 ID 传递** `openFileRecord` 将包含文件 ID 的记录传给 `ResolveFolder`，解析后改用实际视频的 ID。旧记录缺少 `PickCode` 时，`sess.Info` 使用当前文件 ID 补查。`StartHLS` 通过 `domain.FileReference` 返回带账号信息的文件引用。
+- **验证范围** 已核对上述代码路径，未运行播放回归测试。
 
 ### `[CONS-007]` [P1] 字幕与影片旗标判定逻辑自相矛盾且忽略字幕表 `language` 列
 - **定位**：`internal/domain/subtitle/label.go:39-48`、`internal/movieflags/flags.go:43-92`
