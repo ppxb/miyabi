@@ -24,7 +24,7 @@
 
 ### 优先修复路线（P0 速览）
 
-1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
+1. **安全与数据完整性** `FLOW-001`（`/api/image` SSRF）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
@@ -308,14 +308,15 @@
 - **影响范围** 搜索框提交字符串 `1234567` 时，TanStack Router 默认生成 `?q=%221234567%22`，解析后仍为字符串，可通过校验。
 - **待修复** 将 `q` 中的有限数字转换为字符串，再沿用现有的 `trim()` 和空值校验。
 
-### `[CONS-004]` [P0] Windows MPV 桥接脚本存在参数注入风险，且含空格 UA 必然被拆毁致 115 直链 403
-- **定位**：`internal/api/mpvbridge/install-mpv-bridge.ps1:42-60`、`internal/api/mpv_link.go:36, 57, 66`
-- **问题**：
-  - `mpv-open.ps1` 行 55 仅校验 `$p['s'] -match '^https?://'` 未禁空白/引号，并将 `--sub-file=$($p['s'])` 置于 `--` **之前**传给 `Start-Process -ArgumentList`（PowerShell 5.1 以空格直接拼接数组不自动加引号）。恶意 `miyabi-mpv://` 链接可注入 `--script=...` 任意执行脚本。
-  - 行 43 `$ua` 含多个空格，行 54 `--user-agent=$ua` 必然被拆成多个碎参数，破坏 mpv 参数且导致请求 115 CDN 的 UA 与 `mpv_link.go:36` 签发直链的 UA 不一致（403）。
-  - `mpv_link.go:57,66` 用 `url.QueryEscape`（空格编为 `+`），脚本 `[Uri]::UnescapeDataString` 不解码 `+`；无 `=` 段致 `$kv[1]` 空异常；行 60 替换 `__MPV__` 未转义路径单引号。
-- **解决方案**：
-  - 严格校验 `u`/`s` 匹配 `^https?://[^\s"'<>]+$` 且 `$kv.Length -eq 2`；解码前 `.Replace('+', ' ')`；使用显式双引号转义或 `System.Diagnostics.ProcessStartInfo` 传递参数，并对 `$mpv` 中的 `'` 转义为 `''`。
+### `[CONS-004]` [P0] [部分完成] Windows MPV 桥接脚本的 UA 截断与参数注入风险
+- **定位** `internal/api/mpvbridge/install-mpv-bridge.ps1`、`internal/api/mpv_link.go`、`internal/strm/relay.go` 的 `MPVTargets`。
+- **已修复** 桥接脚本完整传递含空格的 User-Agent（UA），按后端 `url.QueryEscape` 的规则解码链接，跳过格式不完整的查询参数，并正确处理 MPV 安装路径中的单引号。
+- **本机回归** Windows PowerShell 5.1 下，修复前 MPV 实际发出的 UA 只有 11 个字符。修复后媒体和外挂字幕请求均携带完整的 111 个字符，与后端定义一致。本地测试媒体播放完成，MPV 正常退出。
+- **115 实测** 通过 `/api/mpv-link` 获取中转地址，仅请求媒体的首个字节。
+  - 对同一条以完整 UA 获取的 CDN 直链，完整 UA 返回 `206`，截断 UA 返回 `403`。
+  - 分别使用两种 UA 从 `/api/strm/play/` 发起请求，均经 `302` 跳转后返回 `206`。在本次样本中，即使 UA 被截断，经中转仍能读取首个字节。
+- **待复核** 已收紧媒体和字幕链接的输入校验。参数注入风险尚未独立验证，保留 P0 跟踪。
+- **生效方式** 已安装桥接程序的用户需重新运行新版 `install-mpv-bridge.ps1`，以更新本机的 `mpv-open.ps1`。
 
 ### `[CONS-005]` [P1] 多个元数据 Provider 存在确定性字段、白名单、番号与编码缺陷
 - **定位**：`internal/metadata/providers/r18.go:22-24`、`internal/metadata/providers/codeav.go:111-129`、`internal/metadata/providers/onepondo.go:26-31`、`internal/metadata/providers/javbus.go:29-50`、`internal/javdb/tag.go:32` vs `wire.go:131-137`、`internal/metadata/providers/charset.go:18-37`
