@@ -360,13 +360,12 @@
 - **错误提示**。列表、媒体库各分区和 JavDB 搜索登录状态的错误提示使用 `describeApiError` 展示接口错误详情，保留原有重试入口。
 - **回归验证**。10 个测试文件中的 38 个用例全部通过，覆盖非法参数、越界回退、占位数据和请求失败等场景。改动文件通过 Oxlint 和 `git diff --check`。全量类型检查仍受 `web/tests/task-submission-notification.test.tsx:89` 缺少 `menuOpen` 和 `onIdle` 两个属性影响。
 
-### `[CONS-011]` [P1] `Movies` 页 URL 多选筛选用逗号拼接撕裂含逗号名称，且选项加载失败静默无提示
-- **定位**：`web/src/features/movies/search.ts:25-36`、`web/src/features/movies/page.tsx:31, 50`、`web/src/features/movies/filter-multi-select.tsx:48-59`
-- **问题**：
-  - `splitList`/`joinList` 以 `,` 拼接/切分 `actors`/`makers`/`series`，名称本身含逗号时会被拆成两个无效值导致勾选失配且无法取消。
-  - `movies/page.tsx:31,50` 忽略 `useLibraryFilterOptions()` 的 `isPending`/`isError`，失败时下拉框静默显示“无匹配项”（对比 `discover/category-filters.tsx:60-73` 有骨架与重试）。
-- **解决方案**：
-  - 改用 TanStack Router 原生数组参数（或对元素编码）承载多选值；在 `MovieFilterBar` 处理筛选选项的加载与失败重试态。
+### `[CONS-011]` [P1] [已完成] 修复影片页含逗号名称的多选筛选，补充选项加载提示与失败重试
+
+- **多选参数**。影片页使用 TanStack Router 原生数组保存 `actors`、`makers` 和 `series`。重新打开链接时，名称中的逗号和引号会完整保留。解析时去除首尾空白，过滤空值、非字符串和重复项。
+- **旧链接兼容**。旧版字符串参数仍按逗号拆分，下次更新筛选条件或翻页时改用数组。旧链接无法区分名称内的逗号与分隔符，遇到这类名称需重新勾选并保存新链接。
+- **加载与重试**。`MovieFilterBar` 首次加载选项时显示骨架屏，搜索和清除操作仍可用。加载失败时展示接口错误详情和「重试筛选项」按钮，后台刷新失败时保留已有选项。
+- **回归验证**。`movies-search.test.ts` 和 `movies-filter.test.tsx` 共 8 个用例通过，覆盖特殊字符往返、旧链接解析、去重及加载失败时的界面状态。改动文件通过 Oxlint 和 `git diff --check`。全量类型检查仍受 `web/tests/task-submission-notification.test.tsx:89` 缺少 `menuOpen` 和 `onIdle` 两个属性影响。
 
 ### `[CONS-012]` [P1] Settings 各 Section 表单交互模式、回车提交、输入校验与错误提示四轨分裂
 - **定位**：`web/src/features/settings/{emby,network,javdb,download,data,media-sync}-section.tsx`、`web/src/features/settings/source-toggle-list.tsx`、`web/src/api/{javdb,emby,network,sources,metadata,magnet-sources,pan,subscriptions}.ts`
