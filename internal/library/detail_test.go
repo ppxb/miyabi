@@ -27,8 +27,8 @@ func TestDetailSourceRequiresMountedAccount(t *testing.T) {
 	if detail.Source != "" || len(detail.FileSources) != 0 {
 		t.Fatalf("unmounted source badge = %q, sources = %v", detail.Source, detail.FileSources)
 	}
-	if !detail.HasUncensored {
-		t.Fatal("file flag missing")
+	if detail.HasUncensored || detail.HasSubtitle {
+		t.Fatal("unmounted file contributed display flags")
 	}
 }
 

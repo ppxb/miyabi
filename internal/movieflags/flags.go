@@ -51,8 +51,10 @@ func Load(ctx context.Context, db *ent.Client, movieIDs []int, providers map[str
 			continue
 		}
 		id := *record.MovieID
-		if record.AccountID != "" && record.AccountID != domain.LocalAccountID &&
-			mounted[[2]string{record.AccountID, record.RootID}] {
+		if record.AccountID != domain.LocalAccountID {
+			if !mounted[[2]string{record.AccountID, record.RootID}] {
+				continue
+			}
 			provider := providers[record.AccountID]
 			if provider == "" {
 				provider = "115"
@@ -80,12 +82,14 @@ func Load(ctx context.Context, db *ent.Client, movieIDs []int, providers map[str
 	}
 	tracks, err := db.Subtitle.Query().
 		Where(subtitle.MovieIDIn(movieIDs...)).
-		Select(subtitle.FieldMovieID, subtitle.FieldName).All(ctx)
+		Select(subtitle.FieldMovieID, subtitle.FieldName, subtitle.FieldLanguage).All(ctx)
 	if err != nil {
 		return Flags{}, fmt.Errorf("read media subtitles: %w", err)
 	}
 	for _, track := range tracks {
-		if subtitlemeta.HasChineseSubtitle(track.Name) {
+		language := subtitlemeta.Language(track.Language)
+		if language == subtitlemeta.LangSimplifiedChinese || language == subtitlemeta.LangTraditionalChinese ||
+			language == subtitlemeta.LangUnknown && subtitlemeta.HasChineseSubtitle(track.Name) {
 			flags.HasSubtitle[track.MovieID] = true
 		}
 	}

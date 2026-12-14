@@ -330,13 +330,11 @@
 - **文件 ID 传递** `openFileRecord` 将包含文件 ID 的记录传给 `ResolveFolder`，解析后改用实际视频的 ID。旧记录缺少 `PickCode` 时，`sess.Info` 使用当前文件 ID 补查。`StartHLS` 通过 `domain.FileReference` 返回带账号信息的文件引用。
 - **验证范围** 已核对上述代码路径，未运行播放回归测试。
 
-### `[CONS-007]` [P1] 字幕与影片旗标判定逻辑自相矛盾且忽略字幕表 `language` 列
-- **定位**：`internal/domain/subtitle/label.go:39-48`、`internal/movieflags/flags.go:43-92`
-- **问题**：
-  - `label.go:40` `hardSubtitlePattern` 将 `-UC` 判定为内嵌中文字幕（跳过在线搜字幕），但紧随其后的 `videoChineseSuffix:45-48` 明确排除 `UC` 不视作中字（卡片不显示中字徽章）。
-  - `movieflags.Load:81-91` 查 `Subtitle` 表仅按文件名猜中文，忽略现成的 `language` 字段（`"zh-CN"`/`"zh-TW"`），导致 `SSIS-589.srt` 等标准命名中文字幕漏标 `HasSubtitle`；且 L43-77 文件级旗标未像 `Source` 一样过滤已卸载的挂载源。
-- **解决方案**：
-  - 统一 `-UC` 在两个判定函数中的约定；`movieflags.Load` 读取 `subtitle.FieldLanguage` 判断中文，并仅对当前有效/已挂载源计算文件级旗标。
+### `[CONS-007]` [P1] [已完成] 统一内嵌中字与影片徽章判定，按字幕语言和有效挂载计算标记
+- **字幕识别** `internal/domain/subtitle/label.go` 的 `HasChineseSubtitle` 复用 `HasHardSubtitle`。`-UC` 同时标记无修正和中字，`-U` 仅标记无修正。紧接至少两位数字的 `C`、`CH` 也识别为内嵌中字，避免将 `.2CH` 声道标记误判为中字。
+- **字幕语言** `internal/movieflags/flags.go` 优先读取字幕表的 `language`。`zh-CN`、`zh-TW` 均显示中字徽章，仅在语言为空时按文件名判断。
+- **挂载范围** 仅本地文件和当前挂载的账号与目录组合贡献文件级中字、无修正和破解标记。影片关联的在线字幕独立判断。
+- **验证** `domain/subtitle`、`movieflags`、`library`、`playback` 和 `subtitle` 五个包的非 Live 测试通过，覆盖字幕后缀、语言冲突、同账号切换目录和本地文件保留。
 
 ### `[CONS-008]` [P1] 本地文件 `RootID` 硬编码 `"local"` 致源作用域割裂，且重刮削遗漏本地源与非 115 云盘
 - **定位**：`internal/library/scan/local_ingest.go:382`、`internal/library/library.go:428-478, 500-506`、`internal/library/scan/local.go:206-288`、`internal/library/scan/movie_actions.go:133-151`、`internal/library/movie_actions.go:235-256, 293-301`

@@ -79,6 +79,12 @@ func TestHasHardSubtitle(t *testing.T) {
 	for name, want := range map[string]bool{
 		"SSIS-589-C.mp4":   true,
 		"SSIS-589-UC.mkv":  true,
+		"SSIS-589_uc.mp4":  true,
+		"SSIS-589-U.mp4":   false,
+		"MEYD-589CH.mp4":   true,
+		"DVDMS-669C.mp4":   true,
+		"SSIS-589.chs.mp4": false,
+		"ABP-001.2CH.mp4":  false,
 		"SSIS-589_ch.mp4":  true,
 		"SSIS-589 中字.mp4":  true,
 		"SSIS-589.mp4":     false,
@@ -88,6 +94,9 @@ func TestHasHardSubtitle(t *testing.T) {
 	} {
 		if got := HasHardSubtitle(name); got != want {
 			t.Errorf("HasHardSubtitle(%q) = %v; want %v", name, got, want)
+		}
+		if want && !HasChineseSubtitle(name) {
+			t.Errorf("missing Chinese subtitle badge for %q", name)
 		}
 	}
 }
@@ -101,7 +110,11 @@ func TestHasChineseSubtitle(t *testing.T) {
 		"NTRH-016CH.mp4":     true,
 		"DVDMS-669C.mp4":     true,
 		"FJIN-106C.mp4":      true,
-		"SSIS-589-UC.mkv":    false,
+		"SSIS-589-UC.mkv":    true,
+		"SSIS-589-UC-4K.mp4": true,
+		"SSIS-589-U.mp4":     false,
+		"ABP-001.2CH.mp4":    false,
+		"ABP-001-C.srt":      true,
 		"SSIS-589.mp4":       false,
 		"SSIS-589-CD1.mp4":   false,
 		"SSIS-589.chs.srt":   true,

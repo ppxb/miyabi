@@ -41,11 +41,8 @@ var (
 	// chineseSubtitleTag matches an explicit Chinese language tag or label in a
 	// subtitle or video file name, such as .chs / .zh-CN / 中字.
 	chineseSubtitleTag = regexp.MustCompile(`(?i)(?:[._-](?:chi|chs|cht|zh|zh[-_]?cn|zh[-_]?tw|hans|hant)(?:[._-]|$)|中文字幕|中字)`)
-	// videoChineseSuffix matches a -C/-CH suffix or a C/CH glued to the number at
-	// the end of a video stem (MEYD-589CH, DVDMS-669C). UC (uncensored) is
-	// intentionally not matched so uncensored releases are not reported as
-	// Chinese subtitles.
-	videoChineseSuffix = regexp.MustCompile(`(?i)(?:[-_](?:c|ch)|[0-9](?:c|ch))$`)
+
+	attachedChineseSuffix = regexp.MustCompile(`(?i)[0-9]{2,}ch?$`)
 
 	traditionalHint = regexp.MustCompile(`(?i)(zh[-_]?(tw|hk|hant)|\bcht\b|繁)`)
 	simplifiedHint  = regexp.MustCompile(`(?i)(zh[-_]?(cn|hans)|\bchs\b|简|簡)`)
@@ -81,18 +78,12 @@ func IsUncensored(name string) bool {
 
 // HasHardSubtitle reports whether a video name marks burned-in Chinese subtitles.
 func HasHardSubtitle(name string) bool {
-	return hardSubtitlePattern.MatchString(name)
+	stem := strings.TrimSuffix(name, path.Ext(name))
+	return hardSubtitlePattern.MatchString(name) || attachedChineseSuffix.MatchString(stem)
 }
 
-// HasChineseSubtitle reports whether a video or subtitle file name indicates a
-// Chinese-subtitle release: a -C/-CH style suffix on the video stem, or an
-// explicit Chinese tag on a subtitle or video name.
 func HasChineseSubtitle(name string) bool {
-	stem := strings.TrimSuffix(name, path.Ext(name))
-	if videoChineseSuffix.MatchString(stem) {
-		return true
-	}
-	return chineseSubtitleTag.MatchString(name)
+	return HasHardSubtitle(name) || chineseSubtitleTag.MatchString(name)
 }
 
 // LanguageHint recognizes an explicit language tag in a file name or provider
