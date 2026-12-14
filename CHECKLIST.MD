@@ -25,7 +25,7 @@
 ### 优先修复路线（P0 速览）
 
 1. **安全与数据完整性**：`FLOW-001`（`/api/image` SSRF）、`CONS-004`（MPV `.ps1` 参数注入与 UA 拆毁）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
-2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、`CONS-003`（JavDB 丢弃纯数字搜索词）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
+2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
@@ -302,12 +302,11 @@
 - **播放与离线任务**。PikPak `DownloadURL` 仅返回原文件直链。缺少直链时返回 `pan.ErrDownloadUnavailable`，由 `drive` 调用 `PlayURL` 获取转码清晰度。三家网盘统一输出小写磁力哈希，既有大写哈希仍可匹配。
 - **回归验证**。`go test -mod=readonly -count=1 -p 1 ./internal/pan ./internal/pikpak ./internal/guangya ./internal/drive ./internal/offline` 通过。使用本地模拟响应覆盖目标文件与父目录 404、验证码拒绝、限流关键词、续期失败与令牌轮换、转码回退和哈希大小写。
 
-### `[CONS-003]` [P0] JavDB 搜索页丢弃纯数字查询参数，FC2 等纯数字番号搜索完全失效
-- **定位**：`web/src/features/discover/javdb-search.ts:8-16`（对照 `web/src/features/discover/search.ts:36`）
-- **问题**：
-  - TanStack Router 会将 `?q=1234567`、`?q=2024` 等纯数字 query 解析为 `number`，而 `validateJavDBSearch` 仅接受 `typeof search.q === 'string'`，直接将纯数字丢弃为 `undefined`，导致用户搜索 FC2 纯数字番号提交后立即清空。同目录 `discover/search.ts:36` 已对数字做 `String()` 兼容。
-- **解决方案**：
-  - 允许有限数字转为字符串：`const raw = typeof search.q === 'number' && Number.isFinite(search.q) ? String(search.q) : search.q`，再执行 `trim()`。
+### `[CONS-003]` [P3] JavDB 搜索页直接打开 `?q=1234567` 时丢失数字关键词
+- **定位** `web/src/features/discover/javdb-search.ts:8` 的 `validateJavDBSearch`。
+- **触发条件** 直接打开 `?q=1234567` 时，TanStack Router 将 `q` 解析为数字。校验函数只接受字符串，因此丢弃该关键词。
+- **影响范围** 搜索框提交字符串 `1234567` 时，TanStack Router 默认生成 `?q=%221234567%22`，解析后仍为字符串，可通过校验。
+- **待修复** 将 `q` 中的有限数字转换为字符串，再沿用现有的 `trim()` 和空值校验。
 
 ### `[CONS-004]` [P0] Windows MPV 桥接脚本存在参数注入风险，且含空格 UA 必然被拆毁致 115 直链 403
 - **定位**：`internal/api/mpvbridge/install-mpv-bridge.ps1:42-60`、`internal/api/mpv_link.go:36, 57, 66`
