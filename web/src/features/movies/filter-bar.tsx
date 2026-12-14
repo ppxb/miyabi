@@ -1,9 +1,12 @@
 import { XIcon } from 'lucide-react'
 
-import type { LibraryFilterOptions } from '@/api/library'
+import { describeApiError } from '@/api/client'
+import { useLibraryFilterOptions } from '@/api/library'
+import { InlineError } from '@/components/error-state'
 import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 import { providerLabel } from '@/lib/source'
 import { FilterMultiSelect } from './filter-multi-select'
@@ -31,14 +34,13 @@ const STATUS_OPTIONS = [
 ] as const
 
 export function MovieFilterBar({
-  options,
   value,
   onChange
 }: {
-  options?: LibraryFilterOptions
   value: MoviesFilter
   onChange: (next: MoviesFilter, options?: { replace?: boolean }) => void
 }) {
+  const options = useLibraryFilterOptions()
   const [query, setQuery] = useDebouncedSearch(value.q, q =>
     onChange({ ...value, q }, { replace: true })
   )
@@ -91,24 +93,39 @@ export function MovieFilterBar({
         onChange={next => onChange({ ...value, status: next === 'all' ? undefined : next })}
       />
 
-      <FilterMultiSelect
-        label="演员"
-        options={options?.actors ?? []}
-        value={value.actorNames ?? []}
-        onChange={next => onChange({ ...value, actorNames: next.length ? next : undefined })}
-      />
-      <FilterMultiSelect
-        label="制片商"
-        options={options?.makers ?? []}
-        value={value.makerNames ?? []}
-        onChange={next => onChange({ ...value, makerNames: next.length ? next : undefined })}
-      />
-      <FilterMultiSelect
-        label="系列"
-        options={options?.series ?? []}
-        value={value.seriesNames ?? []}
-        onChange={next => onChange({ ...value, seriesNames: next.length ? next : undefined })}
-      />
+      {options.isPending && (
+        <>
+          <span className="sr-only" role="status">
+            正在加载影片筛选项
+          </span>
+          <Skeleton className="h-9 w-24" />
+          <Skeleton className="h-9 w-24" />
+          <Skeleton className="h-9 w-24" />
+        </>
+      )}
+
+      {options.data && (
+        <>
+          <FilterMultiSelect
+            label="演员"
+            options={options.data.actors ?? []}
+            value={value.actorNames ?? []}
+            onChange={next => onChange({ ...value, actorNames: next.length ? next : undefined })}
+          />
+          <FilterMultiSelect
+            label="制片商"
+            options={options.data.makers ?? []}
+            value={value.makerNames ?? []}
+            onChange={next => onChange({ ...value, makerNames: next.length ? next : undefined })}
+          />
+          <FilterMultiSelect
+            label="系列"
+            options={options.data.series ?? []}
+            value={value.seriesNames ?? []}
+            onChange={next => onChange({ ...value, seriesNames: next.length ? next : undefined })}
+          />
+        </>
+      )}
 
       {hasFilters ? (
         <Button type="button" variant="ghost" onClick={reset}>
@@ -116,6 +133,17 @@ export function MovieFilterBar({
           清除
         </Button>
       ) : null}
+
+      {options.isError && (
+        <InlineError
+          className="basis-full"
+          onRetry={() => void options.refetch()}
+          retrying={options.isFetching}
+          retryLabel="重试筛选项"
+        >
+          影片筛选项加载失败，{describeApiError(options.error)}
+        </InlineError>
+      )}
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react'
 
 import { describeApiError } from '@/api/client'
-import { LIBRARY_PAGE_SIZE, useBrowseLibraryMovies, useLibraryFilterOptions } from '@/api/library'
+import { LIBRARY_PAGE_SIZE, useBrowseLibraryMovies } from '@/api/library'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
@@ -29,7 +29,6 @@ export function MoviesPage({
 }) {
   const [playingId, setPlayingId] = useState<number | null>(null)
   const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
-  const options = useLibraryFilterOptions()
   const filters = useMemo(() => moviesFilterFromSearch(search), [search])
   const page = search.page ?? 1
   const movies = useBrowseLibraryMovies({ ...filters, page })
@@ -46,7 +45,7 @@ export function MoviesPage({
     <AppPage>
       <PageHeader title="影片" description="在此聚合了所有来源的全部影片" />
 
-      <MovieFilterBar options={options.data} value={filters} onChange={handleFiltersChange} />
+      <MovieFilterBar value={filters} onChange={handleFiltersChange} />
 
       {movies.isPending ? (
         <MovieGridSkeleton count={LIBRARY_PAGE_SIZE} />

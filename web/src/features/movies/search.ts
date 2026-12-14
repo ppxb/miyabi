@@ -4,29 +4,22 @@ import { isSourceKind } from '@/lib/source'
 import { parseSearchPage, parseSearchText } from '@/lib/search-schema'
 import type { MoviesFilter } from './types'
 
-/** URL search state for the movies page. List filters are comma-joined strings. */
 export type MoviesSearch = {
   q?: string
   sort?: 'recent' | 'rating' | 'release'
   source?: SourceKind
   status?: ScrapeStatus
-  actors?: string
-  makers?: string
-  series?: string
+  actors?: string[]
+  makers?: string[]
+  series?: string[]
   page?: number
 }
 
-function splitList(value?: string): string[] | undefined {
-  if (!value) return undefined
-  const items = value
-    .split(',')
-    .map(item => item.trim())
-    .filter(Boolean)
-  return items.length ? items : undefined
-}
-
-function joinList(value?: string[]): string | undefined {
-  return value && value.length ? value.join(',') : undefined
+function parseFilterNames(value: unknown): string[] | undefined {
+  const names = typeof value === 'string' ? value.split(',') : value
+  if (!Array.isArray(names)) return undefined
+  const valid = names.map(parseSearchText).filter(name => name !== undefined)
+  return valid.length ? [...new Set(valid)] : undefined
 }
 
 export function validateMoviesSearch(search: Record<string, unknown>): MoviesSearch {
@@ -37,9 +30,9 @@ export function validateMoviesSearch(search: Record<string, unknown>): MoviesSea
     sort: sort === 'rating' || sort === 'release' ? sort : undefined,
     source: isSourceKind(source) ? source : undefined,
     status: isScrapeStatus(status) ? status : undefined,
-    actors: parseSearchText(search.actors),
-    makers: parseSearchText(search.makers),
-    series: parseSearchText(search.series),
+    actors: parseFilterNames(search.actors),
+    makers: parseFilterNames(search.makers),
+    series: parseFilterNames(search.series),
     page: parseSearchPage(search.page)
   }
 }
@@ -50,9 +43,9 @@ export function moviesFilterFromSearch(search: MoviesSearch): MoviesFilter {
     sort: search.sort,
     source: search.source,
     status: search.status,
-    actorNames: splitList(search.actors),
-    makerNames: splitList(search.makers),
-    seriesNames: splitList(search.series)
+    actorNames: search.actors,
+    makerNames: search.makers,
+    seriesNames: search.series
   }
 }
 
@@ -62,8 +55,8 @@ export function moviesSearchFromFilter(filter: MoviesFilter): MoviesSearch {
     sort: filter.sort,
     source: filter.source,
     status: filter.status,
-    actors: joinList(filter.actorNames),
-    makers: joinList(filter.makerNames),
-    series: joinList(filter.seriesNames)
+    actors: filter.actorNames?.length ? filter.actorNames : undefined,
+    makers: filter.makerNames?.length ? filter.makerNames : undefined,
+    series: filter.seriesNames?.length ? filter.seriesNames : undefined
   }
 }
