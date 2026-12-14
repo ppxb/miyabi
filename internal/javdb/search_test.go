@@ -48,26 +48,42 @@ func TestSearchRequiresAccount(t *testing.T) {
 	}
 }
 
-func TestSearchUsesSearchEndpoint(t *testing.T) {
-	transport := &fixtureTransport{responses: map[string][]byte{
-		"/api/v1/advanced_search": fixtureFile(t, "search.json"),
-	}}
-	client := clientWithTransport(transport)
-	client.RestoreSession("tok-123", time.Time{})
+func TestSearchSelectsEndpointByKeywordLength(t *testing.T) {
+	response := fixtureFile(t, "search.json")
+	for _, tc := range []struct {
+		keyword string
+		path    string
+	}{
+		{"母", "/api/v1/advanced_search"},
+		{"あ", "/api/v1/advanced_search"},
+		{"A", "/api/v1/advanced_search"},
+		{"1", "/api/v1/advanced_search"},
+		{"母親", "/api/v2/search"},
+		{"FC2", "/api/v2/search"},
+		{"fc2", "/api/v2/search"},
+		{"FC2-3061625", "/api/v2/search"},
+		{"ABP-123", "/api/v2/search"},
+	} {
+		t.Run(tc.keyword, func(t *testing.T) {
+			transport := &fixtureTransport{responses: map[string][]byte{tc.path: response}}
+			client := clientWithTransport(transport)
+			client.RestoreSession("tok-123", time.Time{})
 
-	movies, err := client.Search(context.Background(), " ABP-123 ", domain.SearchOptions{Page: 2, Limit: 20})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(movies) != 2 || movies[1].ID != "movie-exact" {
-		t.Fatalf("movies = %#v", movies)
-	}
-	if len(transport.calls) != 1 {
-		t.Fatalf("calls = %#v", transport.calls)
-	}
-	call := transport.calls[0]
-	if call.path != "/api/v1/advanced_search" || call.params.Get("q") != "ABP-123" ||
-		call.params.Get("page") != "2" || call.params.Get("limit") != "20" {
-		t.Fatalf("path=%q params=%v", call.path, call.params)
+			movies, err := client.Search(t.Context(), " "+tc.keyword+" ", domain.SearchOptions{Page: 2, Limit: 20})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(movies) != 2 || movies[1].ID != "movie-exact" {
+				t.Fatalf("movies = %#v", movies)
+			}
+			if len(transport.calls) != 1 {
+				t.Fatalf("calls = %#v", transport.calls)
+			}
+			call := transport.calls[0]
+			if call.path != tc.path || call.params.Get("q") != tc.keyword ||
+				call.params.Get("page") != "2" || call.params.Get("limit") != "20" {
+				t.Fatalf("path=%q params=%v", call.path, call.params)
+			}
+		})
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ppxb/miyabi/internal/domain"
 )
@@ -23,8 +24,13 @@ func (c *Client) Search(ctx context.Context, keyword string, options domain.Sear
 	if err := c.EnsureLogin(ctx); err != nil {
 		return nil, err
 	}
+	// Regular search finds FC2 codes but returns no movies for single characters.
+	path := "/api/v2/search"
+	if utf8.RuneCountInString(params.Get("q")) == 1 {
+		path = "/api/v1/advanced_search"
+	}
 	var data wireMoviesData
-	if err := c.getJSONWithAuth(ctx, "/api/v1/advanced_search", params, &data); err != nil {
+	if err := c.getJSONWithAuth(ctx, path, params, &data); err != nil {
 		return nil, err
 	}
 	return moviesFromWire(ctx, data.Movies)
@@ -39,8 +45,6 @@ func buildSearchParams(keyword string, options domain.SearchOptions) (url.Values
 		options.Page = 1
 	}
 
-	// advanced_search keeps single-character CJK queries working; /api/v2/search
-	// returns no movies for queries such as "母".
 	params := url.Values{
 		"q":    {keyword},
 		"page": {strconv.Itoa(options.Page)},
