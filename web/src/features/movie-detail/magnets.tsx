@@ -313,7 +313,7 @@ function MagnetCard({
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-start gap-1.5">
                             <p className="min-w-0 text-sm break-words">{account.name}</p>
-                            <Badge variant="secondary">{providerLabel(account.provider)}</Badge>
+                            <Badge variant="outline">{providerLabel(account.provider)}</Badge>
                           </div>
                           <p className="mt-0.5 text-xs break-words text-muted-foreground">
                             {account.directory}
