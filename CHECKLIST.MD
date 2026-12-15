@@ -538,12 +538,15 @@
 
 ## 六、过度兜底（吞错、宽泛降级、僵尸重试与错误归并）
 
-### `[FALL-001]` [P0] 存储源加载失败时 `sources.data ?? []` 静默兜底并放行「添加源」，保存后清空全部已有源
+### `[FALL-001]` [P0] [已完成] 存储源加载失败时 `sources.data ?? []` 静默兜底并放行「添加源」，保存后清空全部已有源
 - **定位**：`web/src/features/sources/sources-section.tsx:93-103, 136-143`（`SourcesSection`、`submit`）
 - **问题**：
   - 「添加源」按钮未在 `sources.isPending || sources.isError` 时禁用；`submit` 用 `const list = sources.data ?? []` 静默兜底为空数组后直接 `persist([...list, newSource])` 全量覆写提交，导致用户在接口失败/加载中点添加并保存时**直接清空此前全部存储源与网盘绑定**。
 - **解决方案**：
   - 当 `sources.isPending || sources.isError || !sources.data` 时禁用「添加源」按钮，并在 `submit`/`remove`/`bindAccount` 入口显式 `if (!sources.data) return` 防护。
+- **已完成**
+  - `SourcesSection` 新增 `ready = sources.data !== undefined && !sources.isError`，并将写入收口到单一 `persist(update, onSuccess)`：`ready` 不成立时直接返回，`submit`/`remove`/`bindAccount` 改为传入列表变换函数，移除全部参与写入的 `sources.data ?? []`；「添加源」按钮在 `!ready || sources.isPending` 时禁用。
+- **回归测试** `cd web && npm test && npm run typecheck && npm run lint` 全部通过（新增 `web/tests/sources-section.test.tsx` 覆盖加载/失败时禁用按钮、列表不可用时拒绝写入及正常追加）。
 
 ### `[FALL-002]` [P0] `offline.addForAccount` 对不可重试错误一律无限退避重试，制造僵尸任务并锁死取消 10 分钟
 - **定位**：`internal/offline/add.go:127-146`、`internal/offline/recovery.go:213-236`、`internal/offline/control.go:240-245`

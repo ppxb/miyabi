@@ -80,8 +80,17 @@ export function SourcesSection() {
   const [open, setOpen] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<StorageSource | null>(null)
 
-  const persist = (next: StorageSource[], onSuccess?: () => void) =>
-    save.mutate(next, { onSuccess })
+  // 保存接口是全量 PUT，读取失败/加载中绝不能把空数据当空列表参与覆写
+  const list = sources.data
+  const ready = list !== undefined && !sources.isError
+
+  function persist(
+    update: (current: StorageSource[]) => StorageSource[],
+    onSuccess?: () => void
+  ) {
+    if (!ready || !list) return
+    save.mutate(update(list), { onSuccess })
+  }
 
   function openDraft(source: StorageSource) {
     setDraft(source)
@@ -90,20 +99,22 @@ export function SourcesSection() {
   }
 
   function submit(source: StorageSource) {
-    const list = sources.data ?? []
     if (source.id) {
       persist(
-        list.map(item => (item.id === source.id ? source : item)),
+        current => current.map(item => (item.id === source.id ? source : item)),
         () => setOpen(false)
       )
     } else {
-      persist([...list, { ...source, id: newSourceID() }], () => setOpen(false))
+      persist(
+        current => [...current, { ...source, id: newSourceID() }],
+        () => setOpen(false)
+      )
     }
   }
 
   function remove(id: string) {
     persist(
-      (sources.data ?? []).filter(item => item.id !== id),
+      current => current.filter(item => item.id !== id),
       () => {
         setOpen(false)
         setDeleteTarget(null)
@@ -112,8 +123,8 @@ export function SourcesSection() {
   }
 
   function bindAccount(source: StorageSource, accountID: string) {
-    persist(
-      (sources.data ?? []).map(item =>
+    persist(current =>
+      current.map(item =>
         item.id === source.id
           ? { ...item, config: { ...item.config, account_id: accountID } }
           : item
@@ -134,6 +145,7 @@ export function SourcesSection() {
       ) : null}
       <div className="flex justify-end">
         <Button
+          disabled={!ready || sources.isPending}
           onClick={() => openDraft({ id: '', kind: 'local', name: '', enabled: true, config: {} })}
         >
           <PlusIcon data-icon="inline-start" />
