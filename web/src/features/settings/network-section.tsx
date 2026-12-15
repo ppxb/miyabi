@@ -22,7 +22,6 @@ function configToFormData(config: NetworkConfig): NetworkFormData {
 
 export function NetworkSection() {
   const network = useNetworkConfig()
-  const [resetToken, setResetToken] = useState(0)
 
   return (
     <SettingsSection icon={<GlobeIcon />} title="网络代理">
@@ -32,38 +31,30 @@ export function NetworkSection() {
         </InlineError>
       ) : null}
       {network.isPending ? <SettingsLoading rows={2} /> : null}
-      {network.data ? (
-        <NetworkForm
-          key={resetToken}
-          config={network.data}
-          onSaved={() => setResetToken(token => token + 1)}
-        />
-      ) : null}
+      {network.data ? <NetworkForm config={network.data} /> : null}
     </SettingsSection>
   )
 }
 
-function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () => void }) {
+function NetworkForm({ config }: { config: NetworkConfig }) {
   const updateConfig = useUpdateNetworkConfig()
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const { initial, form, isDirty, updateField } = useSettingsForm(config, configToFormData)
+  const { initial, form, isDirty, updateFields, resetFields, reset } = useSettingsForm(
+    config,
+    configToFormData
+  )
   const [urlError, setUrlError] = useState<string | null>(null)
 
   const disabled = updateConfig.isPending
 
   function handleToggle(checked: boolean) {
     setUrlError(null)
-    updateField('enabled', checked)
-    if (checked || !config.enabled) return
+    if (checked) return updateFields({ enabled: true })
 
-    updateConfig.mutate(
-      { ...config, enabled: false },
-      {
-        onSuccess: onSaved,
-        onError: () => updateField('enabled', true)
-      }
-    )
+    resetFields('enabled')
+    if (!config.enabled) return
+    updateConfig.mutate({ ...config, enabled: false }, { onSuccess: reset })
   }
 
   function handleSave() {
@@ -80,7 +71,7 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
       {
         onSuccess: () => {
           toast.success(config.enabled ? '代理地址已保存' : '已开启网络代理')
-          onSaved()
+          reset()
         }
       }
     )
@@ -118,7 +109,7 @@ function NetworkForm({ config, onSaved }: { config: NetworkConfig; onSaved: () =
               disabled={disabled}
               aria-invalid={Boolean(urlError)}
               onChange={e => {
-                updateField('url', e.target.value)
+                updateFields({ url: e.target.value })
                 setUrlError(null)
               }}
             />

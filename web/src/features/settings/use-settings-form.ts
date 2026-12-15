@@ -1,21 +1,37 @@
 import { useMemo, useState } from 'react'
 
-/** Bootstrap a settings form from its server config: the initial snapshot, the
- * editable copy, a shallow dirty check and a typed field updater. */
 export function useSettingsForm<Config, Form extends object>(
   config: Config,
   configToFormData: (config: Config) => Form
 ) {
   const initial = useMemo(() => configToFormData(config), [config, configToFormData])
-  const [form, setForm] = useState(initial)
+  const [draft, setDraft] = useState<Partial<Form>>({})
+  const form = { ...initial, ...draft }
 
-  const isDirty = (Object.keys(initial) as Array<keyof Form>).some(
-    key => form[key] !== initial[key]
-  )
-
-  function updateField<Key extends keyof Form>(key: Key, value: Form[Key]) {
-    setForm(prev => ({ ...prev, [key]: value }))
+  function keysOf(values: Partial<Form>) {
+    return Object.keys(values) as Array<keyof Form>
   }
 
-  return { initial, form, setForm, isDirty, updateField }
+  function hasChanges(values: Partial<Form>) {
+    return keysOf(values).some(key => values[key] !== initial[key])
+  }
+
+  function resetFields(...keys: Array<keyof Form>) {
+    setDraft(previous => {
+      const next = { ...previous }
+      for (const key of keys) delete next[key]
+      return next
+    })
+  }
+
+  function updateFields(values: Partial<Form>) {
+    if (!hasChanges(values)) return resetFields(...keysOf(values))
+    setDraft(previous => ({ ...previous, ...values }))
+  }
+
+  function reset() {
+    setDraft({})
+  }
+
+  return { initial, form, isDirty: hasChanges(draft), updateFields, resetFields, reset }
 }

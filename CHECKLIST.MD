@@ -489,12 +489,12 @@
 - **封面渐进式模糊** `web/src/components/movie/gradual-blur.tsx` 的当前视觉效果符合预期，保留现有实现。
 - **许可说明** 当前聚光灯组件及样式文件中未见旧清单提及的 `MIT + Commons Clause` 声明。本次未核查代码来源或许可证兼容性。
 
-### `[OVER-005]` [P2] `useSettingsForm` 静态镜像服务端状态迫使表单引入 `resetToken` 强制 remount
-- **定位**：`web/src/features/settings/use-settings-form.ts:5-21`、`web/src/features/settings/{emby,network,javdb}-section.tsx`
-- **问题**：
-  - `useSettingsForm` 用 `useState(initial)` 静态拷贝服务端 `config`，之后无法响应后续 `config` 更新，迫使 3 个设置页各自维护 `resetToken` 并在保存后通过 `key={resetToken}` 销毁重建整个表单 DOM，既丢焦点又高度依赖 `setQueryData` 与 `resetToken` 的严格同步时序。
-- **解决方案**：
-  - 去掉 `resetToken`，在 hook 内部维护 `draft: Partial<Form>` 与最新 `initial` 合并（`const form = { ...initial, ...draft }`），保存成功只需 `setDraft({})`。
+### `[OVER-005]` [P2] [已完成] 设置表单保存后无需通过 `resetToken` 强制重新挂载
+- **定位** `web/src/features/settings/use-settings-form.ts`、`web/src/features/settings/{emby,network,javdb}-section.tsx`
+- **已完成**
+  - `useSettingsForm` 将本地草稿叠加到最新配置上。未编辑的字段跟随缓存刷新，改回当前配置值时释放该字段。保存成功后清空草稿，直接展示服务端返回的值。
+  - Emby 和网络代理停用时由现有查询缓存处理乐观更新和失败后的状态恢复。Emby 服务器地址与认证信息、JavDB 账号信息分别成组编辑，避免刷新时混用不同配置。清除账号成功后显式关闭确认框并清除表单错误。
+- **回归测试** `web/tests/settings-cache.test.tsx` 覆盖后台刷新、撤销编辑、乐观更新与回滚、保存后回显以及关联字段的成组更新。
 
 ### `[OVER-006]` [P2] 前后端过度拆分微包/单函数文件与无意义薄壳转发
 - **定位与问题**：

@@ -40,7 +40,6 @@ function configToForm(config: JavDBConfig): JavDBForm {
 
 export function JavDBSection() {
   const query = useJavDBConfig()
-  const [resetToken, setResetToken] = useState(0)
 
   return (
     <SettingsSection
@@ -54,23 +53,17 @@ export function JavDBSection() {
         </InlineError>
       ) : null}
       {query.isPending ? <SettingsLoading rows={2} /> : null}
-      {query.data ? (
-        <JavDBForm
-          key={resetToken}
-          config={query.data}
-          onSaved={() => setResetToken(token => token + 1)}
-        />
-      ) : null}
+      {query.data ? <JavDBForm config={query.data} /> : null}
     </SettingsSection>
   )
 }
 
-function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => void }) {
+function JavDBForm({ config }: { config: JavDBConfig }) {
   const updateConfig = useUpdateJavDBConfig()
   const captchaRequest = useJavDBCaptcha()
   const login = useJavDBLogin()
   const status = useJavDBStatus()
-  const { form, isDirty, updateField } = useSettingsForm(config, configToForm)
+  const { form, isDirty, updateFields, reset } = useSettingsForm(config, configToForm)
   const [formError, setFormError] = useState<string | null>(null)
   const [confirmClear, setConfirmClear] = useState(false)
   const [captcha, setCaptcha] = useState<JavDBCaptcha | null>(null)
@@ -120,7 +113,9 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
       { username: '', password: '' },
       {
         onSuccess: () => {
-          onSaved()
+          reset()
+          setConfirmClear(false)
+          setFormError(null)
           toast.success('已清除 JavDB 账号')
         }
       }
@@ -144,8 +139,9 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
         onSuccess: result => {
           setCaptcha(null)
           setCaptchaCode('')
+          setCaptchaError(null)
           setLoginCredentials(null)
-          onSaved()
+          reset()
           if (result.authenticated) toast.success('JavDB 登录成功')
           else toast.warning('JavDB 登录未完成')
         },
@@ -174,7 +170,7 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
             disabled={busy}
             aria-invalid={Boolean(formError)}
             onChange={event => {
-              updateField('username', event.target.value)
+              updateFields({ ...form, username: event.target.value })
               setFormError(null)
             }}
           />
@@ -189,7 +185,7 @@ function JavDBForm({ config, onSaved }: { config: JavDBConfig; onSaved: () => vo
             disabled={busy}
             aria-invalid={Boolean(formError)}
             onChange={event => {
-              updateField('password', event.target.value)
+              updateFields({ ...form, password: event.target.value })
               setFormError(null)
             }}
           />
