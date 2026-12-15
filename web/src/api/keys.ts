@@ -43,7 +43,6 @@ export const historyKeys = {
 export const libraryKeys = {
   all: ['library'] as const,
   detail: (id: number) => ['library', 'detail', id] as const,
-  movies: (page: number) => ['library', 'movies', page] as const,
   browse: (params: unknown) => ['library', 'browse', params] as const,
   topRated: () => ['library', 'top-rated'] as const,
   filterOptions: ['library', 'filter-options'] as const,
@@ -52,7 +51,6 @@ export const libraryKeys = {
   // Lists that render card badges (finished, has_subtitle). Progress and
   // subtitle changes refresh these instead of every library query.
   cards: [
-    ['library', 'movies'],
     ['library', 'browse'],
     ['library', 'top-rated']
   ] as const

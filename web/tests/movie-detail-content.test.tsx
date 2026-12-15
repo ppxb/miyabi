@@ -13,6 +13,8 @@ import { imageURL } from '@/api/client'
 import { useDiscoverMagnets, useDiscoverMovie } from '@/api/discover'
 import { useJavDBStatus } from '@/api/javdb'
 import { useLibraryMovie, type LibraryMovieDetail } from '@/api/library'
+import { movieStateKeys } from '@/api/keys'
+import { LibraryPlayerDialogProvider } from '@/features/library/player-dialog-lazy'
 import { MovieDetailContent } from '@/features/movie-detail/content'
 import { MovieMetadata } from '@/features/movie-detail/metadata'
 
@@ -88,7 +90,8 @@ test('saved library metadata renders without a catalogue lookup', () => {
       preview_images: [],
       preview_video: '',
       magnets_count: 0,
-      has_subtitle: false,
+      has_subtitle: true,
+      has_cracked: true,
       has_preview: false,
       actor_movies: [],
       related_movies: [],
@@ -98,13 +101,18 @@ test('saved library metadata renders without a catalogue lookup', () => {
     isPending: false
   })
   const html = renderToStaticMarkup(
-    <MovieDetailContent movie={{ libraryId: 42, code: 'ABP-123' }} />
+    <LibraryPlayerDialogProvider>
+      <MovieDetailContent movie={{ libraryId: 42, code: 'ABP-123' }} />
+    </LibraryPlayerDialogProvider>
   )
   expect(useLibraryMovie).toHaveBeenCalledWith(42)
   expect(useDiscoverMovie).not.toHaveBeenCalled()
   expect(useDiscoverMagnets).toHaveBeenCalledWith('ABP-123', 'ABP-123')
   expect(useRecordMovieView).not.toHaveBeenCalled()
   expect(html).toContain('Saved title')
+  expect(html).toContain('播放')
+  expect(html).toContain('中文')
+  expect(html).toContain('无码')
   expect(html).toContain('Saved actor')
   expect(html).toContain('评分')
   expect(html).not.toContain('FANZA 评分')
@@ -175,10 +183,18 @@ test.each([undefined, 'found'])('loaded details forward the resolved id during r
     isPending: false
   })
   vi.mocked(useDiscoverMagnets, { partial: true }).mockReturnValue({ isPending: true })
-  renderToStaticMarkup(
-    <QueryClientProvider client={new QueryClient()}>
-      <MovieDetailContent movie={{ code: 'ABP-123' }} />
+  const client = new QueryClient()
+  const renderDetail = () => renderToStaticMarkup(
+    <QueryClientProvider client={client}>
+      <LibraryPlayerDialogProvider>
+        <MovieDetailContent movie={{ code: 'ABP-123' }} />
+      </LibraryPlayerDialogProvider>
     </QueryClientProvider>
   )
+  expect(renderDetail()).not.toContain('播放')
+  client.setQueryData(movieStateKeys.movie('ABP-123'), { state: 'in_library', library_id: 42 })
+  const html = renderDetail()
+  expect(html).toContain('已入库')
+  expect(html).toContain('播放')
   expect(useDiscoverMagnets).toHaveBeenCalledWith('ABP-123', 'ABP-123', id)
 })

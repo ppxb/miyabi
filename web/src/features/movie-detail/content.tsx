@@ -40,7 +40,6 @@ function LibraryMovieDetail({ libraryId, code }: { libraryId: number; code: stri
   return (
     <CatalogueSections
       movie={detail.data}
-      libraryStatus={detail.data.scrape_status}
       isRefetchError={detail.isRefetchError}
       fetching={detail.isFetching}
       onRetry={() => void detail.refetch()}
@@ -63,20 +62,17 @@ function MoviePlot({ plot }: { plot?: string }) {
 }
 
 type HeroMovie = ComponentProps<typeof MovieHero>['movie']
-type HeroStatus = ComponentProps<typeof MovieHero>['libraryStatus']
 
 // Shared detail layout for both catalogue and library-backed movies; callers add
 // their own extra sections (catalogue extras vs magnets + recommendations).
 function CatalogueSections({
   movie,
-  libraryStatus,
   isRefetchError,
   fetching,
   onRetry,
   children
 }: {
   movie: HeroMovie
-  libraryStatus?: HeroStatus
   isRefetchError: boolean
   fetching: boolean
   onRetry: () => void
@@ -89,7 +85,7 @@ function CatalogueSections({
           刷新失败，请重试。
         </InlineError>
       ) : null}
-      <MovieHero movie={movie} libraryStatus={libraryStatus} />
+      <MovieHero movie={movie} />
       <MoviePlot plot={movie.plot} />
       <MoviePreviews images={movie.preview_images} />
       {children}

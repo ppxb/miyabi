@@ -1,19 +1,43 @@
+import { PlayIcon } from 'lucide-react'
+
 import type { DiscoverMovieDetail } from '@/api/discover'
 import type { LibraryMovieDetail } from '@/api/library'
-import { MovieStateBadge } from '@/components/movie/movie-badges'
+import { useMovieState } from '@/api/movie-states'
+import { MovieAdmissionBadge, MovieQualityBadges } from '@/components/movie/movie-badges'
 import { MovieCover } from '@/components/movie/movie-cover'
 import { MovieStats } from '@/components/movie/movie-stats'
 import { Badge } from '@/components/ui/badge'
-import { SCRAPE_STATUS_LABELS, type ScrapeStatus } from '@/lib/library'
+import { Button } from '@/components/ui/button'
+import { preloadLibraryPlayer, usePlayMovie } from '@/features/library/player-dialog-lazy'
+import { SCRAPE_STATUS_LABELS } from '@/lib/library'
 import { MovieMetadata } from './metadata'
 
-export function MovieHero({
-  movie,
-  libraryStatus
-}: {
-  movie: DiscoverMovieDetail | LibraryMovieDetail
-  libraryStatus?: ScrapeStatus
-}) {
+function PlayMovieButton({ libraryId }: { libraryId: number }) {
+  const playMovie = usePlayMovie()
+  return (
+    <Button
+      size="sm"
+      onFocus={preloadLibraryPlayer}
+      onMouseEnter={preloadLibraryPlayer}
+      onClick={() => playMovie(libraryId)}
+    >
+      <PlayIcon />
+      播放
+    </Button>
+  )
+}
+
+function DiscoverMovieActions({ movie }: { movie: DiscoverMovieDetail }) {
+  const { state, library_id } = useMovieState(movie)
+  return (
+    <>
+      <MovieAdmissionBadge state={state} />
+      {state === 'in_library' && library_id ? <PlayMovieButton libraryId={library_id} /> : null}
+    </>
+  )
+}
+
+export function MovieHero({ movie }: { movie: DiscoverMovieDetail | LibraryMovieDetail }) {
   return (
     <section className="grid items-start gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-8">
       <div className="aspect-3/2 overflow-hidden rounded-2xl bg-muted ring-1 ring-foreground/10">
@@ -26,16 +50,16 @@ export function MovieHero({
             <Badge variant="outline" className="tabular-nums">
               {movie.code}
             </Badge>
-            {libraryStatus && movie.has_subtitle ? <Badge variant="outline">中文</Badge> : null}
-            {libraryStatus && (movie.has_uncensored || movie.has_cracked) ? (
-              <Badge variant="outline">无码</Badge>
-            ) : null}
-            {libraryStatus ? (
-              <Badge variant={libraryStatus === 'done' ? 'library' : 'secondary'}>
-                {SCRAPE_STATUS_LABELS[libraryStatus]}
-              </Badge>
+            {'library_id' in movie ? (
+              <>
+                <MovieQualityBadges movie={movie} variant="outline" />
+                <Badge variant={movie.scrape_status === 'done' ? 'library' : 'secondary'}>
+                  {SCRAPE_STATUS_LABELS[movie.scrape_status]}
+                </Badge>
+                <PlayMovieButton libraryId={movie.library_id} />
+              </>
             ) : (
-              <MovieStateBadge movie={movie} hideViewed />
+              <DiscoverMovieActions movie={movie} />
             )}
           </div>
           <h1 className="text-xl leading-snug font-bold tracking-normal sm:text-2xl">

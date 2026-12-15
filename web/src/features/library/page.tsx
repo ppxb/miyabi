@@ -1,8 +1,8 @@
 import { Link } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
+import { useCallback } from 'react'
 
 import { describeApiError } from '@/api/client'
-import { useLibraryMovies, useRecentMovies, useTopRatedMovies } from '@/api/library'
+import { useRecentMovies, useTopRatedMovies } from '@/api/library'
 import { isTaskActive, useTasks, type LibrarySource } from '@/api/tasks'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
@@ -14,19 +14,15 @@ import { ContinueWatching } from '@/features/library/continue-watching'
 import { LibraryProgress } from '@/features/library/library-progress'
 import { EMPTY_MOVIES } from '@/features/library/movie-card'
 import { MovieShelfSection } from '@/features/library/movie-shelf-section'
-import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
+import { usePlayMovie } from '@/features/library/player-dialog-lazy'
 import { useTaskConnection } from '@/features/tasks/task-events'
 import { useActiveScan } from '@/features/tasks/use-active-scan'
 
 export function LibraryPage() {
-  const library = useLibraryMovies(1)
   const recent = useRecentMovies()
   const topRated = useTopRatedMovies()
-  const [playingId, setPlayingId] = useState<number | null>(null)
-  const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
-  const { refetch: refetchRecent } = recent
+  const playMovie = usePlayMovie()
   const { refetch: refetchTopRated } = topRated
-  const retryRecent = useCallback(() => void refetchRecent(), [refetchRecent])
   const retryTopRated = useCallback(() => void refetchTopRated(), [refetchTopRated])
 
   return (
@@ -35,30 +31,27 @@ export function LibraryPage() {
         <LibraryProgress />
       </PageHeader>
 
-      {library.isError ? null : <LibraryTaskError />}
+      {recent.isError ? null : <LibraryTaskError />}
 
-      {library.isError ? (
+      {recent.isError ? (
         <ErrorState
-          message={describeApiError(library.error)}
-          onRetry={() => void library.refetch()}
-          retrying={library.isFetching}
+          message={describeApiError(recent.error)}
+          onRetry={() => void recent.refetch()}
+          retrying={recent.isFetching}
         />
-      ) : library.isPending ? (
+      ) : recent.isPending ? (
         <div className="flex flex-1 items-center justify-center py-16">
           <Spinner className="size-5 text-muted-foreground" />
         </div>
-      ) : library.data?.total === 0 ? (
-        <LibraryEmptyState source={library.data.source} />
+      ) : recent.data.total === 0 ? (
+        <LibraryEmptyState source={recent.data.source} />
       ) : (
         <>
           <ContinueWatching onPlay={playMovie} />
           <MovieShelfSection
             title="最近加入"
-            movies={recent.data?.movies ?? EMPTY_MOVIES}
-            isPending={recent.isPending}
+            movies={recent.data.movies}
             error={recent.error}
-            onRetry={retryRecent}
-            retrying={recent.isFetching}
             onPlay={playMovie}
           />
           <MovieShelfSection
@@ -72,8 +65,6 @@ export function LibraryPage() {
           />
         </>
       )}
-
-      <LazyLibraryPlayerDialog movieId={playingId} onClose={() => setPlayingId(null)} />
     </AppPage>
   )
 }

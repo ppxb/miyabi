@@ -16,7 +16,6 @@ import (
 
 type LibraryManager interface {
 	ViewedManager
-	Movies(context.Context, int, int) (lib.Page, error)
 	BrowseMovies(context.Context, lib.BrowseFilter) (lib.Page, error)
 	FilterOptions(context.Context) (lib.FilterOptions, error)
 	TopRated(context.Context, int) ([]lib.Movie, error)
@@ -238,22 +237,6 @@ func libraryArtworkHandler(artwork ArtworkReader) gin.HandlerFunc {
 		}
 		c.Header("Cache-Control", "private, max-age=31536000, immutable")
 		c.Data(http.StatusOK, "image/jpeg", body)
-	}
-}
-
-type libraryPageQuery struct {
-	Page  int `form:"page,default=1" binding:"min=1"`
-	Limit int `form:"limit,default=20" binding:"min=1,max=100"`
-}
-
-func libraryMoviesHandler(library LibraryManager) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		query, ok := bindQuery[libraryPageQuery](c)
-		if !ok {
-			return
-		}
-		movies, err := library.Movies(c.Request.Context(), query.Page, query.Limit)
-		respond(c, movies, err)
 	}
 }
 

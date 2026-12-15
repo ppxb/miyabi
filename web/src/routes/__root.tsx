@@ -3,6 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import { AppShell } from '@/components/app-shell'
 import { AccessGate } from '@/features/access-gate/access-gate'
+import { LibraryPlayerDialogProvider } from '@/features/library/player-dialog-lazy'
 import { MovieDetailDialogProvider } from '@/features/movie-detail/dialog'
 import { ThemeSync } from '@/stores/theme'
 
@@ -17,11 +18,13 @@ function RootLayout() {
     <>
       <ThemeSync />
       <AccessGate>
-        <MovieDetailDialogProvider>
-          <AppShell>
-            <Outlet />
-          </AppShell>
-        </MovieDetailDialogProvider>
+        <LibraryPlayerDialogProvider>
+          <MovieDetailDialogProvider>
+            <AppShell>
+              <Outlet />
+            </AppShell>
+          </MovieDetailDialogProvider>
+        </LibraryPlayerDialogProvider>
       </AccessGate>
     </>
   )

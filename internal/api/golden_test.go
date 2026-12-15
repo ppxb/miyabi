@@ -118,7 +118,7 @@ func goldenSource() domain.LibrarySource {
 
 func goldenTime() time.Time { return time.Date(2026, 9, 19, 12, 0, 0, 0, time.UTC) }
 
-func (goldenLibrary) Movies(context.Context, int, int) (library.Page, error) {
+func (goldenLibrary) BrowseMovies(context.Context, library.BrowseFilter) (library.Page, error) {
 	source := goldenSource()
 	cover, poster := "/api/library/artwork/aa.jpg", "/api/library/artwork/bb.jpg"
 	return library.Page{Source: &source, Total: 2, Page: 1, Limit: 20, Movies: []library.Movie{

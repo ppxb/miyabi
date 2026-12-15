@@ -10,7 +10,7 @@ import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
+import { usePlayMovie } from '@/features/library/player-dialog-lazy'
 import { TaskEventsProvider } from '@/features/tasks/task-events'
 import { TaskNotifications } from '@/features/tasks/task-notifications'
 import { useTheme } from '@/stores/theme'
@@ -29,7 +29,7 @@ function readSidebarOpen() {
 export function AppShell({ children }: PropsWithChildren) {
   const [sidebarOpen, setSidebarOpen] = useState(readSidebarOpen)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [playingId, setPlayingId] = useState<number | null>(null)
+  const playMovie = usePlayMovie()
 
   function handleSidebarOpenChange(open: boolean) {
     setSidebarOpen(open)
@@ -70,8 +70,7 @@ export function AppShell({ children }: PropsWithChildren) {
         </div>
       </SidebarProvider>
 
-      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} onPlay={setPlayingId} />
-      <LazyLibraryPlayerDialog movieId={playingId} onClose={() => setPlayingId(null)} />
+      <SearchDialog open={searchOpen} onOpenChange={setSearchOpen} onPlay={playMovie} />
       <Toaster position="top-right" closeButton duration={6000} />
       <TaskNotifications />
     </TaskEventsProvider>

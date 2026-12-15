@@ -1,12 +1,33 @@
 import assert from 'node:assert/strict'
-import { test } from 'vitest'
+import { test, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
-import { libraryKeys } from '@/api/library'
+import * as api from '@/api/client'
+import { libraryKeys, recentMoviesOptions } from '@/api/library'
 import { taskKeys, taskRefreshKeys } from '@/api/tasks'
+
+test('recent movies reuse the prefetched browse page with the shelf limit', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } })
+  const page = { movies: [], total: 0, page: 1, limit: 12 }
+  const get = vi.spyOn(api, 'apiGet').mockResolvedValue(page)
+  try {
+    await client.prefetchQuery(recentMoviesOptions())
+    assert.deepEqual(await client.fetchQuery(recentMoviesOptions()), page)
+    assert.equal(get.mock.calls.length, 1)
+    const [path, query] = get.mock.calls[0]!
+    assert.equal(path, '/api/library/browse')
+    assert.equal(query?.sort, 'recent')
+    assert.equal(query?.page, 1)
+    assert.equal(query?.limit, 12)
+  } finally {
+    get.mockRestore()
+  }
+})
 
 test('card refresh keys match library card lists only', () => {
   const client = new QueryClient()
-  client.setQueryData(libraryKeys.movies(2), {})
+  const recent = recentMoviesOptions().queryKey
+  assert.deepEqual(recent, libraryKeys.browse({ sort: 'recent', page: 1, limit: 12 }))
+  client.setQueryData(recent, { movies: [], total: 0, page: 1, limit: 12 })
   client.setQueryData(libraryKeys.browse({ page: 1 }), {})
   client.setQueryData(libraryKeys.topRated(), {})
   client.setQueryData(libraryKeys.detail(7), {})
@@ -19,7 +40,7 @@ test('card refresh keys match library card lists only', () => {
       .findAll({ queryKey })
       .map(query => query.queryKey[1])
   )
-  assert.deepEqual(new Set(matched), new Set(['movies', 'browse', 'top-rated']))
+  assert.deepEqual(matched.sort(), ['browse', 'browse', 'top-rated'])
 })
 
 test('task refresh only runs while the SSE stream is unavailable', () => {

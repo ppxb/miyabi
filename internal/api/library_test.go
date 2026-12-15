@@ -18,11 +18,6 @@ import (
 	"github.com/ppxb/miyabi/internal/library"
 )
 
-type libraryPageStub struct {
-	LibraryManager
-	page, limit int
-}
-
 type libraryRebuildStub struct {
 	LibraryManager
 	err error
@@ -277,11 +272,6 @@ func TestLibraryPreviewHonorsIfNoneMatch(t *testing.T) {
 	}
 }
 
-func (stub *libraryPageStub) Movies(_ context.Context, page, limit int) (library.Page, error) {
-	stub.page, stub.limit = page, limit
-	return library.Page{Page: page, Limit: limit, Movies: []library.Movie{}}, nil
-}
-
 type browseFilterStub struct {
 	LibraryManager
 	filter library.BrowseFilter
@@ -335,12 +325,12 @@ func TestLibraryMoviesDefaultToTwentyPerPage(t *testing.T) {
 		{query: "?page=2", page: 2},
 	} {
 		t.Run(scenario.query, func(t *testing.T) {
-			stub := &libraryPageStub{}
+			stub := &browseFilterStub{}
 			router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Library: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/library/movies"+scenario.query, nil))
-			if response.Code != http.StatusOK || stub.page != scenario.page || stub.limit != 20 {
-				t.Fatalf("library pagination: status=%d page=%d limit=%d body=%s", response.Code, stub.page, stub.limit, response.Body)
+			if response.Code != http.StatusOK || stub.filter.Page != scenario.page || stub.filter.Limit != 20 || stub.filter.Sort != "recent" {
+				t.Fatalf("library pagination: status=%d filter=%+v body=%s", response.Code, stub.filter, response.Body)
 			}
 		})
 	}

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo } from 'react'
 
 import { describeApiError } from '@/api/client'
 import { LIBRARY_PAGE_SIZE, useBrowseLibraryMovies } from '@/api/library'
@@ -11,7 +11,7 @@ import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
 import { useListPagination } from '@/hooks/use-list-pagination'
 import { LibraryMovieCard } from '@/features/library/movie-card'
-import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
+import { usePlayMovie } from '@/features/library/player-dialog-lazy'
 import { MovieFilterBar } from '@/features/movies/filter-bar'
 import {
   moviesFilterFromSearch,
@@ -27,8 +27,7 @@ export function MoviesPage({
   search: MoviesSearch
   onSearchChange: (next: MoviesSearch, options?: { replace?: boolean }) => void
 }) {
-  const [playingId, setPlayingId] = useState<number | null>(null)
-  const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
+  const playMovie = usePlayMovie()
   const filters = useMemo(() => moviesFilterFromSearch(search), [search])
   const page = search.page ?? 1
   const movies = useBrowseLibraryMovies({ ...filters, page })
@@ -67,8 +66,6 @@ export function MoviesPage({
           <ListPagination {...pagination} />
         </>
       )}
-
-      <LazyLibraryPlayerDialog movieId={playingId} onClose={() => setPlayingId(null)} />
     </AppPage>
   )
 }

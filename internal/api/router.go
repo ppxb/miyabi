@@ -127,8 +127,9 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	protected.GET("/mpv-bridge/install.ps1", mpvBridgeScriptHandler(mpvBridgeInstall, "install-mpv-bridge.ps1"))
 	protected.GET("/mpv-bridge/uninstall.ps1", mpvBridgeScriptHandler(mpvBridgeUninstall, "uninstall-mpv-bridge.ps1"))
 
-	protected.GET("/library/movies", libraryMoviesHandler(deps.Library))
-	protected.GET("/library/browse", libraryBrowseHandler(deps.Library))
+	browseLibrary := libraryBrowseHandler(deps.Library)
+	protected.GET("/library/movies", browseLibrary)
+	protected.GET("/library/browse", browseLibrary)
 	protected.GET("/library/filter-options", libraryFilterOptionsHandler(deps.Library))
 	protected.GET("/library/top-rated", libraryTopRatedHandler(deps.Library))
 	protected.GET("/library/movies/:id", libraryMovieHandler(deps.Library, deps.Catalogue))

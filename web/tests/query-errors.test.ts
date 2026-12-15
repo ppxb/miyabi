@@ -14,7 +14,7 @@ function clientFixture() {
   const client = createAppQueryClient()
   onTestFinished(() => client.clear())
   client.setQueryData(panKeys.account, { connected: true })
-  client.setQueryData(libraryKeys.movies(1), [])
+  client.setQueryData(libraryKeys.browse({ page: 1 }), [])
   return client
 }
 
@@ -88,7 +88,7 @@ test('only account and source business errors invalidate related cached state', 
     const client = clientFixture()
     await assert.rejects(failMutation(client, new ApiError('failure', status, code)))
     assert.equal(client.getQueryState(panKeys.account)?.isInvalidated, refreshAccount)
-    assert.equal(client.getQueryState(libraryKeys.movies(1))?.isInvalidated, refreshLibrary)
+    assert.equal(client.getQueryState(libraryKeys.browse({ page: 1 }))?.isInvalidated, refreshLibrary)
   }
 })
 

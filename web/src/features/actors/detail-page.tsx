@@ -1,5 +1,4 @@
 import { Link } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
 import {
   CakeIcon,
   CalendarDaysIcon,
@@ -30,7 +29,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useListPagination } from '@/hooks/use-list-pagination'
 import { LibraryMovieCard } from '@/features/library/movie-card'
-import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
+import { usePlayMovie } from '@/features/library/player-dialog-lazy'
 import { FollowButton } from './follow-button'
 
 function ActorStats({ actor }: { actor: ReturnType<typeof useActorDetail>['data'] }) {
@@ -61,8 +60,7 @@ export function ActorDetailPage({
   onPageChange: (page: number, options?: { replace?: boolean }) => void
 }) {
   const detail = useActorDetail(actorKey, page)
-  const [playingId, setPlayingId] = useState<number | null>(null)
-  const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
+  const playMovie = usePlayMovie()
   const pagination = useListPagination(page, detail.data?.films, detail, onPageChange)
 
   if (detail.isPending) {
@@ -196,8 +194,6 @@ export function ActorDetailPage({
         </MovieGridLayout>
       )}
       <ListPagination {...pagination} />
-
-      <LazyLibraryPlayerDialog movieId={playingId} onClose={() => setPlayingId(null)} />
     </AppPage>
   )
 }

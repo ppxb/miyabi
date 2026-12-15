@@ -1,7 +1,8 @@
 import { useRouter } from '@tanstack/react-router'
-import { lazy, Suspense, useCallback, useEffect, useState, type PropsWithChildren } from 'react'
+import { lazy, Suspense, useCallback, useContext, useEffect, useState, type PropsWithChildren } from 'react'
 
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { LibraryPlayerOpenContext } from '@/features/library/player-dialog-lazy'
 import { MovieDetailDialogContext, movieDetailKey, type MovieDetailTarget } from './dialog-context'
 import { MovieDetailSkeleton } from './skeleton'
 
@@ -20,6 +21,7 @@ function DetailScrollBody({ children }: PropsWithChildren) {
 
 export function MovieDetailDialogProvider({ children }: PropsWithChildren) {
   const router = useRouter()
+  const playerOpen = useContext(LibraryPlayerOpenContext)
   const [movie, setMovie] = useState<MovieDetailTarget>()
   const [open, setOpen] = useState(false)
   const openMovie = useCallback((target: MovieDetailTarget) => {
@@ -32,7 +34,13 @@ export function MovieDetailDialogProvider({ children }: PropsWithChildren) {
   return (
     <MovieDetailDialogContext value={openMovie}>
       {children}
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next, details) => {
+          if (!next && playerOpen) return details.cancel()
+          setOpen(next)
+        }}
+      >
         <DialogContent
           showCloseButton={true}
           className="flex h-[min(56rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-6xl"

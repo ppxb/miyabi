@@ -446,13 +446,10 @@
 - **解决方案**：
   - 侧边栏改用 `localStorage` 真实持久化（或移除无用 cookie 写入）；按需清理零引用导出、死属性与死分支。
 
-### `[RED-007]` [P2] 前端跨页面重复粘贴与冗余数据请求
-- **定位**：`web/src/features/{library/page.tsx:20,23-24,71; movies/page.tsx:29-30,78; actors/detail-page.tsx:62-63,214; history/page.tsx:30-31,102; library/player-dialog.tsx:58,500; sources/sources-section.tsx:208-225; actors/actor-card.tsx:17-27; movie-detail/hero.tsx:29-32}`、`internal/api/movie.go:242`
-- **问题**：
-  - 4 个页面重复维护 `playingId` + `<LazyLibraryPlayerDialog>`，与全局 `MovieDetailDialogProvider` 割裂（且导致详情弹窗内无法直呼播放）。
-  - `LibraryPage:20` 为取 `total === 0` 和 `source` 调用 `useLibraryMovies(1)` 拉取整页影片数组再丢弃（这也是后端与 `/library/browse` 重叠的 `/api/library/movies` 唯一生产调用方）；`player-dialog.tsx:58,500` 父子组件重复调 `useLibraryMovie`；`SourceSpotlight` 与 `ActorCard` 重复 9 个 `SpotlightCard` props；`MovieHero` 手写徽章未复用 `LibraryMovieBadges`。
-- **解决方案**：
-  - 提供全局 `LibraryPlayerDialogProvider` 统一唤起播放；首页复用现有货架或轻量统计取代全页 `useLibraryMovies(1)` 并收拢 `/api/library/movies`；将 `detail` 从 `LibraryPlayerBody` 传给 `MovieInfo`；`MovieHero` 复用 `LibraryMovieBadges`。
+### `[RED-007]` [P2] [已完成] 前端跨页面重复粘贴与冗余数据请求
+- `LibraryPlayerDialogProvider` 统一管理媒体库、影片列表、演员详情、历史记录和顶栏搜索的播放入口。媒体库详情与已入库的发现页详情均可通过 `library_id` 播放。
+- 首页预取和最近加入共用 `recentMoviesOptions()`，从 `/api/library/browse` 取 12 条并复用 `total`、`source`。旧列表地址 `/api/library/movies` 保留为同一处理函数的兼容入口。
+- `MovieInfo` 复用父组件的详情查询。`MovieHero` 与 `LibraryMovieBadges` 共用 `MovieQualityBadges`，各自保留原样式。存储源卡片与演员卡片已使用 `SpotlightCard` 默认属性，无需修改。
 
 ### `[RED-008]` [P2] `pan_response.go` 冗余全字段拷贝层与 `sqlite.go` 每次启动无条件扫表清理
 - **定位**：`internal/api/pan_response.go:1-97`、`internal/database/sqlite.go:93-136`

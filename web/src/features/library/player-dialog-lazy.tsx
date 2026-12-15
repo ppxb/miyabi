@@ -1,4 +1,14 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { useRouter } from '@tanstack/react-router'
+import {
+  createContext,
+  lazy,
+  Suspense,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type PropsWithChildren
+} from 'react'
 
 import { useStartMoviePlayback } from '@/api/play'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
@@ -16,21 +26,32 @@ const LibraryPlayerBody = lazy(() =>
   loadLibraryPlayer().then(module => ({ default: module.LibraryPlayerBody }))
 )
 
-/** Shared lazy wrapper so every page mounts the player the same way. */
-export function LazyLibraryPlayerDialog({
-  movieId,
-  onClose
-}: {
-  movieId: number | null
-  onClose: () => void
-}) {
-  if (movieId === null) return null
-  return <LibraryPlayerDialogShell movieId={movieId} onClose={onClose} />
+const PlayMovieContext = createContext<((movieId: number) => void) | null>(null)
+export const LibraryPlayerOpenContext = createContext(false)
+
+export function usePlayMovie() {
+  const playMovie = useContext(PlayMovieContext)
+  if (!playMovie) throw new Error('usePlayMovie requires LibraryPlayerDialogProvider')
+  return playMovie
+}
+
+export function LibraryPlayerDialogProvider({ children }: PropsWithChildren) {
+  const [movieId, setMovieId] = useState<number | null>(null)
+  return (
+    <PlayMovieContext value={setMovieId}>
+      <LibraryPlayerOpenContext value={movieId !== null}>{children}</LibraryPlayerOpenContext>
+      {movieId !== null && (
+        <LibraryPlayerDialogShell key={movieId} movieId={movieId} onClose={() => setMovieId(null)} />
+      )}
+    </PlayMovieContext>
+  )
 }
 
 function LibraryPlayerDialogShell({ movieId, onClose }: { movieId: number; onClose: () => void }) {
+  const router = useRouter()
   const [open, setOpen] = useState(true)
   const surfaceRef = useRef<HTMLDivElement>(null)
+  useEffect(() => router.subscribe('onBeforeNavigate', () => setOpen(false)), [router])
   // Start resolving the playback source immediately; the heavy player body and
   // this request now load in parallel instead of one after the other.
   const playback = useStartMoviePlayback(movieId)
@@ -50,7 +71,6 @@ function LibraryPlayerDialogShell({ movieId, onClose }: { movieId: number; onClo
         <DialogTitle className="sr-only">播放器</DialogTitle>
         <Suspense fallback={<PlayerDialogSkeleton />}>
           <LibraryPlayerBody
-            key={movieId}
             movieId={movieId}
             open={open}
             surfaceRef={surfaceRef}

@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { test, vi } from 'vitest'
 
 import { HistoryPage } from '@/features/history/page'
+import { LibraryPlayerDialogProvider } from '@/features/library/player-dialog-lazy'
 
 const state = vi.hoisted(() => ({
   confirm: undefined as { onConfirm: () => void } | undefined
@@ -31,7 +32,11 @@ vi.mock('@/components/confirm-dialog', () => ({
 
 function renderClear(page: number) {
   const onPageChange = vi.fn()
-  renderToStaticMarkup(<HistoryPage page={page} onPageChange={onPageChange} />)
+  renderToStaticMarkup(
+    <LibraryPlayerDialogProvider>
+      <HistoryPage page={page} onPageChange={onPageChange} />
+    </LibraryPlayerDialogProvider>
+  )
   assert.ok(state.confirm)
   state.confirm.onConfirm()
   return onPageChange

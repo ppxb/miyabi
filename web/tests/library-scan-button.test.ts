@@ -2,9 +2,10 @@ import { Children, createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 
-import { useLibraryMovies } from '@/api/library'
+import { useRecentMovies } from '@/api/library'
 import { useTasks } from '@/api/tasks'
 import { LibraryPage } from '@/features/library/page'
+import { LibraryPlayerDialogProvider } from '@/features/library/player-dialog-lazy'
 import { LibraryScanButton } from '@/features/library/scan-button'
 
 vi.mock('@tanstack/react-router', async () => {
@@ -17,8 +18,7 @@ vi.mock('@tanstack/react-router', async () => {
 
 vi.mock('@/api/library', () => ({
   LIBRARY_PAGE_SIZE: 20,
-  useLibraryMovies: vi.fn(),
-  useRecentMovies: () => ({ data: { movies: [], total: 0 }, isPending: false }),
+  useRecentMovies: vi.fn(),
   useTopRatedMovies: () => ({ data: [] })
 }))
 vi.mock('@/api/tasks', () => ({
@@ -54,11 +54,15 @@ const base = {
 
 test('library page header shows the multi-source description without scan controls', () => {
   vi.mocked(useTasks).mockReturnValue({ data: [] } as unknown as ReturnType<typeof useTasks>)
-  vi.mocked(useLibraryMovies).mockReturnValue({
+  vi.mocked(useRecentMovies, { partial: true }).mockReturnValue({
     isSuccess: true,
-    data: { movies: [], total: 0 }
-  } as unknown as ReturnType<typeof useLibraryMovies>)
-  const html = renderToStaticMarkup(createElement(LibraryPage))
+    data: { movies: [], total: 0, page: 1, limit: 12 }
+  })
+  const html = renderToStaticMarkup(
+    createElement(LibraryPlayerDialogProvider, null, createElement(LibraryPage))
+  )
+  expect(useRecentMovies).toHaveBeenCalledTimes(1)
+  expect(html).toContain('去源管理')
   expect(html).toContain('最近加入、正在观看与高分影片')
   expect(html).not.toContain('扫描并修复')
 })

@@ -256,7 +256,7 @@ export function LibraryPlayerBody({
       <aside
         className="scroll-fade-y min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain border-t bg-background p-5 lg:w-[26rem] lg:flex-none lg:border-t-0 lg:border-l"
       >
-        <MovieInfo movieId={movieId} />
+        <MovieInfo detail={detail} />
       </aside>
     </>
   )
@@ -507,8 +507,7 @@ function PlaybackSync({
   return null
 }
 
-function MovieInfo({ movieId }: { movieId: number }) {
-  const detail = useLibraryMovie(movieId)
+function MovieInfo({ detail }: { detail: ReturnType<typeof useLibraryMovie> }) {
   const movie = detail.data
 
   if (detail.isError) {

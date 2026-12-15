@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { describeApiError } from '@/api/client'
 import { HISTORY_PAGE_SIZE, useClearHistory, useHistory } from '@/api/history'
@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { useListPagination } from '@/hooks/use-list-pagination'
 import { historyToCard } from '@/features/library/history-card'
 import { LibraryMovieCard } from '@/features/library/movie-card'
-import { LazyLibraryPlayerDialog } from '@/features/library/player-dialog-lazy'
+import { usePlayMovie } from '@/features/library/player-dialog-lazy'
 import { TrashIcon } from 'lucide-react'
 
 export function HistoryPage({
@@ -28,8 +28,7 @@ export function HistoryPage({
   const pagination = useListPagination(page, history.data, history, onPageChange)
   const clear = useClearHistory()
   const [confirming, setConfirming] = useState(false)
-  const [playingId, setPlayingId] = useState<number | null>(null)
-  const playMovie = useCallback((movieID: number) => setPlayingId(movieID), [])
+  const playMovie = usePlayMovie()
   const cards = useMemo(
     () =>
       (history.data?.items ?? []).map(item => ({
@@ -94,8 +93,6 @@ export function HistoryPage({
           })
         }
       />
-
-      <LazyLibraryPlayerDialog movieId={playingId} onClose={() => setPlayingId(null)} />
     </AppPage>
   )
 }
