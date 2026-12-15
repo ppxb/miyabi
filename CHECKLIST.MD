@@ -477,13 +477,12 @@
 - **轮询与提交** 同一会话合并并发轮询，已扫码状态不会退回等待。账号查询在 `d.commit` 锁外执行，写库前复核当前会话。临时失败可重试账号查询或写入，无需再次交换已签发的凭据。账号查询的 `ErrUnauthorized` 映射为 `KindUpstream`，成功后重复轮询保留 `AccountID`。
 - **回归验证** `internal/drive`、`internal/guangya`、`internal/pikpak` 包测试通过。启动顺序、扫码状态与网盘隔离、轮询中替换会话、共享轮询与关闭四个用例连续运行 30 轮通过。
 
-### `[OVER-003]` [P1] 任务通知链路存在活跃扫描空转 Diff、单一类型守卫与数据源互锁
-- **定位**：`web/src/features/tasks/task-notification-diff.ts:43-78`、`web/src/features/tasks/task-notifications.tsx:20-21, 56-57`、`web/src/features/tasks/task-toast.tsx:56-59`、`web/src/api/tasks.ts:77, 121-123`
-- **问题**：
-  - `notifyScanTask:59` 对活跃任务直接 `return`，但 `diffTaskNotifications` 仍为每个活跃扫描任务拼装全字段进度指纹并在每次 SSE 推送时产出 `notify_scan` 动作供其空转丢弃，`options.waiting` 从未被读取。
-  - `task-notifications.tsx:21` 强要求 `tasks.data && activity.data` 同时存在，任一接口首次失败都会卡死另一类通知；`type Task = ScanTask` 只有单一类型却全处调用恒真守卫 `isScanTask`。
-- **解决方案**：
-  - 扫描任务仅在终态参与通知 diff，删除 `waiting` 字段与活跃态指纹噪音；解除两类数据源互锁；移除冗余 `isScanTask`。
+### `[OVER-003]` [P1] [已完成] 活跃扫描生成无效通知，扫描与离线通知相互等待
+- **定位** `web/src/features/tasks/` 下的 `task-notification-diff.ts`、`task-notifications.tsx`、`task-toast.tsx`、`use-active-scan.ts`，以及 `web/src/api/tasks.ts`。
+- **独立更新** 扫描和离线通知各自维护上次快照。任一路首次加载失败时，另一路仍可通知。缺失数据保留历史，有效空列表清理已消失的任务。首次加载的历史终态保持静默，关联扫描晚到也不会重弹历史离线失败通知。
+- **扫描通知** 活跃扫描只记录任务引用与来源，不拼接进度指纹、不生成弹窗动作。完成或失败时通知一次。两次快照之间完成的重试可更新仍可见的结果，缺少 `retry_count` 时沿用失败任务的 `updated_at` 判断。移除 `isScanTask`，保留 HTTP 和 SSE 入口的类型校验。
+- **切源与离线进度** 扫描以最近非空快照中的来源集合判断切源。来源完全更换时静默接收已有终态。离线通知按 `activity.source` 单独重置，保留关联进度、手动关闭、重试和断流等待提示。`waiting` 仅用于离线通知。
+- **回归验证** TypeScript 检查和定向 lint 通过，5 个测试文件共 28 项通过。覆盖连续 100 次活跃进度更新、同 ID 重试、混合来源、经空快照切源、离线进度和通知清理。
 
 ### `[OVER-004]` [P1] 519 行 `SpotlightCard` 与 113 行 `GradualBlur` 高度过度封装且存在许可合规风险
 - **定位**：`web/src/components/ui/spotlight-card.tsx:1-519`、`web/src/components/ui/spotlight-card.css:1-53`、`web/src/components/movie/gradual-blur.tsx:1-113`

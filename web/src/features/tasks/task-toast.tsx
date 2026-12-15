@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 
 import type { OfflineSubmission } from '@/api/offline'
 import { Spinner } from '@/components/ui/spinner'
-import { isScanTask, isTaskActive, taskKeys, type ScanTask, type Task } from '@/api/tasks'
+import { isTaskActive, taskKeys, type ScanTask } from '@/api/tasks'
 import { isOfflineTaskActive } from '@/api/offline'
 import { scanStage, scanStatus } from './scan-status'
 import { TaskProgress } from './task-progress'
@@ -12,7 +12,6 @@ import { offlineToastID, scanToastID } from './task-notification-diff'
 import { downloadStatus } from './download-status'
 
 type TaskToastOptions = {
-  waiting?: boolean
   onDismiss?: () => void
 }
 
@@ -47,9 +46,7 @@ export function useNotifyScanTask() {
   const queryClient = useQueryClient()
   return (task: ScanTask) => {
     // Mutation callbacks may run after a refresh or SSE has already finished the task.
-    const latest = queryClient
-      .getQueryData<Task[]>(taskKeys.all)
-      ?.find((item): item is ScanTask => isScanTask(item) && item.id === task.id)
+    const latest = queryClient.getQueryData<ScanTask[]>(taskKeys.all)?.find(item => item.id === task.id)
     notifyScanTask(latest ?? task)
   }
 }
@@ -87,7 +84,7 @@ export function notifyScanTask(task: ScanTask, options: TaskToastOptions = {}) {
 
 export function notifyOfflineTask(
   task: OfflineSubmission,
-  options: TaskToastOptions & { scan?: ScanTask } = {}
+  options: TaskToastOptions & { scan?: ScanTask; waiting?: boolean } = {}
 ) {
   const active = isOfflineTaskActive(task)
   const id = offlineToastID(task.task_id)

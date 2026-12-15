@@ -117,10 +117,6 @@ export function useSetLibraryPaused() {
   })
 }
 
-export function isScanTask(task: Task): task is ScanTask {
-  return task.type === 'scan'
-}
-
 export function isTaskActive(task: Task) {
   return task.status === 'queued' || task.status === 'running'
 }

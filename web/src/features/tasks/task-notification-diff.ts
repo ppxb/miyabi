@@ -1,104 +1,147 @@
-import { isOfflineTaskActive, type OfflineActivity, type OfflineSubmission } from '@/api/offline'
-import { isScanTask, isTaskActive, type ScanTask, type Task } from '@/api/tasks'
+import { isOfflineTaskActive, type OfflineSubmission } from '@/api/offline'
+import { isTaskActive, type ScanTask } from '@/api/tasks'
+import { sourceKey } from '@/lib/source'
+import { scanStage, scanStatus } from './scan-status'
 
-export type NotificationEntry = {
+export type OfflineEntry = {
   active: boolean
-  inLibrary?: boolean
-  retryable?: boolean
+  inLibrary: boolean
+  retryable: boolean
+  historical: boolean
   fingerprint: string
-}
-
-export type DiffContext = {
-  tasks: Task[]
-  activity: OfflineActivity
-  waiting: boolean
-  isTasksError: boolean
-  isActivityError: boolean
-  previous: Map<string, NotificationEntry>
-  dismissed: Set<string>
-  announced: Set<string>
-  initialized: boolean
-}
-
-export type NotificationAction =
-  | { type: 'notify_scan'; id: string; task: ScanTask; waiting: boolean }
-  | {
-      type: 'notify_offline'
-      id: string
-      task: OfflineSubmission
-      scan?: ScanTask
-      waiting: boolean
-    }
-
-export type DiffResult = {
-  actions: NotificationAction[]
-  dismissIDs: string[]
-  nextEntries: Map<string, NotificationEntry>
 }
 
 export const scanToastID = (id: number) => `scan:${id}`
 
 export const offlineToastID = (id: number) => `offline:${id}`
 
-export function scanFingerprint(task: ScanTask): string {
-  return `${task.status}|${task.progress}|${task.error ?? ''}|${task.scan.stage}|${task.scan.movies}|${task.scan.metadata_total}|${task.scan.metadata_completed}|${task.scan.metadata_retrying ?? 0}|${task.scan.metadata_failed ?? 0}|${task.retry_at ?? ''}|${task.updated_at}|${!!task.can_retry}|${!!task.paused}`
+function retryRevision(task: ScanTask) {
+  return task.retry_count ?? (task.status === 'failed' ? task.updated_at : undefined)
 }
 
-/** Whether a changed entry should raise a toast (active or terminal transition). */
-export function diffTaskNotifications(ctx: DiffContext): DiffResult {
-  const actions: NotificationAction[] = []
-  const dismissIDs: string[] = []
-  const nextEntries = new Map<string, NotificationEntry>()
+function scanResultChanged(old: ScanTask, task: ScanTask) {
+  return (
+    old.status !== task.status ||
+    old.error !== task.error ||
+    old.scan.metadata_failed !== task.scan.metadata_failed ||
+    old.can_retry !== task.can_retry ||
+    old.movie_id !== task.movie_id ||
+    old.code !== task.code ||
+    old.rebuild !== task.rebuild ||
+    retryRevision(old) !== retryRevision(task)
+  )
+}
 
-  const shouldNotify = (id: string, active: boolean, old?: NotificationEntry, extra = false) => {
-    if (active) return !ctx.dismissed.has(id)
-    return !!old?.active || extra || ctx.announced.has(id) || (!old && ctx.initialized)
+export type ScanHistory = {
+  entries: Map<number, ScanTask>
+  sources: Set<string>
+}
+
+export function diffScanNotifications(
+  tasks: ScanTask[],
+  previous: ScanHistory | undefined,
+  announced: Set<string>
+) {
+  const actions: ScanTask[] = []
+  const dismissIDs: string[] = []
+  const entries = new Map<number, ScanTask>()
+  const sources = new Set<string>()
+  let sameScope = !previous?.sources.size
+
+  for (const task of tasks) {
+    if (task.offline_task_id) continue
+    const source = sourceKey(task.source)
+    sources.add(source)
+    if (previous?.sources.has(source)) sameScope = true
+    entries.set(task.id, task)
   }
 
-  const waitingForScan = ctx.waiting || ctx.isTasksError
-  const waitingForOffline = ctx.waiting || ctx.isActivityError
-
-  const scans = ctx.tasks.filter(isScanTask)
-
-  for (const task of scans) {
-    if (task.offline_task_id) {
+  for (const task of entries.values()) {
+    if (!previous) continue
+    const old = previous.entries.get(task.id)
+    if (old === task) continue
+    if (old && old.source !== task.source && sourceKey(old.source) !== sourceKey(task.source)) {
+      dismissIDs.push(scanToastID(task.id))
       continue
     }
-    const id = scanToastID(task.id)
-    const active = isTaskActive(task)
-    const fp = `${scanFingerprint(task)}|${waitingForScan}`
-    const entry: NotificationEntry = { active, fingerprint: fp }
-    nextEntries.set(id, entry)
-
-    const old = ctx.previous.get(id)
-    if (old?.fingerprint !== fp && shouldNotify(id, active, old)) {
-      // A retry may finish between polls; refresh its visible terminal result too.
-      actions.push({ type: 'notify_scan', id, task, waiting: waitingForScan })
+    if (isTaskActive(task)) continue
+    if (!old) {
+      if (sameScope) actions.push(task)
+      continue
+    }
+    if (isTaskActive(old) || (announced.has(scanToastID(task.id)) && scanResultChanged(old, task))) {
+      actions.push(task)
     }
   }
 
-  const scansByID = new Map(scans.map(task => [task.id, task]))
-  for (const task of ctx.activity.tasks) {
+  previous?.entries.forEach((_, id) => {
+    if (!entries.has(id)) dismissIDs.push(scanToastID(id))
+  })
+  const history = { entries, sources: !sources.size && previous ? previous.sources : sources }
+  return { actions, dismissIDs, history }
+}
+
+export type OfflineContext = {
+  tasks: OfflineSubmission[]
+  scans: ScanTask[] | undefined
+  waiting: boolean
+  previous: Map<string, OfflineEntry> | undefined
+  dismissed: Set<string>
+  announced: Set<string>
+}
+
+export function diffOfflineNotifications(ctx: OfflineContext) {
+  const actions: { id: string; task: OfflineSubmission; scan?: ScanTask }[] = []
+  const dismissIDs: string[] = []
+  const nextEntries = new Map<string, OfflineEntry>()
+  let scansByID: Map<number, ScanTask> | undefined
+
+  for (const task of ctx.tasks) {
     const id = offlineToastID(task.task_id)
-    const scan = task.scan_task_id ? scansByID.get(task.scan_task_id) : undefined
+    if (task.scan_task_id && ctx.scans && !scansByID) {
+      scansByID = new Map(ctx.scans.map(scan => [scan.id, scan]))
+    }
+    const scan = task.scan_task_id ? scansByID?.get(task.scan_task_id) : undefined
     const active = isOfflineTaskActive(task)
-    const scanPart = active && scan ? scanFingerprint(scan) : ''
     const retryable = !!scan?.can_retry
-    const fp = `${task.status}|${task.phase}|${task.processing}|${task.library_id ?? ''}|${task.progress}|${task.error ?? ''}|${task.hash}|${task.download_state ?? ''}|${task.attempt_count ?? ''}|${task.can_cancel ?? ''}|${task.retry_at ?? ''}|${scanPart}|${scan?.updated_at ?? ''}|${retryable}|${waitingForOffline}`
-    const entry: NotificationEntry = {
+    const progressScan = active && !ctx.waiting && task.phase !== 'downloading' ? scan : undefined
+    const fingerprint = JSON.stringify([
+      task.code,
+      task.status,
+      task.phase,
+      task.processing,
+      task.error,
+      task.can_cancel,
+      task.scan_task_id,
+      retryable,
+      active && ctx.waiting,
+      active && !ctx.waiting && task.switch_reason,
+      task.phase === 'downloading' &&
+        !ctx.waiting && [task.progress, task.download_state, task.attempt_count, task.hash],
+      progressScan && [
+        scanStage(progressScan),
+        scanStatus(progressScan),
+        progressScan.paused,
+        progressScan.scan.metadata_total > 0 && progressScan.progress
+      ],
+      !active && scan && retryRevision(scan)
+    ])
+    const old = ctx.previous?.get(id)
+    const historical = !active && (!ctx.previous || !!old?.historical)
+    nextEntries.set(id, {
       active,
       inLibrary: task.phase === 'in_library',
       retryable,
-      fingerprint: fp
-    }
-    nextEntries.set(id, entry)
-
-    const old = ctx.previous.get(id)
-    if (
-      old?.fingerprint !== fp &&
-      shouldNotify(id, active, old, !!(old && retryable && !old.retryable))
-    ) {
-      actions.push({ type: 'notify_offline', id, task, scan, waiting: waitingForOffline })
+      historical,
+      fingerprint
+    })
+    if (old?.fingerprint === fingerprint) continue
+    const notify = active
+      ? !ctx.dismissed.has(id)
+      : ctx.announced.has(id) ||
+        (!historical && (!old || old.active || (retryable && !old.retryable)))
+    if (notify) {
+      actions.push({ id, task, scan })
     }
 
     if (!active && task.phase !== 'in_library' && old?.inLibrary) {
@@ -106,11 +149,9 @@ export function diffTaskNotifications(ctx: DiffContext): DiffResult {
     }
   }
 
-  for (const id of ctx.previous.keys()) {
-    if (!nextEntries.has(id)) {
-      dismissIDs.push(id)
-    }
-  }
+  ctx.previous?.forEach((_, id) => {
+    if (!nextEntries.has(id)) dismissIDs.push(id)
+  })
 
   return { actions, dismissIDs, nextEntries }
 }
