@@ -65,25 +65,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		opts = append(opts, ent.Debug())
 	}
 	client := ent.NewClient(opts...)
-	if err := dropConflictingActorAliases(ctx, db); err != nil {
-		client.Close()
-		return nil, err
-	}
-	if err := recycleOrphanActorImages(ctx, db); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("move unowned actor images to recycle bin: %w", err)
-	}
-	if err := client.Schema.Create(ctx); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("initialize database schema: %w", err)
-	}
-	// Ent's additive migration installed the account-scoped unique index first.
-	// Retire only the former File.file_id constraint, including on interrupted upgrades.
-	if _, err := db.ExecContext(ctx, `DROP INDEX IF EXISTS files_file_id_key`); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("migrate file identity to account scope: %w", err)
-	}
-	if err := dropLegacyNameZhtColumns(ctx, db); err != nil {
+	if err := initializeSchema(ctx, db, client); err != nil {
 		client.Close()
 		return nil, err
 	}
@@ -108,34 +90,77 @@ func (store *Store) Close() error {
 	return store.Client.Close()
 }
 
-func recycleOrphanActorImages(ctx context.Context, db *sql.DB) error {
-	var nullable bool
-	if err := db.QueryRowContext(ctx, `SELECT EXISTS (
-		SELECT 1 FROM pragma_table_info('actor_images') WHERE name = 'actor_profile_images' AND "notnull" = 0
-	)`).Scan(&nullable); err != nil || !nullable {
-		return err
+const legacyMigrationVersion = 1
+
+func initializeSchema(ctx context.Context, db *sql.DB, client *ent.Client) error {
+	var version int
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		return fmt.Errorf("read database version: %w", err)
 	}
+	if version < legacyMigrationVersion {
+		if err := runLegacyStep(ctx, db, prepareLegacyMigration); err != nil {
+			return err
+		}
+	}
+	if err := client.Schema.Create(ctx); err != nil {
+		return fmt.Errorf("initialize database schema: %w", err)
+	}
+	if version < legacyMigrationVersion {
+		return runLegacyStep(ctx, db, finishLegacyMigration)
+	}
+	return nil
+}
+
+func runLegacyStep(ctx context.Context, db *sql.DB, step func(context.Context, *sql.Tx) error) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return fmt.Errorf("begin legacy migration: %w", err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.ExecContext(ctx, `
-		CREATE TABLE IF NOT EXISTS actor_images_recycle AS SELECT * FROM actor_images WHERE 0;
-		INSERT INTO actor_images_recycle SELECT * FROM actor_images WHERE actor_profile_images IS NULL;
-		DELETE FROM actor_images WHERE actor_profile_images IS NULL;
-	`); err != nil {
+	var version int
+	if err := tx.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		return fmt.Errorf("recheck database version: %w", err)
+	}
+	if version >= legacyMigrationVersion {
+		return nil
+	}
+	if err := step(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
+func prepareLegacyMigration(ctx context.Context, tx *sql.Tx) error {
+	if err := dropConflictingActorAliases(ctx, tx); err != nil {
+		return err
+	}
+	if err := recycleOrphanActorImages(ctx, tx); err != nil {
+		return fmt.Errorf("move unowned actor images to recycle bin: %w", err)
+	}
+	return nil
+}
+
+func recycleOrphanActorImages(ctx context.Context, tx *sql.Tx) error {
+	var nullable bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (
+		SELECT 1 FROM pragma_table_info('actor_images') WHERE name = 'actor_profile_images' AND "notnull" = 0
+	)`).Scan(&nullable); err != nil || !nullable {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `
+		CREATE TABLE IF NOT EXISTS actor_images_recycle AS SELECT * FROM actor_images WHERE 0;
+		INSERT INTO actor_images_recycle SELECT * FROM actor_images WHERE actor_profile_images IS NULL;
+		DELETE FROM actor_images WHERE actor_profile_images IS NULL;
+	`)
+	return err
+}
+
 // dropConflictingActorAliases removes rows that cannot satisfy the unique
 // (actor, normalized) index and required foreign key in the current schema:
 // orphaned aliases and repeated spellings of one name on one profile.
-func dropConflictingActorAliases(ctx context.Context, db *sql.DB) error {
+func dropConflictingActorAliases(ctx context.Context, tx *sql.Tx) error {
 	var exists int
-	if err := db.QueryRowContext(ctx,
+	if err := tx.QueryRowContext(ctx,
 		`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'actor_alias'`).Scan(&exists); err != nil {
 		return fmt.Errorf("inspect actor_alias table: %w", err)
 	}
@@ -146,22 +171,17 @@ func dropConflictingActorAliases(ctx context.Context, db *sql.DB) error {
 		`DELETE FROM actor_alias WHERE actor_profile_aliases IS NULL`,
 		`DELETE FROM actor_alias WHERE id NOT IN (SELECT min(id) FROM actor_alias GROUP BY actor_profile_aliases, normalized)`,
 	} {
-		if _, err := db.ExecContext(ctx, statement); err != nil {
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("remove conflicting actor aliases: %w", err)
 		}
 	}
 	return nil
 }
 
-// dropLegacyNameZhtColumns removes translation columns that are no longer part
-// of the schema. Ent migrations are additive, so a database created by an older
-// build keeps the columns unless they are dropped explicitly.
-func dropLegacyNameZhtColumns(ctx context.Context, db *sql.DB) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin actor name cleanup: %w", err)
+func finishLegacyMigration(ctx context.Context, tx *sql.Tx) error {
+	if _, err := tx.ExecContext(ctx, `DROP INDEX IF EXISTS files_file_id_key`); err != nil {
+		return fmt.Errorf("migrate file identity to account scope: %w", err)
 	}
-	defer func() { _ = tx.Rollback() }()
 	for _, table := range []string{"actors", "actor_profiles", "tags"} {
 		var count int
 		query := fmt.Sprintf("SELECT count(*) FROM pragma_table_info('%s') WHERE name = 'name_zht'", table)
@@ -175,7 +195,10 @@ func dropLegacyNameZhtColumns(ctx context.Context, db *sql.DB) error {
 			return fmt.Errorf("drop %s.name_zht: %w", table, err)
 		}
 	}
-	return tx.Commit()
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", legacyMigrationVersion)); err != nil {
+		return fmt.Errorf("record legacy migration: %w", err)
+	}
+	return nil
 }
 
 func sqliteDSN(databasePath string) string {

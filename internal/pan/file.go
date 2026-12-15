@@ -12,23 +12,23 @@ import (
 )
 
 type Directory struct {
-	ID   string
-	Name string
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type File struct {
-	ID          string
-	ParentID    string
-	Name        string
-	IsDirectory bool
-	Size        int64
-	PickCode    string
-	SHA1        string
+	ID          string `json:"id"`
+	ParentID    string `json:"parent_id"`
+	Name        string `json:"name"`
+	IsDirectory bool   `json:"is_directory"`
+	Size        int64  `json:"size"`
+	PickCode    string `json:"pick_code"`
+	SHA1        string `json:"sha1"`
 	// GCID is the Guangya content id used by its VOD playback endpoint. It is
 	// empty for 115 files.
-	GCID string
+	GCID string `json:"-"`
 	// UploadTime is the 115 upload timestamp in Unix seconds (the "upt" field).
-	UploadTime int64
+	UploadTime int64 `json:"-"`
 }
 
 type FilePage struct {

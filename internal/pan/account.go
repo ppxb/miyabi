@@ -8,22 +8,22 @@ import (
 )
 
 type Account struct {
-	ID     string
-	Name   string
-	Avatar string
-	Level  string
-	Space  AccountSpace
+	ID     string       `json:"id"`
+	Name   string       `json:"name"`
+	Avatar string       `json:"avatar"`
+	Level  string       `json:"level"`
+	Space  AccountSpace `json:"space"`
 }
 
 type AccountSpace struct {
-	Total     SpaceAmount
-	Used      SpaceAmount
-	Remaining SpaceAmount
+	Total     SpaceAmount `json:"total"`
+	Used      SpaceAmount `json:"used"`
+	Remaining SpaceAmount `json:"remaining"`
 }
 
 type SpaceAmount struct {
-	Bytes     int64
-	Formatted string
+	Bytes     int64  `json:"bytes"`
+	Formatted string `json:"formatted"`
 }
 
 // NewAccountSpace converts provider byte counts to display values. Used space

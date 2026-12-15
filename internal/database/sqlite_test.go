@@ -1,6 +1,8 @@
 package database
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -10,6 +12,108 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/nfo"
 )
+
+func assertUserVersion(t *testing.T, store *Store, want int) {
+	t.Helper()
+	var version int
+	if err := store.db.QueryRowContext(t.Context(), `PRAGMA user_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != want {
+		t.Fatalf("user_version = %d, want %d", version, want)
+	}
+}
+
+func TestOpenSkipsCompletedLegacyMigration(t *testing.T) {
+	for _, version := range []int{legacyMigrationVersion, legacyMigrationVersion + 1} {
+		t.Run(fmt.Sprintf("version_%d", version), func(t *testing.T) {
+			ctx := t.Context()
+			dir := t.TempDir()
+			store, err := Open(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertUserVersion(t, store, legacyMigrationVersion)
+			if _, err := store.db.ExecContext(ctx, fmt.Sprintf(`
+				ALTER TABLE tags ADD COLUMN name_zht TEXT;
+				PRAGMA user_version = %d`, version)); err != nil {
+				_ = store.Close()
+				t.Fatal(err)
+			}
+			if err := store.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := Open(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer reopened.Close()
+			assertUserVersion(t, reopened, version)
+			if !hasColumn(t, reopened, "tags", "name_zht") {
+				t.Fatal("legacy cleanup ran again")
+			}
+		})
+	}
+}
+
+func TestLegacyStepRechecksVersionAfterAnotherWriterCommits(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	writer, err := store.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	for _, version := range []int{legacyMigrationVersion, legacyMigrationVersion + 1} {
+		if _, err := writer.ExecContext(ctx, `PRAGMA user_version = 0`); err != nil {
+			t.Fatal(err)
+		}
+		assertUserVersion(t, store, 0)
+		if _, err := writer.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+			t.Fatal(err)
+		}
+		if err := runLegacyStep(ctx, store.db, func(context.Context, *sql.Tx) error {
+			return fmt.Errorf("migration ran after another writer committed version %d", version)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		assertUserVersion(t, store, version)
+	}
+}
+
+func TestLegacyMigrationRollsBackAndRetries(t *testing.T) {
+	ctx := t.Context()
+	store, err := Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := store.db.ExecContext(ctx, `
+		PRAGMA user_version = 0;
+		ALTER TABLE actors ADD COLUMN name_zht TEXT;
+		ALTER TABLE tags ADD COLUMN name_zht TEXT;
+		CREATE INDEX block_cleanup ON tags(name_zht)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeSchema(ctx, store.db, store.Client); err == nil || !strings.Contains(err.Error(), "drop tags.name_zht") {
+		t.Fatalf("expected blocked column migration, got %v", err)
+	}
+	assertUserVersion(t, store, 0)
+	if !hasColumn(t, store, "actors", "name_zht") {
+		t.Fatal("earlier column change was not rolled back")
+	}
+	if _, err := store.db.ExecContext(ctx, `DROP INDEX block_cleanup`); err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeSchema(ctx, store.db, store.Client); err != nil {
+		t.Fatal(err)
+	}
+	assertUserVersion(t, store, legacyMigrationVersion)
+}
 
 func TestOpenDropsLegacyNameZhtColumns(t *testing.T) {
 	directory := t.TempDir()
@@ -25,6 +129,10 @@ func TestOpenDropsLegacyNameZhtColumns(t *testing.T) {
 			_ = store.Close()
 			t.Fatal(err)
 		}
+	}
+	if _, err := store.db.ExecContext(t.Context(), `PRAGMA user_version = 0`); err != nil {
+		_ = store.Close()
+		t.Fatal(err)
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
@@ -230,7 +338,8 @@ func TestActorImageOwnershipSurvivesUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	profile := store.Client.ActorProfile.Create().SetMatchKey("owner").SetName("Owner").SaveX(ctx)
-	_, err = store.db.ExecContext(ctx, `ALTER TABLE actor_images RENAME TO empty_images;
+	_, err = store.db.ExecContext(ctx, `PRAGMA user_version = 0;
+		ALTER TABLE actor_images RENAME TO empty_images;
 		CREATE TABLE actor_images (
 			id integer PRIMARY KEY AUTOINCREMENT, created_at datetime NOT NULL, updated_at datetime NOT NULL,
 			provider text NOT NULL DEFAULT '', source_id text NOT NULL DEFAULT '', url text NOT NULL,

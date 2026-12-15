@@ -451,13 +451,9 @@
 - 首页预取和最近加入共用 `recentMoviesOptions()`，从 `/api/library/browse` 取 12 条并复用 `total`、`source`。旧列表地址 `/api/library/movies` 保留为同一处理函数的兼容入口。
 - `MovieInfo` 复用父组件的详情查询。`MovieHero` 与 `LibraryMovieBadges` 共用 `MovieQualityBadges`，各自保留原样式。存储源卡片与演员卡片已使用 `SpotlightCard` 默认属性，无需修改。
 
-### `[RED-008]` [P2] `pan_response.go` 冗余全字段拷贝层与 `sqlite.go` 每次启动无条件扫表清理
-- **定位**：`internal/api/pan_response.go:1-97`、`internal/database/sqlite.go:93-136`
-- **问题**：
-  - `pan_response.go` 为网盘手写了 7 个 DTO 结构体做全字段机械拷贝，而其余 15 个 handler 均直接序列化带 JSON tag 的领域/服务类型。
-  - `database/sqlite.go:93-136` 每次启动无论库是否已迁移，均无条件全表扫描 `actor_alias` 做两次 `DELETE` 并开一次写事务检查 3 张表的 `name_zht` 列。
-- **解决方案**：
-  - 为 `drive`/`pan` 相应响应类型补齐 JSON tag 直接序列化，删除 97 行无谓拷贝层；对一次性历史迁移使用 `PRAGMA user_version` 版本门控，已升级库直接跳过。
+### `[RED-008]` [P2] [已完成] 网盘响应重复拷贝与 SQLite 启动时重复清理历史数据
+- `internal/api/pan.go` 直接返回 `drive.AccountStatus`，仅保留文件分页响应，复用文件与路径切片。`pan.File` 排除内部字段 `GCID` 和 `UploadTime`，保留空切片与 nil 的 JSON 差异。
+- `internal/database/sqlite.go` 仅在 `user_version < 1` 时执行历史迁移。Ent 建表前处理别名冲突和孤儿图片，建表后在同一事务内清理旧文件索引和 `name_zht` 列并写入版本 1。每次启动仍执行 Ent 结构和业务索引维护。
 
 ---
 

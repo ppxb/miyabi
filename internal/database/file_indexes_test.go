@@ -19,7 +19,8 @@ func TestFileIdentityUpgradePreservesRowsAndScopesUniqueness(t *testing.T) {
 		SetName("first.mp4").SetSize(1).SetMovieID(film.ID).SaveX(ctx)
 	// Reproduce the indexes created by the previous Ent File schema.
 	if _, err := store.db.ExecContext(ctx, `CREATE UNIQUE INDEX files_file_id_key ON files(file_id);
-		DROP INDEX file_account_id_file_id; DROP INDEX file_file_id`); err != nil {
+		DROP INDEX file_account_id_file_id; DROP INDEX file_file_id;
+		PRAGMA user_version = 0`); err != nil {
 		_ = store.Close()
 		t.Fatal(err)
 	}

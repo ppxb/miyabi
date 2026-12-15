@@ -44,15 +44,7 @@ type panDirectoryInput struct {
 func panAccountsHandler(pan DriveManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		accounts, err := pan.Accounts(c.Request.Context())
-		if err != nil {
-			c.Error(err)
-			return
-		}
-		result := make([]panAccountStatusResponse, len(accounts))
-		for i, account := range accounts {
-			result[i] = accountResponse(account)
-		}
-		respond(c, result, nil)
+		respond(c, accounts, err)
 	}
 }
 
@@ -63,7 +55,22 @@ func panAccountStatusHandler(pan DriveManager) gin.HandlerFunc {
 			return
 		}
 		status, err := pan.AccountStatusFor(c.Request.Context(), uri.AccountID)
-		respond(c, accountResponse(status), err)
+		respond(c, status, err)
+	}
+}
+
+type panFilePageResponse struct {
+	Files []pan.File      `json:"files"`
+	Path  []pan.Directory `json:"path"`
+	Total int             `json:"total"`
+	Page  int             `json:"page"`
+	Limit int             `json:"limit"`
+}
+
+func filesResponse(page pan.FilePage, pageNumber int) panFilePageResponse {
+	return panFilePageResponse{
+		Files: page.Files, Path: page.Path, Total: page.Total,
+		Page: pageNumber, Limit: drive.FilesPageSize,
 	}
 }
 
