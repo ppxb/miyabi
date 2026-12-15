@@ -2,7 +2,6 @@ package drive
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -23,30 +22,24 @@ type AccountStatus struct {
 	Directory *domain.LibraryDirectory `json:"directory,omitempty"`
 }
 
-// acceptLogin stores a freshly authorized account into the account registry. A
-// later directory selection is a separate, per-account step.
-func (d *Drive) acceptLogin(ctx context.Context, session *loginSession, tokens pan.Tokens) error {
+func (d *Drive) acceptLogin(ctx context.Context, providerID string, session *loginSession, accountID string) (LoginStatus, error) {
 	if err := d.commit.Lock(ctx); err != nil {
-		return err
+		return LoginStatus{}, err
 	}
 	defer d.commit.Unlock()
 	d.mu.Lock()
-	current := d.login.session == session
+	closed, current := d.closed, d.providers[providerID].session == session
 	d.mu.Unlock()
+	if closed {
+		return LoginStatus{}, context.Canceled
+	}
 	if !current {
-		return nil
+		return LoginStatus{State: pan.LoginCanceled}, nil
 	}
-	account, err := d.client.Account(ctx, tokens.AccessToken)
-	if err != nil {
-		return fmt.Errorf("verify login account: %w", err)
+	if err := d.saveAccountTokens(ctx, accountID, *session.tokens, providerID); err != nil {
+		return LoginStatus{}, err
 	}
-	if err := d.saveAccountTokens(ctx, account.ID, tokens, Provider115); err != nil {
-		return err
-	}
-	d.bumpAccountCredential(account.ID)
-	d.bumpAccountAuthorization(account.ID)
-	d.mu.Lock()
-	session.accountID = account.ID
-	d.mu.Unlock()
-	return nil
+	d.bumpAccountCredential(accountID)
+	d.bumpAccountAuthorization(accountID)
+	return session.finish(pan.LoginAuthorized, accountID), nil
 }

@@ -20,8 +20,8 @@ func newGuangyaLoginDrive(t *testing.T, handler http.HandlerFunc) *Drive {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	client := guangya.NewWithBases(server.URL, server.URL)
-	d := &Drive{guangya: client}
-	d.guangyaLogin.drive = d
+	d := newDrive(nil, map[string]*storageProvider{ProviderGuangya: newGuangyaProvider(client)})
+	t.Cleanup(d.Close)
 	return d
 }
 
@@ -79,7 +79,7 @@ func TestGuangyaLoginExpiresStaleSession(t *testing.T) {
 	})
 	session := beginGuangyaLogin(t, d)
 	d.mu.Lock()
-	d.guangyaLogin.session.expiresAt = time.Now().Add(-time.Second)
+	d.providers[ProviderGuangya].session.expiresAt = time.Now().Add(-time.Second)
 	d.mu.Unlock()
 	status, err := d.GuangyaLoginStatus(context.Background(), session.ID)
 	if err != nil {
@@ -122,7 +122,7 @@ func TestGuangyaLoginStoresAuthorizedAccount(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	d.guangya = guangya.NewWithBases(server.URL, server.URL)
+	d.providers[ProviderGuangya] = newGuangyaProvider(guangya.NewWithBases(server.URL, server.URL))
 
 	session := beginGuangyaLogin(t, d)
 	status, err := d.GuangyaLoginStatus(t.Context(), session.ID)
@@ -171,7 +171,7 @@ func TestGuangyaLoginReusesIssuedTokenAfterAccountFailure(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	d.guangya = guangya.NewWithBases(server.URL, server.URL)
+	d.providers[ProviderGuangya] = newGuangyaProvider(guangya.NewWithBases(server.URL, server.URL))
 
 	session := beginGuangyaLogin(t, d)
 	if _, err := d.GuangyaLoginStatus(t.Context(), session.ID); err == nil {

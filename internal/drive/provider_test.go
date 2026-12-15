@@ -21,7 +21,7 @@ func TestNewRegistersPikPakClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	if d.pikpak == nil {
+	if _, ok := d.providerClient(ProviderPikPak); !ok {
 		t.Fatal("pikpak client was not registered")
 	}
 }
@@ -49,13 +49,10 @@ func TestFilesForRoutesToAccountProvider(t *testing.T) {
 			return pan.FilePage{}, nil
 		},
 	}
-	d, err := newDrive(t.Context(), store.Client, map[string]Client{
-		Provider115:     client115,
-		ProviderGuangya: clientGuangya,
-	}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := newDrive(store.Client, map[string]*storageProvider{
+		Provider115:     {client: client115},
+		ProviderGuangya: {client: clientGuangya},
+	})
 	if _, err := store.Client.PanAccount.Create().
 		SetAccountID("gy-account").
 		SetProvider(ProviderGuangya).
@@ -92,13 +89,10 @@ func TestOpenMediaForRoutesToAccountProvider(t *testing.T) {
 			return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: http.NoBody}, nil
 		}
 	}
-	d, err := newDrive(t.Context(), store.Client, map[string]Client{
-		Provider115:     &stubClient{openMedia: media(Provider115)},
-		ProviderGuangya: &stubClient{openMedia: media(ProviderGuangya)},
-	}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+	d := newDrive(store.Client, map[string]*storageProvider{
+		Provider115:     {client: &stubClient{openMedia: media(Provider115)}},
+		ProviderGuangya: {client: &stubClient{openMedia: media(ProviderGuangya)}},
+	})
 	if _, err := store.Client.PanAccount.Create().
 		SetAccountID("gy-account").
 		SetProvider(ProviderGuangya).
@@ -142,10 +136,7 @@ func TestOfflineTasksDirectoryHandling(t *testing.T) {
 					}}}, nil
 				},
 			}
-			d, err := newDrive(t.Context(), store.Client, map[string]Client{test.provider: client}, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
+			d := newDrive(store.Client, map[string]*storageProvider{test.provider: {client: client}})
 			accountID := "account-" + test.provider
 			directoryID := "dir-" + test.provider
 			if _, err := store.Client.PanAccount.Create().

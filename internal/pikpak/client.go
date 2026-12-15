@@ -908,20 +908,6 @@ func (c *Client) pathFor(acctKey, directoryID string) []pan.Directory {
 	return append([]pan.Directory{root}, chain...)
 }
 
-// The remaining methods complete drive.Client. PikPak file operations are a
-// later change; login and account binding deliberately stop here for now.
-
-func (c *Client) BeginLogin(context.Context) (*pan.Login, error) {
-	return nil, domain.E(domain.KindInvalid, "PikPak 使用扫码登录", nil)
-}
-
-func (c *Client) LoginStatus(context.Context, *pan.Login) (pan.LoginState, error) {
-	return pan.LoginExpired, domain.E(domain.KindInvalid, "PikPak 使用扫码登录", nil)
-}
-
-func (c *Client) ExchangeToken(context.Context, *pan.Login) (pan.Tokens, error) {
-	return pan.Tokens{}, domain.E(domain.KindInvalid, "PikPak 使用扫码登录", nil)
-}
 
 func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string, limit int64) ([]byte, error) {
 	address, err := c.DownloadURL(ctx, accessToken, pickCode, "")

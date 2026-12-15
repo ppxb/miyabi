@@ -24,7 +24,7 @@
 
 ### 优先修复路线（P0 速览）
 
-1. **安全与数据完整性** `FLOW-001`（`/api/image` SSRF）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（`Drive.commit` 断连/改挂载漏锁与登录持锁发 HTTP）。
+1. **安全与数据完整性** `FLOW-001`（`/api/image` SSRF）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（部分完成，登录查询已移出提交锁，断连与改挂载漏锁等问题仍待处理）。
 2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
@@ -470,14 +470,12 @@
   - 限流等待和重试退避期间释放并发槽位。单次 `Base.RoundTrip` 返回后，先更新共享 `Retry-After` 再释放槽位，排队请求取得槽位后重新检查准入条件。
 - **回归验证** `internal/netx/throttle_test.go` 和 `internal/netx/window_test.go` 的定向测试通过。虚拟时钟用例中，冷却延长至第 5 秒后，请求在第 5 秒发出，修复前需等到第 62 秒。核心回归用例连续运行 30 次通过。
 
-### `[OVER-002]` [P1] `drive.Client` 接口被 115 专属方法污染，`Drive` 结构与登录器双轨冗余
-- **定位**：`internal/drive/drive.go:27-43, 66-81, 149-169`、`internal/drive/login.go:23-193`、`internal/drive/device_login.go:16-212`、`internal/drive/{guangya,pikpak}_login.go`、`internal/guangya/client.go:377-387`、`internal/pikpak/client.go:796-806`
-- **问题**：
-  - `drive.Client` 强行塞入 115 专属的 `BeginLogin`/`LoginStatus`/`ExchangeToken`，迫使光鸭与 PikPak 实现 6 个永不调用的假方法。
-  - `Drive` 同时维护 `providers map[string]Client` 与 3 个具名客户端字段及 3 套登录器；`Close()` 硬编码逐一关闭而非遍历 `providers`。
-  - 115 的 `qrLogin` 与光鸭/PikPak 的 `deviceLogin` 双轨演进导致细微语义分叉（`qrLogin.begin` 先发半成品会话致并发 poll 误返 `Expired`、`qrLogin.poll` 不缓存 token 且瞬时错钉死会话、未转换 `ErrUnauthorized` 为 `KindUpstream`）。
-- **解决方案**：
-  - 将登录能力拆为独立可选接口/统一 `LoginFlow` 适配器，清除 6 个空桩；合并 `qrLogin` 与 `deviceLogin` 为单一 `loginManager`；`Drive` 仅保留 `providers` map 并在 `Close()` 遍历释放。
+### `[OVER-002]` [P1] [已完成] `drive.Client` 依赖 115 专属登录方法，三家网盘的会话管理行为不一致
+- **定位** `internal/drive/drive.go`、`login.go`、`device_login.go`、`guangya_login.go`、`pikpak_login.go`、`account.go`，以及 `internal/guangya/client.go`、`internal/pikpak/client.go`。
+- **注册与关闭** `Drive.providers` 统一保存客户端、登录入口和各网盘独立的会话。115 扫码与设备授权分别由 `qrLoginClient`、`deviceLoginClient` 适配，光鸭和 PikPak 的六个空桩已移除。`Close()` 等待已登记的登录工作结束，再遍历注册表关闭客户端，重复调用不会重复释放。
+- **会话替换** 取得二维码后才发布新会话。启动失败保留原会话，较早请求的迟到响应不能覆盖新会话。三家网盘保留原有登录方法和 JSON 字段。115 的旧会话被替换后改为返回 `Canceled`，无会话或自然过期仍返回 `Expired`。
+- **轮询与提交** 同一会话合并并发轮询，已扫码状态不会退回等待。账号查询在 `d.commit` 锁外执行，写库前复核当前会话。临时失败可重试账号查询或写入，无需再次交换已签发的凭据。账号查询的 `ErrUnauthorized` 映射为 `KindUpstream`，成功后重复轮询保留 `AccountID`。
+- **回归验证** `internal/drive`、`internal/guangya`、`internal/pikpak` 包测试通过。启动顺序、扫码状态与网盘隔离、轮询中替换会话、共享轮询与关闭四个用例连续运行 30 轮通过。
 
 ### `[OVER-003]` [P1] 任务通知链路存在活跃扫描空转 Diff、单一类型守卫与数据源互锁
 - **定位**：`web/src/features/tasks/task-notification-diff.ts:43-78`、`web/src/features/tasks/task-notifications.tsx:20-21, 56-57`、`web/src/features/tasks/task-toast.tsx:56-59`、`web/src/api/tasks.ts:77, 121-123`
@@ -624,14 +622,15 @@
   - `javdb/media.go` 切至 `netx.NewSafeDownloadClient` 并加 JavDB 图床域名白名单；
   - `SafeDownload` 仅做 URL 形态校验消除重复 DNS，补 `len(ips) == 0` 报错，并区分可信写死抓取域名与用户可控 URL 的代理 DNS 校验策略。
 
-### `[FLOW-002]` [P0] `Drive.commit` 全局锁契约失效，且 `refreshAccountTokens` 脱离 `Close()` 生命周期
-- **定位**：`internal/drive/accounts.go:119-137, 183-248, 362-403`、`internal/drive/account.go:28-45`、`internal/drive/account_session.go:94-130, 233-260`、`internal/drive/media.go:56-92`
+### `[FLOW-002]` [P0] [部分完成] `Drive.commit` 全局锁契约失效，且 `refreshAccountTokens` 脱离 `Close()` 生命周期
+- **定位** `internal/drive/accounts.go:119-137, 183-248, 362-403`、`internal/drive/login.go`（`pollLogin`）、`internal/drive/account.go`（`acceptLogin`）、`internal/drive/account_session.go:94-130, 233-260`、`internal/drive/media.go:56-92`
+- **已完成** 随 `OVER-002` 将登录时的 `client.Account` 查询移出 `d.commit`。回归测试覆盖了查询阻塞期间启动新登录，以及阻止旧会话写入账号。
 - **问题**：
   - `removeAccount`/`saveAccountMount`/`markAccountInvalid` 修改账号与挂载状态时**未获取 `d.commit.Lock`**，无法阻止并发 `sess.Commit` 在断连后写入无主孤儿 `File`/`Movie`。
-  - 相反，`acceptLogin:29-42` 在持有全局 `d.commit.Lock` 期间调用 45s 外部 `client.Account`（冻结全进程写库与播放）；`ResolveMedia:59-91` 命中内存缓存后仍进 `singleflight` 并在 L87 调 `sess.WithSource(noop)` 抢占全局写锁。
+  - `ResolveMedia:59-91` 命中内存缓存后仍进 `singleflight` 并在 L87 调 `sess.WithSource(noop)` 抢占全局写锁。
   - `refreshAccountTokens` 在 `DoChan` 内使用 `context.WithoutCancel` 却未调用 `d.StartWork()` 登记到 `d.work`，`Drive.Close()` 不会等待其结束，进程关闭 DB 后仍会并发写库；`StartAccountRefresh` 缺防重启动保护且不立即巡检临期 token。
 - **解决方案**：
-  - 将 `d.commit` 细化为按 `accountID` 分片锁并覆盖 `removeAccount`/`saveAccountMount`；将 `acceptLogin` 的 `client.Account` 移到锁外；`ResolveMedia` 增加无锁内存缓存快路径（仅核对 `AuthorizationVersion`）；
+  - 将 `d.commit` 细化为按 `accountID` 分片锁并覆盖 `removeAccount`/`saveAccountMount`。为 `ResolveMedia` 增加无锁内存缓存快路径（仅核对 `AuthorizationVersion`）。
   - `refreshAccountTokens` 接入 `d.StartWork()`；`StartAccountRefresh` 用 `sync.Once` 守卫并在启动时立即执行一次巡检。
 
 ### `[FLOW-003]` [P0] `panKeys.account` 孤儿键致网盘掉线全局失效断链；三网盘登录路由/返回体与缓存刷新不统一

@@ -28,9 +28,6 @@ const (
 type Client interface {
 	Close()
 	Account(context.Context, string) (pan.Account, error)
-	BeginLogin(context.Context) (*pan.Login, error)
-	LoginStatus(context.Context, *pan.Login) (pan.LoginState, error)
-	ExchangeToken(context.Context, *pan.Login) (pan.Tokens, error)
 	RefreshToken(context.Context, string) (pan.Tokens, error)
 	List(context.Context, string, string, int, int) (pan.FilePage, error)
 	Info(context.Context, string, string) (pan.FileInfo, error)
@@ -41,6 +38,14 @@ type Client interface {
 	PlayURL(context.Context, string, string, string) ([]pan.PlaySource, error)
 	DownloadURL(context.Context, string, string, string) (string, error)
 	OpenMedia(context.Context, string, string, http.Header) (*http.Response, error)
+}
+
+type storageProvider struct {
+	client     Client
+	name       string
+	begin      func(context.Context) (loginStart, error)
+	generation uint64
+	session    *loginSession
 }
 
 type mountRecord struct {
@@ -66,19 +71,14 @@ func (r mountRecord) source() domain.LibrarySource {
 // is independent; there is no primary account.
 type Drive struct {
 	database  *ent.Client
-	client    Client
-	providers map[string]Client
-	guangya   *guangya.Client
-	pikpak    *pikpak.Client
+	providers map[string]*storageProvider
 
-	mu     sync.Mutex
-	commit syncx.ContextLock
-	work   sync.WaitGroup
-	closed bool
+	mu        sync.Mutex
+	commit    syncx.ContextLock
+	work      sync.WaitGroup
+	closed    bool
+	closeOnce sync.Once
 
-	login         qrLogin
-	guangyaLogin  deviceLogin
-	pikpakLogin   deviceLogin
 	mountListener MountListener
 	media         mediaResolver
 	exportDir     func() string
@@ -102,28 +102,23 @@ type Drive struct {
 	refreshStop         chan struct{}
 }
 
-func New(ctx context.Context, db *ent.Client) (*Drive, error) {
-	gy := guangya.New()
-	pk := pikpak.New()
-	return newDrive(ctx, db, map[string]Client{
-		Provider115:     pan.New(),
-		ProviderGuangya: gy,
-		ProviderPikPak:  pk,
-	}, gy, pk)
+func New(_ context.Context, db *ent.Client) (*Drive, error) {
+	return newDrive(db, map[string]*storageProvider{
+		Provider115:     newQRProvider(pan.New()),
+		ProviderGuangya: newGuangyaProvider(guangya.New()),
+		ProviderPikPak:  newPikPakProvider(pikpak.New()),
+	}), nil
 }
 
 // NewWithClient keeps the 115-only constructor used by tests.
-func NewWithClient(ctx context.Context, db *ent.Client, client Client) (*Drive, error) {
-	return newDrive(ctx, db, map[string]Client{Provider115: client}, nil, nil)
+func NewWithClient(_ context.Context, db *ent.Client, client Client) (*Drive, error) {
+	return newDrive(db, map[string]*storageProvider{Provider115: newQRProvider(client)}), nil
 }
 
-func newDrive(_ context.Context, db *ent.Client, providers map[string]Client, gy *guangya.Client, pk *pikpak.Client) (*Drive, error) {
-	d := &Drive{
+func newDrive(db *ent.Client, providers map[string]*storageProvider) *Drive {
+	return &Drive{
 		database:            db,
-		client:              providers[Provider115],
 		providers:           providers,
-		guangya:             gy,
-		pikpak:              pk,
 		refreshStop:         make(chan struct{}),
 		emptyFolders:        ttlcache.New[string, bool](30*time.Second, 256),
 		accountCredVersions: make(map[string]uint64),
@@ -131,18 +126,17 @@ func newDrive(_ context.Context, db *ent.Client, providers map[string]Client, gy
 		accountStatuses:     make(map[string]accountStatusCacheEntry),
 		now:                 time.Now,
 	}
-	d.login.drive = d
-	d.guangyaLogin.drive = d
-	d.pikpakLogin.drive = d
-	return d, nil
 }
 
 func (d *Drive) providerClient(provider string) (Client, bool) {
 	if provider == "" {
 		provider = Provider115
 	}
-	client, ok := d.providers[provider]
-	return client, ok
+	entry := d.providers[provider]
+	if entry == nil || entry.client == nil {
+		return nil, false
+	}
+	return entry.client, true
 }
 
 // SetExportDir configures the live Emby export directory used for cleanup.
@@ -151,25 +145,21 @@ func (d *Drive) SetExportDir(dir func() string) {
 }
 
 func (d *Drive) Close() {
-	d.mu.Lock()
-	if !d.closed {
+	d.closeOnce.Do(func() {
+		d.mu.Lock()
 		d.closed = true
 		if d.refreshStop != nil {
 			close(d.refreshStop)
 			d.refreshStop = nil
 		}
-	}
-	d.mu.Unlock()
-	d.work.Wait()
-	if d.client != nil {
-		d.client.Close()
-	}
-	if d.guangya != nil && Client(d.guangya) != d.client {
-		d.guangya.Close()
-	}
-	if d.pikpak != nil {
-		d.pikpak.Close()
-	}
+		d.mu.Unlock()
+		d.work.Wait()
+		for _, provider := range d.providers {
+			if provider.client != nil {
+				provider.client.Close()
+			}
+		}
+	})
 }
 
 func (d *Drive) closedState() bool {
