@@ -431,14 +431,11 @@
 - **代码清理**。移除 `exportConfig`、`directoryEntries`、`DefaultPacing`、`Candidate.Kind`、旧版 `Drive.OpenMedia` 和 `pan.requestGap`。`ActorFeed` 移入测试，光鸭的 `videoResourceInfo` 改为私有类型。演员全量合并仍使用分组循环，多个包的测试通过 `nfo.Movie.Poster` 读取海报路径。
 - **验证**。`api`、`source`、`playback`、`monitor`、`subtitle`、`emby`、`library/scrape`、`library/scan`、`guangya`、`drive`、`pan` 共 11 个包的测试通过（跳过 `Live` 和 `Integration`）。`app` 定向测试覆盖视频移动或删除、保存存储源触发扫描和启动时按来源增量同步。
 
-### `[RED-005]` [P2] 前端 VideoJS 脚手架死代码与 `globals.css` 大量未使用规则
-- **定位**：`web/src/components/videojs/styles/audio/theme.css:1-61`、`web/src/components/videojs/styles/video/{theme,captions}.css`、`web/src/components/videojs/styles/base.css:79-90,111-113`、`web/src/components/videojs/ui/*.tsx`、`web/src/styles/globals.css:301-431, 491-500`
-- **问题**：
-  - 全仓仅使用 `data-theme="default" data-preset="video"`，但 25 个 `videojs/ui/*.tsx` 全部重复引入 61 行死文件 `audio/theme.css`、重复引入已在 `video/skin.tsx` 引入的 CSS，且 27 个文件含无用 Next.js `'use client'` 指令。
-  - `video/theme.css`/`captions.css`/`base.css` 残留百余行 `neutral`/`compat`/`scaffold` 主题与不存在的 Web Component 死规则；4 个子菜单组件（`audio-track-menu`、`captions-submenu`、`choice-submenu`、`playback-rate-submenu`）复制粘贴 60+ 行相同 Tailwind class。
-  - `globals.css` 含 **12 个未使用的 `@custom-variant media-*`** 与 2 个未使用 `@utility`（`mask-media-volume*`）。
-- **解决方案**：
-  - 删除 `audio/theme.css` 与非 `default`/`video` 死样式，将 VideoJS CSS 入口收敛到 `video/skin.tsx`，移除 `'use client'`，抽取公共子菜单 class 常量，清理 `globals.css` 未使用媒体变体。
+### `[RED-005]` [P2] [已完成] 统一 VideoJS 样式入口，复用子菜单结构并清理未使用的样式
+- **样式入口**。`video/skin.tsx` 统一引入 `styles/video/base.css`，由该文件加载基础样式、字幕样式和视频主题。移除 25 个 UI 组件中的 100 行重复导入及 27 处 `'use client'` 指令。
+- **主题与响应式布局**。保留 `default` 视频主题、小尺寸播放器的字幕定位和浏览器兼容规则。移除独立音频主题、直播预设、`neutral`、`compat`、`scaffold` 主题及未使用的 Web Component 选择器。`web/src/styles/globals.css` 移除 12 个媒体断点变体和 `mask-media-volume`、`mask-media-volume-open` 两个工具类。
+- **设置菜单**。音轨、字幕、倍速和自定义选项共用 `ui/submenu.tsx` 的触发器、返回项和内容布局。各菜单保留自己的选项来源和状态管理，主菜单与子菜单共用 `Menu.Content` 样式。
+- **验证**。TypeScript 类型检查、Oxlint、CSS 解析和 `git diff --check` 均通过。使用模拟的底层组件对比主菜单和四个子菜单，重构前后的 JSX 结构与类名一致。未执行生产构建和浏览器交互测试。
 
 ### `[RED-006]` [P2] 前端零引用导出、未裁剪 UI 样板与只写不读的侧边栏 Cookie
 - **定位**：`web/src/components/ui/sidebar.tsx:67-84`、`web/src/components/ui/tooltip.tsx:39`、`web/src/components/ui/{dropdown-menu,input-group,select,field,popover,sheet,dialog,textarea}.tsx`、`web/src/api/client.ts:49`、`web/src/api/subscriptions.ts:84,109`、`web/src/api/tasks.ts:129`、`web/src/components/movie/movie-card.tsx:12`、`web/src/features/movie-detail/metadata.tsx:13`、`web/src/features/{settings/emby-section.tsx:124, settings/network-section.tsx:93, discover/browse-params.ts:8-10}`
