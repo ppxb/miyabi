@@ -1,9 +1,3 @@
-'use client'
-
-import '../styles/base.css'
-import '../styles/audio/theme.css'
-import '../styles/video/captions.css'
-import '../styles/video/theme.css'
 import { ErrorDialog as ErrorDialogPrimitive } from '@videojs/react'
 import { usePlayer } from '@videojs/react/video'
 import { useState } from 'react'

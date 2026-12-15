@@ -296,18 +296,6 @@
   }
 }
 
-@custom-variant media-5xs {
-  @container media-root (width >= theme(--container-media-5xs)) {
-    @slot;
-  }
-}
-
-@custom-variant media-max-5xs {
-  @container media-root (width < theme(--container-media-5xs)) {
-    @slot;
-  }
-}
-
 @custom-variant media-4xs {
   @container media-root (width >= theme(--container-media-4xs)) {
     @slot;
@@ -320,20 +308,8 @@
   }
 }
 
-@custom-variant media-3xs {
-  @container media-root (width >= theme(--container-media-3xs)) {
-    @slot;
-  }
-}
-
 @custom-variant media-max-3xs {
   @container media-root (width < theme(--container-media-3xs)) {
-    @slot;
-  }
-}
-
-@custom-variant media-2xs {
-  @container media-root (width >= theme(--container-media-2xs)) {
     @slot;
   }
 }
@@ -344,32 +320,8 @@
   }
 }
 
-@custom-variant media-xs {
-  @container media-root (width >= theme(--container-media-xs)) {
-    @slot;
-  }
-}
-
-@custom-variant media-max-xs {
-  @container media-root (width < theme(--container-media-xs)) {
-    @slot;
-  }
-}
-
-@custom-variant media-360 {
-  @container media-root (width >= theme(--container-media-360)) {
-    @slot;
-  }
-}
-
 @custom-variant media-max-360 {
   @container media-root (width < theme(--container-media-360)) {
-    @slot;
-  }
-}
-
-@custom-variant media-sm {
-  @container media-root (width >= theme(--container-media-sm)) {
     @slot;
   }
 }
@@ -386,12 +338,6 @@
   }
 }
 
-@custom-variant media-max-md {
-  @container media-root (width < theme(--container-media-md)) {
-    @slot;
-  }
-}
-
 @custom-variant media-lg {
   @container media-root (width >= theme(--container-media-lg)) {
     @slot;
@@ -404,26 +350,8 @@
   }
 }
 
-@custom-variant media-xl {
-  @container media-root (width >= theme(--container-media-xl)) {
-    @slot;
-  }
-}
-
-@custom-variant media-max-xl {
-  @container media-root (width < theme(--container-media-xl)) {
-    @slot;
-  }
-}
-
 @custom-variant media-2xl {
   @container media-root (width >= theme(--container-media-2xl)) {
-    @slot;
-  }
-}
-
-@custom-variant media-max-2xl {
-  @container media-root (width < theme(--container-media-2xl)) {
     @slot;
   }
 }
@@ -484,17 +412,6 @@
 @utility focus-ring-media {
   outline: 2px solid transparent;
   outline-offset: -2px;
-}
-
-@utility mask-media-volume {
-  mask-repeat: no-repeat;
-  mask-position: 100% 0;
-  transition: mask-position var(--media-duration-instant) ease-out;
-}
-
-@utility mask-media-volume-open {
-  mask-image: linear-gradient(to right, transparent 10%, black 25%, black 100%);
-  mask-position: 0 0;
 }
 
 @utility nudge-media {

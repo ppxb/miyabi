@@ -1,9 +1,3 @@
-'use client'
-
-import '../styles/base.css'
-import '../styles/audio/theme.css'
-import '../styles/video/captions.css'
-import '../styles/video/theme.css'
 import { Menu } from '@videojs/react'
 import { CheckIcon as CheckIconPrimitive } from '@videojs/react/icons'
 

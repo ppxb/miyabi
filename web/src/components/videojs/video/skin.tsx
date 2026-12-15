@@ -1,5 +1,3 @@
-'use client'
-
 import '../styles/video/base.css'
 import type { ComponentProps, ReactNode } from 'react'
 

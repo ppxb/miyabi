@@ -1,9 +1,3 @@
-'use client'
-
-import '../styles/base.css'
-import '../styles/audio/theme.css'
-import '../styles/video/captions.css'
-import '../styles/video/theme.css'
 import { settingsText } from '@videojs/core/i18n/text/menu'
 import { Menu } from '@videojs/react'
 import { Text as TextPrimitive } from '@videojs/react'
@@ -12,6 +6,7 @@ import type { ClassValue } from 'cn'
 
 import { Button } from '@/components/videojs/ui/button'
 import { ButtonTooltip } from '@/components/videojs/ui/button-tooltip'
+import { menuContentClassName } from '@/components/videojs/ui/submenu'
 import { cn, resolveClassName } from '@/lib/resolve-class-name'
 
 export interface SettingsMenuProps extends Omit<Menu.RootProps, 'children'> {
@@ -63,30 +58,7 @@ export function SettingsMenu({ children, className, ...props }: SettingsMenuProp
           'transition-media-menu-resize'
         )}
       >
-        <Menu.Content
-          className={cn(
-            '[anchor-scope:--media-menu-item-highlight-anchor]',
-            'media-anchored:before:anchor-media-highlight',
-            'media-transitioning:before:hidden',
-            'media-transitioning:[&_*]:before:hidden',
-            'media-anchored:has-data-[highlighted=]:before:duration-0',
-            'not-data-submenu:flex not-data-submenu:flex-col not-data-submenu:gap-0.5',
-            'not-data-submenu:data-child-open:blur-media-hidden',
-            'not-data-submenu:data-child-open:before:hidden',
-            'data-submenu:media-transitioning:pointer-events-none data-submenu:media-transitioning:overflow-hidden',
-            'data-submenu:media-transitioning:blur-media-hidden',
-            'absolute overflow-auto overscroll-none outline-hidden',
-            'transition-[translate,filter] duration-media-menu ease-out',
-            'not-data-submenu:inset-x-1 not-data-submenu:top-1',
-            'not-data-submenu:max-h-[calc(min(var(--media-menu-available-height,--spacing(56)),--spacing(56))-(--spacing(2)))]',
-            'not-data-submenu:data-child-open:-translate-x-full',
-            'not-data-submenu:data-child-open:rtl:translate-x-full',
-            'data-submenu:inset-x-0 data-submenu:top-0 data-submenu:z-10 data-submenu:max-h-[inherit] data-submenu:p-1',
-            'data-submenu:media-transitioning:translate-x-full data-submenu:media-transitioning:rtl:-translate-x-full'
-          )}
-        >
-          {children}
-        </Menu.Content>
+        <Menu.Content className={menuContentClassName}>{children}</Menu.Content>
       </Menu.Popup>
     </Menu.Root>
   )
