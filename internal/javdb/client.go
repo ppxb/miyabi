@@ -97,6 +97,20 @@ func NewDeviceUUID() (string, error) {
 	return id.String(), nil
 }
 
+// RestoreDevice loads persisted App API device credentials without registering.
+func (c *Client) RestoreDevice(device DeviceCredentials) {
+	if transport, ok := c.transport.(*transport); ok {
+		transport.setDevice(device)
+	}
+}
+
+// SetDevicePersister registers a callback invoked after a new device registration.
+func (c *Client) SetDevicePersister(persist func(DeviceCredentials)) {
+	if transport, ok := c.transport.(*transport); ok {
+		transport.setDevicePersister(persist)
+	}
+}
+
 // watchProxy refreshes the fingerprint client when the configured proxy changes.
 func (c *Client) watchProxy(ctx context.Context) {
 	c.fingerprint.Watch(ctx.Done(), func() {

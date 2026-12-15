@@ -10,7 +10,7 @@ import (
 
 const (
 	appVersion       = "official"
-	appVersionNumber = "1.9.43"
+	appVersionNumber = "1.9.44"
 	userAgent        = "Dart/3.14 (dart:io)"
 	defaultLanguage  = "zh-TW"
 	defaultTimeout   = 20 * time.Second
@@ -26,8 +26,15 @@ var apiBaseURL = "https://javdb.com"
 // optional and only used for category browsing.
 type Options struct {
 	DeviceUUID string
+	Device     DeviceCredentials
 	Proxy      *netx.ProxyManager
 	Timeout    time.Duration
+}
+
+// DeviceCredentials are issued by JavDB when registering an App API device.
+type DeviceCredentials struct {
+	DeviceID     string `json:"device_id"`
+	DeviceSecret string `json:"device_secret"`
 }
 
 // APIError is returned when JavDB responds with success: 0.

@@ -29,7 +29,11 @@ func TestClientBrowseUsesFixedHost(t *testing.T) {
 	apiBaseURL = server.URL
 	defer func() { apiBaseURL = previous }()
 
-	client, err := New(Options{DeviceUUID: "00000000-0000-4000-8000-000000000000", Timeout: 5 * time.Second})
+	client, err := New(Options{
+		DeviceUUID: "00000000-0000-4000-8000-000000000000",
+		Device:     DeviceCredentials{DeviceID: "device-1", DeviceSecret: "device-secret-1"},
+		Timeout:    5 * time.Second,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

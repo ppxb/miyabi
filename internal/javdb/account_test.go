@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,8 +32,8 @@ func (t *authRetryTransport) getJSON(_ context.Context, _ string, _ url.Values, 
 func (*authRetryTransport) closeIdleConnections() {}
 
 func TestTransportAddsBearerToken(t *testing.T) {
-	transport := &transport{host: "https://api.example", deviceUUID: "device"}
-	request, err := transport.newRequest(withAuthToken(context.Background(), "tok-123"), "/api/v1/startup", nil, 1700000000)
+	transport := &transport{host: "https://api.example", device: DeviceCredentials{DeviceID: "device", DeviceSecret: "secret"}}
+	request, err := transport.newRequest(withAuthToken(context.Background(), "tok-123"), http.MethodGet, "/api/v1/startup", "", nil, transport.device)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestTransportAddsBearerToken(t *testing.T) {
 		t.Fatalf("authorization = %q", got)
 	}
 
-	anonymous, err := transport.newRequest(context.Background(), "/api/v1/startup", nil, 1700000000)
+	anonymous, err := transport.newRequest(context.Background(), http.MethodGet, "/api/v1/startup", "", nil, transport.device)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,29 +51,71 @@ func TestTransportAddsBearerToken(t *testing.T) {
 }
 
 func TestLoginWithCaptchaFetchesChallengeAndSendsFields(t *testing.T) {
+	const (
+		deviceID     = "device-1"
+		deviceSecret = "device-secret-1"
+		deviceUUID   = "00000000-0000-4000-8000-000000000000"
+	)
 	var captchaForm, loginForm url.Values
+	var mu sync.Mutex
+	var handlerErr error
+	setErr := func(err error) {
+		if err == nil {
+			return
+		}
+		mu.Lock()
+		if handlerErr == nil {
+			handlerErr = err
+		}
+		mu.Unlock()
+	}
+
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			t.Fatal(err)
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			setErr(err)
+			http.Error(w, "read body", http.StatusBadRequest)
+			return
+		}
+		form, err := url.ParseQuery(string(body))
+		if err != nil {
+			setErr(err)
+			http.Error(w, "parse form", http.StatusBadRequest)
+			return
+		}
+		if got := r.Header.Get("X-JD-Device"); got != deviceID {
+			setErr(errors.New("X-JD-Device = " + got))
+		}
+		if len(r.Header.Get("X-JD-Nonce")) != appNonceLength {
+			setErr(errors.New("X-JD-Nonce length invalid on " + r.URL.Path))
+		}
+		ts, err := parseInt64(r.Header.Get("X-JD-Ts"))
+		if err != nil {
+			setErr(errors.New("invalid X-JD-Ts on " + r.URL.Path))
+		}
+		canonical := jd2Canonical(r.Method, r.URL.Path, r.URL.RawQuery, body, ts, r.Header.Get("X-JD-Nonce"), deviceID)
+		if got, want := r.Header.Get("X-JD-Sign"), jd2Sign([]byte(deviceSecret), canonical); got != want {
+			setErr(errors.New("X-JD-Sign mismatch on " + r.URL.Path))
+		}
+		query := r.URL.Query()
+		if query.Get("app_version_number") != appVersionNumber || query.Get("device_uuid") != deviceUUID {
+			setErr(errors.New("public query params missing on " + r.URL.Path))
 		}
 		switch r.URL.Path {
 		case "/api/v1/auth/captcha":
-			captchaForm = cloneValues(r.PostForm)
+			captchaForm = cloneValues(form)
 			w.Header().Set("content-type", "application/json")
 			_, _ = w.Write([]byte(`{"success":1,"data":{"captcha_key":"key-1","image":"image-1","expires_in":300}}`))
 		case "/api/v1/sessions":
-			loginForm = cloneValues(r.PostForm)
+			loginForm = cloneValues(form)
 			w.Header().Set("content-type", "application/json")
 			_, _ = w.Write([]byte(`{"success":1,"data":{"token":"tok-1","user":{"id":7,"name":"tester"}}}`))
 		default:
+			setErr(errors.New("unexpected path " + r.URL.Path))
 			http.NotFound(w, r)
 		}
 	}))
 	defer server.Close()
-
-	previousBase := webBaseURL
-	webBaseURL = server.URL
-	defer func() { webBaseURL = previousBase }()
 
 	fingerprint, err := netx.NewProxiedFingerprintClient(nil, netx.FingerprintOptions{Timeout: 5 * time.Second})
 	if err != nil {
@@ -79,9 +123,13 @@ func TestLoginWithCaptchaFetchesChallengeAndSendsFields(t *testing.T) {
 	}
 	defer fingerprint.Close()
 
-	client := clientWithTransport(&authRetryTransport{})
-	client.fingerprint = fingerprint
-	client.deviceUUID = "00000000-0000-4000-8000-000000000000"
+	transport := &transport{
+		host:       server.URL,
+		client:     fingerprint,
+		deviceUUID: deviceUUID,
+		device:     DeviceCredentials{DeviceID: deviceID, DeviceSecret: deviceSecret},
+	}
+	client := clientWithTransport(transport)
 
 	captcha, err := client.FetchCaptcha(context.Background())
 	if err != nil {
@@ -97,6 +145,12 @@ func TestLoginWithCaptchaFetchesChallengeAndSendsFields(t *testing.T) {
 	}
 	if info.UserID != "7" || info.Username != "tester" {
 		t.Fatalf("login info = %#v", info)
+	}
+	mu.Lock()
+	gotErr := handlerErr
+	mu.Unlock()
+	if gotErr != nil {
+		t.Fatal(gotErr)
 	}
 	if captchaForm.Get("captcha_key") != "" || captchaForm.Get("username") != "" {
 		t.Fatalf("captcha request should not carry login fields: %#v", captchaForm)

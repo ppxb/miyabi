@@ -6,14 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	httpclient "github.com/bogdanfinn/fhttp"
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
@@ -202,48 +200,20 @@ func (c *Client) FetchCaptcha(ctx context.Context) (Captcha, error) {
 	return data, nil
 }
 
-// postForm posts a form to the App API login host and decodes the envelope.
+type formTransport interface {
+	postForm(context.Context, string, url.Values, any) error
+}
+
+// postForm posts a signed form to the App API host and decodes the envelope.
 func (c *Client) postForm(ctx context.Context, path string, form url.Values, destination any) error {
-	if c.fingerprint == nil {
-		return errors.New("JavDB web client is unavailable")
-	}
 	if err := c.limiter.Wait(ctx); err != nil {
 		return err
 	}
-	body := ""
-	if form != nil {
-		body = form.Encode()
+	transport, ok := c.transport.(formTransport)
+	if !ok {
+		return errors.New("JavDB web client is unavailable")
 	}
-	endpoint := strings.TrimRight(webBaseURL, "/") + path + "?" + publicParams(c.deviceUUID).Encode()
-	request, err := httpclient.NewRequestWithContext(ctx, httpclient.MethodPost, endpoint, strings.NewReader(body))
-	if err != nil {
-		return fmt.Errorf("create JavDB request: %w", err)
-	}
-	request.Header.Set("content-type", "application/x-www-form-urlencoded")
-	request.Header.Set("accept-language", defaultLanguage)
-	request.Header.Set("jdsignature", signature(time.Now().Unix()))
-	request.Header.Set("user-agent", userAgent)
-
-	response, err := c.fingerprint.Do(request)
-	if err != nil {
-		return &networkError{err: err}
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.CopyN(io.Discard, response.Body, 4096)
-		if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
-			return domain.E(domain.KindUnauthorized, "JavDB 登录失败，请检查用户名和密码", nil)
-		}
-		return &HTTPError{StatusCode: response.StatusCode}
-	}
-	bodyBytes, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBodyBytes+1))
-	if err != nil {
-		return &networkError{err: fmt.Errorf("read JavDB response: %w", err)}
-	}
-	if int64(len(bodyBytes)) > maxResponseBodyBytes {
-		return &networkError{err: fmt.Errorf("JavDB response exceeded %d bytes limit", maxResponseBodyBytes)}
-	}
-	return decodeEnvelope(bodyBytes, destination)
+	return transport.postForm(ctx, path, form, destination)
 }
 
 // LoginWithCaptcha authenticates with username/password plus a captcha

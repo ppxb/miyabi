@@ -18,9 +18,10 @@ import (
 )
 
 const (
-	javdbDeviceSetting  = "javdb.device_uuid"
-	javdbAccountSetting = javdb.AccountSettingKey
-	javdbSessionSetting = "javdb.session"
+	javdbDeviceSetting     = "javdb.device_uuid"
+	javdbDeviceAuthSetting = "javdb.device_auth"
+	javdbAccountSetting    = javdb.AccountSettingKey
+	javdbSessionSetting    = "javdb.session"
 )
 
 // Service combines JavDB catalogue data with Miyabi's local library and workflow state.
@@ -82,8 +83,13 @@ func New(
 	if err != nil {
 		return nil, err
 	}
+	device, _, err := database.LoadSetting[javdb.DeviceCredentials](ctx, db, javdbDeviceAuthSetting)
+	if err != nil {
+		return nil, err
+	}
 	client, err := javdb.New(javdb.Options{
 		DeviceUUID: deviceUUID,
+		Device:     device,
 		Proxy:      proxy,
 	})
 	if err != nil {
@@ -99,6 +105,7 @@ func New(
 	service := newService(db, client, supplement, local, sukebei, magnetSources...)
 	service.javdbAccount = client
 	service.javdbConfig = account
+	client.SetDevicePersister(service.saveJavDBDevice)
 	client.SetSessionInvalidator(service.invalidateJavDBSession)
 	if err := service.restoreJavDBSession(ctx, account, client); err != nil {
 		return nil, err
@@ -126,9 +133,15 @@ func NewWithClients(
 	if err != nil {
 		return nil, err
 	}
+	device, _, err := database.LoadSetting[javdb.DeviceCredentials](ctx, db, javdbDeviceAuthSetting)
+	if err != nil {
+		return nil, err
+	}
 	service.javdbConfig = account
 	if accountClient, ok := primary.(*javdb.Client); ok {
 		accountClient.SetCredentials(account.Username, account.Password)
+		accountClient.RestoreDevice(device)
+		accountClient.SetDevicePersister(service.saveJavDBDevice)
 		service.javdbAccount = accountClient
 		accountClient.SetSessionInvalidator(service.invalidateJavDBSession)
 		if err := service.restoreJavDBSession(ctx, account, accountClient); err != nil {

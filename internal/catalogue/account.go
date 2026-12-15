@@ -84,6 +84,15 @@ func (service *Service) clearJavDBSession(ctx context.Context) error {
 	return nil
 }
 
+// saveJavDBDevice persists newly registered App API device credentials.
+func (service *Service) saveJavDBDevice(device javdb.DeviceCredentials) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := database.SaveSetting(ctx, service.database, javdbDeviceAuthSetting, device); err != nil {
+		slog.WarnContext(ctx, "persist JavDB device credentials", "error", err)
+	}
+}
+
 // invalidateJavDBSession clears the persisted token only when it still matches
 // the token JavDB rejected, so a newer login is not discarded. It uses its own
 // context because the triggering request may be canceled.

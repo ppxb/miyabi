@@ -20,7 +20,7 @@ func (f retryTransport) getJSON(context.Context, string, url.Values, any) error 
 func (retryTransport) closeIdleConnections()                                    {}
 
 func TestTransportReadsRetryAfter(t *testing.T) {
-	tr := &transport{host: "https://fixture.example", client: &responseClient{response: &fhttp.Response{
+	tr := &transport{host: "https://fixture.example", device: DeviceCredentials{DeviceID: "device", DeviceSecret: "secret"}, client: &responseClient{response: &fhttp.Response{
 		StatusCode: 429, Header: fhttp.Header{"Retry-After": []string{"60"}}, Body: io.NopCloser(strings.NewReader("limited")),
 	}}}
 	var response *HTTPError
