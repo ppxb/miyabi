@@ -72,6 +72,24 @@ func RateLimitWait(message string) time.Duration {
 
 func (err *apiError) DomainKind() domain.Kind { return APIErrorKind(err) }
 
+// IsOfflineRejection applies only to AddOffline's response. A provider error
+// with no business code may be an incomplete response, not a rejection.
+func IsOfflineRejection(err error) bool {
+	if errors.Is(err, ErrOfflineExists) || errors.Is(err, ErrUnauthorized) {
+		return false
+	}
+	var api *apiError
+	if errors.As(err, &api) {
+		return api.Code != 0 && !api.Retryable()
+	}
+	var response *domain.Error
+	if errors.As(err, &response) {
+		return response.Kind == domain.KindInvalid || response.Kind == domain.KindConflict || response.Kind == domain.KindNotFound
+	}
+	var httpErr *domain.HTTPError
+	return errors.As(err, &httpErr) && (httpErr.StatusCode == 400 || httpErr.StatusCode == 404 || httpErr.StatusCode == 422)
+}
+
 // APIErrorKind lets each provider map its own codes via errors.Is.
 func APIErrorKind(err error) domain.Kind {
 	switch {

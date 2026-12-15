@@ -35,5 +35,7 @@ type Recovery struct {
 	Failures          int                `json:"failures,omitempty"`
 	RemovalStarted    bool               `json:"removal_started,omitempty"`
 	SubmissionStarted bool               `json:"submission_started,omitempty"`
-	Manual            bool               `json:"manual,omitempty"`
+	// Rejected submissions have no remote task owned by this workflow.
+	SubmissionRejected bool `json:"submission_rejected,omitempty"`
+	Manual             bool `json:"manual,omitempty"`
 }

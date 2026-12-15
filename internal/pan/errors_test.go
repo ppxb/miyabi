@@ -10,6 +10,26 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
+func TestOfflineRejectionRequiresDefiniteResponse(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want bool
+	}{
+		{&apiError{Code: 12345, Message: "空间不足"}, true},
+		{&apiError{Code: 10008}, false},
+		{&apiError{Code: 99}, false},
+		{&apiError{Code: 12345, Message: "访问上限"}, false},
+		{&apiError{}, false},
+		{&domain.HTTPError{StatusCode: 404}, true},
+		{&domain.HTTPError{StatusCode: 503}, false},
+		{domain.E(domain.KindUpstream, "响应缺少任务信息", nil), false},
+	} {
+		if got := IsOfflineRejection(tc.err); got != tc.want {
+			t.Errorf("IsOfflineRejection(%v) = %v, want %v", tc.err, got, tc.want)
+		}
+	}
+}
+
 func TestAPIErrorExposesPublicMessageWithoutLosingDiagnostics(t *testing.T) {
 	want := "本视频正在云端转码中，请耐心等待"
 	err := fmt.Errorf("get 115 playback URL: %w", &apiError{Code: 409, Message: want})

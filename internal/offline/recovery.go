@@ -27,6 +27,8 @@ const (
 	actionSwitch   = "switch"
 	actionSubmit   = "submit"
 	observationGap = 90 * time.Second
+	// Per candidate, in addition to the initial submission.
+	maxSubmissionRetries = 5
 	// observationRefresh bounds how stale a persisted observation may be for
 	// recoverSource. It stays below observationGap so unchanged syncs can skip
 	// their writes without hiding a stalled task.
@@ -82,6 +84,14 @@ func candidateHash(hash string) predicate.OfflineDownload {
 	return offlinedownload.Or(offlinedownload.HashEQ(hash), offlinedownload.InfoHashEQ(hash), func(s *sql.Selector) {
 		s.Where(sqljson.ValueEQ(offlinedownload.FieldRecovery, hash, sqljson.Path("current_hash")))
 	})
+}
+
+// A timed-out submission still owns its hashes until the user resolves it.
+func activeDownload() predicate.OfflineDownload {
+	return offlinedownload.Or(offlinedownload.StatusEQ(offlinedownload.StatusRunning),
+		offlinedownload.And(offlinedownload.StatusEQ(offlinedownload.StatusFailed), func(s *sql.Selector) {
+			s.Where(sqljson.ValueEQ(offlinedownload.FieldRecovery, true, sqljson.Path("submission_started")))
+		}))
 }
 
 func (s *Service) lockTask(ctx context.Context, id int) (func(), error) {
@@ -188,7 +198,7 @@ func (s *Service) nextCandidate(ctx context.Context, record *ent.OfflineDownload
 	}
 	// Do not attach a replacement to another user-initiated download.
 	active, err := s.database.OfflineDownload.Query().Where(offlinedownload.AccountIDEQ(record.AccountID),
-		offlinedownload.StatusEQ(offlinedownload.StatusRunning), offlinedownload.IDNEQ(record.ID)).All(ctx)
+		activeDownload(), offlinedownload.IDNEQ(record.ID)).All(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -218,20 +228,51 @@ func (s *Service) deferAction(ctx context.Context, record *ent.OfflineDownload, 
 	if err != nil {
 		return errors.Join(cause, err)
 	}
+	attempt := state
 	if current.Recovery != nil {
 		state = recovery(current, state.Preferences)
 	}
+	update := s.database.OfflineDownload.UpdateOneID(record.ID)
+	message := domain.PublicMessage(cause)
 	state.Failures++
-	// Recovery retries are scheduled, not waited: the next poll observes
-	// RetryAt, so a long upstream cooldown never occupies a worker.
-	wait := time.Minute * time.Duration(1<<min(state.Failures-1, 6))
-	if delay, ok := domain.RetryDelay(cause); ok {
-		wait = max(wait, delay)
+	if state.Action == actionSubmit {
+		// Preserve an acknowledgement if the recordSubmission transaction failed.
+		if len(attempt.Attempts) > 0 {
+			last := attempt.Attempts[len(attempt.Attempts)-1]
+			if last.InfoHash != "" && last.Hash == state.CurrentHash {
+				state.Attempts[len(state.Attempts)-1].InfoHash = last.InfoHash
+				update.SetInfoHash(last.InfoHash)
+			}
+		}
+		if isSubmissionRejection(cause) {
+			state.SubmissionStarted = attempt.SubmissionStarted
+		}
+		if permanentSubmissionRejection(cause) || state.Failures > maxSubmissionRetries {
+			state.Action, state.SwitchPending = "", false
+			state.RetryAt, state.Failures = time.Time{}, 0
+			state.SubmissionRejected = !state.SubmissionStarted
+			if state.SubmissionStarted {
+				message = "自动重试已停止，请在网盘客户端确认提交结果：" + message
+			}
+			update.SetStatus(offlinedownload.StatusFailed)
+		}
 	}
-	state.RetryAt = s.now().Add(wait)
-	if err := s.database.OfflineDownload.UpdateOneID(record.ID).SetRecovery(state).SetError(domain.PublicMessage(cause)).Exec(ctx); err != nil {
-		return err
+	if state.Failures > 0 {
+		state.RetryAt = s.now().Add(retryDelay(state.Failures, cause))
+	}
+	if err := update.SetRecovery(state).SetError(message).Exec(ctx); err != nil {
+		return errors.Join(cause, err)
 	}
 	s.tasks.NotifyOfflineChanged()
 	return cause
+}
+
+func retryDelay(failures int, cause error) time.Duration {
+	// Recovery retries are scheduled, not waited: the next poll observes
+	// RetryAt, so a long upstream cooldown never occupies a worker.
+	wait := time.Minute * time.Duration(1<<min(failures-1, 6))
+	if delay, ok := domain.RetryDelay(cause); ok {
+		wait = max(wait, delay)
+	}
+	return wait
 }

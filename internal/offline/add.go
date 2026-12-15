@@ -11,6 +11,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain/download"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
+	"github.com/ppxb/miyabi/internal/pan"
 )
 
 // AddForAccount validates and records a new offline download for the given
@@ -63,6 +64,9 @@ func (service *Service) warmMetadata(code string) {
 
 func (service *Service) addForAccount(ctx context.Context, accountID, movieID, hash string) (domain.OfflineSubmission, error) {
 	hash = strings.ToLower(hash)
+	if parsed, ok := pan.MagnetHash(magnetPrefix + hash); !ok || parsed != hash {
+		return domain.OfflineSubmission{}, submissionRejection{domain.E(domain.KindInvalid, "不是有效的磁力链", nil)}
+	}
 	code, err := service.resolveMagnet(ctx, movieID, hash)
 	if err != nil {
 		return domain.OfflineSubmission{}, err
@@ -95,11 +99,13 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 	defer unlock()
 
 	existing, err := service.database.OfflineDownload.Query().Where(
-		offlinedownload.AccountIDEQ(source.AccountID), candidateHash(hash),
-		offlinedownload.StatusEQ(offlinedownload.StatusRunning)).First(ctx)
+		offlinedownload.AccountIDEQ(source.AccountID), candidateHash(hash), activeDownload()).First(ctx)
 	if err == nil {
 		if existing.DirectoryID != directory.ID {
 			return domain.OfflineSubmission{}, domain.E(domain.KindConflict, "该磁力正在下载到另一个目录，请先在网盘客户端处理该任务", nil)
+		}
+		if existing.Status == offlinedownload.StatusFailed {
+			return domain.OfflineSubmission{}, domain.E(domain.KindConflict, "上次提交结果未确认，请先在网盘中核对并取消原任务", nil)
 		}
 		return service.submission(ctx, existing, &source)
 	}
@@ -150,6 +156,8 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 	}
 	remote, err := service.submit(submitContext, sess, hash, nil)
 	if err != nil {
+		// This is the first request, so a refusal leaves nothing to reconcile.
+		state.SubmissionStarted = !isSubmissionRejection(err)
 		return domain.OfflineSubmission{}, service.deferAction(submitContext, created, state, fmt.Errorf("submit offline download: %w", err))
 	}
 	if err := service.recordSubmission(submitContext, created, state, remote); err != nil {

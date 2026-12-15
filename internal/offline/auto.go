@@ -242,9 +242,11 @@ func (s *Service) processAutoDownload(ctx context.Context, cfg settings.Subscrip
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		// addForAccount records the offline workflow before remote submission;
-		// a failure after that point is retried by the existing offline recovery
-		// flow, so the subscription hands off to it instead of retrying or skipping.
+		// A rejected attempt leaves a history row, but no recovery work.
+		if permanentSubmissionRejection(err) {
+			return s.terminalAutoDownload(ctx, record.ID, subscription.AutoDownloadStateFailed, record.AutoDownloadAttempts+1, domain.PublicMessage(err))
+		}
+		// A pending submission belongs to offline recovery, not the subscription queue.
 		hasTask, checkErr := s.database.OfflineDownload.Query().Where(offlinedownload.CodeEQ(code)).Exist(ctx)
 		if checkErr != nil {
 			return fmt.Errorf("check offline task after auto download failure: %w", checkErr)

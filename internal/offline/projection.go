@@ -207,7 +207,7 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 		item.CanSwitch = item.CanCancel
 		if state := record.Recovery; state != nil {
 			item.AttemptCount, item.SwitchReason = len(state.Attempts), state.Reason
-			item.CanSwitch = item.CanSwitch && state.Action == ""
+			item.CanSwitch = item.CanSwitch && state.Action == "" && !state.SubmissionRejected && !state.SubmissionStarted
 			if state.RetryAt.After(service.now()) && item.CanCancel {
 				item.RetryAt = &state.RetryAt
 			}
@@ -222,7 +222,7 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 				item.DownloadState = "exhausted"
 			case state.Stalled:
 				item.DownloadState = "stalled"
-			case state.RemoteStatus == pan.OfflineStatusWaiting:
+			case record.Status == offlinedownload.StatusRunning && state.RemoteStatus == pan.OfflineStatusWaiting:
 				item.DownloadState = "queued"
 			}
 			if item.RetryAt != nil {

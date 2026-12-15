@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
@@ -236,6 +237,24 @@ func TestAutoDownloadWaitsForTargetAccountMount(t *testing.T) {
 	submitted := db.Subscription.GetX(ctx, record.ID)
 	if submitted.AutoDownloadState != subscription.AutoDownloadStateSubmitted {
 		t.Fatalf("mounted account did not resume queued work: %+v", submitted)
+	}
+}
+
+func TestAutoDownloadRecordsSubmissionRejection(t *testing.T) {
+	service, driveSvc, db, source := libraryBaseFixture(t)
+	ctx := t.Context()
+	saveAutoDownloadSettings(t, db, settings.AutoDownloadNew, source.AccountID)
+	record := createQueuedMovie(t, db, "ABP-001", subscription.AutoDownloadOriginNew, time.Now().Add(-time.Minute))
+	stubOf(t, driveSvc).addOffline = func(context.Context, string, string, string) (string, error) {
+		return "", domain.E(domain.KindInvalid, "无效磁力", nil)
+	}
+	if err := service.AutoDownload(ctx); err != nil {
+		t.Fatal(err)
+	}
+	updated := db.Subscription.GetX(ctx, record.ID)
+	if updated.AutoDownloadState != subscription.AutoDownloadStateFailed || updated.AutoDownloadError == nil ||
+		*updated.AutoDownloadError != "无效磁力" || updated.AutoDownloadNextAt != nil {
+		t.Fatalf("rejection incorrectly handed off: %+v", updated)
 	}
 }
 

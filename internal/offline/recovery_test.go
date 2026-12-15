@@ -536,6 +536,241 @@ func TestFailedCancellationNeverSubmitsReplacement(t *testing.T) {
 	}
 }
 
+func TestInvalidMagnetNeverCreatesSubmission(t *testing.T) {
+	r := newRecoveryRig(t)
+	ctx := t.Context()
+	hash := strings.Repeat("x", 40)
+	r.s.catalogue.(*stubCatalogue).magnets["ABP-002"] = []domain.Magnet{{Hash: hash}}
+	_, err := r.s.AddForAccount(ctx, "100", "ABP-002", hash)
+	if !domain.IsKind(err, domain.KindInvalid) || len(r.events) != 0 || r.s.database.OfflineDownload.Query().ExistX(ctx) {
+		t.Fatalf("invalid hash reached submission: %v, events=%v", err, r.events)
+	}
+}
+
+func TestRejectedSubmissionStopsAndCancelsLocally(t *testing.T) {
+	for _, cause := range []error{
+		domain.E(domain.KindInvalid, "无效磁力", nil),
+		domain.E(domain.KindConflict, "空间不足", nil),
+		pan.ErrNotFound,
+		pan.ErrOfflineExists,
+	} {
+		t.Run(cause.Error(), func(t *testing.T) {
+			r := newRecoveryRig(t)
+			ctx := t.Context()
+			adds := 0
+			r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+				adds++
+				return "", cause
+			}
+			// A task owned by another directory must survive local controls.
+			r.remote[offlineHashA] = pan.OfflineTask{Hash: offlineHashA, Status: pan.OfflineStatusRunning, DirectoryID: "other"}
+			if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); err == nil {
+				t.Fatal("expected rejection")
+			}
+			record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
+			state := record.Recovery
+			if record.Status != offlinedownload.StatusFailed || record.Error == nil || state.Action != "" ||
+				state.SubmissionStarted || state.SwitchPending || !state.RetryAt.IsZero() {
+				t.Fatalf("rejected submission still active: %s, %+v", record.Status, state)
+			}
+			r.poll(24 * time.Hour)
+			activity, err := r.s.Activity(ctx)
+			if err != nil || len(activity.Tasks) != 1 || activity.Tasks[0].DownloadState != "" || activity.Tasks[0].CanSwitch {
+				t.Fatalf("rejected submission projection: %+v, %v", activity.Tasks, err)
+			}
+			if _, err := r.s.TryNext(ctx, record.ID); err == nil {
+				t.Fatal("rejected submission unexpectedly switched")
+			}
+			result, err := r.s.Cancel(ctx, record.ID)
+			if err != nil || result.Status != "cancelled" || adds != 1 || len(r.events) != 0 || len(r.remote) != 1 {
+				t.Fatalf("cancel = %+v, %v, adds=%d, events=%v", result, err, adds, r.events)
+			}
+		})
+	}
+}
+
+func TestSubmissionRetryBudgetSurvivesRestart(t *testing.T) {
+	r := newRecoveryRig(t)
+	ctx := t.Context()
+	adds := 0
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		adds++
+		return "", context.DeadlineExceeded
+	}
+	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	for i, minutes := range []time.Duration{1, 2, 4, 8, 16} {
+		record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
+		if !record.Recovery.RetryAt.Equal(r.now.Add(minutes * time.Minute)) {
+			t.Fatalf("retry %d due at %v", i+1, record.Recovery.RetryAt)
+		}
+		if i == 2 {
+			r.s = New(r.s.database, r.s.catalogue, r.s.drive, r.s.tasks, r.s.library, r.s.metadata, r.s.submitTimeout)
+			r.s.now = func() time.Time { return r.now }
+		}
+		r.now = record.Recovery.RetryAt
+		if err := r.s.Sync(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("retry %d: %v", i+1, err)
+		}
+	}
+	r.poll(24 * time.Hour)
+	record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
+	if adds != 6 || record.Status != offlinedownload.StatusFailed || record.Recovery.Action != "" ||
+		!record.Recovery.RetryAt.IsZero() || !record.Recovery.SubmissionStarted || record.Error == nil {
+		t.Fatalf("budget failed: adds=%d, status=%s, recovery=%+v", adds, record.Status, record.Recovery)
+	}
+	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !domain.IsKind(err, domain.KindConflict) || adds != 6 {
+		t.Fatalf("duplicated unconfirmed submission: %v, adds=%d", err, adds)
+	}
+	r.remote[offlineHashA] = pan.OfflineTask{Hash: offlineHashA, Status: pan.OfflineStatusRunning, DirectoryID: "other"}
+	if _, err := r.s.Cancel(ctx, record.ID); !domain.IsKind(err, domain.KindConflict) {
+		t.Fatalf("timeout lost cancellation guard: %v", err)
+	}
+	r.now = r.now.Add(cancelForceAfter)
+	if result, err := r.s.Cancel(ctx, record.ID); err != nil || result.Status != "cancelled" || len(r.remote) != 1 {
+		t.Fatalf("forced cancel after exhaustion: %+v, %v", result, err)
+	}
+}
+
+func TestLegacySubmissionOverBudgetOnlyChecksRemote(t *testing.T) {
+	r := newRecoveryRig(t)
+	ctx := t.Context()
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		return "", context.DeadlineExceeded
+	}
+	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
+	record.Recovery.Failures = 20
+	r.s.database.OfflineDownload.UpdateOneID(record.ID).SetRecovery(record.Recovery).ExecX(ctx)
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		t.Fatal("resubmitted an exhausted checkpoint")
+		return "", nil
+	}
+	r.now = record.Recovery.RetryAt
+	if err := r.s.Sync(ctx); !domain.IsKind(err, domain.KindBusy) {
+		t.Fatal(err)
+	}
+	if got := r.s.database.OfflineDownload.GetX(ctx, record.ID); got.Status != offlinedownload.StatusFailed || got.Recovery.Action != "" {
+		t.Fatalf("legacy checkpoint still scheduled: %+v", got.Recovery)
+	}
+}
+
+func TestReplacementRejectionAfterRateLimit(t *testing.T) {
+	r := newRecoveryRig(t)
+	ctx := t.Context()
+	original := r.add(offlineHashA)
+	adds := 0
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		adds++
+		if adds == 1 {
+			return "", pan.NewRateLimitError("")
+		}
+		return "", domain.E(domain.KindInvalid, "无效磁力", nil)
+	}
+	if _, err := r.s.TryNext(ctx, original.ID); !domain.IsKind(err, domain.KindRateLimited) {
+		t.Fatal(err)
+	}
+	r.poll(pan.RateLimitCooldown - time.Second)
+	if adds != 1 {
+		t.Fatal("ignored provider cooldown")
+	}
+	r.now = r.now.Add(time.Second)
+	if err := r.s.Sync(ctx); !domain.IsKind(err, domain.KindInvalid) {
+		t.Fatal(err)
+	}
+	r.poll(24 * time.Hour)
+	current := r.s.database.OfflineDownload.GetX(ctx, original.ID)
+	if current.Status != offlinedownload.StatusFailed || currentHash(current) != offlineHashB ||
+		current.Recovery.SubmissionStarted || len(current.Recovery.Attempts) != 2 || adds != 2 {
+		t.Fatalf("rejected replacement retried: adds=%d, %+v", adds, current.Recovery)
+	}
+}
+
+func TestRejectionAfterTimeoutKeepsEarlierSubmissionGuard(t *testing.T) {
+	r := newRecoveryRig(t)
+	ctx := t.Context()
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		return "", context.DeadlineExceeded
+	}
+	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatal(err)
+	}
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		return "", domain.E(domain.KindConflict, "空间不足", nil)
+	}
+	r.now = r.now.Add(time.Minute)
+	if err := r.s.Sync(ctx); !domain.IsKind(err, domain.KindConflict) {
+		t.Fatal(err)
+	}
+	record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
+	if record.Status != offlinedownload.StatusFailed || !record.Recovery.SubmissionStarted || record.Recovery.Action != "" {
+		t.Fatalf("lost earlier submission: %+v", record.Recovery)
+	}
+	if _, err := r.s.Cancel(ctx, record.ID); !domain.IsKind(err, domain.KindConflict) {
+		t.Fatalf("cancel did not wait for late task: %v", err)
+	}
+	r.remote[offlineHashA] = pan.OfflineTask{Hash: offlineHashA, Status: pan.OfflineStatusRunning, DirectoryID: "10"}
+	r.poll(time.Minute)
+	if len(r.remote) != 0 || r.s.database.OfflineDownload.GetX(ctx, record.ID).Status != offlinedownload.StatusCancelled {
+		t.Fatal("late task was left running")
+	}
+}
+
+func TestRateLimitedSubmissionCanCancelLocally(t *testing.T) {
+	r := newRecoveryRig(t)
+	ctx := t.Context()
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		return "", pan.NewRateLimitError("")
+	}
+	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !domain.IsKind(err, domain.KindRateLimited) {
+		t.Fatal(err)
+	}
+	record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
+	r.client.offlineTasks = func(context.Context, string, int) (pan.OfflinePage, error) {
+		t.Fatal("unexpected remote lookup")
+		return pan.OfflinePage{}, nil
+	}
+	if result, err := r.s.Cancel(ctx, record.ID); err != nil || result.Status != "cancelled" {
+		t.Fatalf("cancel: %+v, %v", result, err)
+	}
+}
+
+func TestReceiptSurvivesFailedSubmissionWrite(t *testing.T) {
+	r := newRecoveryRig(t)
+	ctx := t.Context()
+	adds := 0
+	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
+		adds++
+		return offlineHashB, nil
+	}
+	// Fail just the first write following the provider response.
+	interrupted := false
+	r.s.database.OfflineDownload.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if m.Op().Is(ent.OpUpdateOne) && !interrupted {
+				interrupted = true
+				return nil, errors.New("receipt write interrupted")
+			}
+			return next.Mutate(ctx, m)
+		})
+	})
+	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); err == nil {
+		t.Fatal("expected local write failure")
+	}
+	record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
+	r.now = record.Recovery.RetryAt
+	if err := r.s.Sync(ctx); !domain.IsKind(err, domain.KindBusy) || adds != 1 {
+		t.Fatalf("missing receipt triggered another submission: %v, adds=%d", err, adds)
+	}
+	r.remote[offlineHashB] = pan.OfflineTask{Hash: offlineHashB, Status: pan.OfflineStatusRunning, DirectoryID: "10"}
+	if result, err := r.s.Cancel(ctx, record.ID); err != nil || result.Status != "cancelled" || len(r.remote) != 0 {
+		t.Fatalf("receipt not used for cancellation: %+v, %v", result, err)
+	}
+}
+
 func TestSubmissionTimeoutRecoversWithoutAnotherAdd(t *testing.T) {
 	r := newRecoveryRig(t)
 	add := r.client.addOffline

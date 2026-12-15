@@ -25,7 +25,7 @@
 ### 优先修复路线（P0 速览）
 
 1. **安全与数据完整性** `FLOW-001`（`/api/image` SSRF）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（部分完成，登录查询已移出提交锁，断连与改挂载漏锁等问题仍待处理）。
-2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、`FALL-002`/`FALL-003`（离线僵尸重试与 `FileID==""` 阻塞换源）。
+2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、~~`FALL-002`（离线提交无限重试）~~（已完成）、`FALL-003`（`FileID==""` 阻塞换源）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
@@ -548,13 +548,16 @@
   - `SourcesSection` 新增 `ready = sources.data !== undefined && !sources.isError`，并将写入收口到单一 `persist(update, onSuccess)`：`ready` 不成立时直接返回，`submit`/`remove`/`bindAccount` 改为传入列表变换函数，移除全部参与写入的 `sources.data ?? []`；「添加源」按钮在 `!ready || sources.isPending` 时禁用。
 - **回归测试** `cd web && npm test && npm run typecheck && npm run lint` 全部通过（新增 `web/tests/sources-section.test.tsx` 覆盖加载/失败时禁用按钮、列表不可用时拒绝写入及正常追加）。
 
-### `[FALL-002]` [P0] `offline.addForAccount` 对不可重试错误一律无限退避重试，制造僵尸任务并锁死取消 10 分钟
-- **定位**：`internal/offline/add.go:127-146`、`internal/offline/recovery.go:213-236`、`internal/offline/control.go:240-245`
+### `[FALL-002]` [P0] [已完成] `offline.addForAccount` 对不可重试错误一律无限退避重试，制造僵尸任务并锁死取消 10 分钟
+- **定位**：`internal/offline/add.go`（`addForAccount`）、`submit.go`（`addMagnet`、`submit`）、`recovery.go`（`deferAction`）、`control.go`（`resumeSubmission`、`advanceWithSettings`）
 - **问题**：
   - `addForAccount` 在远端提交前先落库 `Status=Running` + `SubmissionStarted=true`；一旦 `submit` 返回永久业务错（`KindInvalid` 无效磁力、`KindConflict` 目录冲突、空间满等），不区分错误类型直接调 `deferAction` 进入无上限指数退避（每 64 分钟永久重打）。
   - 用户尝试取消该僵尸任务时，因 `SubmissionStarted == true` 且远端无记录，`control.go:240-245` 拒绝强制取消长达 10 分钟（`cancelForceAfter`）。
-- **解决方案**：
-  - 在 `deferAction` 及 `addForAccount` 失败分支区分确定性错误（`KindInvalid`/`KindConflict`/`KindNotFound`）与可重试错误，并设置重试次数上限（如 5 次），超限或确定性错误直接置 `StatusFailed`（未触达远端的校验失败直接清理草稿行）。
+- **已完成**
+  - 创建记录前校验磁力格式。首次提交和换源提交共用拒绝判定，明确拒绝后停止调度并保存失败原因。若没有待确认的提交，取消只更新本地记录。自动下载队列会将首次明确拒绝记为失败。
+  - 每条磁力首次提交后最多再试 5 次，沿用指数退避和网盘冷却时间。重启保留次数，旧版超限记录恢复时只核对远端。取消和换源清理独立于提交次数限制。
+  - 超时后优先核对远端，已取得回执但写入失败时按回执补记。结果仍未知时保留同账号磁力去重与取消保护，只有用户在首次请求取消满 10 分钟后再次取消才能强制结束未确认的本地记录。
+- **回归测试** `go test -mod=readonly ./internal/offline ./internal/pan` 通过，覆盖明确拒绝、限流、重启、重试耗尽、迟到任务、跨目录取消、回执写入失败和自动下载状态。
 
 ### `[FALL-003]` [P0] `offline` 强制要求 `remote.FileID != ""`，导致 0% 卡死/失败任务的自动换源与清理大面积失效
 - **定位**：`internal/offline/control.go:224-235`、`internal/offline/submit.go:76-78`、`internal/offline/service.go:73`

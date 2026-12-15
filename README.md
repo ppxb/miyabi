@@ -85,6 +85,12 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
    Setting only `X-Forwarded-Host` does not help on current releases. If the error persists in a modern browser, the request is genuinely cross-origin: check the `Origin` and `Sec-Fetch-Site` headers of the failing request in the browser's developer tools. Accessing Miyabi directly by its LAN address is a quick way to confirm whether the proxy is the cause.
 
+3. **Will Miyabi retry a failed offline download submission? Why can't I always cancel immediately?**
+
+   An invalid magnet link creates no task. If the cloud drive rejects a submission and no earlier attempt is pending, the task shows as failed and you can cancel it immediately. For temporary errors, Miyabi retries each magnet up to five times, normally after intervals of 1, 2, 4, 8, and 16 minutes. The drive may require a longer wait when rate limiting applies. Restarting Miyabi preserves the retry count.
+
+   A timed-out request may have reached the drive. Miyabi checks the drive's task list before trying again. If retries stop while the outcome is still unknown, check the task in the drive's app before selecting **Cancel**. If the task still doesn't appear, select **Cancel** again at least 10 minutes after your first cancellation request to close the local record.
+
 ## NSFW Warning
 
 This software may contain nudity, violence, sexual content, or other offensive material. Do not use it in public places to avoid unnecessary conflict.
