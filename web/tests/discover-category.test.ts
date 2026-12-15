@@ -1,12 +1,25 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
+import { viewBrowseParams } from '@/features/discover/browse-params'
 import { categoryBrowseParams } from '@/features/discover/category-params'
 import {
   categoryFromSearch,
   updateCategorySearch,
   validateDiscoverSearch
 } from '@/features/discover/search'
+
+test('only the released view filters by main category and sorts by update time', () => {
+  assert.deepEqual(viewBrowseParams('released', 2), {
+    page: 2,
+    order: 'desc',
+    main: ['m'],
+    sort: 'update'
+  })
+  for (const view of ['upcoming', 'category'] as const) {
+    assert.deepEqual(viewBrowseParams(view, 3), { page: 3, order: 'desc', sort: 'release' })
+  }
+})
 
 test('category search keeps zone and tag filters', () => {
   const search = validateDiscoverSearch({

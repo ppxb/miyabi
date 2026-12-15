@@ -125,7 +125,7 @@ export function isTaskActive(task: Task) {
   return task.status === 'queued' || task.status === 'running'
 }
 
-export function isTaskStatus(value: unknown): value is TaskStatus {
+function isTaskStatus(value: unknown): value is TaskStatus {
   return typeof value === 'string' && (TASK_STATUSES as readonly string[]).includes(value)
 }
 

@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 
-import type { Zone } from '@/api/discover'
 import { useJavDBStatus } from '@/api/javdb'
 import type { LibraryEntity } from '@/api/library'
 import { movieLabels } from '@/api/metadata'
@@ -13,7 +12,6 @@ export type MovieMetadataValues = {
   director?: LibraryEntity
   actors: LibraryEntity[]
   tags: LibraryEntity[]
-  zone?: Zone | 'unknown'
 }
 
 export function MovieMetadata({ movie }: { movie: MovieMetadataValues }) {

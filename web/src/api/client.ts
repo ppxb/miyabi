@@ -46,10 +46,6 @@ export function apiDelete<T>(path: string): Promise<T> {
   return request<T>(path, { method: 'DELETE' })
 }
 
-export function apiPatch<T>(path: string, body?: unknown): Promise<T> {
-  return requestJSON<T>(path, 'PATCH', body)
-}
-
 export function apiPut<T>(path: string, body: unknown): Promise<T> {
   return requestJSON<T>(path, 'PUT', body)
 }
@@ -79,7 +75,7 @@ export function imageURL(source: string, width?: number) {
 
 function requestJSON<T>(
   path: string,
-  method: 'POST' | 'PATCH' | 'PUT',
+  method: 'POST' | 'PUT',
   body: unknown,
   options?: RequestOptions
 ): Promise<T> {

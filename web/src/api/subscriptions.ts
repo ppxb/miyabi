@@ -1,6 +1,5 @@
 import {
   keepPreviousData,
-  queryOptions,
   useMutation,
   useQuery,
   useQueryClient,
@@ -83,21 +82,13 @@ export function useSubscriptionTargets(kind?: SubscriptionKind) {
   })
 }
 
-export function subscriptionListOptions(
-  kind: SubscriptionKind,
-  page = 1,
-  limit = SUBSCRIPTION_PAGE_SIZE
-) {
-  return queryOptions({
+export function useSubscriptions(kind: SubscriptionKind, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) {
+  return useQuery({
     ...listOptions,
     queryKey: subscriptionKeys.list(kind, page, limit),
     queryFn: ({ signal }) =>
       apiGet<SubscriptionItem[]>('/api/subscriptions', { kind, page, limit }, signal)
   })
-}
-
-export function useSubscriptions(kind: SubscriptionKind, page = 1, limit = SUBSCRIPTION_PAGE_SIZE) {
-  return useQuery(subscriptionListOptions(kind, page, limit))
 }
 
 export function useSubscription(kind: SubscriptionKind, targetID: string) {
@@ -108,19 +99,15 @@ export function useSubscription(kind: SubscriptionKind, targetID: string) {
   }
 }
 
-export function actorFeedOptions(actorID: number | null, page = 1) {
+export function useActorFeed(actorID: number | null, page = 1) {
   const url = actorID
     ? `/api/subscriptions/actors/${actorID}/feed`
     : '/api/subscriptions/actors/feed'
-  return queryOptions({
+  return useQuery({
     ...listOptions,
     queryKey: subscriptionKeys.feed(actorID, page),
     queryFn: ({ signal }) => apiGet<ActorFeedPage>(url, { page }, signal)
   })
-}
-
-export function useActorFeed(actorID: number | null, page = 1) {
-  return useQuery(actorFeedOptions(actorID, page))
 }
 
 function restoreTargets(queryClient: QueryClient, previous: SubscriptionTarget[] | undefined) {

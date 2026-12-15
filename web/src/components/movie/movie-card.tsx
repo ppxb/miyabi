@@ -9,7 +9,7 @@ export function MovieCard({
   coverOverlay,
   state
 }: {
-  movie: { code: string; title: string; cover?: string }
+  movie: { code: string; cover?: string }
   coverOverlay?: ReactNode
   state?: ReactNode
 }) {
