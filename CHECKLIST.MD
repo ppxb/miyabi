@@ -484,13 +484,10 @@
 - **切源与离线进度** 扫描以最近非空快照中的来源集合判断切源。来源完全更换时静默接收已有终态。离线通知按 `activity.source` 单独重置，保留关联进度、手动关闭、重试和断流等待提示。`waiting` 仅用于离线通知。
 - **回归验证** TypeScript 检查和定向 lint 通过，5 个测试文件共 28 项通过。覆盖连续 100 次活跃进度更新、同 ID 重试、混合来源、经空快照切源、离线进度和通知清理。
 
-### `[OVER-004]` [P1] 519 行 `SpotlightCard` 与 113 行 `GradualBlur` 高度过度封装且存在许可合规风险
-- **定位**：`web/src/components/ui/spotlight-card.tsx:1-519`、`web/src/components/ui/spotlight-card.css:1-53`、`web/src/components/movie/gradual-blur.tsx:1-113`
-- **问题**：
-  - `SpotlightCard`（572 行代码）仅在两处使用且调用方全部关闭了 `grain=0`、`ambient=false`、`proximity=0`，还内含未使用的 CSS 变量（`--spotlight-card-surface`/`--spotlight-card-shadow`）、硬编码 `#111111`/`#ffffff`（脱离项目语义 token），且文件头声明 `MIT + Commons Clause`（与项目根目录 GPL/开源许可兼容性存在隐患）。
-  - `GradualBlur`（113 行支持 4 方向 1–16 层）仅在 `movie-cover-overlay.tsx:30` 单点以固定参数调用，且固定 `height="4rem"` 兜不住多行标题+进度条。
-- **解决方案**：
-  - 彻底移除 `SpotlightCard` 与 `GradualBlur`，改用 10 行以内的标准 Tailwind 渐变遮罩与语义化 hover 卡片样式（同时消除性能问题 `PERF-016` 与许可证风险）。
+### `[OVER-004]` [P1] [已完成] 精简 `SpotlightCard`，保留 `GradualBlur` 的渐进式模糊效果
+- **聚光灯卡片** `web/src/components/ui/spotlight-card.tsx` 和同名 CSS 已使用项目主题色，保留指针跟随、键盘聚焦和边缘高光。旧版的 `grain`、`ambient`、`proximity` 配置已移除，本次不恢复。
+- **封面渐进式模糊** `web/src/components/movie/gradual-blur.tsx` 的当前视觉效果符合预期，保留现有实现。
+- **许可说明** 当前聚光灯组件及样式文件中未见旧清单提及的 `MIT + Commons Clause` 声明。本次未核查代码来源或许可证兼容性。
 
 ### `[OVER-005]` [P2] `useSettingsForm` 静态镜像服务端状态迫使表单引入 `resetToken` 强制 remount
 - **定位**：`web/src/features/settings/use-settings-form.ts:5-21`、`web/src/features/settings/{emby,network,javdb}-section.tsx`
