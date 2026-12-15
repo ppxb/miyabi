@@ -6,6 +6,13 @@ import (
 	"time"
 )
 
+// PlaybackProgressVersion orders snapshots independently of their arrival time.
+// Generation is issued by the server once per movie playback, not per rendition.
+type PlaybackProgressVersion struct {
+	Generation string `json:"generation" binding:"required,uuid"`
+	Sequence   int64  `json:"sequence" binding:"min=1,max=9007199254740991"`
+}
+
 // PlaybackSettings holds per-movie playback preferences in one extensible blob.
 // New preferences (subtitles, audio tracks, ...) become new fields here without
 // a schema change, since it is persisted as JSON on the watch-history record.

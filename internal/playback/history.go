@@ -2,10 +2,14 @@ package playback
 
 import (
 	"context"
+	dbsql "database/sql"
+	"errors"
 	"fmt"
 	"math"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
+	"github.com/google/uuid"
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
@@ -44,13 +48,22 @@ func (service *Service) Resume(ctx context.Context, movieID int) (*domain.WatchR
 // SaveProgress validates the file and upserts the movie's playback progress and
 // the extensible playback settings (speed, rendition, ...). A nil settings keeps
 // whatever was stored before.
-func (service *Service) SaveProgress(ctx context.Context, movieID int, fileID string, position, duration float64, settings *domain.PlaybackSettings) error {
+func (service *Service) SaveProgress(ctx context.Context, movieID int, fileID string, position, duration float64, settings *domain.PlaybackSettings, versions ...domain.PlaybackProgressVersion) error {
 	if movieID <= 0 || fileID == "" || position < 0 || duration <= 0 ||
 		math.IsNaN(position) || math.IsInf(position, 0) || math.IsNaN(duration) || math.IsInf(duration, 0) {
 		return domain.E(domain.KindInvalid, "观看进度无效", nil)
 	}
 	position = math.Min(position, duration)
 	now := time.Now().UTC()
+	var version domain.PlaybackProgressVersion
+	if len(versions) > 0 {
+		version = versions[0]
+		generation, err := uuid.Parse(version.Generation)
+		if err != nil || generation.Version() != 7 || version.Sequence < 1 || version.Sequence > 9007199254740991 {
+			return domain.E(domain.KindInvalid, "播放进度版本无效", nil)
+		}
+		version.Generation = generation.String()
+	}
 
 	// Merge and upsert in one transaction so a concurrent save cannot interleave
 	// between reading the stored settings and writing the merged blob.
@@ -78,17 +91,31 @@ func (service *Service) SaveProgress(ctx context.Context, movieID int, fileID st
 		merged = mergePlaybackSettings(existing, settings)
 	}
 	create := tx.WatchHistory.Create().
-		SetMovieID(movieID).SetFileID(fileID).SetPosition(position).SetDuration(duration).SetWatchedAt(now)
+		SetMovieID(movieID).SetFileID(fileID).SetPosition(position).SetDuration(duration).SetWatchedAt(now).
+		SetProgressGeneration(version.Generation).SetProgressSequence(version.Sequence)
 	if merged != nil {
 		create.SetSettings(merged)
 	}
-	if err := create.OnConflictColumns(watchhistory.FieldMovieID).
+	// Compare in the upsert itself: a late heartbeat must not overwrite a
+	// pagehide snapshot, even after the proxy playback session was released.
+	newer := sql.Or(
+		sql.LT(watchhistory.FieldProgressGeneration, version.Generation),
+		sql.And(sql.EQ(watchhistory.FieldProgressGeneration, version.Generation),
+			sql.LT(watchhistory.FieldProgressSequence, version.Sequence)),
+	)
+	if version.Generation == "" {
+		// Old clients can still save untouched history, but cannot overwrite
+		// a versioned snapshot whose ordering they cannot express.
+		newer = sql.EQ(watchhistory.FieldProgressGeneration, "")
+	}
+	if err := create.OnConflict(sql.ConflictColumns(watchhistory.FieldMovieID), sql.UpdateWhere(newer)).
 		Update(func(update *ent.WatchHistoryUpsert) {
 			update.SetFileID(fileID).SetPosition(position).SetDuration(duration).SetWatchedAt(now)
+			update.SetProgressGeneration(version.Generation).SetProgressSequence(version.Sequence)
 			if merged != nil {
 				update.SetSettings(merged)
 			}
-		}).Exec(ctx); err != nil {
+		}).Exec(ctx); err != nil && !errors.Is(err, dbsql.ErrNoRows) {
 		return fmt.Errorf("save watch progress: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

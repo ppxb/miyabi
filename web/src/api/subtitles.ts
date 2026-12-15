@@ -13,6 +13,7 @@ export type SubtitleTrack = {
   format: string
   version: string
   source: string
+  source_url?: string
   removable: boolean
 }
 
@@ -87,10 +88,13 @@ export function useSubtitleSearch(movieID: number, enabled: boolean) {
   })
 }
 
-export function usePreviewSubtitle(movieID: number) {
-  return useMutation({
-    mutationFn: (offer: SubtitleOffer) =>
-      apiPost<SubtitlePreview>(`${base(movieID)}/preview`, offer)
+export function usePreviewSubtitle(movieID: number, offer: SubtitleOffer | null) {
+  return useQuery({
+    queryKey: subtitleKeys.preview(movieID, offer?.url),
+    queryFn: ({ signal }) =>
+      apiPost<SubtitlePreview>(`${base(movieID)}/preview`, offer, { signal }),
+    enabled: offer !== null,
+    staleTime: 10 * 60_000
   })
 }
 

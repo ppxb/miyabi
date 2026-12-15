@@ -103,17 +103,13 @@ function SubtitleManager({ movieID }: { movieID: number }) {
   const search = useSubtitleSearch(movieID, true)
   const remove = useDeleteSubtitle(movieID)
   const save = useSaveSubtitle(movieID)
-  const preview = usePreviewSubtitle(movieID)
-  const [previewing, setPreviewing] = useState<string | null>(null)
+  const [previewing, setPreviewing] = useState<SubtitleOffer | null>(null)
+  const preview = usePreviewSubtitle(movieID, previewing)
   const [deleteTarget, setDeleteTarget] = useState<SubtitleTrack | null>(null)
+  const downloaded = new Set((tracks.data ?? []).map(track => track.source_url).filter(Boolean))
 
   const togglePreview = (offer: SubtitleOffer) => {
-    if (previewing === offer.url) {
-      setPreviewing(null)
-      return
-    }
-    setPreviewing(offer.url)
-    preview.mutate(offer)
+    setPreviewing(previewing?.url === offer.url ? null : offer)
   }
 
   return (
@@ -137,7 +133,10 @@ function SubtitleManager({ movieID }: { movieID: number }) {
                 key={track.id}
                 track={track}
                 deleting={remove.isPending && remove.variables === track.id}
-                onDelete={() => setDeleteTarget(track)}
+                onDelete={() => {
+                  remove.reset()
+                  setDeleteTarget(track)
+                }}
               />
             ))}
           </ul>
@@ -174,23 +173,32 @@ function SubtitleManager({ movieID }: { movieID: number }) {
                     {offer.name}
                   </span>
                   <Button size="sm" variant="outline" onClick={() => togglePreview(offer)}>
-                    {previewing === offer.url ? <EyeOffIcon /> : <EyeIcon />}
-                    预览
+                    {previewing?.url === offer.url ? <EyeOffIcon /> : <EyeIcon />}
+                    {previewing?.url === offer.url ? '收起' : '预览'}
                   </Button>
-                  <Button size="sm" disabled={save.isPending} onClick={() => save.mutate(offer)}>
+                  <Button
+                    size="sm"
+                    disabled={save.isPending || tracks.isPending || tracks.isError || downloaded.has(offer.url)}
+                    onClick={() => save.mutate(offer)}
+                  >
                     {save.isPending && save.variables?.url === offer.url ? (
                       <Spinner />
                     ) : (
                       <DownloadIcon />
                     )}
-                    下载
+                    {downloaded.has(offer.url) ? '已下载' : '下载'}
                   </Button>
                 </div>
-                {previewing === offer.url ? (
-                  preview.isPending || preview.variables?.url !== offer.url ? (
+                {save.isError && save.variables?.url === offer.url ? (
+                  <InlineError>{describeApiError(save.error)}</InlineError>
+                ) : null}
+                {previewing?.url === offer.url ? (
+                  preview.isPending ? (
                     <Spinner />
                   ) : preview.isError ? (
-                    <InlineError>{describeApiError(preview.error)}</InlineError>
+                    <InlineError onRetry={() => void preview.refetch()} retrying={preview.isFetching}>
+                      {describeApiError(preview.error)}
+                    </InlineError>
                   ) : preview.data ? (
                     <PreviewPanel preview={preview.data} />
                   ) : null
@@ -205,7 +213,10 @@ function SubtitleManager({ movieID }: { movieID: number }) {
         <ConfirmDialog
           open
           onOpenChange={next => {
-            if (!next) setDeleteTarget(null)
+            if (!next) {
+              setDeleteTarget(null)
+              remove.reset()
+            }
           }}
           title="删除字幕？"
           description={`将删除字幕「${deleteTarget.name}」，此操作不可撤销。`}
@@ -214,7 +225,11 @@ function SubtitleManager({ movieID }: { movieID: number }) {
           onConfirm={() =>
             remove.mutate(deleteTarget.id, { onSuccess: () => setDeleteTarget(null) })
           }
-        />
+        >
+          {remove.isError && remove.variables === deleteTarget.id ? (
+            <InlineError>{describeApiError(remove.error)}</InlineError>
+          ) : null}
+        </ConfirmDialog>
       ) : null}
     </div>
   )

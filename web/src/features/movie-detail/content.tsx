@@ -13,7 +13,7 @@ import { MovieDetailSkeleton } from './skeleton'
 
 export function MovieDetailContent({ movie }: { movie: MovieDetailTarget }) {
   if ('libraryId' in movie) {
-    return <LibraryMovieDetail libraryId={movie.libraryId} code={movie.code} />
+    return <LibraryMovieDetail libraryId={movie.libraryId} />
   }
   return 'id' in movie ? (
     <IdentifiedMovieDetail movieId={movie.id} code={movie.code} javdbId={movie.javdbId} />
@@ -22,11 +22,8 @@ export function MovieDetailContent({ movie }: { movie: MovieDetailTarget }) {
   )
 }
 
-function LibraryMovieDetail({ libraryId, code }: { libraryId: number; code: string }) {
+function LibraryMovieDetail({ libraryId }: { libraryId: number }) {
   const detail = useLibraryMovie(libraryId)
-  // The magnet lookup only needs the catalogue number, so start it alongside
-  // the detail request instead of waiting for the saved metadata.
-  const magnets = useDiscoverMagnets(code, code)
   if (detail.isPending) return <MovieDetailSkeleton />
   if (!detail.data) {
     return (
@@ -44,8 +41,8 @@ function LibraryMovieDetail({ libraryId, code }: { libraryId: number; code: stri
       fetching={detail.isFetching}
       onRetry={() => void detail.refetch()}
     >
-      {detail.data.id ? (
-        <LibraryCatalogueExtras movie={detail.data} magnets={magnets} />
+      {detail.data.code ? (
+        <LibraryCatalogueExtras movie={detail.data} />
       ) : null}
     </CatalogueSections>
   )
@@ -95,21 +92,22 @@ function CatalogueSections({
 
 // Extras stay local to the saved library detail: the server fills the
 // recommendations from saved metadata, so no catalogue request is needed.
-function LibraryCatalogueExtras({
-  movie,
-  magnets
-}: {
-  movie: LibraryMovieDetailData
-  magnets: ReturnType<typeof useDiscoverMagnets>
-}) {
-  useRecordMovieView(movie.id)
+function LibraryCatalogueExtras({ movie }: { movie: LibraryMovieDetailData }) {
+  const javdbID = movie.sources?.find(source => source.provider === 'javdb' && source.id)?.id
+  const magnets = useDiscoverMagnets(movie.code, movie.code, javdbID)
   return (
     <>
-      <MovieMagnets movieID={movie.id} query={magnets} />
+      {movie.id ? <RecordMovieView id={movie.id} /> : null}
+      <MovieMagnets code={movie.code} query={magnets} />
       <MovieRecommendations title="TA（们）还出演过" movies={movie.actor_movies} />
       <MovieRecommendations title="你可能也喜欢" movies={movie.related_movies} />
     </>
   )
+}
+
+function RecordMovieView({ id }: { id: string }) {
+  useRecordMovieView(id)
+  return null
 }
 
 function IdentifiedMovieDetail({
@@ -125,7 +123,7 @@ function IdentifiedMovieDetail({
   const resolvedID = javdbId ?? detail.data?.sources?.find(source => source.provider === 'javdb' && source.id)?.id
   // A code-only detail can discover a JavDB ID. Use it on the first magnet request.
   const magnetCode = !resolvedID && detail.isPending ? undefined : detail.data?.code ?? code
-  const magnets = useDiscoverMagnets(movieId, magnetCode, resolvedID)
+  const magnets = useDiscoverMagnets(magnetCode ?? '', magnetCode, resolvedID)
   useRecordMovieView(movieId)
 
   if (!detail.data && detail.isPending) return <MovieDetailSkeleton />
@@ -146,7 +144,7 @@ function IdentifiedMovieDetail({
       fetching={detail.isFetching}
       onRetry={() => void detail.refetch()}
     >
-      <MovieMagnets movieID={movieId} query={magnets} />
+      {magnetCode ? <MovieMagnets code={magnetCode} query={magnets} /> : null}
       <MovieRecommendations title="TA（们）还出演过" movies={detail.data.actor_movies} />
       <MovieRecommendations title="你可能也喜欢" movies={detail.data.related_movies} />
     </CatalogueSections>

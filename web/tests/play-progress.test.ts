@@ -36,3 +36,13 @@ test('playback progress saves the latest settings and forwards keepalive', async
     keepalive: true
   })
 })
+
+test('snapshot versions are sent in the progress body, separately from fetch options', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}'))
+  const version = { generation: '01900000-0000-7000-8000-000000000001', sequence: 3 }
+  await savePlaybackProgress(7, 'file-1', 5, 100, { rate: 1 }, { keepalive: true, version })
+  const init = fetch.mock.calls[0]![1]!
+  assert.deepEqual(JSON.parse(String(init.body)).version, version)
+  assert.equal(init.keepalive, true)
+  assert.equal('version' in init, false)
+})

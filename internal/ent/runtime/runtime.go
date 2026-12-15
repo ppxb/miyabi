@@ -694,8 +694,16 @@ func init() {
 	watchhistoryDescDuration := watchhistoryFields[3].Descriptor()
 	// watchhistory.DefaultDuration holds the default value on creation for the duration field.
 	watchhistory.DefaultDuration = watchhistoryDescDuration.Default.(float64)
+	// watchhistoryDescProgressGeneration is the schema descriptor for progress_generation field.
+	watchhistoryDescProgressGeneration := watchhistoryFields[4].Descriptor()
+	// watchhistory.DefaultProgressGeneration holds the default value on creation for the progress_generation field.
+	watchhistory.DefaultProgressGeneration = watchhistoryDescProgressGeneration.Default.(string)
+	// watchhistoryDescProgressSequence is the schema descriptor for progress_sequence field.
+	watchhistoryDescProgressSequence := watchhistoryFields[5].Descriptor()
+	// watchhistory.DefaultProgressSequence holds the default value on creation for the progress_sequence field.
+	watchhistory.DefaultProgressSequence = watchhistoryDescProgressSequence.Default.(int64)
 	// watchhistoryDescWatchedAt is the schema descriptor for watched_at field.
-	watchhistoryDescWatchedAt := watchhistoryFields[5].Descriptor()
+	watchhistoryDescWatchedAt := watchhistoryFields[7].Descriptor()
 	// watchhistory.DefaultWatchedAt holds the default value on creation for the watched_at field.
 	watchhistory.DefaultWatchedAt = watchhistoryDescWatchedAt.Default.(func() time.Time)
 }

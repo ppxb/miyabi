@@ -17793,22 +17793,25 @@ func (m *ViewedMovieMutation) ResetEdge(name string) error {
 // WatchHistoryMutation represents an operation that mutates the WatchHistory nodes in the graph.
 type WatchHistoryMutation struct {
 	config
-	op            Op
-	typ           string
-	id            *int
-	file_id       *string
-	position      *float64
-	addposition   *float64
-	duration      *float64
-	addduration   *float64
-	settings      **domain.PlaybackSettings
-	watched_at    *time.Time
-	clearedFields map[string]struct{}
-	movie         *int
-	clearedmovie  bool
-	done          bool
-	oldValue      func(context.Context) (*WatchHistory, error)
-	predicates    []predicate.WatchHistory
+	op                   Op
+	typ                  string
+	id                   *int
+	file_id              *string
+	position             *float64
+	addposition          *float64
+	duration             *float64
+	addduration          *float64
+	progress_generation  *string
+	progress_sequence    *int64
+	addprogress_sequence *int64
+	settings             **domain.PlaybackSettings
+	watched_at           *time.Time
+	clearedFields        map[string]struct{}
+	movie                *int
+	clearedmovie         bool
+	done                 bool
+	oldValue             func(context.Context) (*WatchHistory, error)
+	predicates           []predicate.WatchHistory
 }
 
 var _ ent.Mutation = (*WatchHistoryMutation)(nil)
@@ -18093,6 +18096,98 @@ func (m *WatchHistoryMutation) ResetDuration() {
 	m.addduration = nil
 }
 
+// SetProgressGeneration sets the "progress_generation" field.
+func (m *WatchHistoryMutation) SetProgressGeneration(s string) {
+	m.progress_generation = &s
+}
+
+// ProgressGeneration returns the value of the "progress_generation" field in the mutation.
+func (m *WatchHistoryMutation) ProgressGeneration() (r string, exists bool) {
+	v := m.progress_generation
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProgressGeneration returns the old "progress_generation" field's value of the WatchHistory entity.
+// If the WatchHistory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WatchHistoryMutation) OldProgressGeneration(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProgressGeneration is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProgressGeneration requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProgressGeneration: %w", err)
+	}
+	return oldValue.ProgressGeneration, nil
+}
+
+// ResetProgressGeneration resets all changes to the "progress_generation" field.
+func (m *WatchHistoryMutation) ResetProgressGeneration() {
+	m.progress_generation = nil
+}
+
+// SetProgressSequence sets the "progress_sequence" field.
+func (m *WatchHistoryMutation) SetProgressSequence(i int64) {
+	m.progress_sequence = &i
+	m.addprogress_sequence = nil
+}
+
+// ProgressSequence returns the value of the "progress_sequence" field in the mutation.
+func (m *WatchHistoryMutation) ProgressSequence() (r int64, exists bool) {
+	v := m.progress_sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProgressSequence returns the old "progress_sequence" field's value of the WatchHistory entity.
+// If the WatchHistory object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *WatchHistoryMutation) OldProgressSequence(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProgressSequence is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProgressSequence requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProgressSequence: %w", err)
+	}
+	return oldValue.ProgressSequence, nil
+}
+
+// AddProgressSequence adds i to the "progress_sequence" field.
+func (m *WatchHistoryMutation) AddProgressSequence(i int64) {
+	if m.addprogress_sequence != nil {
+		*m.addprogress_sequence += i
+	} else {
+		m.addprogress_sequence = &i
+	}
+}
+
+// AddedProgressSequence returns the value that was added to the "progress_sequence" field in this mutation.
+func (m *WatchHistoryMutation) AddedProgressSequence() (r int64, exists bool) {
+	v := m.addprogress_sequence
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetProgressSequence resets all changes to the "progress_sequence" field.
+func (m *WatchHistoryMutation) ResetProgressSequence() {
+	m.progress_sequence = nil
+	m.addprogress_sequence = nil
+}
+
 // SetSettings sets the "settings" field.
 func (m *WatchHistoryMutation) SetSettings(ds *domain.PlaybackSettings) {
 	m.settings = &ds
@@ -18239,7 +18334,7 @@ func (m *WatchHistoryMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *WatchHistoryMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 8)
 	if m.movie != nil {
 		fields = append(fields, watchhistory.FieldMovieID)
 	}
@@ -18251,6 +18346,12 @@ func (m *WatchHistoryMutation) Fields() []string {
 	}
 	if m.duration != nil {
 		fields = append(fields, watchhistory.FieldDuration)
+	}
+	if m.progress_generation != nil {
+		fields = append(fields, watchhistory.FieldProgressGeneration)
+	}
+	if m.progress_sequence != nil {
+		fields = append(fields, watchhistory.FieldProgressSequence)
 	}
 	if m.settings != nil {
 		fields = append(fields, watchhistory.FieldSettings)
@@ -18274,6 +18375,10 @@ func (m *WatchHistoryMutation) Field(name string) (ent.Value, bool) {
 		return m.Position()
 	case watchhistory.FieldDuration:
 		return m.Duration()
+	case watchhistory.FieldProgressGeneration:
+		return m.ProgressGeneration()
+	case watchhistory.FieldProgressSequence:
+		return m.ProgressSequence()
 	case watchhistory.FieldSettings:
 		return m.Settings()
 	case watchhistory.FieldWatchedAt:
@@ -18295,6 +18400,10 @@ func (m *WatchHistoryMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldPosition(ctx)
 	case watchhistory.FieldDuration:
 		return m.OldDuration(ctx)
+	case watchhistory.FieldProgressGeneration:
+		return m.OldProgressGeneration(ctx)
+	case watchhistory.FieldProgressSequence:
+		return m.OldProgressSequence(ctx)
 	case watchhistory.FieldSettings:
 		return m.OldSettings(ctx)
 	case watchhistory.FieldWatchedAt:
@@ -18336,6 +18445,20 @@ func (m *WatchHistoryMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetDuration(v)
 		return nil
+	case watchhistory.FieldProgressGeneration:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProgressGeneration(v)
+		return nil
+	case watchhistory.FieldProgressSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProgressSequence(v)
+		return nil
 	case watchhistory.FieldSettings:
 		v, ok := value.(*domain.PlaybackSettings)
 		if !ok {
@@ -18364,6 +18487,9 @@ func (m *WatchHistoryMutation) AddedFields() []string {
 	if m.addduration != nil {
 		fields = append(fields, watchhistory.FieldDuration)
 	}
+	if m.addprogress_sequence != nil {
+		fields = append(fields, watchhistory.FieldProgressSequence)
+	}
 	return fields
 }
 
@@ -18376,6 +18502,8 @@ func (m *WatchHistoryMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedPosition()
 	case watchhistory.FieldDuration:
 		return m.AddedDuration()
+	case watchhistory.FieldProgressSequence:
+		return m.AddedProgressSequence()
 	}
 	return nil, false
 }
@@ -18398,6 +18526,13 @@ func (m *WatchHistoryMutation) AddField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.AddDuration(v)
+		return nil
+	case watchhistory.FieldProgressSequence:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddProgressSequence(v)
 		return nil
 	}
 	return fmt.Errorf("unknown WatchHistory numeric field %s", name)
@@ -18446,6 +18581,12 @@ func (m *WatchHistoryMutation) ResetField(name string) error {
 		return nil
 	case watchhistory.FieldDuration:
 		m.ResetDuration()
+		return nil
+	case watchhistory.FieldProgressGeneration:
+		m.ResetProgressGeneration()
+		return nil
+	case watchhistory.FieldProgressSequence:
+		m.ResetProgressSequence()
 		return nil
 	case watchhistory.FieldSettings:
 		m.ResetSettings()

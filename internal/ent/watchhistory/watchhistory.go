@@ -22,6 +22,10 @@ const (
 	FieldPosition = "position"
 	// FieldDuration holds the string denoting the duration field in the database.
 	FieldDuration = "duration"
+	// FieldProgressGeneration holds the string denoting the progress_generation field in the database.
+	FieldProgressGeneration = "progress_generation"
+	// FieldProgressSequence holds the string denoting the progress_sequence field in the database.
+	FieldProgressSequence = "progress_sequence"
 	// FieldSettings holds the string denoting the settings field in the database.
 	FieldSettings = "settings"
 	// FieldWatchedAt holds the string denoting the watched_at field in the database.
@@ -46,6 +50,8 @@ var Columns = []string{
 	FieldFileID,
 	FieldPosition,
 	FieldDuration,
+	FieldProgressGeneration,
+	FieldProgressSequence,
 	FieldSettings,
 	FieldWatchedAt,
 }
@@ -69,6 +75,10 @@ var (
 	DefaultPosition float64
 	// DefaultDuration holds the default value on creation for the "duration" field.
 	DefaultDuration float64
+	// DefaultProgressGeneration holds the default value on creation for the "progress_generation" field.
+	DefaultProgressGeneration string
+	// DefaultProgressSequence holds the default value on creation for the "progress_sequence" field.
+	DefaultProgressSequence int64
 	// DefaultWatchedAt holds the default value on creation for the "watched_at" field.
 	DefaultWatchedAt func() time.Time
 )
@@ -99,6 +109,16 @@ func ByPosition(opts ...sql.OrderTermOption) OrderOption {
 // ByDuration orders the results by the duration field.
 func ByDuration(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldDuration, opts...).ToFunc()
+}
+
+// ByProgressGeneration orders the results by the progress_generation field.
+func ByProgressGeneration(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProgressGeneration, opts...).ToFunc()
+}
+
+// ByProgressSequence orders the results by the progress_sequence field.
+func ByProgressSequence(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldProgressSequence, opts...).ToFunc()
 }
 
 // ByWatchedAt orders the results by the watched_at field.

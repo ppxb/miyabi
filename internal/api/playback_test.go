@@ -9,12 +9,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/playback"
 )
 
 type playbackStub struct {
 	PlayManager
 	response *http.Response
+	versions []domain.PlaybackProgressVersion
+}
+
+func (s *playbackStub) SaveProgress(_ context.Context, _ int, _ string, _, _ float64, _ *domain.PlaybackSettings, versions ...domain.PlaybackProgressVersion) error {
+	s.versions = versions
+	return nil
 }
 
 func (s *playbackStub) StartMovie(context.Context, int, string) (playback.Playback, error) {
@@ -74,5 +81,32 @@ func TestPlayControlRoutesRemainNoStore(t *testing.T) {
 	}
 	if got := recorder.Header().Get("Cache-Control"); got != "no-store" {
 		t.Fatalf("Cache-Control = %q, want no-store", got)
+	}
+}
+
+func TestPlayProgressVersionBinding(t *testing.T) {
+	for _, tc := range []struct {
+		name, version string
+		want          int
+	}{
+		{"legacy", "", http.StatusNoContent},
+		{"versioned", `,"version":{"generation":"01900000-0000-7000-8000-000000000001","sequence":3}`, http.StatusNoContent},
+		{"invalid sequence", `,"version":{"generation":"01900000-0000-7000-8000-000000000001","sequence":0}`, http.StatusBadRequest},
+		{"invalid generation", `,"version":{"generation":"bad","sequence":1}`, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stub := &playbackStub{}
+			recorder := httptest.NewRecorder()
+			body := `{"movie_id":1,"file_id":"f1","position":10,"duration":100` + tc.version + `}`
+			request := httptest.NewRequest(http.MethodPost, "/api/play/progress", strings.NewReader(body))
+			request.Header.Set("Content-Type", "application/json")
+			playbackRouter(stub).ServeHTTP(recorder, request)
+			if recorder.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", recorder.Code, tc.want, recorder.Body.String())
+			}
+			if tc.name == "versioned" && (len(stub.versions) != 1 || stub.versions[0].Sequence != 3) {
+				t.Fatalf("version not forwarded: %+v", stub.versions)
+			}
+		})
 	}
 }

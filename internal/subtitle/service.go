@@ -86,6 +86,7 @@ type Track struct {
 	Format    string `json:"format"`
 	Version   string `json:"version"`
 	Source    string `json:"source"`
+	SourceURL string `json:"source_url,omitempty"`
 	Removable bool   `json:"removable"`
 }
 
@@ -405,7 +406,7 @@ func exportPath(dir, code string, kind subtitlemeta.Kind) string {
 func trackOf(record *ent.Subtitle) Track {
 	return Track{
 		ID: record.ID, Name: record.Name, Language: record.Language, Format: record.Format,
-		Version: record.VersionTag, Source: record.Source, Removable: record.SourceURL != "",
+		Version: record.VersionTag, Source: record.Source, SourceURL: record.SourceURL, Removable: record.SourceURL != "",
 	}
 }
 

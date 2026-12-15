@@ -17,7 +17,7 @@ import { describeApiError } from '@/api/client'
 import { useLibraryMovie } from '@/api/library'
 import { refreshCardBadges } from '@/api/history'
 import { movieLabels } from '@/api/metadata'
-import { savePlaybackProgress, usePlayQualities } from '@/api/play'
+import { usePlayQualities } from '@/api/play'
 import type { Playback, PlaybackResume } from '@/api/play'
 import { useMovieSubtitles } from '@/api/subtitles'
 import { InlineError } from '@/components/error-state'
@@ -28,6 +28,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { VideoSkin } from '@/components/videojs/video/skin'
 import { PlayerSubtitles, subtitleOffsetOptions } from '@/features/library/player-subtitles'
+import { createPlaybackProgressQueue } from './playback-progress'
 
 // The subset of the player store the parent needs to snapshot before a quality
 // switch. Kept structural so the ref stays decoupled from the store's full type.
@@ -75,6 +76,8 @@ export function LibraryPlayerBody({
     !!playback.data?.file_id && !isLocal && (qualitiesRequested || needsQualities)
   )
   const playerRef = useRef<PlayerControls | null>(null)
+  // Shared across media remounts and rendition changes within this playback.
+  const progressSequenceRef = useRef(0)
   const pendingSeekRef = useRef<PendingSeek | null>(null)
 
   // Subtitle preferences are per movie, so they apply whichever file resumes.
@@ -228,6 +231,8 @@ export function LibraryPlayerBody({
                 movieId={movieId}
                 open={open}
                 fileID={playback.data?.file_id}
+                progressGeneration={playback.data?.progress_generation}
+                progressSequenceRef={progressSequenceRef}
                 resume={playback.data?.resume}
                 sourceKey={qualityValue}
                 quality={qualityForSave}
@@ -266,6 +271,8 @@ function PlaybackSync({
   movieId,
   open,
   fileID,
+  progressGeneration,
+  progressSequenceRef,
   resume,
   sourceKey,
   quality,
@@ -277,6 +284,8 @@ function PlaybackSync({
   movieId: number
   open: boolean
   fileID?: string
+  progressGeneration?: string
+  progressSequenceRef: RefObject<number>
   resume?: PlaybackResume
   sourceKey: string
   quality?: string
@@ -301,6 +310,11 @@ function PlaybackSync({
   const playbackRate = usePlayer(state => state.playbackRate)
   const queryClient = useQueryClient()
   const resumed = useRef(false)
+  // Autoplay can advance before the asynchronous resume seek completes. Until
+  // it settles, save the intended resume position rather than that early frame.
+  const restoringPositionRef = useRef<number | null>(
+    resume && resume.file_id === fileID && resume.position > 0 ? resume.position : null
+  )
   const appliedSeekKey = useRef<string | null>(null)
   // The source for which the media has been observed at duration 0, i.e. a
   // fresh load. A carry-over seek waits for this so it never runs against the
@@ -319,13 +333,8 @@ function PlaybackSync({
   const saveFailed = useRef(false)
   const saveRetryDelay = useRef(5000)
   const saveRetryAt = useRef(0)
-  // Serialize saves so a slow request cannot overwrite a newer position.
-  const saveInFlight = useRef(false)
-  const queuedSave = useRef<{
-    fileID: string
-    movieID: number
-    options?: { keepalive?: boolean }
-  } | null>(null)
+  const [progressQueue] = useState(createPlaybackProgressQueue)
+  const lastSettledSequence = useRef(0)
 
   // Expose the live player so the parent can snapshot the playhead before it
   // swaps rendition (the media element remounts and would otherwise reset to 0).
@@ -360,44 +369,40 @@ function PlaybackSync({
       options?: { keepalive?: boolean }
     ): Promise<boolean> => {
       if (!targetFileID) return true
-      if (saveInFlight.current) {
-        // Collapse rapid updates into one follow-up save that reads the latest
-        // player state after the current request settles.
-        queuedSave.current = { fileID: targetFileID, movieID: targetMovieID, options }
-        return true
-      }
-      saveInFlight.current = true
+      const live = player.state
+      const progress = live.duration > 0
+        ? { currentTime: live.currentTime, duration: live.duration, playbackRate: live.playbackRate }
+        : lastProgress.current
+      const snapshot = progress && restoringPositionRef.current !== null
+        ? { ...progress, currentTime: Math.min(restoringPositionRef.current, Math.max(0, progress.duration - 1)) }
+        : progress
+      if (!snapshot || !(snapshot.currentTime > 0) || !(snapshot.duration > 0)) return true
+      const sequence = ++progressSequenceRef.current
       const toastID = progressToastID(targetMovieID, targetFileID)
       try {
-        const live = player.state
-        const snapshot =
-          live.duration > 0
-            ? {
-                currentTime: live.currentTime,
-                duration: live.duration,
-                playbackRate: live.playbackRate
-              }
-            : lastProgress.current
-        if (!snapshot || !(snapshot.currentTime > 0) || !(snapshot.duration > 0)) return true
-        await savePlaybackProgress(
-          targetMovieID,
-          targetFileID,
-          snapshot.currentTime,
-          snapshot.duration,
-          {
+        await progressQueue.save({
+          movieID: targetMovieID,
+          fileID: targetFileID,
+          position: snapshot.currentTime,
+          duration: snapshot.duration,
+          settings: {
             rate: snapshot.playbackRate,
             ...(quality ? { quality } : {}),
             ...(subtitle ? { subtitle } : {}),
             ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
           },
-          options
-        )
+          version: progressGeneration ? { generation: progressGeneration, sequence } : undefined
+        }, options?.keepalive)
+        if (sequence < lastSettledSequence.current) return true
+        lastSettledSequence.current = sequence
         saveFailed.current = false
         saveRetryDelay.current = 5000
         saveRetryAt.current = 0
         toast.dismiss(toastID)
         return true
       } catch (error) {
+        if (sequence < lastSettledSequence.current) return false
+        lastSettledSequence.current = sequence
         const firstFailure = !saveFailed.current
         saveFailed.current = true
         const delay = saveRetryDelay.current
@@ -411,13 +416,6 @@ function PlaybackSync({
           })
         }
         return false
-      } finally {
-        saveInFlight.current = false
-        const queued = queuedSave.current
-        if (queued) {
-          queuedSave.current = null
-          void saveProgress(queued.fileID, queued.movieID, queued.options)
-        }
       }
     }
   )
@@ -430,7 +428,8 @@ function PlaybackSync({
     const rate = resume.settings?.rate
     if (rate && rate > 0) player.setPlaybackRate(rate)
     if (resume.position > 0) {
-      void player.seek(Math.min(resume.position, Math.max(0, duration - 1))).catch(() => {})
+      const finishRestore = () => { restoringPositionRef.current = null }
+      void player.seek(Math.min(resume.position, Math.max(0, duration - 1))).then(finishRestore, finishRestore)
     }
   }, [duration, fileID, resume, player])
 
@@ -480,10 +479,10 @@ function PlaybackSync({
     }, 5000)
     return () => {
       clearInterval(timer)
-      // The request outlives a closing page; refresh badges after the
-      // progress POST settles, as established behavior.
-      void saveProgress(fileID, movieId, { keepalive: true }).finally(() => {
-        void refreshCardBadges(queryClient)
+      // Closing a dialog stays on the ordinary serial path. Only pagehide
+      // bypasses it; its request is independently protected by server versions.
+      void saveProgress(fileID, movieId).then(saved => {
+        if (saved) void refreshCardBadges(queryClient)
       })
     }
   }, [fileID, movieId, player, queryClient])

@@ -100,7 +100,7 @@ func TestSaveStoresTheTrackExportsACopyAndRejectsTheSameKind(t *testing.T) {
 
 	// An unlabelled download is detected as Traditional Chinese from its text.
 	track, err := f.service.Save(ctx, f.movieID, offerFor("/tw.srt", "srt", ""))
-	if err != nil || track.Language != "zh-TW" || !track.Removable {
+	if err != nil || track.Language != "zh-TW" || !track.Removable || track.SourceURL != offerFor("/tw.srt", "srt", "").URL {
 		t.Fatalf("Save = %+v, %v", track, err)
 	}
 	stored := filepath.Join(f.dataDir, strconv.Itoa(f.movieID), "ABP-123.zh-TW.srt")
@@ -119,7 +119,7 @@ func TestSaveStoresTheTrackExportsACopyAndRejectsTheSameKind(t *testing.T) {
 	if domain.KindOf(err) != domain.KindConflict {
 		t.Fatalf("saving the same kind again = %v, want conflict", err)
 	}
-	if tracks, err := f.service.List(ctx, f.movieID); err != nil || len(tracks) != 1 {
+	if tracks, err := f.service.List(ctx, f.movieID); err != nil || len(tracks) != 1 || tracks[0].SourceURL != track.SourceURL {
 		t.Fatalf("List = %+v, %v", tracks, err)
 	}
 }
@@ -183,7 +183,9 @@ func TestSubtitleFilesAreLockedPerMovie(t *testing.T) {
 
 type subtitleNotifierFunc func(context.Context, string) error
 
-func (fn subtitleNotifierFunc) NotifyUpdated(ctx context.Context, dir string) error { return fn(ctx, dir) }
+func (fn subtitleNotifierFunc) NotifyUpdated(ctx context.Context, dir string) error {
+	return fn(ctx, dir)
+}
 
 func TestSubtitleChangesReleaseMovieBeforeNotify(t *testing.T) {
 	f := newSubtitleFixture(t, map[string]string{"/a.srt": simplifiedSRT})

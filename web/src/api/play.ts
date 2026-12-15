@@ -27,11 +27,14 @@ export type PlaybackResume = {
 
 export type Playback = {
   id: string
+  progress_generation?: string
   file_id: string
   sources: PlaySource[]
   source: LibrarySource
   resume?: PlaybackResume
 }
+
+export type PlaybackProgressVersion = { generation: string; sequence: number }
 
 export function savePlaybackProgress(
   movieID: number,
@@ -39,7 +42,7 @@ export function savePlaybackProgress(
   position: number,
   duration: number,
   settings?: PlaybackSettings,
-  options?: { keepalive?: boolean }
+  options?: { keepalive?: boolean; version?: PlaybackProgressVersion }
 ) {
   return apiPost(
     '/api/play/progress',
@@ -48,9 +51,10 @@ export function savePlaybackProgress(
       file_id: fileID,
       position,
       duration,
-      settings
+      settings,
+      ...(options?.version ? { version: options.version } : {})
     },
-    options
+    { keepalive: options?.keepalive }
   )
 }
 

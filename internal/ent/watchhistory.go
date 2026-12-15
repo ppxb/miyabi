@@ -28,6 +28,10 @@ type WatchHistory struct {
 	Position float64 `json:"position,omitempty"`
 	// Duration holds the value of the "duration" field.
 	Duration float64 `json:"duration,omitempty"`
+	// ProgressGeneration holds the value of the "progress_generation" field.
+	ProgressGeneration string `json:"progress_generation,omitempty"`
+	// ProgressSequence holds the value of the "progress_sequence" field.
+	ProgressSequence int64 `json:"progress_sequence,omitempty"`
 	// Settings holds the value of the "settings" field.
 	Settings *domain.PlaybackSettings `json:"settings,omitempty"`
 	// WatchedAt holds the value of the "watched_at" field.
@@ -67,9 +71,9 @@ func (*WatchHistory) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case watchhistory.FieldPosition, watchhistory.FieldDuration:
 			values[i] = new(sql.NullFloat64)
-		case watchhistory.FieldID, watchhistory.FieldMovieID:
+		case watchhistory.FieldID, watchhistory.FieldMovieID, watchhistory.FieldProgressSequence:
 			values[i] = new(sql.NullInt64)
-		case watchhistory.FieldFileID:
+		case watchhistory.FieldFileID, watchhistory.FieldProgressGeneration:
 			values[i] = new(sql.NullString)
 		case watchhistory.FieldWatchedAt:
 			values[i] = new(sql.NullTime)
@@ -117,6 +121,18 @@ func (_m *WatchHistory) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field duration", values[i])
 			} else if value.Valid {
 				_m.Duration = value.Float64
+			}
+		case watchhistory.FieldProgressGeneration:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field progress_generation", values[i])
+			} else if value.Valid {
+				_m.ProgressGeneration = value.String
+			}
+		case watchhistory.FieldProgressSequence:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field progress_sequence", values[i])
+			} else if value.Valid {
+				_m.ProgressSequence = value.Int64
 			}
 		case watchhistory.FieldSettings:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -184,6 +200,12 @@ func (_m *WatchHistory) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("duration=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Duration))
+	builder.WriteString(", ")
+	builder.WriteString("progress_generation=")
+	builder.WriteString(_m.ProgressGeneration)
+	builder.WriteString(", ")
+	builder.WriteString("progress_sequence=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ProgressSequence))
 	builder.WriteString(", ")
 	builder.WriteString("settings=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Settings))

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
@@ -192,6 +193,10 @@ func (service *Service) movieCandidates(ctx context.Context, movieID int, record
 // StartMovie starts playback for a movie's primary video in one call. When the
 // preferred file cannot be opened, it tries the remaining copies in order.
 func (service *Service) StartMovie(ctx context.Context, movieID int, userAgent string) (Playback, error) {
+	generation, err := uuid.NewV7()
+	if err != nil {
+		return Playback{}, fmt.Errorf("create playback generation: %w", err)
+	}
 	var (
 		records   []*ent.File
 		resume    *domain.WatchResume
@@ -236,6 +241,7 @@ func (service *Service) StartMovie(ctx context.Context, movieID int, userAgent s
 				errs = append(errs, err)
 				continue
 			}
+			result.ProgressGeneration = generation.String()
 			return result, nil
 		}
 		opened, err := service.openFileRecord(ctx, target)
@@ -255,6 +261,7 @@ func (service *Service) StartMovie(ctx context.Context, movieID int, userAgent s
 		}
 		result.FileID = domain.FileReference(target.AccountID, target.FileID)
 		result.Resume = targetResume
+		result.ProgressGeneration = generation.String()
 		return result, nil
 	}
 	return Playback{}, joinPlaybackErrors(errs)

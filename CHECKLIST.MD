@@ -735,14 +735,17 @@
 - **解决方案**：
   - 统一三网盘 `deferAuthorized: true`、去除重复失效、对空 `account_id` 显式报错、稳定 `onRetry` 引用；补齐卡片 Tooltip、退登确认框、状态错误重试与挂载成功（带扫库快捷入口）提示；后端统一 PikPak 根目录 `"" <-> "0"` 映射并仅在远端 `DirectoryID` 非空且不符时报错。
 
-### `[FLOW-013]` [P1] 播放器进度保存、字幕预览、磁力离线与详情弹窗存在并发竞态与状态残留
-- **定位**：`web/src/features/library/player-dialog.tsx:352-357, 404-409, 474-476, 482-489`、`web/src/features/library/subtitle-dialog.tsx:119-126, 189-206, 223-225`、`web/src/features/movie-detail/magnets.tsx:159-170, 194-195, 266`、`web/src/features/movie-detail/dialog.tsx:23-47`、`web/src/features/movie-detail/content.tsx:29, 48-50, 112`
-- **问题**：
-  - **进度保存竞态与 `pagehide` 丢进度**：`saveInFlight.current === true` 时 `saveProgress` 排队后直接 `return true`，关窗 `.finally(refreshCardBadges)` 在写入完成前提前刷新致徽章滞后；`pagehide` 触发时若恰有非 `keepalive` 心跳在飞，`keepalive: true` 的最终保存被迫排队随页面卸载被浏览器掐断。
-  - **字幕预览乱序覆盖**：快速先后预览字幕 A 与 B 不取消旧请求，慢返回的 A 会覆盖 B 的预览内容；下载/删除失败无弹窗内错误提示与已下载去重。
-  - **磁力并发重复提交**：每张 `MagnetCard` 各自实例化 `useAddOffline(movieID)`，提交 A 时不禁用 B，可连点并发创建重复任务；「尝试下一条」成功无反馈。
-  - **详情弹窗状态残留**：关闭详情仅 `setOpen(false)` 未通过 `onOpenChangeComplete` 清理 `movie`（与播放器/字幕弹窗不统一），点推荐片覆盖无返回栈；`content.tsx:29,48` 在 `detail.data.id` 为空时仍提前发了 `useDiscoverMagnets` 请求，且磁力与离线分别传 `code` 和 `detail.data.id`。
-- **解决方案**：
-  - `keepalive: true` 绕过 `saveInFlight` 队列直发，普通排队返回可等待 Promise 保证关窗刷新时序；
-  - 字幕预览改用 `useQuery(['subtitle-preview', movieID, previewing])` 或递增请求序号防乱序，补齐内联错误；
-  - 将 `useAddOffline` 提升至 `MovieMagnets` 互斥禁用，补「尝试下一条」成功提示；详情弹窗在 `onOpenChangeComplete` 清理状态并对齐 `useDiscoverMagnets` 的 `enabled` 与 ID 契约。
+### `[FLOW-013]` [P1] [已完成] 播放器进度保存、字幕预览、磁力离线与详情弹窗的并发与生命周期收口
+- **定位**：`web/src/features/library/{player-dialog,subtitle-dialog}.tsx`、`web/src/features/library/playback-progress.ts`、`web/src/features/movie-detail/{magnets,dialog,content}.tsx`、`web/src/api/{play,subtitles,keys}.ts`、`internal/playback/{files,history,service}.go`、`internal/api/playback.go`、`internal/domain/playback.go`、`internal/ent/schema/watch_history.go`、`internal/subtitle/service.go`。
+- **复核更正**：
+  - 原字幕预览已有 mutation 当前调用观察及 `variables.url` 校验，不能据此断言慢请求 A 必然覆盖 B；本次改为 query，统一当前选择、缓存与取消行为。
+  - 离线后端已有“账号 + hash”锁和运行任务复用；原问题是不同卡片可同时提交不同磁力，而非完全没有同磁力去重。
+  - 磁力查询、离线提交与离线状态实际均以番号 `code` 为契约，不应以 catalogue `id` 是否存在决定磁力区域是否可用。
+- **已实现**：
+  - **进度保存**：调用时捕获影片、文件、位置及设置快照；普通请求串行，单个待发项合并为最新快照并保留全部等待者。普通关窗等待实际保存成功后刷新徽章；失败沿用现有错误提示，播放器仍挂载期间按退避重试。恢复 seek 尚未完成时保存恢复目标，避免自动播放的小位置或媒体卸载后的旧快照覆盖原进度；seek 结束后恢复读取实时位置。`pagehide` 同步发起 keepalive，替代尚未发送的旧快照，不等待在途心跳。
+  - **服务端防旧写**：`StartMovie` 为本地/网盘播放统一签发 UUIDv7 播放代次，前端在该次播放中递增序号，切换清晰度不重置。WatchHistory 持久化 `progress_generation` / `progress_sequence`，条件 upsert 原子拒绝旧代次、旧序号和重复快照；旧请求不能回滚位置、设置或观看时间。向后拖动按版本正常保存，不以最大播放位置判定新旧。判定不依赖已释放的代理播放会话。
+  - **字幕管理**：预览按 `subtitleKeys.preview(movieID, offer.url)` 查询，向 POST 透传 AbortSignal，切换/收起取消旧观察，不复用其他来源的数据，并提供内联重试。Track 返回已有 `source_url`，精确标识已下载来源；下载错误显示在对应行，删除错误显示在确认框内。继续沿用后端“语言 + 版本 + 格式”的冲突规则。
+  - **磁力操作**：`MovieMagnets` 统一持有新增/切换 mutation 和同步互斥 ref；列表内任一写操作在途时禁用其他按钮与账号菜单项，只有当前操作显示忙碌状态。「尝试下一条」接受成功后复用现有任务通知。互斥限于当前列表，不新增影片级永久唯一约束。
+  - **详情生命周期与契约**：一份目标栈派生当前影片，推荐点击入栈、同目标不重复入栈、返回按钮出栈；关闭退场完成后清空，实时打开状态保护快速重开，并保留播放器打开时的关闭拦截。媒体库磁力等待详情解析出的非空 code，发现详情沿用 JavDB ID 解析提示；查询、离线状态和提交共享同一 code。浏览记录独立检查非空 id。
+- **升级兼容**：新字段由现有 `Schema.Create` 启动迁移补充，默认空代次/零序号；原进度和偏好不变。无版本请求可继续写尚未版本化的记录；记录开始使用版本后，无版本旧请求按过期请求忽略，已打开的旧前端需刷新以使用新协议。无需新增依赖。
+- **回归覆盖**：`web/tests/{play-progress,playback-progress-queue}.test.ts`、`web/tests/{player-progress-lifecycle,subtitle-preview,movie-magnets-actions,movie-detail-content,movie-detail-dialog}.test.tsx`、`internal/playback/history_test.go`、`internal/api/playback_test.go`、`internal/subtitle/service_test.go`。覆盖保存等待与合并、延迟恢复及媒体卸载、关窗实际写入后刷新徽章、卸载绕行、晚到/重复/旧代次拒写、向后拖动、预览取消、列表同步互斥与失败解锁、切换通知、无 catalogue ID 的磁力契约、返回栈及关闭重开竞态。

@@ -72,6 +72,34 @@ func (_c *WatchHistoryCreate) SetNillableDuration(v *float64) *WatchHistoryCreat
 	return _c
 }
 
+// SetProgressGeneration sets the "progress_generation" field.
+func (_c *WatchHistoryCreate) SetProgressGeneration(v string) *WatchHistoryCreate {
+	_c.mutation.SetProgressGeneration(v)
+	return _c
+}
+
+// SetNillableProgressGeneration sets the "progress_generation" field if the given value is not nil.
+func (_c *WatchHistoryCreate) SetNillableProgressGeneration(v *string) *WatchHistoryCreate {
+	if v != nil {
+		_c.SetProgressGeneration(*v)
+	}
+	return _c
+}
+
+// SetProgressSequence sets the "progress_sequence" field.
+func (_c *WatchHistoryCreate) SetProgressSequence(v int64) *WatchHistoryCreate {
+	_c.mutation.SetProgressSequence(v)
+	return _c
+}
+
+// SetNillableProgressSequence sets the "progress_sequence" field if the given value is not nil.
+func (_c *WatchHistoryCreate) SetNillableProgressSequence(v *int64) *WatchHistoryCreate {
+	if v != nil {
+		_c.SetProgressSequence(*v)
+	}
+	return _c
+}
+
 // SetSettings sets the "settings" field.
 func (_c *WatchHistoryCreate) SetSettings(v *domain.PlaybackSettings) *WatchHistoryCreate {
 	_c.mutation.SetSettings(v)
@@ -144,6 +172,14 @@ func (_c *WatchHistoryCreate) defaults() {
 		v := watchhistory.DefaultDuration
 		_c.mutation.SetDuration(v)
 	}
+	if _, ok := _c.mutation.ProgressGeneration(); !ok {
+		v := watchhistory.DefaultProgressGeneration
+		_c.mutation.SetProgressGeneration(v)
+	}
+	if _, ok := _c.mutation.ProgressSequence(); !ok {
+		v := watchhistory.DefaultProgressSequence
+		_c.mutation.SetProgressSequence(v)
+	}
 	if _, ok := _c.mutation.WatchedAt(); !ok {
 		v := watchhistory.DefaultWatchedAt()
 		_c.mutation.SetWatchedAt(v)
@@ -168,6 +204,12 @@ func (_c *WatchHistoryCreate) check() error {
 	}
 	if _, ok := _c.mutation.Duration(); !ok {
 		return &ValidationError{Name: "duration", err: errors.New(`ent: missing required field "WatchHistory.duration"`)}
+	}
+	if _, ok := _c.mutation.ProgressGeneration(); !ok {
+		return &ValidationError{Name: "progress_generation", err: errors.New(`ent: missing required field "WatchHistory.progress_generation"`)}
+	}
+	if _, ok := _c.mutation.ProgressSequence(); !ok {
+		return &ValidationError{Name: "progress_sequence", err: errors.New(`ent: missing required field "WatchHistory.progress_sequence"`)}
 	}
 	if _, ok := _c.mutation.WatchedAt(); !ok {
 		return &ValidationError{Name: "watched_at", err: errors.New(`ent: missing required field "WatchHistory.watched_at"`)}
@@ -213,6 +255,14 @@ func (_c *WatchHistoryCreate) createSpec() (*WatchHistory, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Duration(); ok {
 		_spec.SetField(watchhistory.FieldDuration, field.TypeFloat64, value)
 		_node.Duration = value
+	}
+	if value, ok := _c.mutation.ProgressGeneration(); ok {
+		_spec.SetField(watchhistory.FieldProgressGeneration, field.TypeString, value)
+		_node.ProgressGeneration = value
+	}
+	if value, ok := _c.mutation.ProgressSequence(); ok {
+		_spec.SetField(watchhistory.FieldProgressSequence, field.TypeInt64, value)
+		_node.ProgressSequence = value
 	}
 	if value, ok := _c.mutation.Settings(); ok {
 		_spec.SetField(watchhistory.FieldSettings, field.TypeJSON, value)
@@ -348,6 +398,36 @@ func (u *WatchHistoryUpsert) UpdateDuration() *WatchHistoryUpsert {
 // AddDuration adds v to the "duration" field.
 func (u *WatchHistoryUpsert) AddDuration(v float64) *WatchHistoryUpsert {
 	u.Add(watchhistory.FieldDuration, v)
+	return u
+}
+
+// SetProgressGeneration sets the "progress_generation" field.
+func (u *WatchHistoryUpsert) SetProgressGeneration(v string) *WatchHistoryUpsert {
+	u.Set(watchhistory.FieldProgressGeneration, v)
+	return u
+}
+
+// UpdateProgressGeneration sets the "progress_generation" field to the value that was provided on create.
+func (u *WatchHistoryUpsert) UpdateProgressGeneration() *WatchHistoryUpsert {
+	u.SetExcluded(watchhistory.FieldProgressGeneration)
+	return u
+}
+
+// SetProgressSequence sets the "progress_sequence" field.
+func (u *WatchHistoryUpsert) SetProgressSequence(v int64) *WatchHistoryUpsert {
+	u.Set(watchhistory.FieldProgressSequence, v)
+	return u
+}
+
+// UpdateProgressSequence sets the "progress_sequence" field to the value that was provided on create.
+func (u *WatchHistoryUpsert) UpdateProgressSequence() *WatchHistoryUpsert {
+	u.SetExcluded(watchhistory.FieldProgressSequence)
+	return u
+}
+
+// AddProgressSequence adds v to the "progress_sequence" field.
+func (u *WatchHistoryUpsert) AddProgressSequence(v int64) *WatchHistoryUpsert {
+	u.Add(watchhistory.FieldProgressSequence, v)
 	return u
 }
 
@@ -488,6 +568,41 @@ func (u *WatchHistoryUpsertOne) AddDuration(v float64) *WatchHistoryUpsertOne {
 func (u *WatchHistoryUpsertOne) UpdateDuration() *WatchHistoryUpsertOne {
 	return u.Update(func(s *WatchHistoryUpsert) {
 		s.UpdateDuration()
+	})
+}
+
+// SetProgressGeneration sets the "progress_generation" field.
+func (u *WatchHistoryUpsertOne) SetProgressGeneration(v string) *WatchHistoryUpsertOne {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.SetProgressGeneration(v)
+	})
+}
+
+// UpdateProgressGeneration sets the "progress_generation" field to the value that was provided on create.
+func (u *WatchHistoryUpsertOne) UpdateProgressGeneration() *WatchHistoryUpsertOne {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.UpdateProgressGeneration()
+	})
+}
+
+// SetProgressSequence sets the "progress_sequence" field.
+func (u *WatchHistoryUpsertOne) SetProgressSequence(v int64) *WatchHistoryUpsertOne {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.SetProgressSequence(v)
+	})
+}
+
+// AddProgressSequence adds v to the "progress_sequence" field.
+func (u *WatchHistoryUpsertOne) AddProgressSequence(v int64) *WatchHistoryUpsertOne {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.AddProgressSequence(v)
+	})
+}
+
+// UpdateProgressSequence sets the "progress_sequence" field to the value that was provided on create.
+func (u *WatchHistoryUpsertOne) UpdateProgressSequence() *WatchHistoryUpsertOne {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.UpdateProgressSequence()
 	})
 }
 
@@ -797,6 +912,41 @@ func (u *WatchHistoryUpsertBulk) AddDuration(v float64) *WatchHistoryUpsertBulk 
 func (u *WatchHistoryUpsertBulk) UpdateDuration() *WatchHistoryUpsertBulk {
 	return u.Update(func(s *WatchHistoryUpsert) {
 		s.UpdateDuration()
+	})
+}
+
+// SetProgressGeneration sets the "progress_generation" field.
+func (u *WatchHistoryUpsertBulk) SetProgressGeneration(v string) *WatchHistoryUpsertBulk {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.SetProgressGeneration(v)
+	})
+}
+
+// UpdateProgressGeneration sets the "progress_generation" field to the value that was provided on create.
+func (u *WatchHistoryUpsertBulk) UpdateProgressGeneration() *WatchHistoryUpsertBulk {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.UpdateProgressGeneration()
+	})
+}
+
+// SetProgressSequence sets the "progress_sequence" field.
+func (u *WatchHistoryUpsertBulk) SetProgressSequence(v int64) *WatchHistoryUpsertBulk {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.SetProgressSequence(v)
+	})
+}
+
+// AddProgressSequence adds v to the "progress_sequence" field.
+func (u *WatchHistoryUpsertBulk) AddProgressSequence(v int64) *WatchHistoryUpsertBulk {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.AddProgressSequence(v)
+	})
+}
+
+// UpdateProgressSequence sets the "progress_sequence" field to the value that was provided on create.
+func (u *WatchHistoryUpsertBulk) UpdateProgressSequence() *WatchHistoryUpsertBulk {
+	return u.Update(func(s *WatchHistoryUpsert) {
+		s.UpdateProgressSequence()
 	})
 }
 

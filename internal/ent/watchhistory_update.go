@@ -100,6 +100,41 @@ func (_u *WatchHistoryUpdate) AddDuration(v float64) *WatchHistoryUpdate {
 	return _u
 }
 
+// SetProgressGeneration sets the "progress_generation" field.
+func (_u *WatchHistoryUpdate) SetProgressGeneration(v string) *WatchHistoryUpdate {
+	_u.mutation.SetProgressGeneration(v)
+	return _u
+}
+
+// SetNillableProgressGeneration sets the "progress_generation" field if the given value is not nil.
+func (_u *WatchHistoryUpdate) SetNillableProgressGeneration(v *string) *WatchHistoryUpdate {
+	if v != nil {
+		_u.SetProgressGeneration(*v)
+	}
+	return _u
+}
+
+// SetProgressSequence sets the "progress_sequence" field.
+func (_u *WatchHistoryUpdate) SetProgressSequence(v int64) *WatchHistoryUpdate {
+	_u.mutation.ResetProgressSequence()
+	_u.mutation.SetProgressSequence(v)
+	return _u
+}
+
+// SetNillableProgressSequence sets the "progress_sequence" field if the given value is not nil.
+func (_u *WatchHistoryUpdate) SetNillableProgressSequence(v *int64) *WatchHistoryUpdate {
+	if v != nil {
+		_u.SetProgressSequence(*v)
+	}
+	return _u
+}
+
+// AddProgressSequence adds value to the "progress_sequence" field.
+func (_u *WatchHistoryUpdate) AddProgressSequence(v int64) *WatchHistoryUpdate {
+	_u.mutation.AddProgressSequence(v)
+	return _u
+}
+
 // SetSettings sets the "settings" field.
 func (_u *WatchHistoryUpdate) SetSettings(v *domain.PlaybackSettings) *WatchHistoryUpdate {
 	_u.mutation.SetSettings(v)
@@ -208,6 +243,15 @@ func (_u *WatchHistoryUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.AddedDuration(); ok {
 		_spec.AddField(watchhistory.FieldDuration, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.ProgressGeneration(); ok {
+		_spec.SetField(watchhistory.FieldProgressGeneration, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ProgressSequence(); ok {
+		_spec.SetField(watchhistory.FieldProgressSequence, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedProgressSequence(); ok {
+		_spec.AddField(watchhistory.FieldProgressSequence, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.Settings(); ok {
 		_spec.SetField(watchhistory.FieldSettings, field.TypeJSON, value)
@@ -334,6 +378,41 @@ func (_u *WatchHistoryUpdateOne) SetNillableDuration(v *float64) *WatchHistoryUp
 // AddDuration adds value to the "duration" field.
 func (_u *WatchHistoryUpdateOne) AddDuration(v float64) *WatchHistoryUpdateOne {
 	_u.mutation.AddDuration(v)
+	return _u
+}
+
+// SetProgressGeneration sets the "progress_generation" field.
+func (_u *WatchHistoryUpdateOne) SetProgressGeneration(v string) *WatchHistoryUpdateOne {
+	_u.mutation.SetProgressGeneration(v)
+	return _u
+}
+
+// SetNillableProgressGeneration sets the "progress_generation" field if the given value is not nil.
+func (_u *WatchHistoryUpdateOne) SetNillableProgressGeneration(v *string) *WatchHistoryUpdateOne {
+	if v != nil {
+		_u.SetProgressGeneration(*v)
+	}
+	return _u
+}
+
+// SetProgressSequence sets the "progress_sequence" field.
+func (_u *WatchHistoryUpdateOne) SetProgressSequence(v int64) *WatchHistoryUpdateOne {
+	_u.mutation.ResetProgressSequence()
+	_u.mutation.SetProgressSequence(v)
+	return _u
+}
+
+// SetNillableProgressSequence sets the "progress_sequence" field if the given value is not nil.
+func (_u *WatchHistoryUpdateOne) SetNillableProgressSequence(v *int64) *WatchHistoryUpdateOne {
+	if v != nil {
+		_u.SetProgressSequence(*v)
+	}
+	return _u
+}
+
+// AddProgressSequence adds value to the "progress_sequence" field.
+func (_u *WatchHistoryUpdateOne) AddProgressSequence(v int64) *WatchHistoryUpdateOne {
+	_u.mutation.AddProgressSequence(v)
 	return _u
 }
 
@@ -475,6 +554,15 @@ func (_u *WatchHistoryUpdateOne) sqlSave(ctx context.Context) (_node *WatchHisto
 	}
 	if value, ok := _u.mutation.AddedDuration(); ok {
 		_spec.AddField(watchhistory.FieldDuration, field.TypeFloat64, value)
+	}
+	if value, ok := _u.mutation.ProgressGeneration(); ok {
+		_spec.SetField(watchhistory.FieldProgressGeneration, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ProgressSequence(); ok {
+		_spec.SetField(watchhistory.FieldProgressSequence, field.TypeInt64, value)
+	}
+	if value, ok := _u.mutation.AddedProgressSequence(); ok {
+		_spec.AddField(watchhistory.FieldProgressSequence, field.TypeInt64, value)
 	}
 	if value, ok := _u.mutation.Settings(); ok {
 		_spec.SetField(watchhistory.FieldSettings, field.TypeJSON, value)

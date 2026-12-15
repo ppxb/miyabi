@@ -20,7 +20,7 @@ type PlayManager interface {
 	Release(string)
 	LocalStream(context.Context, string) (path, target string, err error)
 	PrimaryFile(context.Context, int) (playback.PrimaryFile, error)
-	SaveProgress(context.Context, int, string, float64, float64, *domain.PlaybackSettings) error
+	SaveProgress(context.Context, int, string, float64, float64, *domain.PlaybackSettings, ...domain.PlaybackProgressVersion) error
 	History(context.Context, int) (domain.WatchHistoryPage, error)
 	ClearHistory(context.Context) (int, error)
 }
@@ -41,16 +41,21 @@ func playQualitiesHandler(play PlayManager) gin.HandlerFunc {
 func playProgressHandler(play PlayManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		request, ok := bindJSON[struct {
-			MovieID  int                      `json:"movie_id" binding:"min=1"`
-			FileID   string                   `json:"file_id" binding:"required,max=512"`
-			Position float64                  `json:"position" binding:"gte=0"`
-			Duration float64                  `json:"duration" binding:"gt=0"`
-			Settings *domain.PlaybackSettings `json:"settings"`
+			MovieID  int                             `json:"movie_id" binding:"min=1"`
+			FileID   string                          `json:"file_id" binding:"required,max=512"`
+			Position float64                         `json:"position" binding:"gte=0"`
+			Duration float64                         `json:"duration" binding:"gt=0"`
+			Settings *domain.PlaybackSettings        `json:"settings"`
+			Version  *domain.PlaybackProgressVersion `json:"version"`
 		}](c)
 		if !ok {
 			return
 		}
-		respond(c, nil, play.SaveProgress(c.Request.Context(), request.MovieID, request.FileID, request.Position, request.Duration, request.Settings))
+		var versions []domain.PlaybackProgressVersion
+		if request.Version != nil {
+			versions = append(versions, *request.Version)
+		}
+		respond(c, nil, play.SaveProgress(c.Request.Context(), request.MovieID, request.FileID, request.Position, request.Duration, request.Settings, versions...))
 	}
 }
 

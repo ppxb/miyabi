@@ -189,3 +189,51 @@ func TestWatchHistoryPaginationReportsTotal(t *testing.T) {
 		t.Fatalf("exact page = %d items, total=%d, limit=%d, %v", len(exact.Items), exact.Total, exact.Limit, err)
 	}
 }
+
+func TestWatchHistoryRejectsOutOfOrderSnapshots(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	film := store.Client.Movie.Create().SetCode("ABP-013").SaveX(ctx)
+	store.Client.File.Create().SetAccountID("100").SetFileID("f1").SetMovieID(film.ID).
+		SetName("video.mp4").SetSize(1024).ExecX(ctx)
+	service := &Service{database: store.Client}
+	older := "01900000-0000-7000-8000-000000000001"
+	newer := "01900000-0000-7001-8000-000000000001"
+	save := func(generation string, sequence int64, position, rate float64) {
+		t.Helper()
+		err := service.SaveProgress(ctx, film.ID, "f1", position, 100, &domain.PlaybackSettings{Rate: rate},
+			domain.PlaybackProgressVersion{Generation: generation, Sequence: sequence})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(older, 1, 50, 1)
+	// A later snapshot can represent a deliberate backwards seek.
+	save(older, 3, 10, 2)
+	accepted := store.Client.WatchHistory.Query().OnlyX(ctx)
+	save(older, 2, 60, 1)
+	save(older, 3, 70, 1)
+	resume, err := service.Resume(ctx, film.ID)
+	if err != nil || resume.Position != 10 || resume.Settings.Rate != 2 {
+		t.Fatalf("late heartbeat overwrote final snapshot: %+v, %v", resume, err)
+	}
+	if record := store.Client.WatchHistory.Query().OnlyX(ctx); !record.WatchedAt.Equal(accepted.WatchedAt) {
+		t.Fatal("ignored snapshot changed history ordering")
+	}
+	save(newer, 1, 20, 1.5)
+	// Ordering is persisted; it survives service replacement and does not need
+	// the released proxy playback session to remain in memory.
+	service = &Service{database: store.Client}
+	save(older, 100, 90, 1)
+	if err := service.SaveProgress(ctx, film.ID, "f1", 95, 100, nil); err != nil {
+		t.Fatal(err)
+	}
+	resume, err = service.Resume(ctx, film.ID)
+	if err != nil || resume.Position != 20 || resume.Settings.Rate != 1.5 {
+		t.Fatalf("old playback generation overwrote new one: %+v, %v", resume, err)
+	}
+}

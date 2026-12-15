@@ -75,6 +75,16 @@ func Duration(v float64) predicate.WatchHistory {
 	return predicate.WatchHistory(sql.FieldEQ(FieldDuration, v))
 }
 
+// ProgressGeneration applies equality check predicate on the "progress_generation" field. It's identical to ProgressGenerationEQ.
+func ProgressGeneration(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldEQ(FieldProgressGeneration, v))
+}
+
+// ProgressSequence applies equality check predicate on the "progress_sequence" field. It's identical to ProgressSequenceEQ.
+func ProgressSequence(v int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldEQ(FieldProgressSequence, v))
+}
+
 // WatchedAt applies equality check predicate on the "watched_at" field. It's identical to WatchedAtEQ.
 func WatchedAt(v time.Time) predicate.WatchHistory {
 	return predicate.WatchHistory(sql.FieldEQ(FieldWatchedAt, v))
@@ -243,6 +253,111 @@ func DurationLT(v float64) predicate.WatchHistory {
 // DurationLTE applies the LTE predicate on the "duration" field.
 func DurationLTE(v float64) predicate.WatchHistory {
 	return predicate.WatchHistory(sql.FieldLTE(FieldDuration, v))
+}
+
+// ProgressGenerationEQ applies the EQ predicate on the "progress_generation" field.
+func ProgressGenerationEQ(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldEQ(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationNEQ applies the NEQ predicate on the "progress_generation" field.
+func ProgressGenerationNEQ(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldNEQ(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationIn applies the In predicate on the "progress_generation" field.
+func ProgressGenerationIn(vs ...string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldIn(FieldProgressGeneration, vs...))
+}
+
+// ProgressGenerationNotIn applies the NotIn predicate on the "progress_generation" field.
+func ProgressGenerationNotIn(vs ...string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldNotIn(FieldProgressGeneration, vs...))
+}
+
+// ProgressGenerationGT applies the GT predicate on the "progress_generation" field.
+func ProgressGenerationGT(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldGT(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationGTE applies the GTE predicate on the "progress_generation" field.
+func ProgressGenerationGTE(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldGTE(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationLT applies the LT predicate on the "progress_generation" field.
+func ProgressGenerationLT(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldLT(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationLTE applies the LTE predicate on the "progress_generation" field.
+func ProgressGenerationLTE(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldLTE(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationContains applies the Contains predicate on the "progress_generation" field.
+func ProgressGenerationContains(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldContains(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationHasPrefix applies the HasPrefix predicate on the "progress_generation" field.
+func ProgressGenerationHasPrefix(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldHasPrefix(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationHasSuffix applies the HasSuffix predicate on the "progress_generation" field.
+func ProgressGenerationHasSuffix(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldHasSuffix(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationEqualFold applies the EqualFold predicate on the "progress_generation" field.
+func ProgressGenerationEqualFold(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldEqualFold(FieldProgressGeneration, v))
+}
+
+// ProgressGenerationContainsFold applies the ContainsFold predicate on the "progress_generation" field.
+func ProgressGenerationContainsFold(v string) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldContainsFold(FieldProgressGeneration, v))
+}
+
+// ProgressSequenceEQ applies the EQ predicate on the "progress_sequence" field.
+func ProgressSequenceEQ(v int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldEQ(FieldProgressSequence, v))
+}
+
+// ProgressSequenceNEQ applies the NEQ predicate on the "progress_sequence" field.
+func ProgressSequenceNEQ(v int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldNEQ(FieldProgressSequence, v))
+}
+
+// ProgressSequenceIn applies the In predicate on the "progress_sequence" field.
+func ProgressSequenceIn(vs ...int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldIn(FieldProgressSequence, vs...))
+}
+
+// ProgressSequenceNotIn applies the NotIn predicate on the "progress_sequence" field.
+func ProgressSequenceNotIn(vs ...int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldNotIn(FieldProgressSequence, vs...))
+}
+
+// ProgressSequenceGT applies the GT predicate on the "progress_sequence" field.
+func ProgressSequenceGT(v int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldGT(FieldProgressSequence, v))
+}
+
+// ProgressSequenceGTE applies the GTE predicate on the "progress_sequence" field.
+func ProgressSequenceGTE(v int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldGTE(FieldProgressSequence, v))
+}
+
+// ProgressSequenceLT applies the LT predicate on the "progress_sequence" field.
+func ProgressSequenceLT(v int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldLT(FieldProgressSequence, v))
+}
+
+// ProgressSequenceLTE applies the LTE predicate on the "progress_sequence" field.
+func ProgressSequenceLTE(v int64) predicate.WatchHistory {
+	return predicate.WatchHistory(sql.FieldLTE(FieldProgressSequence, v))
 }
 
 // SettingsIsNil applies the IsNil predicate on the "settings" field.

@@ -7,6 +7,7 @@ import {
   SkipForwardIcon
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { useRef, useState } from 'react'
 
 import type { DiscoverMagnet, useDiscoverMagnets } from '@/api/discover'
 import { describeApiError, isPanUnauthorized } from '@/api/client'
@@ -96,10 +97,10 @@ async function writeClipboard(text: string) {
 }
 
 export function MovieMagnets({
-  movieID,
+  code,
   query
 }: {
-  movieID: string
+  code: string
   query: ReturnType<typeof useDiscoverMagnets>
 }) {
   const panAccounts = usePanAccounts()
@@ -116,9 +117,31 @@ export function MovieMagnets({
         }))
   const hasAccounts = (panAccounts.data?.length ?? 0) > 0
   const connected = useTaskStreamConnected()
-  const offline = useMovieOfflineTasks(movieID, !connected)
+  const offline = useMovieOfflineTasks(code, !connected)
+  const add = useAddOffline(code)
+  const next = useOfflineControl('next', code)
+  const operationInFlight = useRef(false)
+  const [operation, setOperation] = useState<{ hash: string; action: 'add' | 'next' } | null>(null)
   const tasks = new Map((offline.data?.tasks ?? []).map(task => [task.hash, task] as const))
   const checkingStatus = offline.isPending
+
+  async function runOperation(hash: string, action: 'add' | 'next', execute: () => Promise<OfflineSubmission>) {
+    // The ref also closes the gap before React commits the disabled buttons.
+    if (operationInFlight.current) return
+    operationInFlight.current = true
+    setOperation({ hash, action })
+    try {
+      notifyOfflineTask(await execute())
+    } catch (error) {
+      if (action === 'add') {
+        notifyTaskError(`offline:submit-error:${code}`, '加入网盘失败', describeApiError(error))
+      }
+      // The next mutation already provides its error toast through meta.
+    } finally {
+      operationInFlight.current = false
+      setOperation(null)
+    }
+  }
 
   async function copy(magnet: DiscoverMagnet) {
     try {
@@ -158,13 +181,18 @@ export function MovieMagnets({
         <div className="space-y-4">
           {query.data.map(magnet => (
             <MagnetCard
-              key={`${movieID}:${magnet.hash}`}
-              movieID={movieID}
+              key={`${code}:${magnet.hash}`}
               magnet={magnet}
               task={tasks.get(magnet.hash)}
               checkingStatus={checkingStatus}
               statusError={offline.isError}
               accounts={accounts}
+              writing={operation !== null}
+              pendingAction={operation?.hash === magnet.hash ? operation.action : undefined}
+              onSubmit={accountID => void runOperation(magnet.hash, 'add', () =>
+                add.mutateAsync({ accountID, hash: magnet.hash })
+              )}
+              onNext={taskID => void runOperation(magnet.hash, 'next', () => next.mutateAsync(taskID))}
               onCopy={() => void copy(magnet)}
             />
           ))}
@@ -175,26 +203,32 @@ export function MovieMagnets({
 }
 
 function MagnetCard({
-  movieID,
   magnet,
   task,
   checkingStatus,
   statusError,
   accounts,
+  writing,
+  pendingAction,
+  onSubmit,
+  onNext,
   onCopy
 }: {
-  movieID: string
   magnet: DiscoverMagnet
   task?: OfflineSubmission
   checkingStatus: boolean
   statusError: boolean
   accounts: OfflineAccount[]
+  writing: boolean
+  pendingAction?: 'add' | 'next'
+  onSubmit: (accountID: string) => void
+  onNext: (taskID: number) => void
   onCopy: () => void
 }) {
-  const add = useAddOffline(movieID)
-  const next = useOfflineControl('next', movieID)
   const submitted = task !== undefined && task.phase !== 'available'
-  const busy = add.isPending || (checkingStatus && !submitted)
+  const adding = pendingAction === 'add'
+  const switching = pendingAction === 'next'
+  const busy = writing || (checkingStatus && !submitted)
   const providers = new Set(accounts.map(account => account.provider))
   let label =
     providers.size === 1 && providers.has('guangya')
@@ -204,7 +238,7 @@ function MagnetCard({
         : providers.size === 1 && providers.has('pikpak')
           ? `加入 ${providerLabel('pikpak')}`
           : '加入网盘'
-  if (add.isPending) {
+  if (adding) {
     label = '提交中'
   } else if (submitted) {
     label = phaseLabels[task.phase]
@@ -214,22 +248,9 @@ function MagnetCard({
     label = '状态暂不可用'
   }
 
-  const error = !add.isPending ? task?.error : undefined
+  const error = !adding ? task?.error : undefined
   const disabled = busy || statusError || submitted || accounts.length === 0
-  const pendingSubmit = busy || (task ? isOfflineTaskActive(task) : false)
-  const submit = (accountID: string) =>
-    add.mutate(
-      { accountID, hash: magnet.hash },
-      {
-        onSuccess: submission => notifyOfflineTask(submission),
-        onError: submitError =>
-          notifyTaskError(
-            `offline:submit-error:${movieID}`,
-            '加入网盘失败',
-            describeApiError(submitError)
-          )
-      }
-    )
+  const pendingSubmit = adding || (checkingStatus && !submitted) || (task ? isOfflineTaskActive(task) : false)
 
   return (
     <Card size="sm">
@@ -262,12 +283,12 @@ function MagnetCard({
                       variant="outline"
                       size="icon-sm"
                       aria-label="尝试下一条磁力"
-                      disabled={next.isPending || statusError}
-                      onClick={() => next.mutate(task.task_id)}
+                      disabled={writing || checkingStatus || statusError}
+                      onClick={() => onNext(task.task_id)}
                     />
                   }
                 >
-                  {next.isPending ? <Spinner /> : <SkipForwardIcon />}
+                  {switching ? <Spinner /> : <SkipForwardIcon />}
                 </TooltipTrigger>
                 <TooltipContent>尝试下一条磁力</TooltipContent>
               </Tooltip>
@@ -307,7 +328,8 @@ function MagnetCard({
                       <DropdownMenuItem
                         key={account.id}
                         className="items-start"
-                        onClick={() => submit(account.id)}
+                        disabled={disabled}
+                        onClick={() => onSubmit(account.id)}
                       >
                         <CloudDownloadIcon className="mt-0.5" />
                         <div className="min-w-0 flex-1">
@@ -329,7 +351,7 @@ function MagnetCard({
                 type="button"
                 size="sm"
                 disabled={disabled}
-                onClick={() => submit(accounts[0]!.id)}
+                onClick={() => onSubmit(accounts[0]!.id)}
               >
                 <SubmitLabel pending={pendingSubmit} submitted={submitted} label={label} />
               </Button>
