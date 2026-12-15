@@ -1,15 +1,10 @@
 package netx
 
-import (
-	"context"
-	"sync"
-	"time"
-)
+import "time"
 
 // requestWindow is a sliding-window request counter. It admits at most limit
-// requests in any window and waits until the oldest admission expires.
+// requests in any window. ThrottleTransport.mu protects all windows together.
 type requestWindow struct {
-	mu     sync.Mutex
 	limit  int
 	window time.Duration
 	times  []time.Time
@@ -20,30 +15,21 @@ func newRequestWindow(limit int, window time.Duration) *requestWindow {
 	return &requestWindow{limit: limit, window: window}
 }
 
-func (w *requestWindow) acquire(ctx context.Context) error {
-	for {
-		w.mu.Lock()
-		now := time.Now()
-		cutoff := now.Add(-w.window)
-		for w.head < len(w.times) && !w.times[w.head].After(cutoff) {
-			w.head++
-		}
-		if w.head > 1024 && w.head*2 > len(w.times) {
-			w.times = append([]time.Time(nil), w.times[w.head:]...)
-			w.head = 0
-		}
-		if len(w.times)-w.head < w.limit {
-			w.times = append(w.times, now)
-			w.mu.Unlock()
-			return nil
-		}
-		wait := time.Until(w.times[w.head].Add(w.window))
-		w.mu.Unlock()
-		if wait <= 0 {
-			continue
-		}
-		if !sleep(ctx, wait) {
-			return ctx.Err()
-		}
+func (w *requestWindow) waitDuration(now time.Time) time.Duration {
+	cutoff := now.Add(-w.window)
+	for w.head < len(w.times) && !w.times[w.head].After(cutoff) {
+		w.head++
 	}
+	if w.head > 1024 && w.head*2 > len(w.times) {
+		w.times = append([]time.Time(nil), w.times[w.head:]...)
+		w.head = 0
+	}
+	if len(w.times)-w.head < w.limit {
+		return 0
+	}
+	return w.times[w.head].Add(w.window).Sub(now)
+}
+
+func (w *requestWindow) record(now time.Time) {
+	w.times = append(w.times, now)
 }

@@ -40,8 +40,8 @@ func TestDefaultThrottleOptionsSharePolicy(t *testing.T) {
 	if transport.limiter == nil || transport.limiter.Burst() != 1 || transport.limiter.Limit() != rate.Limit(2) {
 		t.Fatalf("limiter = %+v, want 2 requests/second burst 1", transport.limiter)
 	}
-	if len(transport.windows) != 2 {
-		t.Fatalf("windows = %d, want minute and hour windows", len(transport.windows))
+	if len(transport.windows) != 0 {
+		t.Fatalf("windows = %d, want no default windows", len(transport.windows))
 	}
 	if cap(transport.inFlight) != 2 {
 		t.Fatalf("in-flight capacity = %d, want 2", cap(transport.inFlight))
@@ -182,6 +182,7 @@ func TestThrottleTransportRechecksExtendedDeadline(t *testing.T) {
 						return okResponse(), nil
 					}),
 					Limiter:      limiter,
+					MinuteLimit:  1,
 					MaxInFlight:  2,
 					Timeout:      35 * time.Second,
 					MaxRetryWait: time.Minute,
@@ -200,12 +201,21 @@ func TestThrottleTransportRechecksExtendedDeadline(t *testing.T) {
 					done <- err
 				}()
 				synctest.Wait()
+				if len(transport.inFlight) != 0 {
+					t.Error("waiting for admission occupied a network slot")
+				}
 				time.Sleep(time.Second)
 				transport.mu.Lock()
 				transport.retryAfter = start.Add(5 * time.Second)
 				transport.mu.Unlock()
 				time.Sleep(time.Second)
 				synctest.Wait()
+				if stage == "rate limit" && limiter.Tokens() < 1 {
+					t.Error("extended cooldown consumed a token")
+				}
+				if len(transport.windows[0].times) != 0 {
+					t.Error("extended cooldown consumed window quota")
+				}
 				select {
 				case <-called:
 					t.Fatal("request escaped through the old deadline")
@@ -215,12 +225,164 @@ func TestThrottleTransportRechecksExtendedDeadline(t *testing.T) {
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
-				if at := <-called; at.Before(start.Add(5 * time.Second)) {
+				if at := <-called; !at.Equal(start.Add(5 * time.Second)) {
 					t.Fatalf("request started at %v", at)
 				}
 			})
 		})
 	}
+}
+
+func TestThrottleTransportQueuedAttemptsRespectCooldownAndPacing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		var sent []time.Duration
+		transport := NewThrottleTransport(ThrottleOptions{
+			Base: offlineRoundTrip(func(*http.Request) (*http.Response, error) {
+				sent = append(sent, time.Since(start))
+				if len(sent) == 1 {
+					time.Sleep(time.Second)
+					return &http.Response{StatusCode: http.StatusTooManyRequests,
+						Header: http.Header{"Retry-After": {"2"}}, Body: http.NoBody}, nil
+				}
+				return okResponse(), nil
+			}),
+			Limiter:     rate.NewLimiter(rate.Every(500*time.Millisecond), 1),
+			MaxInFlight: 1,
+		})
+		var group sync.WaitGroup
+		for range 3 {
+			group.Go(func() {
+				req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com", nil)
+				resp, err := transport.RoundTrip(req)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				resp.Body.Close()
+			})
+		}
+		group.Wait()
+		if len(sent) != 3 || sent[1] != 3*time.Second || sent[2] != 3500*time.Millisecond {
+			t.Fatalf("attempt times = %v, want [0s 3s 3.5s]", sent)
+		}
+	})
+}
+
+func TestThrottleTransportRetryWaitFreesSlot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		attempts := 0
+		transport := NewThrottleTransport(ThrottleOptions{
+			Base: offlineRoundTrip(func(*http.Request) (*http.Response, error) {
+				attempts++
+				if attempts == 1 {
+					return &http.Response{StatusCode: http.StatusBadGateway, Body: http.NoBody}, nil
+				}
+				return okResponse(), nil
+			}),
+			MaxInFlight: 1,
+			Retries:     1,
+			RetryWait:   time.Second,
+		})
+		send := func() {
+			req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com", nil)
+			resp, err := transport.RoundTrip(req)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			resp.Body.Close()
+		}
+		go send()
+		synctest.Wait()
+		send()
+		if elapsed := time.Since(start); elapsed != 0 {
+			t.Errorf("independent request waited %v for a retry", elapsed)
+		}
+		time.Sleep(time.Second)
+		synctest.Wait()
+		if attempts != 3 {
+			t.Fatalf("attempts = %d, want 3", attempts)
+		}
+	})
+}
+
+func TestThrottleTransportFullHourWindowDoesNotChargeMinute(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := NewThrottleTransport(ThrottleOptions{
+			Base: offlineRoundTrip(func(*http.Request) (*http.Response, error) {
+				return okResponse(), nil
+			}),
+			MinuteLimit: 2,
+			HourLimit:   1,
+			MaxInFlight: 1,
+		})
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://example.com", nil)
+		resp, err := transport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if _, err := transport.RoundTrip(req.WithContext(ctx)); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("blocked request = %v, want deadline exceeded", err)
+		}
+		for _, window := range transport.windows {
+			if len(window.times) != 1 {
+				t.Errorf("%v window recorded %d attempts, want 1", window.window, len(window.times))
+			}
+		}
+	})
+}
+
+func TestThrottleTransportUnavailableToken(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		limit rate.Limit
+		burst int
+	}{
+		{"zero burst", 1, 0},
+		{"zero refill", 0, 1},
+		{"short deadline", 1, 1},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				limiter := rate.NewLimiter(test.limit, test.burst)
+				limiter.Allow()
+				transport := NewThrottleTransport(ThrottleOptions{Limiter: limiter, MaxInFlight: 1})
+				ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+				defer cancel()
+				err := transport.admit(ctx)
+				if err == nil || ctx.Err() != nil || len(transport.inFlight) != 0 {
+					t.Fatalf("expected immediate rejection without a slot: err=%v ctx=%v slots=%d", err, ctx.Err(), len(transport.inFlight))
+				}
+			})
+		})
+	}
+}
+
+func TestThrottleTransportReplayFailureDoesNotChargeQuota(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		transport := NewThrottleTransport(ThrottleOptions{
+			Base: offlineRoundTrip(func(req *http.Request) (*http.Response, error) {
+				req.Body.Close()
+				return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
+			}),
+			MinuteLimit: 2,
+			Retries:     1,
+		})
+		req, _ := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://example.com", strings.NewReader("body"))
+		replayErr := errors.New("cannot replay")
+		req.GetBody = func() (io.ReadCloser, error) { return nil, replayErr }
+		if _, err := transport.RoundTrip(req); !errors.Is(err, replayErr) {
+			t.Fatalf("replay error = %v", err)
+		}
+		if count := len(transport.windows[0].times); count != 1 {
+			t.Fatalf("recorded %d attempts for one network call", count)
+		}
+	})
 }
 
 func TestThrottleTransportCancelBackoffReleasesSlot(t *testing.T) {

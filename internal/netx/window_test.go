@@ -1,24 +1,24 @@
 package netx
 
 import (
-	"context"
-	"errors"
 	"testing"
 	"time"
 )
 
-func TestRequestWindowLimitsAndHonorsContext(t *testing.T) {
+func TestRequestWindowCountsOnlyRecordedAttempts(t *testing.T) {
 	window := newRequestWindow(2, time.Hour)
-	ctx := t.Context()
-	if err := window.acquire(ctx); err != nil {
-		t.Fatal(err)
+	start := time.Now()
+	window.record(start)
+	for range 2 {
+		if wait := window.waitDuration(start); wait != 0 {
+			t.Fatalf("checking availability consumed quota: wait = %v", wait)
+		}
 	}
-	if err := window.acquire(ctx); err != nil {
-		t.Fatal(err)
+	window.record(start.Add(time.Minute))
+	if wait := window.waitDuration(start.Add(time.Minute)); wait != 59*time.Minute {
+		t.Fatalf("full window wait = %v, want 59m", wait)
 	}
-	short, cancel := context.WithTimeout(ctx, 10*time.Millisecond)
-	defer cancel()
-	if err := window.acquire(short); !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("third acquire = %v, want context deadline", err)
+	if wait := window.waitDuration(start.Add(time.Hour)); wait != 0 {
+		t.Fatalf("wait after oldest admission expired = %v", wait)
 	}
 }

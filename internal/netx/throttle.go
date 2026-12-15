@@ -2,7 +2,9 @@ package netx
 
 import (
 	"context"
+	"errors"
 	"io"
+	"math"
 	"net/http"
 	"sync"
 	"time"
@@ -26,13 +28,11 @@ const (
 )
 
 // DefaultThrottleOptions builds the shared cloud-storage request policy:
-// 2 requests per second with rolling minute/hour caps and two in-flight slots.
+// 2 requests per second with two in-flight slots. Rolling caps are opt-in.
 func DefaultThrottleOptions(base http.RoundTripper) ThrottleOptions {
 	return ThrottleOptions{
 		Base:         base,
 		Limiter:      rate.NewLimiter(rate.Every(DefaultRequestGap), 1),
-		MinuteLimit:  DefaultMinuteLimit,
-		HourLimit:    DefaultHourLimit,
 		MaxInFlight:  DefaultMaxInFlight,
 		Timeout:      DefaultTimeout,
 		Retries:      DefaultRetries,
@@ -73,7 +73,7 @@ type ThrottleTransport struct {
 	// Base sends each attempt. Replace it only before any request is in flight.
 	Base         http.RoundTripper
 	limiter      *rate.Limiter
-	windows      []*requestWindow
+	admitting    chan struct{}
 	inFlight     chan struct{}
 	timeout      time.Duration
 	retries      int
@@ -82,6 +82,7 @@ type ThrottleTransport struct {
 
 	mu         sync.Mutex
 	retryAfter time.Time
+	windows    []*requestWindow
 }
 
 // NewThrottleTransport builds a transport; options are copied, not retained.
@@ -112,6 +113,9 @@ func NewThrottleTransport(options ThrottleOptions) *ThrottleTransport {
 	if options.HourLimit > 0 {
 		transport.windows = append(transport.windows, newRequestWindow(options.HourLimit, time.Hour))
 	}
+	if transport.limiter != nil || len(transport.windows) > 0 {
+		transport.admitting = make(chan struct{}, 1)
+	}
 	if options.MaxInFlight > 0 {
 		transport.inFlight = make(chan struct{}, options.MaxInFlight)
 	}
@@ -119,32 +123,18 @@ func NewThrottleTransport(options ThrottleOptions) *ThrottleTransport {
 }
 
 func (t *ThrottleTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.inFlight != nil {
-		select {
-		case t.inFlight <- struct{}{}:
-			defer func() { <-t.inFlight }()
-		case <-req.Context().Done():
-			return nil, req.Context().Err()
-		}
-	}
 	for attempt := 0; ; attempt++ {
-		if err := t.admit(req.Context()); err != nil {
-			return nil, err
-		}
 		attemptReq, err := replayRequest(req, attempt)
 		if err != nil {
 			return nil, err
 		}
-		// The deadline starts after admission and shared backoff, and lives
-		// until the response body is consumed or closed.
-		ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
-		resp, roundErr := t.Base.RoundTrip(attemptReq.Clone(ctx))
-		if resp != nil && resp.Body != nil {
-			resp.Body = &timedResponseBody{ReadCloser: resp.Body, cancel: cancel}
-		} else {
-			cancel()
+		if err := t.admit(req.Context()); err != nil {
+			if attemptReq.Body != nil {
+				_ = attemptReq.Body.Close()
+			}
+			return nil, err
 		}
-		hint := t.recordRetryAfter(resp)
+		resp, hint, roundErr := t.roundTripAttempt(attemptReq)
 		retry, wait := t.retryDecision(req, resp, roundErr, hint, attempt)
 		if !retry {
 			return resp, roundErr
@@ -158,37 +148,98 @@ func (t *ThrottleTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	}
 }
 
-// admit waits for the shared backoff deadline and the request limiter. The
-// deadline is rechecked after both waits: another response may have extended
-// it meanwhile.
+func (t *ThrottleTransport) roundTripAttempt(req *http.Request) (*http.Response, time.Duration, error) {
+	defer t.releaseSlot()
+	ctx, cancel := context.WithTimeout(req.Context(), t.timeout)
+	resp, err := t.Base.RoundTrip(req.Clone(ctx))
+	if resp != nil && resp.Body != nil {
+		resp.Body = &timedResponseBody{ReadCloser: resp.Body, cancel: cancel}
+	} else {
+		cancel()
+	}
+	return resp, t.recordRetryAfter(resp), err
+}
+
+func (t *ThrottleTransport) releaseSlot() {
+	if t.inFlight != nil {
+		<-t.inFlight
+	}
+}
+
+// admit lets one waiter time the next admission. Only a successful admission
+// keeps a slot, which roundTripAttempt releases after publishing Retry-After.
 func (t *ThrottleTransport) admit(ctx context.Context) error {
-	for {
-		t.mu.Lock()
-		remaining := time.Until(t.retryAfter)
-		t.mu.Unlock()
-		if remaining > 0 {
-			if !sleep(ctx, remaining) {
-				return ctx.Err()
-			}
-			continue
-		}
-		if t.limiter != nil {
-			if err := t.limiter.Wait(ctx); err != nil {
-				return err
-			}
-		}
-		for _, window := range t.windows {
-			if err := window.acquire(ctx); err != nil {
-				return err
-			}
-		}
-		t.mu.Lock()
-		blocked := time.Now().Before(t.retryAfter)
-		t.mu.Unlock()
-		if !blocked {
-			return nil
+	if t.admitting != nil {
+		select {
+		case t.admitting <- struct{}{}:
+			defer func() { <-t.admitting }()
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	}
+	for {
+		if t.inFlight != nil {
+			select {
+			case t.inFlight <- struct{}{}:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		wait, err := t.tryAdmit(ctx)
+		if err == nil && wait == 0 {
+			return nil
+		}
+		t.releaseSlot()
+		if err != nil {
+			return err
+		}
+		if !sleep(ctx, wait) {
+			return ctx.Err()
+		}
+	}
+}
+
+func (t *ThrottleTransport) tryAdmit(ctx context.Context) (time.Duration, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	now := time.Now()
+	wait := t.retryAfter.Sub(now)
+	for _, window := range t.windows {
+		wait = max(wait, window.waitDuration(now))
+	}
+	if wait > 0 {
+		return wait, nil
+	}
+	if limiter := t.limiter; limiter != nil && !limiter.AllowN(now, 1) {
+		if limiter.Burst() < 1 {
+			return 0, errors.New("netx: rate limiter burst is less than one")
+		}
+		wait = nextTokenDelay(limiter, now)
+		if deadline, ok := ctx.Deadline(); ok && now.Add(wait).After(deadline) {
+			return 0, context.DeadlineExceeded
+		}
+		return wait, nil
+	}
+	for _, window := range t.windows {
+		window.record(now)
+	}
+	return 0, nil
+}
+
+func nextTokenDelay(limiter *rate.Limiter, now time.Time) time.Duration {
+	limit := limiter.Limit()
+	if limit <= 0 {
+		return rate.InfDuration
+	}
+	missing := 1 - limiter.TokensAt(now)
+	delay := math.Ceil(missing * float64(time.Second) / float64(limit))
+	if delay >= float64(rate.InfDuration) {
+		return rate.InfDuration
+	}
+	return max(time.Nanosecond, time.Duration(delay))
 }
 
 // recordRetryAfter extends the shared deadline and returns the full hint for
