@@ -452,8 +452,10 @@
 - `MovieInfo` 复用父组件的详情查询。`MovieHero` 与 `LibraryMovieBadges` 共用 `MovieQualityBadges`，各自保留原样式。存储源卡片与演员卡片已使用 `SpotlightCard` 默认属性，无需修改。
 
 ### `[RED-008]` [P2] [已完成] 网盘响应重复拷贝与 SQLite 启动时重复清理历史数据
-- `internal/api/pan.go` 直接返回 `drive.AccountStatus`，仅保留文件分页响应，复用文件与路径切片。`pan.File` 排除内部字段 `GCID` 和 `UploadTime`，保留空切片与 nil 的 JSON 差异。
-- `internal/database/sqlite.go` 仅在 `user_version < 1` 时执行历史迁移。Ent 建表前处理别名冲突和孤儿图片，建表后在同一事务内清理旧文件索引和 `name_zht` 列并写入版本 1。每次启动仍执行 Ent 结构和业务索引维护。
+- **网盘响应** `internal/api/pan.go` 直接返回 `drive.AccountStatus`。无账号时，列表接口返回 HTTP 200 和 `[]`。文件分页响应复用文件与路径切片，保留 `null` 与 `[]` 的区别，并排除内部字段 `GCID` 和 `UploadTime`。
+- **SQLite 迁移** `internal/database/sqlite.go` 启动时读取 `PRAGMA user_version`。版本低于 1 时，Ent 建表前在一个事务中清理冲突别名并回收孤儿图片，建表后在另一个事务中清理旧文件索引和 `name_zht` 列并写入版本 1。每次启动仍执行 Ent 结构和业务索引维护。
+- **并发与重试** 两个阶段各自在取得写锁后复核版本。若其他连接已提交版本 1 或更高版本，当前阶段直接跳过。后置事务失败时，旧索引、旧列和版本号一起回滚。多进程同时首次升级时，版本写入前的清理仍可能重复执行，因此前置操作保持幂等。
+- **回归测试** `pan_response_test.go` 使用真实网盘服务和临时空库验证空账号响应。`sqlite_test.go` 通过列状态和版本号验证重复启动、另一连接先提交版本、迁移失败回滚与重试，未模拟多进程同时启动。
 
 ---
 
