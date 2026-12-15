@@ -633,13 +633,7 @@ function ExternalPlayerButton({ movieId, code }: { movieId: number; code?: strin
   }
 
   return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      disabled={launching}
-      onClick={() => void launch()}
-    >
+    <Button type="button" size="sm" disabled={launching} onClick={() => void launch()}>
       {launching ? '正在唤起…' : externalPlayerPlayLabel()}
     </Button>
   )
