@@ -425,7 +425,7 @@ func TestClient_DriverVerifyRedirect(t *testing.T) {
 	if !domain.IsKind(err, domain.KindUpstream) {
 		t.Fatalf("expected KindUpstream error, got %v", err)
 	}
-	if !strings.Contains(err.Error(), "driver verify") {
+	if !strings.Contains(err.Error(), "驱动验证") {
 		t.Fatalf("expected error message to mention driver verify, got %v", err)
 	}
 }

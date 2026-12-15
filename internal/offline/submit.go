@@ -71,7 +71,7 @@ func (service *Service) submit(ctx context.Context, sess drive.Session, hash str
 		return remote, nil
 	}
 	if remote.Status != pan.OfflineStatusDone && remote.Status != pan.OfflineStatusFailed {
-		return pan.OfflineTask{}, fmt.Errorf("provider returned unknown offline status %d", remote.Status)
+		return pan.OfflineTask{}, fmt.Errorf("网盘返回了未知的离线任务状态 %d", remote.Status)
 	}
 	if remote.FileID == "" {
 		return pan.OfflineTask{}, domain.E(domain.KindConflict, "网盘的历史任务未提供资源位置，请先在网盘客户端清理该任务记录", nil)

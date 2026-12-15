@@ -75,9 +75,10 @@ var ErrBlocked = errors.New("source blocked by bot challenge")
 // keeping its own user-facing message (and KindUpstream classification).
 type BlockedError struct{ Message string }
 
-func (e *BlockedError) Error() string        { return e.Message }
-func (e *BlockedError) DomainKind() Kind     { return KindUpstream }
-func (e *BlockedError) Is(target error) bool { return target == ErrBlocked }
+func (e *BlockedError) Error() string         { return e.Message }
+func (e *BlockedError) PublicMessage() string { return e.Message }
+func (e *BlockedError) DomainKind() Kind      { return KindUpstream }
+func (e *BlockedError) Is(target error) bool  { return target == ErrBlocked }
 
 // Blocked builds an upstream error for a bot challenge.
 func Blocked(message string) error { return &BlockedError{Message: message} }
@@ -163,12 +164,11 @@ func PublicMessage(err error) string {
 			return msg
 		}
 	}
-	switch KindOf(err) {
-	case KindUnexpected:
+	kind := KindOf(err)
+	if kind == KindUnexpected {
 		return "内部服务错误"
-	default:
-		return err.Error()
 	}
+	return E(kind, "", nil).PublicMessage()
 }
 
 // KindOf uses the first HasKind in errors.As traversal (outer wrappers take

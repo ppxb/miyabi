@@ -227,7 +227,7 @@ func (s *Service) removeCurrent(ctx context.Context, sess drive.Session, record 
 		return completeRemote()
 	}
 	if found && remote.Status != pan.OfflineStatusWaiting && remote.Status != pan.OfflineStatusRunning && remote.Status != pan.OfflineStatusFailed {
-		return fmt.Errorf("provider returned unknown offline status %d", remote.Status)
+		return fmt.Errorf("网盘返回了未知的离线任务状态 %d", remote.Status)
 	}
 	if state.Action == actionSwitch && !state.RemovalStarted {
 		if !found {

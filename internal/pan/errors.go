@@ -34,11 +34,11 @@ func NewRateLimitError(message string) error {
 }
 
 var (
-	ErrUnauthorized         = domain.E(domain.KindUnauthorized, "pan authorization required", nil)
-	ErrNotFound             = domain.E(domain.KindNotFound, "115 file not found", nil)
-	ErrOfflineExists        = domain.E(domain.KindConflict, "115 offline task already exists", nil)
-	ErrTranscodeUnavailable = errors.New("transcoded playback sources unavailable")
-	ErrDownloadUnavailable  = errors.New("direct download URL unavailable")
+	ErrUnauthorized         = domain.E(domain.KindUnauthorized, "网盘登录已失效，请前往设置重新登录", nil)
+	ErrNotFound             = domain.E(domain.KindNotFound, "网盘文件不存在", nil)
+	ErrOfflineExists        = domain.E(domain.KindConflict, "网盘离线任务已存在", nil)
+	ErrTranscodeUnavailable = errors.New("网盘暂不支持转码播放")
+	ErrDownloadUnavailable  = errors.New("网盘暂不支持直接下载")
 )
 
 type apiError struct {

@@ -983,7 +983,7 @@ func TestSyncRunsRecoveryDespiteIndividualSyncErrors(t *testing.T) {
 		}}, nil
 	}
 	r.now = r.now.Add(70 * time.Second)
-	if err := r.s.Sync(ctx); err == nil || !strings.Contains(err.Error(), "unknown offline status 99") {
+	if err := r.s.Sync(ctx); err == nil || !strings.Contains(err.Error(), "未知的离线任务状态 99") {
 		t.Fatalf("sync error = %v", err)
 	}
 	if current := r.s.database.OfflineDownload.GetX(ctx, record.ID); !current.Recovery.Stalled {
@@ -1017,7 +1017,7 @@ func TestSyncRecoveryDefersDestructiveActionOnUnknownStatus(t *testing.T) {
 	r.client.offlineTasks = func(context.Context, string, int) (pan.OfflinePage, error) {
 		return pan.OfflinePage{PageCount: 1, Tasks: []pan.OfflineTask{unknown}}, nil
 	}
-	if err := r.s.Sync(ctx); err == nil || !strings.Contains(err.Error(), "unknown offline status 99") {
+	if err := r.s.Sync(ctx); err == nil || !strings.Contains(err.Error(), "未知的离线任务状态 99") {
 		t.Fatalf("sync error = %v", err)
 	}
 	if !slices.Equal(r.events, []string{"add:" + offlineHashA}) || len(r.remote) != 1 {

@@ -33,8 +33,8 @@ func (b *trackedResponseBody) Close() error {
 }
 
 func TestClientResponseSemantics(t *testing.T) {
-	const challengeErr = "JavBus Cloudflare challenge encountered"
-	const verifyErr = "JavBus driver verify required"
+	const challengeErr = "JavBus 触发了 Cloudflare 验证"
+	const verifyErr = "JavBus 需要进行驱动验证"
 	for _, tc := range []struct {
 		name, body, location     string
 		status                   int
@@ -42,18 +42,18 @@ func TestClientResponseSemantics(t *testing.T) {
 		unread                   bool
 	}{
 		{name: "success", status: 200, body: "<html>ok</html>", page: "<html>ok</html>"},
-		{name: "not_found_status", status: 404, body: "not found", ajaxErr: "JavBus returned unexpected status 404"},
+		{name: "not_found_status", status: 404, body: "not found", ajaxErr: "JavBus 返回了异常状态码 404"},
 		{name: "not_found_content", status: 200, body: "404 Page Not Found"},
-		{name: "not_found_before_challenge", status: 404, body: "challenge-platform", ajaxErr: "JavBus returned unexpected status 404"},
+		{name: "not_found_before_challenge", status: 404, body: "challenge-platform", ajaxErr: "JavBus 返回了异常状态码 404"},
 		{name: "not_found_content_before_forbidden", status: 403, body: "404 Page Not Found", ajaxErr: challengeErr},
 		{name: "verify_redirect", status: 301, location: baseURL + "/doc/driver-verify", detailErr: verifyErr, ajaxErr: verifyErr, unread: true},
-		{name: "other_redirect", status: 302, location: baseURL + "/other", detailErr: "JavBus unexpected redirect to " + baseURL + "/other", ajaxErr: verifyErr, unread: true},
-		{name: "temporary_redirect", status: 307, body: "redirecting", detailErr: "JavBus returned unexpected status 307", ajaxErr: "JavBus returned unexpected status 307"},
+		{name: "other_redirect", status: 302, location: baseURL + "/other", detailErr: "JavBus 发生了意外重定向：" + baseURL + "/other", ajaxErr: verifyErr, unread: true},
+		{name: "temporary_redirect", status: 307, body: "redirecting", detailErr: "JavBus 返回了异常状态码 307", ajaxErr: "JavBus 返回了异常状态码 307"},
 		{name: "forbidden", status: 403, detailErr: challengeErr, ajaxErr: challengeErr},
 		{name: "unavailable", status: 503, detailErr: challengeErr, ajaxErr: challengeErr},
 		{name: "challenge_before_verify", status: 200, body: "Just a moment... driver-verify", detailErr: challengeErr, ajaxErr: challengeErr},
 		{name: "verify_content", status: 200, body: "driver-verify", detailErr: verifyErr, ajaxErr: verifyErr},
-		{name: "server_error", status: 500, detailErr: "JavBus returned unexpected status 500", ajaxErr: "JavBus returned unexpected status 500"},
+		{name: "server_error", status: 500, detailErr: "JavBus 返回了异常状态码 500", ajaxErr: "JavBus 返回了异常状态码 500"},
 	} {
 		for _, stage := range []string{"detail", "ajax"} {
 			t.Run(tc.name+"/"+stage, func(t *testing.T) {
@@ -150,9 +150,13 @@ func TestClientRequestAndReadErrors(t *testing.T) {
 				} else {
 					_, err = client.fetchMagnets(t.Context(), "SSIS-001", "123", "0", "cover.jpg")
 				}
-				wantMessage := "JavBus " + stage + " request failed"
+				operation := "磁力列表"
+				if stage == "detail" {
+					operation = "详情页"
+				}
+				wantMessage := "JavBus " + operation + "请求失败"
 				if failure == "read" {
-					wantMessage = "read JavBus " + stage + " response"
+					wantMessage = "读取 JavBus " + operation + "响应失败"
 				}
 				if !errors.Is(err, cause) || !domain.IsKind(err, domain.KindUpstream) || domain.PublicMessage(err) != wantMessage {
 					t.Errorf("error = %v, want upstream error %q wrapping cause", err, wantMessage)

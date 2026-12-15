@@ -194,7 +194,7 @@ func (c *Client) MoviePage(ctx context.Context, code string) (string, error) {
 // fetchPage performs the detail request without consulting the cache.
 func (c *Client) fetchPage(ctx context.Context, code string) (string, error) {
 	detailURL := fmt.Sprintf("%s/%s?existmag=all", baseURL, url.PathEscape(code))
-	resp, err := c.get(ctx, detailURL, "detail", http.Header{
+	resp, err := c.get(ctx, detailURL, "详情页", http.Header{
 		"Accept": {"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"},
 	})
 	if err != nil {
@@ -205,12 +205,12 @@ func (c *Client) fetchPage(ctx context.Context, code string) (string, error) {
 	if resp.StatusCode == 301 || resp.StatusCode == 302 {
 		location := resp.Header.Get("Location")
 		if strings.Contains(location, "driver-verify") {
-			return "", domain.Blocked("JavBus driver verify required")
+			return "", domain.Blocked("JavBus 需要进行驱动验证")
 		}
-		return "", domain.E(domain.KindUpstream, fmt.Sprintf("JavBus unexpected redirect to %s", location), nil)
+		return "", domain.E(domain.KindUpstream, fmt.Sprintf("JavBus 发生了意外重定向：%s", location), nil)
 	}
 
-	body, err := readResponse(resp.Body, "detail")
+	body, err := readResponse(resp.Body, "详情页")
 	if err != nil {
 		return "", err
 	}
@@ -231,7 +231,7 @@ func (c *Client) fetchMagnets(ctx context.Context, code, gid, uc, img string) ([
 	ajaxURL := fmt.Sprintf("%s/ajax/uncledatoolsbyajax.php?gid=%s&lang=zh&img=%s&uc=%s&floor=%d",
 		baseURL, url.QueryEscape(gid), url.QueryEscape(img), url.QueryEscape(uc), floor)
 
-	resp, err := c.get(ctx, ajaxURL, "ajax magnets", http.Header{
+	resp, err := c.get(ctx, ajaxURL, "磁力列表", http.Header{
 		"Referer":          {fmt.Sprintf("%s/%s", baseURL, url.PathEscape(code))},
 		"X-Requested-With": {"XMLHttpRequest"},
 	})
@@ -241,10 +241,10 @@ func (c *Client) fetchMagnets(ctx context.Context, code, gid, uc, img string) ([
 	defer resp.Body.Close()
 
 	if resp.StatusCode == 301 || resp.StatusCode == 302 {
-		return nil, domain.Blocked("JavBus driver verify required")
+		return nil, domain.Blocked("JavBus 需要进行驱动验证")
 	}
 
-	body, err := readResponse(resp.Body, "ajax magnets")
+	body, err := readResponse(resp.Body, "磁力列表")
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +275,7 @@ func (c *Client) get(ctx context.Context, requestURL, operation string, headers 
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, domain.E(domain.KindUpstream, "JavBus "+operation+" request failed", err)
+		return nil, domain.E(domain.KindUpstream, "JavBus "+operation+"请求失败", err)
 	}
 	return resp, nil
 }
@@ -283,20 +283,20 @@ func (c *Client) get(ctx context.Context, requestURL, operation string, headers 
 func readResponse(body io.Reader, operation string) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(body, 2<<20))
 	if err != nil {
-		return "", domain.E(domain.KindUpstream, "read JavBus "+operation+" response", err)
+		return "", domain.E(domain.KindUpstream, "读取 JavBus "+operation+"响应失败", err)
 	}
 	return string(data), nil
 }
 
 func (c *Client) validateResponse(status int, body string) error {
 	if isCloudflareChallenge(body) || status == 403 || status == 503 {
-		return domain.Blocked("JavBus Cloudflare challenge encountered")
+		return domain.Blocked("JavBus 触发了 Cloudflare 验证")
 	}
 	if isDriverVerify(body) {
-		return domain.Blocked("JavBus driver verify required")
+		return domain.Blocked("JavBus 需要进行驱动验证")
 	}
 	if status < 200 || status >= 300 {
-		return domain.E(domain.KindUpstream, fmt.Sprintf("JavBus returned unexpected status %d", status), nil)
+		return domain.E(domain.KindUpstream, fmt.Sprintf("JavBus 返回了异常状态码 %d", status), nil)
 	}
 	return nil
 }

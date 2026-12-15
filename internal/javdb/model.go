@@ -2,7 +2,9 @@ package javdb
 
 import (
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
@@ -59,7 +61,7 @@ func (e *APIError) Error() string {
 func (e *APIError) DomainKind() domain.Kind { return domain.KindUpstream }
 
 func (e *APIError) PublicMessage() string {
-	if e.Message == "" {
+	if !strings.ContainsFunc(e.Message, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
 		return "JavDB 返回了错误"
 	}
 	return "JavDB 返回了错误：" + e.Message

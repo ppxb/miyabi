@@ -54,7 +54,7 @@ func TestOfflineSyncContinuesPastIndividualFailures(t *testing.T) {
 		}}, nil
 	}
 	err := service.Sync(ctx)
-	if err == nil || !strings.Contains(err.Error(), "unknown offline status 99") {
+	if err == nil || !strings.Contains(err.Error(), "未知的离线任务状态 99") {
 		t.Fatalf("individual sync failure was lost: %v", err)
 	}
 	for index, record := range records {

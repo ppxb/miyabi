@@ -30,17 +30,17 @@ type detailParams struct {
 func extractDetailParams(content string) (detailParams, error) {
 	gidMatch := gidPattern.FindStringSubmatch(content)
 	if len(gidMatch) < 2 {
-		return detailParams{}, domain.E(domain.KindUpstream, "missing gid in JavBus detail page", nil)
+		return detailParams{}, domain.E(domain.KindUpstream, "JavBus 详情页缺少 gid 参数", nil)
 	}
 
 	ucMatch := ucPattern.FindStringSubmatch(content)
 	if len(ucMatch) < 2 {
-		return detailParams{}, domain.E(domain.KindUpstream, "missing uc in JavBus detail page", nil)
+		return detailParams{}, domain.E(domain.KindUpstream, "JavBus 详情页缺少 uc 参数", nil)
 	}
 
 	imgMatch := imgPattern.FindStringSubmatch(content)
 	if len(imgMatch) < 2 {
-		return detailParams{}, domain.E(domain.KindUpstream, "missing img in JavBus detail page", nil)
+		return detailParams{}, domain.E(domain.KindUpstream, "JavBus 详情页缺少 img 参数", nil)
 	}
 
 	return detailParams{

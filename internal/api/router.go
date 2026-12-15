@@ -236,7 +236,7 @@ func installFrontend(router *gin.Engine, frontend fs.FS) {
 	}
 	router.NoRoute(func(c *gin.Context) {
 		if c.Request.URL.Path == "/api" || strings.HasPrefix(c.Request.URL.Path, "/api/") {
-			c.Error(domain.E(domain.KindNotFound, "not found", nil))
+			c.Error(domain.E(domain.KindNotFound, "请求的接口不存在", nil))
 			return
 		}
 		c.Header("Cache-Control", "no-cache")

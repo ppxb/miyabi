@@ -142,13 +142,19 @@ func (e *envelope) err() error {
 // statusError keeps the upstream response message while exposing retry
 // metadata, so a long Retry-After can be scheduled instead of waited inline.
 type statusError struct {
-	message    string
-	status     int
-	retryAfter time.Duration
+	message       string
+	publicMessage string
+	status        int
+	retryAfter    time.Duration
 }
 
-func (e *statusError) Error() string           { return e.message }
-func (e *statusError) PublicMessage() string   { return e.message }
+func (e *statusError) Error() string { return e.message }
+func (e *statusError) PublicMessage() string {
+	if e.publicMessage != "" {
+		return e.publicMessage
+	}
+	return e.message
+}
 func (e *statusError) DomainKind() domain.Kind { return domain.KindUpstream }
 func (e *statusError) Retryable() bool {
 	return e.status == http.StatusRequestTimeout || e.status == http.StatusTooManyRequests ||
@@ -202,9 +208,10 @@ func (c *Client) call(ctx context.Context, method, address string, headers map[s
 	}
 	if status < 200 || status >= 300 {
 		return &statusError{
-			message:    fmt.Sprintf("光鸭返回 HTTP %d%s", status, pan.UpstreamDetail(raw)),
-			status:     status,
-			retryAfter: retryAfter,
+			message:       fmt.Sprintf("光鸭返回 HTTP %d%s", status, pan.UpstreamDetail(raw)),
+			publicMessage: fmt.Sprintf("光鸭返回了异常状态（HTTP %d），请稍后重试", status),
+			status:        status,
+			retryAfter:    retryAfter,
 		}
 	}
 	if out != nil {
@@ -252,9 +259,10 @@ func (c *Client) callAccount(ctx context.Context, method, token, path string, bo
 	}
 	if status < 200 || status >= 300 {
 		return &statusError{
-			message:    fmt.Sprintf("光鸭返回 HTTP %d%s", status, pan.UpstreamDetail(raw)),
-			status:     status,
-			retryAfter: retryAfter,
+			message:       fmt.Sprintf("光鸭返回 HTTP %d%s", status, pan.UpstreamDetail(raw)),
+			publicMessage: fmt.Sprintf("光鸭返回了异常状态（HTTP %d），请稍后重试", status),
+			status:        status,
+			retryAfter:    retryAfter,
 		}
 	}
 	if out != nil && len(raw) > 0 {

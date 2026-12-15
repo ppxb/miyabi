@@ -3,6 +3,7 @@ package pan
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -55,11 +56,11 @@ func (r DevicePoll) Result(status int, provider string) (Tokens, LoginState, err
 	case status == http.StatusTooManyRequests:
 		return Tokens{}, LoginWaiting, domain.E(domain.KindRateLimited, provider+"登录请求过于频繁，请稍后再试", nil)
 	case status < 200 || status >= 300:
-		message := provider + "登录失败"
+		var cause error
 		if detail := cmp.Or(strings.TrimSpace(r.ErrorDescription), strings.TrimSpace(r.Error)); detail != "" {
-			message += ": " + detail
+			cause = errors.New(detail)
 		}
-		return Tokens{}, LoginWaiting, domain.E(domain.KindUpstream, message, nil)
+		return Tokens{}, LoginWaiting, domain.E(domain.KindUpstream, provider+"登录失败，请稍后重试", cause)
 	case r.AccessToken == "":
 		return Tokens{}, LoginWaiting, domain.E(domain.KindUpstream, provider+"登录未返回令牌", nil)
 	}

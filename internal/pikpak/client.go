@@ -233,7 +233,7 @@ func (c *Client) callWithHeaders(ctx context.Context, method, address, token str
 		case status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)):
 			return pan.NewRateLimitError("PikPak 请求过于频繁，请稍后再试")
 		}
-		return domain.E(domain.KindUpstream, fmt.Sprintf("PikPak 返回 HTTP %d%s", status, pan.UpstreamDetail(raw)), nil)
+		return upstreamHTTPError(fmt.Sprintf("PikPak 返回了异常状态（HTTP %d）", status), raw)
 	}
 	if out != nil && len(raw) > 0 {
 		if err := json.Unmarshal(raw, out); err != nil {
@@ -241,6 +241,15 @@ func (c *Client) callWithHeaders(ctx context.Context, method, address, token str
 		}
 	}
 	return nil
+}
+
+func upstreamHTTPError(message string, raw []byte) error {
+	detail := strings.TrimSpace(pan.UpstreamDetail(raw))
+	var cause error
+	if detail != "" {
+		cause = errors.New(strings.TrimPrefix(detail, ": "))
+	}
+	return domain.E(domain.KindUpstream, message, cause)
 }
 
 // callAPI adds the captcha token required by PikPak's drive endpoints.
@@ -334,17 +343,17 @@ func (c *Client) captchaToken(ctx context.Context, accessToken, action string) (
 			if status == http.StatusTooManyRequests || pan.IsRateLimitMessage(string(raw)) {
 				return "", pan.NewRateLimitError("PikPak 请求过于频繁，请稍后再试")
 			}
-			return "", domain.E(domain.KindUpstream, fmt.Sprintf("PikPak captcha 初始化失败 HTTP %d%s", status, pan.UpstreamDetail(raw)), nil)
+			return "", upstreamHTTPError(fmt.Sprintf("PikPak 验证码初始化失败（HTTP %d）", status), raw)
 		}
 		var result struct {
 			CaptchaToken string `json:"captcha_token"`
 			ExpiresIn    int64  `json:"expires_in"`
 		}
 		if err := json.Unmarshal(raw, &result); err != nil {
-			return "", domain.E(domain.KindUpstream, "解析 PikPak captcha 响应失败", err)
+			return "", domain.E(domain.KindUpstream, "解析 PikPak 验证码响应失败", err)
 		}
 		if result.CaptchaToken == "" {
-			return "", domain.E(domain.KindUpstream, "PikPak captcha 未返回 token", nil)
+			return "", domain.E(domain.KindUpstream, "PikPak 验证码未返回令牌", nil)
 		}
 		lifetime := time.Duration(result.ExpiresIn) * time.Second
 		if lifetime <= 0 {
@@ -907,7 +916,6 @@ func (c *Client) pathFor(acctKey, directoryID string) []pan.Directory {
 	c.mu.Unlock()
 	return append([]pan.Directory{root}, chain...)
 }
-
 
 func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string, limit int64) ([]byte, error) {
 	address, err := c.DownloadURL(ctx, accessToken, pickCode, "")

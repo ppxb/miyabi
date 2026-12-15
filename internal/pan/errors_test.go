@@ -52,3 +52,21 @@ func TestAPINormalErrorDoesNotRetry(t *testing.T) {
 		t.Fatal("ordinary error should not be retryable")
 	}
 }
+
+func TestPublicErrorMessagesAreChinese(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"unauthorized", ErrUnauthorized, "网盘登录已失效，请前往设置重新登录"},
+		{"not found", ErrNotFound, "网盘文件不存在"},
+		{"offline exists", ErrOfflineExists, "网盘离线任务已存在"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := domain.PublicMessage(tc.err); got != tc.want {
+				t.Fatalf("public message = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

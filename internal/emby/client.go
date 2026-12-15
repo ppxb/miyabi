@@ -30,7 +30,7 @@ func (c *embyClient) request(ctx context.Context, cfg Config, method, endpoint s
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return domain.E(domain.KindUpstream, fmt.Sprintf("无法连接到 Emby 服务器: %v", err), err)
+		return domain.E(domain.KindUpstream, "无法连接到 Emby 服务器", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
@@ -38,7 +38,8 @@ func (c *embyClient) request(ctx context.Context, cfg Config, method, endpoint s
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		message, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return domain.E(domain.KindUpstream, fmt.Sprintf("Emby 服务器返回错误 (HTTP %d): %s", resp.StatusCode, message), nil)
+		cause := fmt.Errorf("Emby 返回了异常状态（HTTP %d）: %s", resp.StatusCode, strings.TrimSpace(string(message)))
+		return domain.E(domain.KindUpstream, fmt.Sprintf("Emby 服务器返回错误（HTTP %d）", resp.StatusCode), cause)
 	}
 	if result != nil {
 		if err := json.NewDecoder(resp.Body).Decode(result); err != nil {

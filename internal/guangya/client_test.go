@@ -738,6 +738,9 @@ func TestPollDeviceLoginMapsUpstreamError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "boom") {
 		t.Fatalf("err = %v", err)
 	}
+	if got := domain.PublicMessage(err); got != "光鸭登录失败，请稍后重试" {
+		t.Fatalf("public message = %q", got)
+	}
 	if !domain.IsKind(err, domain.KindUpstream) {
 		t.Fatalf("kind = %v", domain.KindOf(err))
 	}

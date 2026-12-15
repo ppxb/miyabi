@@ -49,6 +49,10 @@ func (e *networkError) Unwrap() error {
 
 func (e *networkError) DomainKind() domain.Kind { return domain.KindUpstream }
 
+func (e *networkError) PublicMessage() string {
+	return "JavDB 请求失败，请稍后重试"
+}
+
 func (t *transport) closeIdleConnections() {
 	t.client.CloseIdleConnections()
 }

@@ -208,7 +208,7 @@ func (service *Service) updateTask(ctx context.Context, sess drive.Session, reco
 		case pan.OfflineStatusFailed:
 			status = offlinedownload.StatusFailed
 		default:
-			return fmt.Errorf("provider returned unknown offline status %d", remote.Status)
+			return fmt.Errorf("网盘返回了未知的离线任务状态 %d", remote.Status)
 		}
 		state := recovery(current, settings.prefs)
 		state.SwitchPending = status == offlinedownload.StatusFailed && settings.AutoSwitch && !state.Exhausted

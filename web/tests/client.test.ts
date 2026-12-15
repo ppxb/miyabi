@@ -44,14 +44,14 @@ for (const scenario of [
     body: '<html>Bad Gateway</html>',
     status: 502,
     statusText: 'Bad Gateway',
-    message: 'Bad Gateway'
+    message: '请求失败（HTTP 502）'
   },
   {
     name: 'empty authorization errors retain their HTTP status',
     body: null,
     status: 401,
     statusText: 'Unauthorized',
-    message: 'Unauthorized'
+    message: '请求失败（HTTP 401）'
   },
   ...['{', 'null', '{}', '{"error":42}', '{"error":"  "}'].map(body => ({
     name: `invalid error payload falls back to the HTTP status: ${body}`,

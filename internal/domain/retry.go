@@ -34,6 +34,9 @@ func (e *RetryError) RetryWait() time.Duration { return e.After }
 
 func (e *HTTPError) Error() string    { return fmt.Sprintf("%s returned HTTP %d", e.Source, e.StatusCode) }
 func (e *HTTPError) DomainKind() Kind { return KindUpstream }
+func (e *HTTPError) PublicMessage() string {
+	return fmt.Sprintf("上游服务返回了异常状态（HTTP %d），请稍后重试", e.StatusCode)
+}
 func (e *HTTPError) Retryable() bool {
 	return e.StatusCode == 408 || e.StatusCode == 429 || e.StatusCode >= 500 && e.StatusCode < 600
 }
