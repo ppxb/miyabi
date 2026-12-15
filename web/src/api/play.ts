@@ -92,9 +92,12 @@ export type MpvLink = {
   subtitle_url?: string
 }
 
-/** Build the miyabi-mpv:// deep link for a movie's primary file and subtitle. */
+/** Build the external player link for a movie's primary file and subtitle. */
 export function fetchMpvLink(movieID: number) {
-  return apiGet<MpvLink>('/api/mpv-link', { movie_id: movieID })
+  return apiGet<MpvLink>('/api/mpv-link', {
+    movie_id: movieID,
+    origin: window.location.origin
+  })
 }
 
 export function useStartMoviePlayback(movieID: number | null) {

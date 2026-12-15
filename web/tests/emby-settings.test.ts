@@ -12,8 +12,7 @@ const previous: EmbyConfig = {
   api_key: 'key',
   media_path: '/media',
   local_dir: 'E:\\media',
-  sync_actors: true,
-  public_url: 'http://miyabi:8080'
+  sync_actors: true
 }
 
 function fixture() {
@@ -31,7 +30,7 @@ test('Emby saves optimistically preserve the output directory and apply the serv
     'fetch',
     vi.fn(() => response.promise)
   )
-  const next = { ...previous, server_url: 'http://new:8096', local_dir: undefined, public_url: '' }
+  const next = { ...previous, server_url: 'http://new:8096', local_dir: undefined }
   const pending = mutation.execute(next)
   await setImmediate()
   assert.equal(mutation.state.status, 'pending')
@@ -39,7 +38,7 @@ test('Emby saves optimistically preserve the output directory and apply the serv
     ...next,
     local_dir: previous.local_dir
   })
-  const saved = { ...next, local_dir: previous.local_dir, public_url: 'http://192.168.1.2:8080' }
+  const saved = { ...next, local_dir: previous.local_dir }
   response.resolve(Response.json(saved))
   await pending
   assert.deepEqual(client.getQueryData(settingsKeys.emby), saved)
@@ -70,7 +69,9 @@ test('failed reconciliation restores the last confirmed Emby settings for retry'
   const { client, mutation } = fixture()
   const observer = new QueryObserver(client, {
     queryKey: settingsKeys.emby,
-    queryFn: async () => { throw new Error('offline') },
+    queryFn: async () => {
+      throw new Error('offline')
+    },
     staleTime: Infinity,
     retry: false
   })

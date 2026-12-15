@@ -2,23 +2,68 @@ package api
 
 import (
 	"mime"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
 // requestBase reconstructs the externally reachable base URL of this Miyabi
-// instance from the incoming request, so the mpv deep link points at a host the
-// playback machine can reach.
-func requestBase(c *gin.Context) string {
+// instance. The browser's own origin wins when it is not loopback; a loopback
+// request (for example the web UI opened on the server itself) falls back to
+// the configured public address so links handed to a phone never point at
+// 127.0.0.1.
+func requestBase(c *gin.Context, requestedOrigin, publicURL string) string {
+	if base, ok := normalizeBaseURL(requestedOrigin); ok && !isLoopbackBase(base) {
+		return base
+	}
+	if isLoopbackHost(c.Request.Host) {
+		if base, ok := normalizeBaseURL(publicURL); ok {
+			return base
+		}
+	}
 	scheme := "http"
 	if isHTTPS(c) {
 		scheme = "https"
 	}
 	return scheme + "://" + c.Request.Host
+}
+
+// normalizeBaseURL accepts an absolute http(s) base without credentials, query
+// or fragment, trimming trailing slashes so callers can append API paths.
+func normalizeBaseURL(raw string) (string, bool) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	if raw == "" {
+		return "", false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+		u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", false
+	}
+	return raw, true
+}
+
+func isLoopbackBase(base string) bool {
+	u, err := url.Parse(base)
+	return err == nil && isLoopbackHost(u.Host)
+}
+
+func isLoopbackHost(hostport string) bool {
+	host := hostport
+	if parsed, _, err := net.SplitHostPort(hostport); err == nil {
+		host = parsed
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func withToken(base, token string) string {
@@ -34,10 +79,11 @@ func withToken(base, token string) string {
 // authorizes them, mirroring how exported .strm files work.
 const mpvUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-func mpvLinkHandler(play PlayManager, relay STRMRelay, subtitles SubtitleManager, token string) gin.HandlerFunc {
+func mpvLinkHandler(play PlayManager, relay STRMRelay, subtitles SubtitleManager, server ServerSettings, token string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query, ok := bindQuery[struct {
-			MovieID int `form:"movie_id" binding:"required,min=1"`
+			MovieID int    `form:"movie_id" binding:"required,min=1"`
+			Origin  string `form:"origin" binding:"omitempty,max=512"`
 		}](c)
 		if !ok {
 			return
@@ -51,7 +97,11 @@ func mpvLinkHandler(play PlayManager, relay STRMRelay, subtitles SubtitleManager
 			respond(c, nil, domain.E(domain.KindNotFound, "当前挂载目录中未找到可播放文件", nil))
 			return
 		}
-		base := requestBase(c)
+		publicURL := ""
+		if server != nil {
+			publicURL = server.PublicURL()
+		}
+		base := requestBase(c, query.Origin, publicURL)
 		videoURL, relayURL := relay.MPVTargets(c.Request.Context(), file.FileID, file.Provider, file.Local, base, token, mpvUserAgent)
 		link := "miyabi-mpv://play?u=" + url.QueryEscape(videoURL)
 		result := gin.H{"url": link, "video_url": videoURL, "relay_url": relayURL}

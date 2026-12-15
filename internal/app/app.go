@@ -223,14 +223,14 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		return nil, fmt.Errorf("migrate subscription work keys: %w", err)
 	}
 	embySvc, err := emby.NewService(ctx, store.Client, emby.Config{
-		LocalDir:  cfg.EmbyDir,
-		PublicURL: cfg.PublicURL,
+		LocalDir: cfg.EmbyDir,
 	}, emby.Dependencies{
 		GFriends:          gfriendsClient,
 		Media:             metadataSvc,
 		Avatars:           actorsSvc,
 		ExportManager:     exportMgr,
 		ScheduleLocalScan: libSvc.ScheduleLocalScan,
+		DefaultPublicURL:  cfg.PublicURL,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initialize emby service: %w", err)
@@ -273,6 +273,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		Logs:           maintenanceSvc,
 		Network:        networkSvc,
 		Emby:           embySvc,
+		Server:         embySvc,
 		JavDB:          catalogueSvc,
 		Sources:        sourceSvc,
 		Actors:         actorsSvc,

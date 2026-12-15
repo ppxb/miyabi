@@ -67,7 +67,7 @@ All settings are configured through environment variables. Defaults are used whe
 If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` to the IP used by the proxy to connect to Miyabi so client IPs are identified correctly.
 
 > [!NOTE]
-> Emby settings (STRM/metadata output directory, server address, API key, library path, public URL, etc.) are configured in the Web UI under Settings → Output Targets after startup; if no public URL is set, it is inferred from the listen port. The default output directory is `/app/data/emby` (host: `/path/to/data/emby`); mount it into the Emby container as a media library.
+> Emby settings (STRM/metadata output directory, server address, API key, library path, etc.) and the Miyabi external service address are configured in the Web UI under Settings → Output Targets after startup; when the external address is left empty it is inferred from the listen port and LAN IP. The default output directory is `/app/data/emby` (host: `/path/to/data/emby`); mount it into the Emby container as a media library.
 
 ## FAQ
 

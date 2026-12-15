@@ -67,7 +67,7 @@ docker compose pull && docker compose up -d
 部署在 nginx 等反向代理后面时，需将反向代理连接 Miyabi 时使用的 IP 填入 `MIYABI_TRUSTED_PROXIES`，以便正确识别客户端 IP。
 
 > [!NOTE]
-> Emby 相关配置（STRM/元数据输出目录、服务器地址、API Key、媒体库路径、公开地址等）均在服务启动后通过 Web 界面「设置」→「输出目标」配置；公开地址未配置时默认根据监听端口自动推导。默认输出目录为 `/app/data/emby`（宿主机 `/path/to/data/emby`），可挂载至 Emby 容器作为媒体库。
+> Emby 相关配置（STRM/元数据输出目录、服务器地址、API Key、媒体库路径等）及「Miyabi 对外服务地址」均在服务启动后通过 Web 界面「设置」→「输出目标」配置；对外服务地址留空时默认根据监听端口和局域网 IP 自动推导。默认输出目录为 `/app/data/emby`（宿主机 `/path/to/data/emby`），可挂载至 Emby 容器作为媒体库。
 
 ## 常见问题
 

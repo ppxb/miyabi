@@ -17,7 +17,6 @@ interface EmbyFormData {
   api_key: string
   media_path: string
   sync_actors: boolean
-  public_url: string
 }
 
 function configToFormData(config: EmbyConfig): EmbyFormData {
@@ -26,8 +25,7 @@ function configToFormData(config: EmbyConfig): EmbyFormData {
     server_url: config.server_url,
     api_key: config.api_key,
     media_path: config.media_path,
-    sync_actors: config.sync_actors ?? true,
-    public_url: config.public_url ?? ''
+    sync_actors: config.sync_actors ?? true
   }
 }
 
@@ -41,7 +39,7 @@ export function EmbySection() {
           后端服务暂不可用，无法读取 Emby 配置。
         </InlineError>
       ) : null}
-      {emby.isPending ? <SettingsLoading rows={6} /> : null}
+      {emby.isPending ? <SettingsLoading rows={5} /> : null}
       {emby.data ? <EmbyForm config={emby.data} /> : null}
     </SettingsSection>
   )
@@ -106,8 +104,7 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
       server_url: values.server_url,
       api_key: values.api_key,
       media_path: form.media_path.trim(),
-      sync_actors: form.sync_actors,
-      public_url: form.public_url.trim()
+      sync_actors: form.sync_actors
     }
 
     updateConfig.mutate(payload, {
@@ -165,18 +162,6 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
                 updateFields({ server_url: e.target.value, api_key: form.api_key })
                 clearError('server_url')
               }}
-            />
-          </SettingRow>
-
-          <SettingRow
-            title="Miyabi 对外服务地址"
-            description="生成 STRM 播放文件时写入的对外地址，供播放器直接访问。留空自动使用局域网 IP"
-          >
-            <Input
-              value={form.public_url}
-              placeholder="http://<局域网IP>:8080"
-              disabled={disabled}
-              onChange={e => updateFields({ public_url: e.target.value })}
             />
           </SettingRow>
 

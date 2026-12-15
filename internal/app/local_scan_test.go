@@ -59,7 +59,7 @@ func TestEmbyDirectoryAutomaticallyQueuesLocalScan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, err := json.Marshal(emby.Config{LocalDir: newRoot, MediaPath: "/emby-container/media", PublicURL: cfg.PublicURL})
+	body, err := json.Marshal(emby.Config{LocalDir: newRoot, MediaPath: "/emby-container/media"})
 	if err != nil {
 		t.Fatal(err)
 	}

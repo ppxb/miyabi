@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	neturl "net/url"
 	"strings"
 	"testing"
 
@@ -80,7 +81,7 @@ func TestExternalMediaRoutesRequireAccessBeforeBinding(t *testing.T) {
 func TestRequestBaseRespectsTrustedProxies(t *testing.T) {
 	router := gin.New()
 	router.GET("/", forwardedHTTPS([]string{"192.0.2.1", "2001:db8::/64", "::ffff:198.51.100.0/120"}), func(c *gin.Context) {
-		c.String(http.StatusOK, requestBase(c))
+		c.String(http.StatusOK, requestBase(c, c.Query("origin"), c.Query("public")))
 	})
 	for _, test := range []struct{ scheme, peer, proto, want string }{
 		{"http", "192.0.2.1:80", "https", "https"},
@@ -98,6 +99,42 @@ func TestRequestBaseRespectsTrustedProxies(t *testing.T) {
 		if response.Body.String() != test.want+"://example.org" {
 			t.Errorf("%s: got %s, expected %s", test.peer, response.Body, test.want)
 		}
+	}
+}
+
+func TestRequestBaseUsesReachableBaseForLoopbackRequests(t *testing.T) {
+	router := gin.New()
+	router.GET("/", func(c *gin.Context) {
+		c.String(http.StatusOK, requestBase(c, c.Query("origin"), c.Query("public")))
+	})
+	for _, test := range []struct {
+		name, target, origin, public, want string
+	}{
+		{"loopback host uses configured public URL", "http://127.0.0.1:8080/", "", "http://192.168.1.50:8080/", "http://192.168.1.50:8080"},
+		{"browser origin wins behind a rewriting proxy", "http://127.0.0.1:8080/", "https://miyabi.example.com", "http://192.168.1.50:8080", "https://miyabi.example.com"},
+		{"loopback origin falls back to public URL", "http://127.0.0.1:8080/", "http://localhost:8080", "http://192.168.1.50:8080", "http://192.168.1.50:8080"},
+		{"invalid origin is ignored", "http://127.0.0.1:8080/", "javascript:alert(1)", "http://192.168.1.50:8080", "http://192.168.1.50:8080"},
+		{"reachable host keeps the request host", "http://192.168.1.50:8080/", "", "", "http://192.168.1.50:8080"},
+		{"ipv6 loopback falls back to public URL", "http://[::1]:8080/", "", "http://192.168.1.50:8080", "http://192.168.1.50:8080"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			query := neturl.Values{}
+			if test.origin != "" {
+				query.Set("origin", test.origin)
+			}
+			if test.public != "" {
+				query.Set("public", test.public)
+			}
+			target := test.target
+			if encoded := query.Encode(); encoded != "" {
+				target += "?" + encoded
+			}
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
+			if response.Body.String() != test.want {
+				t.Fatalf("got %q, want %q", response.Body.String(), test.want)
+			}
+		})
 	}
 }
 

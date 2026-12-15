@@ -93,6 +93,7 @@ export const settingsKeys = {
   sources: ['settings', 'sources'] as const,
   magnetSources: ['settings', 'magnet-sources'] as const,
   emby: ['settings', 'emby'] as const,
+  server: ['settings', 'server'] as const,
   network: ['settings', 'network'] as const,
   subscription: ['settings', 'subscription'] as const,
   javdb: ['settings', 'javdb'] as const,

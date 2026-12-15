@@ -35,6 +35,7 @@ type Dependencies struct {
 	Logs           LogReader
 	Network        NetworkManager
 	Emby           EmbyManager
+	Server         ServerSettings
 	JavDB          JavDBManager
 	Sources        SourceManager
 	Actors         ActorManager
@@ -111,6 +112,8 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.GET("/logs", dataLogsHandler(deps.Logs))
 	settingsAPI.GET("/network", networkHandler(deps.Network))
 	settingsAPI.PUT("/network", networkUpdateHandler(deps.Network))
+	settingsAPI.GET("/server", serverSettingsGetHandler(deps.Server))
+	settingsAPI.PUT("/server", serverSettingsUpdateHandler(deps.Server))
 	settingsAPI.GET("/emby", embyConfigHandler(deps.Emby))
 	settingsAPI.PUT("/emby", embyUpdateHandler(deps.Emby))
 	settingsAPI.POST("/emby/test", embyTestHandler(deps.Emby))
@@ -168,7 +171,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	playAPI.POST("/progress", playProgressHandler(deps.Play))
 
 	// Builds the miyabi-mpv:// deep link used by the movie card context menu.
-	protected.GET("/mpv-link", mpvLinkHandler(deps.Play, deps.STRM, deps.Subtitles, deps.STRMToken))
+	protected.GET("/mpv-link", mpvLinkHandler(deps.Play, deps.STRM, deps.Subtitles, deps.Server, deps.STRMToken))
 
 	protected.GET("/history", historyHandler(deps.Play))
 	protected.DELETE("/history", historyClearHandler(deps.Play))

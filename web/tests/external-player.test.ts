@@ -40,7 +40,9 @@ test('iOS resolves to a SenPlayer link while other devices keep the MPV link', a
     relay_url: 'http://miyabi.test/api/strm/play/f1?token=t'
   }
   vi.stubGlobal('window', { location: { origin: 'http://miyabi.test' } })
-  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(link)))
+  const fetch = vi
+    .spyOn(globalThis, 'fetch')
+    .mockImplementation(async () => new Response(JSON.stringify(link)))
 
   vi.stubGlobal('navigator', {
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
@@ -49,6 +51,10 @@ test('iOS resolves to a SenPlayer link while other devices keep the MPV link', a
   })
   const ios = await resolveExternalPlayerURL(3, 'ABP-001')
   assert.deepEqual(ios, { url: senPlayerURL(link, 'ABP-001'), player: 'SenPlayer' })
+  assert.equal(
+    String(fetch.mock.calls[0]![0]),
+    '/api/mpv-link?movie_id=3&origin=http%3A%2F%2Fmiyabi.test'
+  )
 
   vi.stubGlobal('navigator', {
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',

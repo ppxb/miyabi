@@ -17,6 +17,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/export"
 	"github.com/ppxb/miyabi/internal/gfriends"
+	"github.com/ppxb/miyabi/internal/settings"
 )
 
 // Service manages communication, configuration persistence, and batch notification to Emby.
@@ -25,6 +26,7 @@ type Service struct {
 	mu                sync.RWMutex
 	cfg               Config
 	defaultPublicURL  string
+	publicURL         string
 	client            *embyClient
 	actors            *actorSync
 	wakeNotifications chan struct{}
@@ -43,6 +45,8 @@ type Dependencies struct {
 	Avatars           AvatarResolver
 	ExportManager     *export.Manager
 	ScheduleLocalScan func(context.Context) error
+	// DefaultPublicURL is the LAN fallback used when no external address is saved.
+	DefaultPublicURL string
 }
 
 // NewService restores configuration and installs dependencies before starting workers.
@@ -58,16 +62,22 @@ func NewService(ctx context.Context, db *ent.Client, initial Config, deps Depend
 		if cfg.LocalDir == "" {
 			cfg.LocalDir = initial.LocalDir
 		}
-		if cfg.PublicURL == "" && initial.PublicURL != "" {
-			cfg.PublicURL = initial.PublicURL
-		}
+	}
+	defaultPublicURL := strings.TrimRight(strings.TrimSpace(deps.DefaultPublicURL), "/")
+	if defaultPublicURL == "" && deps.ExportManager != nil {
+		defaultPublicURL = strings.TrimRight(strings.TrimSpace(deps.ExportManager.Config().PublicURL), "/")
+	}
+	publicURL, err := loadPublicURL(ctx, db, defaultPublicURL)
+	if err != nil {
+		return nil, err
 	}
 
 	subCtx, cancel := context.WithCancel(context.Background())
 	s := &Service{
 		db:                db,
 		cfg:               cfg,
-		defaultPublicURL:  initial.PublicURL,
+		defaultPublicURL:  defaultPublicURL,
+		publicURL:         publicURL,
 		client:            newEmbyClient(),
 		wakeNotifications: make(chan struct{}, 1),
 		ctx:               subCtx,
@@ -78,7 +88,10 @@ func NewService(ctx context.Context, db *ent.Client, initial Config, deps Depend
 	s.actors = newActorSync(db, s.client, s.currentConfig, deps.GFriends, deps.Media, deps.Avatars)
 	if s.exportMgr != nil {
 		cfgExport := s.exportMgr.Config()
-		cfgExport.EmbyDir, cfgExport.PublicURL = cfg.LocalDir, cfg.PublicURL
+		cfgExport.EmbyDir = cfg.LocalDir
+		if publicURL != "" {
+			cfgExport.PublicURL = publicURL
+		}
 		s.exportMgr.Set(cfgExport)
 	}
 
@@ -108,11 +121,43 @@ func (s *Service) Config(context.Context) (Config, error) { return s.currentConf
 func (s *Service) currentConfig() Config {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	cfg := s.cfg
-	if cfg.PublicURL == "" && s.defaultPublicURL != "" {
-		cfg.PublicURL = s.defaultPublicURL
+	return s.cfg
+}
+
+// PublicURL returns the externally reachable address used by exported STRM
+// files and external player links.
+func (s *Service) PublicURL() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.publicURL
+}
+
+// UpdatePublicURL saves the standalone external address setting, updates the
+// shared export configuration and rewrites existing STRM files.
+func (s *Service) UpdatePublicURL(ctx context.Context, raw string) (string, error) {
+	s.updateMu.Lock()
+	defer s.updateMu.Unlock()
+	serverCfg, err := settings.SaveServer(ctx, s.db, settings.Server{PublicURL: raw})
+	if err != nil {
+		return "", err
 	}
-	return cfg
+	effective := serverCfg.PublicURL
+	if effective == "" {
+		effective = s.defaultPublicURL
+	}
+	s.mu.Lock()
+	s.publicURL = effective
+	s.mu.Unlock()
+	if s.exportMgr == nil || effective == "" {
+		return effective, nil
+	}
+	next := s.exportMgr.Config()
+	if next.PublicURL == effective {
+		return effective, nil
+	}
+	next.PublicURL = effective
+	s.startSTRMRewrite(s.exportMgr, next)
+	return effective, nil
 }
 
 // UpdateConfig validates and persists the new configuration to the database.
@@ -122,9 +167,6 @@ func (s *Service) UpdateConfig(ctx context.Context, cfg Config) error {
 	s.mu.Lock()
 	if cfg.LocalDir == "" {
 		cfg.LocalDir = s.cfg.LocalDir
-	}
-	if cfg.PublicURL == "" {
-		cfg.PublicURL = s.defaultPublicURL
 	}
 	oldServerURL := s.cfg.ServerURL
 	token := s.exportMgr.Config().STRMToken
@@ -145,11 +187,9 @@ func (s *Service) UpdateConfig(ctx context.Context, cfg Config) error {
 	s.actors.reconfigure(oldServerURL != cfg.ServerURL)
 
 	if exportMgr != nil && cfg.LocalDir != "" {
-		next := export.Config{
-			EmbyDir:   cfg.LocalDir,
-			PublicURL: cfg.PublicURL,
-			STRMToken: token,
-		}
+		next := exportMgr.Config()
+		next.EmbyDir = cfg.LocalDir
+		next.STRMToken = token
 		if next != exportMgr.Config() {
 			s.startSTRMRewrite(exportMgr, next)
 		}
@@ -165,6 +205,38 @@ func (s *Service) UpdateConfig(ctx context.Context, cfg Config) error {
 		}
 	}
 	return s.RetryPending(ctx)
+}
+
+type legacyPublicURLConfig struct {
+	PublicURL string `json:"public_url"`
+}
+
+// loadPublicURL reads the standalone external address setting, migrating the
+// value stored inside older Emby configs when the new setting is absent.
+func loadPublicURL(ctx context.Context, db *ent.Client, defaultURL string) (string, error) {
+	serverCfg, found, err := settings.LoadServer(ctx, db)
+	if err != nil {
+		return "", fmt.Errorf("load server setting: %w", err)
+	}
+	if !found {
+		legacy, legacyFound, err := database.LoadSetting[legacyPublicURLConfig](ctx, db, SettingKey)
+		if err != nil {
+			return "", fmt.Errorf("load legacy public URL: %w", err)
+		}
+		if legacyFound && strings.TrimSpace(legacy.PublicURL) != "" {
+			migrated, saveErr := settings.SaveServer(ctx, db, settings.Server{PublicURL: legacy.PublicURL})
+			if saveErr != nil {
+				slog.Warn("skip invalid legacy public URL", "error", saveErr)
+			} else {
+				serverCfg = migrated
+				found = true
+			}
+		}
+	}
+	if found && serverCfg.PublicURL != "" {
+		return serverCfg.PublicURL, nil
+	}
+	return defaultURL, nil
 }
 
 // StartStartupSTRMRewrite uses the shared manager's current configuration.
