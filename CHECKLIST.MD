@@ -461,13 +461,14 @@
 
 ## 五、过度设计（不必要抽象、接口污染、微文件碎片化）
 
-### `[OVER-001]` [P1] `netx.ThrottleTransport` 叠加与令牌桶等价的滑动窗口，且引入占位与双扣 Bug
-- **定位**：`internal/netx/throttle.go:17-42, 121-192`、`internal/netx/window.go:11-49`
-- **问题**：
-  - `DefaultThrottleOptions` 已配置 `rate.Every(500ms), burst=1`（理论上限即 120/min、7200/hr），再叠加带锁的 `MinuteLimit=120`、`HourLimit=7200` 两个滑动窗口切片纯属多余。
-  - 更糟的是，`RoundTrip:122-158` 在 `admit()` 休眠与重试 `sleep()` 期间一直霸占仅 2 个的 `inFlight` 槽位；`admit:164-192` 先扣 `limiter` 并写入 `window.times` 再检查 `retryAfter`，重入循环时会把单次请求**双倍扣费并重复记账**。
-- **解决方案**：
-  - 移除与 `rate.Limiter` 等价的默认分钟/小时窗口（或按需启用）；将 `inFlight` 槽位获取移入单次 `Base.RoundTrip` 区间，并在通过 `retryAfter` 检查后再记账。
+### `[OVER-001]` [P1] [已完成] `netx.ThrottleTransport` 默认限流策略重复，等待占用并发槽位且可能重复扣费
+- **定位** `internal/netx/throttle.go`（`DefaultThrottleOptions`、`admit`、`tryAdmit`、`roundTripAttempt`）和 `internal/netx/window.go`（`waitDuration`、`record`）。
+- **原问题** 默认分钟、小时窗口与令牌桶的目标速率相同。请求在限流等待和重试退避期间持续占用并发槽位。共享冷却延长时，同一次发送尝试可能重复消耗令牌和窗口额度。
+- **已完成**
+  - 默认使用每 500 ms 补充一个令牌、容量为 1 的令牌桶，并保留 2 个并发槽位。需要严格滚动配额时，可将 `MinuteLimit` 或 `HourLimit` 设为正数，分别启用对应窗口。
+  - 每次发送前先准备请求体，再统一检查共享冷却和所有窗口。只有成功取得令牌后才为各窗口记账。重放失败、等待取消或冷却延长均不会提前消耗额度。
+  - 限流等待和重试退避期间释放并发槽位。单次 `Base.RoundTrip` 返回后，先更新共享 `Retry-After` 再释放槽位，排队请求取得槽位后重新检查准入条件。
+- **回归验证** `internal/netx/throttle_test.go` 和 `internal/netx/window_test.go` 的定向测试通过。虚拟时钟用例中，冷却延长至第 5 秒后，请求在第 5 秒发出，修复前需等到第 62 秒。核心回归用例连续运行 30 次通过。
 
 ### `[OVER-002]` [P1] `drive.Client` 接口被 115 专属方法污染，`Drive` 结构与登录器双轨冗余
 - **定位**：`internal/drive/drive.go:27-43, 66-81, 149-169`、`internal/drive/login.go:23-193`、`internal/drive/device_login.go:16-212`、`internal/drive/{guangya,pikpak}_login.go`、`internal/guangya/client.go:377-387`、`internal/pikpak/client.go:796-806`
