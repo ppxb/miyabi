@@ -2,11 +2,11 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 
 import { historyPageOptions } from '@/api/history'
 import { HistoryPage } from '@/features/history/page'
-import { validateHistorySearch } from '@/features/history/search'
 import { totalPages } from '@/lib/pagination'
+import { validatePageSearch } from '@/lib/search-schema'
 
 export const Route = createFileRoute('/history')({
-  validateSearch: validateHistorySearch,
+  validateSearch: validatePageSearch,
   loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
   loader: async ({ context, deps }) => {
     const options = historyPageOptions(deps.page)

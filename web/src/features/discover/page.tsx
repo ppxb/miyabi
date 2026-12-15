@@ -4,10 +4,16 @@ import { PageHeader } from '@/components/page-header'
 import { useJavDBStatus } from '@/api/javdb'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { BrowseResults } from './browse-results'
-import { CategoryContent } from './category-content'
+import { CategoryFilters } from './category-filters'
 import { DISCOVER_PAGE_SIZE } from './constants'
-import { viewBrowseParams } from './browse-params'
-import { categoryFromSearch, updateCategorySearch, type DiscoverSearch, type DiscoverView } from './search'
+import {
+  categoryBrowseParams,
+  categoryFromSearch,
+  updateCategorySearch,
+  viewBrowseParams,
+  type DiscoverSearch,
+  type DiscoverView
+} from './search'
 
 export function DiscoverPage({
   search,
@@ -25,6 +31,7 @@ export function DiscoverPage({
       ? 'released'
       : requestedView
   const page = search[`${view}Page`] ?? 1
+  const category = categoryFromSearch(search)
   const setPage = (view: DiscoverView, page: number) =>
     onSearchChange({ ...search, [`${view}Page`]: page > 1 ? page : undefined })
   const setView = (view: DiscoverView) =>
@@ -52,14 +59,24 @@ export function DiscoverPage({
         {categoryPending ? (
           <MovieGridSkeleton count={DISCOVER_PAGE_SIZE} />
         ) : view === 'category' ? (
-          <CategoryContent
-            category={categoryFromSearch(search)}
-            onCategoryChange={filters =>
-              onSearchChange(updateCategorySearch(search, filters), { replace: true })
-            }
-            page={page}
-            onPageChange={next => setPage('category', next)}
-          />
+          <div className="space-y-6">
+            <CategoryFilters
+              category={category}
+              updateCategory={filters =>
+                onSearchChange(updateCategorySearch(search, filters), { replace: true })
+              }
+            />
+            <BrowseResults
+              params={{
+                page,
+                limit: DISCOVER_PAGE_SIZE,
+                sort: 'release',
+                order: 'desc',
+                ...categoryBrowseParams(category)
+              }}
+              onPageChange={next => setPage('category', next)}
+            />
+          </div>
         ) : (
           <BrowseResults
             key={view}

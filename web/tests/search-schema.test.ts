@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { parseSearchPage, MAX_PAGE } from '@/lib/search-schema'
-import { validateHistorySearch } from '@/features/history/search'
+import { parseSearchPage, validatePageSearch, MAX_PAGE } from '@/lib/search-schema'
 import { validateJavDBSearch } from '@/features/discover/javdb-search'
 import { validateSubscriptionsSearch } from '@/features/subscriptions/search'
 
@@ -21,7 +20,7 @@ test('invalid pages fall back to the first page without coercing arrays or objec
   for (const invalid of [0, -1, 1.5, 'abc', '0x10', NaN, Infinity, MAX_PAGE + 1, [2], {}]) {
     assert.equal(parseSearchPage(invalid), undefined)
   }
-  assert.deepEqual(validateHistorySearch({ page: 'bad' }), {})
+  assert.deepEqual(validatePageSearch({ page: 'bad' }), {})
   assert.deepEqual(validateJavDBSearch({ q: ' test ', page: -1 }), { q: 'test', page: undefined })
 })
 

@@ -7,9 +7,8 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/codeid"
-	"github.com/ppxb/miyabi/internal/datex"
 	"github.com/ppxb/miyabi/internal/domain"
-	"github.com/ppxb/miyabi/internal/sizex"
+	"github.com/ppxb/miyabi/internal/scrapeparse"
 )
 
 const cardMarker = `<div class="col-md-4 mb-4 video-item"`
@@ -124,7 +123,7 @@ func parseSize(cell string) int64 {
 	if match == nil {
 		return 0
 	}
-	return sizex.Parse(match[1])
+	return scrapeparse.ParseSize(match[1])
 }
 
 // parseDate converts a magnet row's dd/mm/yy date to ISO yyyy-mm-dd.
@@ -133,5 +132,5 @@ func parseDate(cell string) string {
 	if match == nil {
 		return ""
 	}
-	return datex.Parse(match[1]+"/"+match[2]+"/20"+match[3], "02/01/2006")
+	return scrapeparse.ParseDate(match[1]+"/"+match[2]+"/20"+match[3], "02/01/2006")
 }

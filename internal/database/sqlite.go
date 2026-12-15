@@ -69,18 +69,9 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		client.Close()
 		return nil, err
 	}
-	if err := createTaskIndexes(ctx, db); err != nil {
+	if err := createIndexes(ctx, db); err != nil {
 		client.Close()
-		return nil, fmt.Errorf("initialize database indexes: %w", err)
-	}
-	if _, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS offline_pending_recovery
-		ON offline_downloads(account_id, directory_id, id) WHERE `+OfflineRecoveryFilter); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("index pending offline downloads: %w", err)
-	}
-	if err := createMovieActorIndex(ctx, db); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("initialize join table indexes: %w", err)
+		return nil, err
 	}
 
 	return &Store{Client: client, db: db}, nil

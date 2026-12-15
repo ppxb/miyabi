@@ -1,9 +1,12 @@
 import { createFileRoute } from '@tanstack/react-router'
 
 import { discoverMoviesOptions } from '@/api/discover'
-import { viewBrowseParams } from '@/features/discover/browse-params'
 import { DiscoverPage } from '@/features/discover/page'
-import { validateDiscoverSearch, type DiscoverView } from '@/features/discover/search'
+import {
+  validateDiscoverSearch,
+  viewBrowseParams,
+  type DiscoverView
+} from '@/features/discover/search'
 
 export const Route = createFileRoute('/discover')({
   validateSearch: validateDiscoverSearch,

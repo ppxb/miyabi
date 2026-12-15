@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 )
 
 func TestCookieAuthentication(t *testing.T) {
@@ -19,7 +20,12 @@ func TestCookieAuthentication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expired, err := signToken(gate.jwtSecret, jwtClaims{Subject: "admin", Issuer: "miyabi", IssuedAt: time.Now().Add(-2 * time.Hour).Unix(), ExpiresAt: time.Now().Add(-time.Hour).Unix()})
+	expired, err := signToken(gate.jwtSecret, jwt.RegisteredClaims{
+		Subject:   "admin",
+		Issuer:    "miyabi",
+		IssuedAt:  jwt.NewNumericDate(time.Now().Add(-2 * time.Hour)),
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}

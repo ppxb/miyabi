@@ -134,41 +134,41 @@ func parseWebMovieDetail(raw []byte, movieID string) (domain.MovieDetail, error)
 	}
 	detail := domain.MovieDetail{Movie: movie, Zone: domain.ZoneUnknown}
 
-	heading := htmlFind(document, func(n *html.Node) bool {
-		return htmlIsElement(n, "h2") && htmlHasClass(n, "title")
+	heading := htmlx.Find(document, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "h2") && htmlx.HasClassToken(n, "title")
 	})
 	if heading != nil {
-		if node := htmlFind(heading, func(n *html.Node) bool {
-			return htmlIsElement(n, "strong") && htmlHasClass(n, "current-title")
+		if node := htmlx.Find(heading, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "strong") && htmlx.HasClassToken(n, "current-title")
 		}); node != nil {
-			detail.Title = strings.TrimSpace(htmlText(node))
+			detail.Title = strings.TrimSpace(htmlx.RawText(node))
 		}
-		if node := htmlFind(heading, func(n *html.Node) bool {
-			return htmlIsElement(n, "span") && htmlHasClass(n, "origin-title")
+		if node := htmlx.Find(heading, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "span") && htmlx.HasClassToken(n, "origin-title")
 		}); node != nil {
-			detail.OriginTitle = strings.TrimSpace(htmlText(node))
+			detail.OriginTitle = strings.TrimSpace(htmlx.RawText(node))
 		}
 	}
 	if detail.Title == "" {
 		detail.Title = detail.OriginTitle
 	}
-	if cover := htmlFind(document, func(n *html.Node) bool {
-		return htmlIsElement(n, "img") && htmlHasClass(n, "video-cover")
+	if cover := htmlx.Find(document, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "img") && htmlx.HasClassToken(n, "video-cover")
 	}); cover != nil {
-		detail.Cover = htmlAttr(cover, "src")
+		detail.Cover = htmlx.Attr(cover, "src")
 		detail.Thumbnail = detail.Cover
 	}
 
-	for _, block := range htmlFindAll(document, func(n *html.Node) bool {
-		return htmlIsElement(n, "div") && htmlHasClass(n, "panel-block")
+	for _, block := range htmlx.FindAll(document, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "panel-block")
 	}) {
-		label := htmlFind(block, func(n *html.Node) bool { return htmlIsElement(n, "strong") })
+		label := htmlx.Find(block, func(n *html.Node) bool { return htmlx.IsElement(n, "strong") })
 		if label == nil {
 			continue
 		}
-		key := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(htmlText(label)), ":"))
-		value := htmlFind(block, func(n *html.Node) bool {
-			return htmlIsElement(n, "span") && htmlHasClass(n, "value")
+		key := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(htmlx.RawText(label)), ":"))
+		value := htmlx.Find(block, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "span") && htmlx.HasClassToken(n, "value")
 		})
 		if value == nil {
 			value = block
@@ -176,18 +176,18 @@ func parseWebMovieDetail(raw []byte, movieID string) (domain.MovieDetail, error)
 		switch key {
 		case "番號", "番号":
 			if detail.Code == "" {
-				detail.Code = strings.Join(strings.Fields(htmlText(value)), "")
+				detail.Code = strings.Join(strings.Fields(htmlx.RawText(value)), "")
 			}
 		case "日期":
-			if date := strings.TrimSpace(htmlText(value)); webDatePattern.MatchString(date) {
+			if date := strings.TrimSpace(htmlx.RawText(value)); webDatePattern.MatchString(date) {
 				detail.ReleaseDate = date
 			}
 		case "時長", "时长":
-			if match := webDurationPattern.FindStringSubmatch(htmlText(value)); len(match) == 2 {
+			if match := webDurationPattern.FindStringSubmatch(htmlx.RawText(value)); len(match) == 2 {
 				detail.Duration, _ = strconv.Atoi(match[1])
 			}
 		case "評分", "评分":
-			detail.Rating = webRating(htmlText(value))
+			detail.Rating = webRating(htmlx.RawText(value))
 		case "導演", "导演":
 			if id, name := webEntityRef(value, "/directors/"); id != "" {
 				detail.Director = &domain.Director{Provider: "javdb", ID: id, Name: name}
@@ -208,7 +208,7 @@ func parseWebMovieDetail(raw []byte, movieID string) (domain.MovieDetail, error)
 	}
 
 	if detail.Title == "" && heading != nil {
-		detail.Title = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(htmlText(heading)), detail.Code))
+		detail.Title = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(htmlx.RawText(heading)), detail.Code))
 	}
 	detail.PreviewImages = webPreviewImages(document)
 	detail.HasPreview = len(detail.PreviewImages) > 0
@@ -239,13 +239,13 @@ func webRating(text string) float64 {
 }
 
 func webEntityRef(node *html.Node, prefix string) (id, name string) {
-	link := htmlFind(node, func(n *html.Node) bool {
-		return htmlIsElement(n, "a") && strings.Contains(htmlAttr(n, "href"), prefix)
+	link := htmlx.Find(node, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "a") && strings.Contains(htmlx.Attr(n, "href"), prefix)
 	})
 	if link == nil {
 		return "", ""
 	}
-	return webEntityID(htmlAttr(link, "href"), prefix), strings.TrimSpace(htmlText(link))
+	return webEntityID(htmlx.Attr(link, "href"), prefix), strings.TrimSpace(htmlx.RawText(link))
 }
 
 func webEntityID(href, prefix string) string {
@@ -262,14 +262,14 @@ func webEntityID(href, prefix string) string {
 
 func webTags(node *html.Node) []domain.Tag {
 	tags := make([]domain.Tag, 0)
-	for _, link := range htmlFindAll(node, func(n *html.Node) bool {
-		return htmlIsElement(n, "a") && strings.Contains(htmlAttr(n, "href"), "/tags")
+	for _, link := range htmlx.FindAll(node, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "a") && strings.Contains(htmlx.Attr(n, "href"), "/tags")
 	}) {
-		name := strings.TrimSpace(htmlText(link))
+		name := strings.TrimSpace(htmlx.RawText(link))
 		if name == "" {
 			continue
 		}
-		id, categoryID := webTagRef(htmlAttr(link, "href"))
+		id, categoryID := webTagRef(htmlx.Attr(link, "href"))
 		tags = append(tags, domain.Tag{Provider: "javdb", ID: id, Name: name, CategoryID: categoryID})
 	}
 	return tags
@@ -299,46 +299,46 @@ var webMagnetHashPattern = regexp.MustCompile(`(?i)urn:btih:([0-9a-f]{40})`)
 // webMagnets reads the magnet panel of a public movie page. The panel is the
 // only remaining source: JavDB retired the anonymous magnets API.
 func webMagnets(document *html.Node) []domain.Magnet {
-	container := htmlFind(document, func(n *html.Node) bool {
-		return htmlIsElement(n, "div") && htmlHasClass(n, "magnet-links")
+	container := htmlx.Find(document, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "magnet-links")
 	})
 	if container == nil {
 		return []domain.Magnet{}
 	}
 	magnets := make([]domain.Magnet, 0)
-	for _, item := range htmlFindAll(container, func(n *html.Node) bool {
-		return htmlIsElement(n, "div") && htmlHasClass(n, "item")
+	for _, item := range htmlx.FindAll(container, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "item")
 	}) {
-		link := htmlFind(item, func(n *html.Node) bool {
-			return htmlIsElement(n, "a") && strings.HasPrefix(htmlAttr(n, "href"), "magnet:")
+		link := htmlx.Find(item, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "a") && strings.HasPrefix(htmlx.Attr(n, "href"), "magnet:")
 		})
 		if link == nil {
 			continue
 		}
-		hash := webMagnetHash(htmlAttr(link, "href"))
+		hash := webMagnetHash(htmlx.Attr(link, "href"))
 		if hash == "" {
 			continue
 		}
 		name := ""
-		if node := htmlFind(link, func(n *html.Node) bool {
-			return htmlIsElement(n, "span") && htmlHasClass(n, "name")
+		if node := htmlx.Find(link, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "span") && htmlx.HasClassToken(n, "name")
 		}); node != nil {
-			name = strings.TrimSpace(htmlText(node))
+			name = strings.TrimSpace(htmlx.RawText(node))
 		}
 		magnet := domain.Magnet{
 			Hash:       hash,
 			Name:       name,
-			FilesCount: htmlInteger(htmlAttr(item, "data-files")),
-			CreatedAt:  webMagnetDate(htmlAttr(item, "data-date")),
+			FilesCount: htmlInteger(htmlx.Attr(item, "data-files")),
+			CreatedAt:  webMagnetDate(htmlx.Attr(item, "data-date")),
 			Sources:    []string{domain.MagnetSourceJavDB},
 		}
-		if size, err := strconv.ParseInt(strings.TrimSpace(htmlAttr(item, "data-size")), 10, 64); err == nil && size > 0 {
+		if size, err := strconv.ParseInt(strings.TrimSpace(htmlx.Attr(item, "data-size")), 10, 64); err == nil && size > 0 {
 			magnet.Size = size << 20
 		}
-		for _, tag := range htmlFindAll(link, func(n *html.Node) bool {
-			return htmlIsElement(n, "span") && htmlHasClass(n, "tag")
+		for _, tag := range htmlx.FindAll(link, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "span") && htmlx.HasClassToken(n, "tag")
 		}) {
-			text := strings.TrimSpace(htmlText(tag))
+			text := strings.TrimSpace(htmlx.RawText(tag))
 			if text == "" {
 				continue
 			}
@@ -385,16 +385,16 @@ func webMagnetDate(value string) string {
 
 func webActors(node *html.Node) []domain.Actor {
 	actors := make([]domain.Actor, 0)
-	for _, link := range htmlFindAll(node, func(n *html.Node) bool {
-		return htmlIsElement(n, "a") && strings.Contains(htmlAttr(n, "href"), "/actors/")
+	for _, link := range htmlx.FindAll(node, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "a") && strings.Contains(htmlx.Attr(n, "href"), "/actors/")
 	}) {
-		name := strings.TrimSpace(htmlText(link))
-		id := webEntityID(htmlAttr(link, "href"), "/actors/")
+		name := strings.TrimSpace(htmlx.RawText(link))
+		id := webEntityID(htmlx.Attr(link, "href"), "/actors/")
 		if name == "" || id == "" {
 			continue
 		}
 		gender := "unknown"
-		if htmlHasClass(link, "actor-female") {
+		if htmlx.HasClassToken(link, "actor-female") {
 			gender = "female"
 		}
 		actors = append(actors, domain.Actor{Provider: "javdb", ID: id, Name: name, Gender: gender})
@@ -403,23 +403,23 @@ func webActors(node *html.Node) []domain.Actor {
 }
 
 func webPreviewImages(document *html.Node) []domain.PreviewImage {
-	gallery := htmlFind(document, func(n *html.Node) bool {
-		return htmlIsElement(n, "div") && htmlHasClass(n, "preview-images")
+	gallery := htmlx.Find(document, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "preview-images")
 	})
 	if gallery == nil {
 		return []domain.PreviewImage{}
 	}
 	images := make([]domain.PreviewImage, 0)
-	for _, link := range htmlFindAll(gallery, func(n *html.Node) bool {
-		return htmlIsElement(n, "a") && htmlHasClass(n, "tile-item")
+	for _, link := range htmlx.FindAll(gallery, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "a") && htmlx.HasClassToken(n, "tile-item")
 	}) {
-		original := htmlAttr(link, "href")
+		original := htmlx.Attr(link, "href")
 		if !strings.HasPrefix(original, "https://") {
 			continue
 		}
 		thumbnail := ""
-		if img := htmlFind(link, func(n *html.Node) bool { return htmlIsElement(n, "img") }); img != nil {
-			thumbnail = htmlAttr(img, "src")
+		if img := htmlx.Find(link, func(n *html.Node) bool { return htmlx.IsElement(n, "img") }); img != nil {
+			thumbnail = htmlx.Attr(img, "src")
 		}
 		images = append(images, domain.PreviewImage{Thumbnail: thumbnail, Original: original})
 	}
@@ -429,29 +429,29 @@ func webPreviewImages(document *html.Node) []domain.PreviewImage {
 // webRecommendations reads a recommendation panel by the marker in its header.
 // The header text differs by language, so callers pass the matching fragment.
 func webRecommendations(document *html.Node, markers ...string) []domain.MovieReference {
-	for _, article := range htmlFindAll(document, func(n *html.Node) bool {
-		return htmlIsElement(n, "article") && htmlHasClass(n, "video-panel")
+	for _, article := range htmlx.FindAll(document, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "article") && htmlx.HasClassToken(n, "video-panel")
 	}) {
-		header := htmlFind(article, func(n *html.Node) bool {
-			return htmlIsElement(n, "div") && htmlHasClass(n, "message-header")
+		header := htmlx.Find(article, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "message-header")
 		})
-		if header == nil || !webContainsAny(htmlText(header), markers) {
+		if header == nil || !webContainsAny(htmlx.RawText(header), markers) {
 			continue
 		}
 		references := make([]domain.MovieReference, 0)
-		for _, link := range htmlFindAll(article, func(n *html.Node) bool {
-			return htmlIsElement(n, "a") && htmlHasClass(n, "tile-item")
+		for _, link := range htmlx.FindAll(article, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "a") && htmlx.HasClassToken(n, "tile-item")
 		}) {
-			id := webMovieID(htmlAttr(link, "href"))
+			id := webMovieID(htmlx.Attr(link, "href"))
 			code := ""
-			if node := htmlFind(link, func(n *html.Node) bool {
-				return htmlIsElement(n, "div") && htmlHasClass(n, "video-number")
+			if node := htmlx.Find(link, func(n *html.Node) bool {
+				return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "video-number")
 			}); node != nil {
-				code = strings.TrimSpace(htmlText(node))
+				code = strings.TrimSpace(htmlx.RawText(node))
 			}
 			thumbnail := ""
-			if img := htmlFind(link, func(n *html.Node) bool { return htmlIsElement(n, "img") }); img != nil {
-				thumbnail = htmlAttr(img, "src")
+			if img := htmlx.Find(link, func(n *html.Node) bool { return htmlx.IsElement(n, "img") }); img != nil {
+				thumbnail = htmlx.Attr(img, "src")
 			}
 			if id == "" || code == "" {
 				continue
@@ -475,20 +475,4 @@ func webContainsAny(text string, markers []string) bool {
 func htmlInteger(value string) int {
 	number, _ := strconv.Atoi(strings.TrimSpace(value))
 	return number
-}
-
-func htmlIsElement(node *html.Node, tag string) bool { return htmlx.IsElement(node, tag) }
-
-func htmlHasClass(node *html.Node, class string) bool { return htmlx.HasClassToken(node, class) }
-
-func htmlAttr(node *html.Node, key string) string { return htmlx.Attr(node, key) }
-
-func htmlText(node *html.Node) string { return htmlx.RawText(node) }
-
-func htmlFind(node *html.Node, match func(*html.Node) bool) *html.Node {
-	return htmlx.Find(node, match)
-}
-
-func htmlFindAll(node *html.Node, match func(*html.Node) bool) []*html.Node {
-	return htmlx.FindAll(node, match)
 }

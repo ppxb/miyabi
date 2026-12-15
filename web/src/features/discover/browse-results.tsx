@@ -6,7 +6,7 @@ import { ErrorState } from '@/components/error-state'
 import { ListPagination } from '@/components/list-pagination'
 import { MovieGridSkeleton } from '@/components/movie'
 import { DISCOVER_PAGE_SIZE } from './constants'
-import { MovieGrid } from './movie-grid'
+import { MovieGrid } from './movie-card'
 
 export function BrowseResults({
   params,

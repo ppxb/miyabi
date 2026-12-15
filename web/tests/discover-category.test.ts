@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'vitest'
 
-import { viewBrowseParams } from '@/features/discover/browse-params'
-import { categoryBrowseParams } from '@/features/discover/category-params'
 import {
+  categoryBrowseParams,
   categoryFromSearch,
   updateCategorySearch,
-  validateDiscoverSearch
+  validateDiscoverSearch,
+  viewBrowseParams
 } from '@/features/discover/search'
 
 test('only the released view filters by main category and sorts by update time', () => {

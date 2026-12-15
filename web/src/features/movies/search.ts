@@ -1,8 +1,10 @@
+import type { BrowseLibraryParams } from '@/api/library'
 import type { SourceKind } from '@/api/sources'
 import { isScrapeStatus, type ScrapeStatus } from '@/lib/library'
 import { isSourceKind } from '@/lib/source'
 import { parseSearchPage, parseSearchText } from '@/lib/search-schema'
-import type { MoviesFilter } from './types'
+
+export type MoviesFilter = Omit<BrowseLibraryParams, 'page'>
 
 export type MoviesSearch = {
   q?: string

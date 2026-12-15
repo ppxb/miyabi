@@ -6,7 +6,6 @@ import { MediaImage } from '@/components/media-image'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { cn } from 'cn'
-import { createPreviewFrame } from './preview-frame'
 import {
   DOUBLE_TAP_SCALE,
   FIT_SCALE,
@@ -14,6 +13,7 @@ import {
   PINCH_ZOOM_STEP,
   WHEEL_ZOOM_STEP,
   canPan,
+  createPreviewFrame,
   panBy,
   previewBase,
   stepIndex,

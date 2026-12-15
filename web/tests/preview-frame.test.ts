@@ -1,7 +1,6 @@
 import { expect, test, vi } from 'vitest'
 
-import { createPreviewFrame } from '@/features/movie-detail/preview-frame'
-import { FIT_VIEW, panBy, zoomAt } from '@/features/movie-detail/preview-zoom'
+import { FIT_VIEW, createPreviewFrame, panBy, zoomAt } from '@/features/movie-detail/preview-zoom'
 
 function frameClock() {
   const pending = new Map<number, FrameRequestCallback>()

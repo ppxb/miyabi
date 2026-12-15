@@ -11,7 +11,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useDebouncedSearch } from '@/hooks/use-debounced-search'
 import { providerLabel } from '@/lib/source'
 import { FilterMultiSelect } from './filter-multi-select'
-import type { MoviesFilter } from './types'
+import type { MoviesFilter } from './search'
 
 const SORT_OPTIONS = [
   { value: 'recent', label: '最近加入' },

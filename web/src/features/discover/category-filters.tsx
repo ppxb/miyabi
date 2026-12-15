@@ -1,13 +1,12 @@
 import { XIcon } from 'lucide-react'
 
-import { isMainCategory, useDiscoverTags } from '@/api/discover'
+import { isMainCategory, useDiscoverTags, type NamedEntity } from '@/api/discover'
 import { describeApiError } from '@/api/client'
 import { InlineError } from '@/components/error-state'
 import { OptionSelect } from '@/components/option-select'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { CategoryFilters as CategoryValues } from './search'
-import { CommonFilterSelect } from './common-filter-select'
 import { DISCOVER_ZONES as zones } from './constants'
 
 export const MAIN_CATEGORY = 'main'
@@ -19,6 +18,34 @@ const DEFAULT_FILTERS: CategoryValues = {
   categoryID: '',
   tagID: '',
   main: ''
+}
+
+const ALL_CONDITIONS = 'all'
+
+function CommonFilterSelect({
+  options,
+  value,
+  onValueChange
+}: {
+  options: NamedEntity[]
+  value: string
+  onValueChange: (value: string) => void
+}) {
+  const items = [
+    { value: ALL_CONDITIONS, label: '全部条件' },
+    ...options.map(option => ({ value: option.id, label: option.name }))
+  ]
+  return (
+    <OptionSelect
+      value={value || ALL_CONDITIONS}
+      options={items}
+      className="w-full sm:w-48"
+      placeholder="全部条件"
+      align="start"
+      onChange={next => onValueChange(next === ALL_CONDITIONS ? '' : next)}
+      onClear={() => onValueChange('')}
+    />
+  )
 }
 
 export function CategoryFilters({

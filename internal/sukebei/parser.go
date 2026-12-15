@@ -10,8 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ppxb/miyabi/internal/datex"
-	"github.com/ppxb/miyabi/internal/sizex"
+	"github.com/ppxb/miyabi/internal/scrapeparse"
 )
 
 // feedEntry is one parsed torrent row from the Sukebei RSS feed.
@@ -49,7 +48,7 @@ func parseFeed(body []byte) ([]feedEntry, error) {
 		entries = append(entries, feedEntry{
 			Title:     strings.TrimSpace(item.Title),
 			InfoHash:  hash,
-			Size:      sizex.Parse(item.Size),
+			Size:      scrapeparse.ParseSize(item.Size),
 			CreatedAt: parseDate(item.PubDate),
 		})
 	}
@@ -82,5 +81,5 @@ func isCompilation(title string) bool {
 // parseDate normalizes an RSS pubDate to YYYY-MM-DD in UTC; unknown formats
 // yield an empty string so the aggregator keeps its own ordering.
 func parseDate(raw string) string {
-	return datex.Parse(raw, time.RFC1123Z, time.RFC1123, time.RFC3339)
+	return scrapeparse.ParseDate(raw, time.RFC1123Z, time.RFC1123, time.RFC3339)
 }

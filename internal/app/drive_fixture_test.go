@@ -57,9 +57,6 @@ func (client *panStub) BeginLogin(ctx context.Context) (*pan.Login, error) {
 	if client.beginLogin != nil {
 		return client.beginLogin(ctx)
 	}
-	if client.Client != nil {
-		return client.Client.BeginLogin(ctx)
-	}
 	return &pan.Login{QRCode: []byte("fixture")}, nil
 }
 
@@ -67,18 +64,12 @@ func (client *panStub) LoginStatus(ctx context.Context, login *pan.Login) (pan.L
 	if client.loginStatus != nil {
 		return client.loginStatus(ctx, login)
 	}
-	if client.Client != nil {
-		return client.Client.LoginStatus(ctx, login)
-	}
 	return pan.LoginAuthorized, nil
 }
 
 func (client *panStub) ExchangeToken(ctx context.Context, login *pan.Login) (pan.Tokens, error) {
 	if client.exchangeToken != nil {
 		return client.exchangeToken(ctx, login)
-	}
-	if client.Client != nil {
-		return client.Client.ExchangeToken(ctx, login)
 	}
 	return panTestTokens("login"), nil
 }

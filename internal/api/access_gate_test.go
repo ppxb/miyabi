@@ -51,8 +51,9 @@ func TestAccessGateSessionPolicyAndStableKeys(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if claims.Subject != "admin" || claims.Issuer != "miyabi" || claims.ExpiresAt != expiresAt ||
-				claims.ExpiresAt-claims.IssuedAt != int64((30*24*time.Hour).Seconds()) {
+			if claims.Subject != "admin" || claims.Issuer != "miyabi" ||
+				claims.ExpiresAt == nil || claims.ExpiresAt.Unix() != expiresAt ||
+				claims.IssuedAt == nil || claims.ExpiresAt.Unix()-claims.IssuedAt.Unix() != int64((30*24*time.Hour).Seconds()) {
 				t.Fatalf("unexpected session claims: %+v", claims)
 			}
 			if err := NewAccessGateService("password", secret).VerifyToken(token); err != nil {

@@ -2,10 +2,10 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { actorDetailOptions } from '@/api/actors'
 import { ActorDetailPage } from '@/features/actors/detail-page'
-import { validateActorDetailSearch } from '@/features/actors/search'
+import { validatePageSearch } from '@/lib/search-schema'
 
 export const Route = createFileRoute('/actors/$key')({
-  validateSearch: validateActorDetailSearch,
+  validateSearch: validatePageSearch,
   // Params are part of the route match; the films page is in the search.
   loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
   loader: ({ context, params, deps }) => {

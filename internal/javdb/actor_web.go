@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/htmlx"
 	"golang.org/x/net/html"
 )
 
@@ -49,25 +50,25 @@ func parseActorWorksPage(body []byte, page int) ([]domain.Movie, bool, error) {
 		return nil, false, err
 	}
 	hasMore := actorHasNextPage(document, page)
-	list := htmlFind(document, func(n *html.Node) bool {
-		return htmlIsElement(n, "div") && htmlHasClass(n, "movie-list")
+	list := htmlx.Find(document, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "movie-list")
 	})
 	if list == nil {
 		return nil, false, errors.New("JavDB actor page layout changed: movie list not found")
 	}
-	cards := htmlFindAll(list, func(n *html.Node) bool {
-		return htmlIsElement(n, "div") && htmlHasClass(n, "item")
+	cards := htmlx.FindAll(list, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "item")
 	})
-	boxes := htmlFindAll(list, func(n *html.Node) bool {
-		return htmlIsElement(n, "a") && htmlHasClass(n, "box")
+	boxes := htmlx.FindAll(list, func(n *html.Node) bool {
+		return htmlx.IsElement(n, "a") && htmlx.HasClassToken(n, "box")
 	})
 	if len(cards) > 0 && len(boxes) == 0 {
 		return nil, false, errors.New("JavDB actor page layout changed: movie cards not found")
 	}
 	hasTitle := false
 	for _, box := range boxes {
-		if htmlFind(box, func(n *html.Node) bool {
-			return htmlIsElement(n, "div") && htmlHasClass(n, "video-title")
+		if htmlx.Find(box, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "video-title")
 		}) != nil {
 			hasTitle = true
 			break
@@ -78,7 +79,7 @@ func parseActorWorksPage(body []byte, page int) ([]domain.Movie, bool, error) {
 	}
 	hasMovieLink := false
 	for _, box := range boxes {
-		if webMovieID(htmlAttr(box, "href")) != "" {
+		if webMovieID(htmlx.Attr(box, "href")) != "" {
 			hasMovieLink = true
 			break
 		}
@@ -89,37 +90,37 @@ func parseActorWorksPage(body []byte, page int) ([]domain.Movie, bool, error) {
 
 	movies := make([]domain.Movie, 0, len(boxes))
 	for _, box := range boxes {
-		id := webMovieID(htmlAttr(box, "href"))
+		id := webMovieID(htmlx.Attr(box, "href"))
 		if id == "" {
 			continue
 		}
-		titleNode := htmlFind(box, func(n *html.Node) bool {
-			return htmlIsElement(n, "div") && htmlHasClass(n, "video-title")
+		titleNode := htmlx.Find(box, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "video-title")
 		})
 		code := ""
 		if titleNode != nil {
-			if strong := htmlFind(titleNode, func(n *html.Node) bool {
-				return htmlIsElement(n, "strong")
+			if strong := htmlx.Find(titleNode, func(n *html.Node) bool {
+				return htmlx.IsElement(n, "strong")
 			}); strong != nil {
-				code = strings.TrimSpace(htmlText(strong))
+				code = strings.TrimSpace(htmlx.RawText(strong))
 			}
 		}
 		if code == "" {
 			continue
 		}
-		title := strings.TrimSpace(htmlAttr(box, "title"))
+		title := strings.TrimSpace(htmlx.Attr(box, "title"))
 		if title == "" && titleNode != nil {
-			title = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(htmlText(titleNode)), code))
+			title = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(htmlx.RawText(titleNode)), code))
 		}
 		cover := ""
-		if image := htmlFind(box, func(n *html.Node) bool { return htmlIsElement(n, "img") }); image != nil {
-			cover = htmlAttr(image, "src")
+		if image := htmlx.Find(box, func(n *html.Node) bool { return htmlx.IsElement(n, "img") }); image != nil {
+			cover = htmlx.Attr(image, "src")
 		}
 		releaseDate := ""
-		if meta := htmlFind(box, func(n *html.Node) bool {
-			return htmlIsElement(n, "div") && htmlHasClass(n, "meta")
+		if meta := htmlx.Find(box, func(n *html.Node) bool {
+			return htmlx.IsElement(n, "div") && htmlx.HasClassToken(n, "meta")
 		}); meta != nil {
-			releaseDate = strings.TrimSpace(htmlText(meta))
+			releaseDate = strings.TrimSpace(htmlx.RawText(meta))
 			if !webDatePattern.MatchString(releaseDate) {
 				releaseDate = ""
 			}
@@ -141,11 +142,11 @@ func parseActorWorksPage(body []byte, page int) ([]domain.Movie, bool, error) {
 // Disabled, empty, and self-referencing links are ignored so the last page does
 // not cause a retry loop.
 func actorHasNextPage(document *html.Node, page int) bool {
-	for _, node := range htmlFindAll(document, isActorNextPageLink) {
-		if htmlHasAttr(node, "disabled") || htmlHasClass(node, "disabled") {
+	for _, node := range htmlx.FindAll(document, isActorNextPageLink) {
+		if htmlHasAttr(node, "disabled") || htmlx.HasClassToken(node, "disabled") {
 			continue
 		}
-		href := strings.TrimSpace(htmlAttr(node, "href"))
+		href := strings.TrimSpace(htmlx.Attr(node, "href"))
 		if href == "" || href == "#" {
 			continue
 		}
@@ -172,8 +173,8 @@ func actorHasNextPage(document *html.Node, page int) bool {
 }
 
 func isActorNextPageLink(node *html.Node) bool {
-	return htmlIsElement(node, "a") &&
-		(htmlHasClass(node, "pagination-next") || htmlAttr(node, "rel") == "next")
+	return htmlx.IsElement(node, "a") &&
+		(htmlx.HasClassToken(node, "pagination-next") || htmlx.Attr(node, "rel") == "next")
 }
 
 func htmlHasAttr(node *html.Node, key string) bool {

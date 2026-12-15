@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/ppxb/miyabi/internal/domain"
 )
 
@@ -63,11 +64,11 @@ func (gate *AccessGateService) GenerateToken() (string, int64, error) {
 	}
 	now := time.Now().Unix()
 	expiresAt := now + int64(defaultTokenTTL.Seconds())
-	claims := jwtClaims{
+	claims := jwt.RegisteredClaims{
 		Subject:   jwtSubject,
 		Issuer:    jwtIssuer,
-		IssuedAt:  now,
-		ExpiresAt: expiresAt,
+		IssuedAt:  jwt.NewNumericDate(time.Unix(now, 0)),
+		ExpiresAt: jwt.NewNumericDate(time.Unix(expiresAt, 0)),
 	}
 	token, err := signToken(gate.jwtSecret, claims)
 	if err != nil {

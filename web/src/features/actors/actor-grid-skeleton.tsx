@@ -1,5 +1,5 @@
 import { Skeleton } from '@/components/ui/skeleton'
-import { ActorGridLayout } from './actor-grid-layout'
+import { ActorGridLayout } from './actor-card'
 
 /** Grid of card placeholders matching the actor cards. */
 export function ActorGridSkeleton({ count = 8 }: { count?: number }) {

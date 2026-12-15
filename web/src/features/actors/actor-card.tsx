@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 
 import type { ActorSummary } from '@/api/actors'
@@ -40,5 +41,13 @@ export function ActorCard({ actor }: { actor: ActorSummary }) {
         </div>
       </div>
     </SpotlightCard>
+  )
+}
+
+export function ActorGridLayout({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+      {children}
+    </div>
   )
 }

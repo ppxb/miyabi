@@ -1,5 +1,5 @@
 import type { DiscoverMovie } from '@/api/discover'
-import { MovieCard, MovieCoverCaption, MovieRatingPill } from '@/components/movie'
+import { MovieCard, MovieCoverCaption, MovieGridLayout, MovieRatingPill } from '@/components/movie'
 import { MovieStateBadge } from '@/components/movie/movie-badges'
 import { MovieDetailTrigger } from '@/features/movie-detail/detail-trigger'
 
@@ -34,5 +34,15 @@ export function DiscoverMovieCard({
         }
       />
     </MovieDetailTrigger>
+  )
+}
+
+export function MovieGrid({ movies }: { movies: DiscoverMovie[] }) {
+  return (
+    <MovieGridLayout>
+      {movies.map(movie => (
+        <DiscoverMovieCard key={movie.id} movie={movie} />
+      ))}
+    </MovieGridLayout>
   )
 }

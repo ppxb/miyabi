@@ -13,3 +13,8 @@ export function parseSearchPage(raw: unknown): number | undefined {
   const page = parsePositiveInteger(raw)
   return page !== undefined && page > 1 && page <= MAX_PAGE ? page : undefined
 }
+
+export function validatePageSearch(search: Record<string, unknown>): { page?: number } {
+  const page = parseSearchPage(search.page)
+  return page ? { page } : {}
+}

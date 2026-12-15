@@ -521,7 +521,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	}
 	if len(idSet) > 0 {
 		rows, err := tx.Actor.Query().
-			Where(actor.ProviderIn(actorIDProviders()...), actor.SourceIDIn(slices.Sorted(maps.Keys(idSet))...)).
+			Where(actor.ProviderIn(domain.ActorIDProviders()...), actor.SourceIDIn(slices.Sorted(maps.Keys(idSet))...)).
 			WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
 			All(ctx)
 		if err != nil {
@@ -858,4 +858,14 @@ func nonEmpty(v *string) *string {
 		return nil
 	}
 	return v
+}
+
+// sharedActorID returns the namespace-qualified id that links actor rows
+// across providers; see domain.SharedActorID. r18.dev lists actresses only, so
+// a numeric id match with a male performer is coincidental and never bridges.
+func sharedActorID(provider, sourceID string, gender actor.Gender) string {
+	if gender == actor.GenderMale {
+		return ""
+	}
+	return domain.SharedActorID(provider, sourceID)
 }

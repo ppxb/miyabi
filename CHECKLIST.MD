@@ -475,7 +475,7 @@
 - **注册与关闭** `Drive.providers` 统一保存客户端、登录入口和各网盘独立的会话。115 扫码与设备授权分别由 `qrLoginClient`、`deviceLoginClient` 适配，光鸭和 PikPak 的六个空桩已移除。`Close()` 等待已登记的登录工作结束，再遍历注册表关闭客户端，重复调用不会重复释放。
 - **会话替换** 取得二维码后才发布新会话。启动失败保留原会话，较早请求的迟到响应不能覆盖新会话。三家网盘保留原有登录方法和 JSON 字段。115 的旧会话被替换后改为返回 `Canceled`，无会话或自然过期仍返回 `Expired`。
 - **轮询与提交** 同一会话合并并发轮询，已扫码状态不会退回等待。账号查询在 `d.commit` 锁外执行，写库前复核当前会话。临时失败可重试账号查询或写入，无需再次交换已签发的凭据。账号查询的 `ErrUnauthorized` 映射为 `KindUpstream`，成功后重复轮询保留 `AccountID`。
-- **回归验证** `internal/drive`、`internal/guangya`、`internal/pikpak` 包测试通过。启动顺序、扫码状态与网盘隔离、轮询中替换会话、共享轮询与关闭四个用例连续运行 30 轮通过。
+- **回归验证** `internal/drive`、`internal/guangya`、`internal/pikpak` 包测试通过。启动顺序、扫码状态与网盘隔离、轮询中替换会话、共享轮询与关闭四个用例连续运行 30 轮通过。`internal/{app,library,offline}` 的测试桩已同步移除对旧 `drive.Client` 登录方法的委托。
 
 ### `[OVER-003]` [P1] [已完成] 活跃扫描生成无效通知，扫描与离线通知相互等待
 - **定位** `web/src/features/tasks/` 下的 `task-notification-diff.ts`、`task-notifications.tsx`、`task-toast.tsx`、`use-active-scan.ts`，以及 `web/src/api/tasks.ts`。
@@ -496,12 +496,30 @@
   - Emby 和网络代理停用时由现有查询缓存处理乐观更新和失败后的状态恢复。Emby 服务器地址与认证信息、JavDB 账号信息分别成组编辑，避免刷新时混用不同配置。清除账号成功后显式关闭确认框并清除表单错误。
 - **回归测试** `web/tests/settings-cache.test.tsx` 覆盖后台刷新、撤销编辑、乐观更新与回滚、保存后回显以及关联字段的成组更新。
 
-### `[OVER-006]` [P2] 前后端过度拆分微包/单函数文件与无意义薄壳转发
+### `[OVER-006]` [P2] [已完成] 前后端过度拆分微包/单函数文件与无意义薄壳转发
 - **定位与问题**：
   - 后端：`internal/datex/datex.go`（24 行，重复定义标准库 `time.DateOnly`）、`internal/sizex/sizex.go`（38 行）、`internal/actors/actorid.go`（18 行单行转发）、`internal/library/scrape/canonical_export.go`（20 行）、`internal/database/{scope,movie_actor_index,task_indexes}.go`（各 12–15 行）、`internal/tasks/service.go`（11 个纯透传 `Bus` 方法）、`internal/api/jwt.go:17-22,64-72`（`jwtClaims` 仅在 `RegisteredClaims` 间来回拷贝且返回值被丢弃）、`internal/javdb/web.go:480-494`（7 个 `htmlx` 单行包装壳）
-  - 前端：`web/src/lib/math.ts`（4 行 `clamp` 且 `spotlight-card`/`gradual-blur` 未复用）、`web/src/features/movies/types.ts`（3 行）、`web/src/features/history/search.ts`（8 行）、`web/src/features/actors/actor-grid-layout.tsx`（9 行）、`web/src/features/discover/{movie-grid,category-params,browse-params,common-filter-select,category-content}.ts(x)`（13–33 行单用文件）、`web/src/features/movie-detail/preview-frame.ts`（25 行单用文件）
-- **解决方案**：
-  - 合并同域微小文件（如 `canonical_export.go` 并入 `export.go`、`database` 索引合并为 `indexes.go`、`datex` 改用标准库 `time.DateOnly`）；`tasks.Service` 内嵌 `*Bus`；`jwt.go` 直接用 `jwt.RegisteredClaims`；前端收敛仅单点使用的碎片文件并抽取共享 `validatePageSearch`。
+  - 前端：`web/src/lib/math.ts`（4 行 `clamp`）、`web/src/features/movies/types.ts`（3 行）、`web/src/features/history/search.ts`（8 行）、`web/src/features/actors/actor-grid-layout.tsx`（9 行）、`web/src/features/discover/{movie-grid,category-params,browse-params,common-filter-select,category-content}.ts(x)`（13–33 行单用文件）、`web/src/features/movie-detail/preview-frame.ts`（25 行单用文件）
+- **已完成**
+  - 后端：
+    - 合并 `internal/datex` 与 `internal/sizex` 为 `internal/scrapeparse`（`ParseDate` 改用标准库 `time.DateOnly`，`ParseSize`），同步更新 `javbus`、`projectjav`、`sukebei` 解析器与测试。
+    - 删除 `internal/actors/actorid.go`：`actorIDProviders` 转发改为直接调用 `domain.ActorIDProviders()`，`sharedActorID` 并入 `identity_link.go`，测试改名 `identity_link_test.go`。
+    - `canonicalExportDocument` 并入 `internal/library/scrape/export.go`。
+    - `database/movie_actor_index.go` 与 `task_indexes.go` 合并为 `indexes.go`，`Open` 中的离线部分索引也收进统一 `createIndexes` 入口。
+    - `tasks.Service` 匿名内嵌 `*Bus`，删除 11 个透传方法；`Queue()`/`Registry()` 保留。
+    - `internal/api/jwt.go` 删除 `jwtClaims`，直接使用 `jwt.RegisteredClaims`；`access_gate.go` 与相关测试同步调整。
+    - 删除 `javdb` 的 `htmlx` 单行包装壳，`web.go`、`actor_web.go` 直接调用 `htmlx.*`。
+  - 前端：
+    - `lib/search-schema.ts` 新增共享 `validatePageSearch`，删除 `features/history/search.ts` 与 `features/actors/search.ts` 中的重复页码校验。
+    - `MoviesFilter` 并入 `features/movies/search.ts`；`discover/{browse-params,category-params}` 并入 `discover/search.ts`。
+    - `category-content` 内联进 `discover/page.tsx`；`common-filter-select` 并入 `category-filters.tsx`；`movie-grid` 并入 `movie-card.tsx`；`actor-grid-layout` 并入 `actor-card.tsx`；`preview-frame` 并入 `preview-zoom.ts`。
+  - 保留项：`internal/database/scope.go` 的 `LibraryFiles`/`ReferencedFile` 为 5 个包复用的查询作用域语义；`web/src/lib/math.ts` 的 `clamp` 被 `pagination`、`preview-zoom`、`task-progress-state` 三处复用，且仓库已无 `gradual-blur`、`spotlight-card` 也不再含 `clamp`，原描述已过时，二者保留。
+- **回归测试** `go build ./...`、`go test ./internal/...` 全部通过；`cd web && npm test && npm run typecheck && npm run lint` 全部通过（45 文件 / 263 用例）。
+- **基线失败测试修复** 同步修复原先记录在遗留风险中的失败测试：
+  - `internal/{app,library,offline}` 的测试 `panStub` 移除对已删除的 `drive.Client.BeginLogin/LoginStatus/ExchangeToken` 的委托，改走 fixture 默认扫码授权。
+  - `web/tests/movie-detail-trigger.test.tsx` 按 `media-sync-section.test.tsx` 的既有做法 mock `useState`，适配直接调用 `LibraryMovieCardView` 检查元素树的用例。
+  - `web/tests/refresh-call-sites.test.tsx` 删除已随 `libraryKeys.movies` 合并而废弃的 `['library', 'movies']` 期望键，使其与 `libraryKeys.cards` 的实际刷新范围一致。
+- **遗留风险** 仅文件归属与调用路径调整，无行为、接口或数据结构变化。
 
 ### `[OVER-007]` [P2] `monitor` 持有早已无用的下载偏好配置，迫使 `offline` 跨包匿名反序列化同一设置键
 - **定位**：`internal/monitor/service.go:21, 30-63, 127-129, 149-178`、`internal/offline/config.go:11-26`

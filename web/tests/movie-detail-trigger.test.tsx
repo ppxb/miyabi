@@ -8,6 +8,16 @@ import { MovieDetailTrigger } from '@/features/movie-detail/detail-trigger'
 import { MovieDetailDialogContext } from '@/features/movie-detail/dialog-context'
 import { LibraryMovieCardView } from '@/features/library/movie-card'
 
+// The library card is called directly to inspect its element tree, so its
+// useState is replaced by a no-op setter.
+vi.mock('react', async importOriginal => {
+  const actual = await importOriginal<typeof import('react')>()
+  return {
+    ...actual,
+    useState: (initialState: unknown) => [initialState, vi.fn()]
+  }
+})
+
 function renderTrigger(overrides: Partial<ComponentProps<typeof MovieDetailTrigger>> = {}) {
   const openMovie = vi.fn()
   let props!: ComponentProps<'div'>

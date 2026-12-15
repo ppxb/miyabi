@@ -9,7 +9,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
-	"github.com/ppxb/miyabi/internal/sizex"
+	"github.com/ppxb/miyabi/internal/scrapeparse"
 	"golang.org/x/net/html"
 )
 
@@ -105,7 +105,7 @@ func parseMagnetsHTML(body string) ([]domain.Magnet, error) {
 		}
 
 		sizeText := getElementText(tds[1])
-		size := sizex.Parse(sizeText)
+		size := scrapeparse.ParseSize(sizeText)
 
 		dateText := strings.TrimSpace(getElementText(tds[2]))
 		createdAt := cleanDate(dateText)

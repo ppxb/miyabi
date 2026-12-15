@@ -480,7 +480,7 @@ func (s *Service) identityNeighbors(ctx context.Context, spellings, sharedIDs []
 		if len(sourceIDs) > 0 {
 			rows, err := s.db.Actor.Query().
 				Where(
-					actor.ProviderIn(actorIDProviders()...),
+					actor.ProviderIn(domain.ActorIDProviders()...),
 					actor.SourceIDIn(sourceIDs...),
 					actor.HasProfile(),
 				).
@@ -508,7 +508,7 @@ func (s *Service) loadSharedActorIDs(ctx context.Context, pids []int, out map[in
 		return nil
 	}
 	rows, err := s.db.Actor.Query().
-		Where(actor.ProviderIn(actorIDProviders()...), actor.HasProfileWith(actorprofile.IDIn(pids...))).
+		Where(actor.ProviderIn(domain.ActorIDProviders()...), actor.HasProfileWith(actorprofile.IDIn(pids...))).
 		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
 		All(ctx)
 	if err != nil {
@@ -588,7 +588,7 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 				q.Select(actoralias.FieldAlias, actoralias.FieldNormalized)
 			}).
 			WithSources(func(q *ent.ActorQuery) {
-				q.Where(actor.ProviderIn(actorIDProviders()...)).Select(actor.FieldProvider, actor.FieldSourceID, actor.FieldGender)
+				q.Where(actor.ProviderIn(domain.ActorIDProviders()...)).Select(actor.FieldProvider, actor.FieldSourceID, actor.FieldGender)
 			}).All(ctx)
 		if err != nil {
 			return 0, err

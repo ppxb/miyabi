@@ -1,4 +1,10 @@
-import { isMainCategory, isZone, type MainCategory, type Zone } from '@/api/discover'
+import {
+  isMainCategory,
+  isZone,
+  type BrowseMoviesParams,
+  type MainCategory,
+  type Zone
+} from '@/api/discover'
 import { parseSearchPage, parseSearchText } from '@/lib/search-schema'
 
 export type DiscoverView = 'released' | 'upcoming' | 'category'
@@ -50,4 +56,26 @@ export function updateCategorySearch(
   filters: Partial<CategoryFilters>
 ): DiscoverSearch {
   return validateDiscoverSearch({ ...search, ...filters, categoryPage: undefined })
+}
+
+export function categoryBrowseParams({
+  zone,
+  categoryID,
+  tagID,
+  main
+}: CategoryFilters): BrowseMoviesParams {
+  return {
+    zone,
+    ...(main ? { main: [main] } : {}),
+    ...(tagID ? (categoryID === 'year' ? { year: tagID } : { tagIds: [tagID] }) : {})
+  }
+}
+
+export function viewBrowseParams(
+  view: DiscoverView,
+  page: number
+): BrowseMoviesParams & { page: number } {
+  return view === 'released'
+    ? { page, order: 'desc', main: ['m'], sort: 'update' }
+    : { page, order: 'desc', sort: 'release' }
 }

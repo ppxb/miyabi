@@ -15,7 +15,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DISCOVER_PAGE_SIZE } from './constants'
-import { MovieGrid } from './movie-grid'
+import { MovieGrid } from './movie-card'
 import type { JavDBSearch } from './javdb-search'
 
 export function JavDBSearchPage({
