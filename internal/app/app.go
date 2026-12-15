@@ -37,6 +37,7 @@ import (
 	"github.com/ppxb/miyabi/internal/offline"
 	"github.com/ppxb/miyabi/internal/playback"
 	"github.com/ppxb/miyabi/internal/projectjav"
+	"github.com/ppxb/miyabi/internal/settings"
 	"github.com/ppxb/miyabi/internal/source"
 	"github.com/ppxb/miyabi/internal/strm"
 	"github.com/ppxb/miyabi/internal/subtitle"
@@ -46,6 +47,7 @@ import (
 
 const (
 	offlineSyncInterval  = 30 * time.Second
+	autoDownloadInterval = time.Minute
 	monitorCheckInterval = 5 * time.Minute
 	// Actor backfill imports one page per tick, far below the daily check.
 	actorBackfillInterval = time.Minute
@@ -256,6 +258,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		Drive:          driveSvc,
 		Offline:        offlineSvc,
 		Monitor:        monitorSvc,
+		Settings:       settings.NewStore(store.Client),
 		Library:        libSvc,
 		Play:           playSvc,
 		STRM:           strm.New(store.Client, driveSvc),
@@ -378,6 +381,9 @@ func (a *App) Run(ctx context.Context) error {
 	})
 	workers.Go(func() {
 		tasks.RunPeriodic(ctx, a.logger, "monitor", monitorCheckInterval, nil, a.monitors.Check)
+	})
+	workers.Go(func() {
+		tasks.RunPeriodic(ctx, a.logger, "auto download", autoDownloadInterval, nil, a.offline.AutoDownload)
 	})
 	workers.Go(func() {
 		tasks.RunPeriodic(ctx, a.logger, "actor backfill", actorBackfillInterval, nil, a.monitors.Backfill)

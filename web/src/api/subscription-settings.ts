@@ -5,6 +5,7 @@ import { settingsKeys } from '@/api/keys'
 
 export type PreferenceLevel = 'preferred' | 'required' | 'any'
 export type UncensoredFilter = 'preferred' | 'required' | 'exclude' | 'any'
+export type AutoDownloadMode = 'off' | 'new' | 'all'
 
 export type MagnetPreferences = {
   subtitle: PreferenceLevel
@@ -17,6 +18,7 @@ export type SubscriptionConfig = {
   check_time: string
   preferences: MagnetPreferences
   download: { auto_switch: boolean }
+  auto_download: { mode: AutoDownloadMode; account_id: string }
 }
 
 export function useSubscriptionSettings() {

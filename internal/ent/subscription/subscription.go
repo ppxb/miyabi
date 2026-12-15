@@ -62,6 +62,16 @@ const (
 	FieldJavdbResolved = "javdb_resolved"
 	// FieldError holds the string denoting the error field in the database.
 	FieldError = "error"
+	// FieldAutoDownloadState holds the string denoting the auto_download_state field in the database.
+	FieldAutoDownloadState = "auto_download_state"
+	// FieldAutoDownloadOrigin holds the string denoting the auto_download_origin field in the database.
+	FieldAutoDownloadOrigin = "auto_download_origin"
+	// FieldAutoDownloadNextAt holds the string denoting the auto_download_next_at field in the database.
+	FieldAutoDownloadNextAt = "auto_download_next_at"
+	// FieldAutoDownloadAttempts holds the string denoting the auto_download_attempts field in the database.
+	FieldAutoDownloadAttempts = "auto_download_attempts"
+	// FieldAutoDownloadError holds the string denoting the auto_download_error field in the database.
+	FieldAutoDownloadError = "auto_download_error"
 	// Table holds the table name of the subscription in the database.
 	Table = "subscriptions"
 )
@@ -93,6 +103,11 @@ var Columns = []string{
 	FieldJavdbBackfillDone,
 	FieldJavdbResolved,
 	FieldError,
+	FieldAutoDownloadState,
+	FieldAutoDownloadOrigin,
+	FieldAutoDownloadNextAt,
+	FieldAutoDownloadAttempts,
+	FieldAutoDownloadError,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -148,6 +163,10 @@ var (
 	DefaultJavdbBackfillDone bool
 	// DefaultJavdbResolved holds the default value on creation for the "javdb_resolved" field.
 	DefaultJavdbResolved bool
+	// DefaultAutoDownloadAttempts holds the default value on creation for the "auto_download_attempts" field.
+	DefaultAutoDownloadAttempts int
+	// AutoDownloadAttemptsValidator is a validator for the "auto_download_attempts" field. It is called by the builders before save.
+	AutoDownloadAttemptsValidator func(int) error
 )
 
 // Kind defines the type for the "kind" enum field.
@@ -202,6 +221,62 @@ func StatusValidator(s Status) error {
 		return nil
 	default:
 		return fmt.Errorf("subscription: invalid enum value for status field: %q", s)
+	}
+}
+
+// AutoDownloadState defines the type for the "auto_download_state" enum field.
+type AutoDownloadState string
+
+// AutoDownloadStateNone is the default value of the AutoDownloadState enum.
+const DefaultAutoDownloadState = AutoDownloadStateNone
+
+// AutoDownloadState values.
+const (
+	AutoDownloadStateNone      AutoDownloadState = "none"
+	AutoDownloadStatePending   AutoDownloadState = "pending"
+	AutoDownloadStateSubmitted AutoDownloadState = "submitted"
+	AutoDownloadStateSkipped   AutoDownloadState = "skipped"
+	AutoDownloadStateFailed    AutoDownloadState = "failed"
+)
+
+func (ads AutoDownloadState) String() string {
+	return string(ads)
+}
+
+// AutoDownloadStateValidator is a validator for the "auto_download_state" field enum values. It is called by the builders before save.
+func AutoDownloadStateValidator(ads AutoDownloadState) error {
+	switch ads {
+	case AutoDownloadStateNone, AutoDownloadStatePending, AutoDownloadStateSubmitted, AutoDownloadStateSkipped, AutoDownloadStateFailed:
+		return nil
+	default:
+		return fmt.Errorf("subscription: invalid enum value for auto_download_state field: %q", ads)
+	}
+}
+
+// AutoDownloadOrigin defines the type for the "auto_download_origin" enum field.
+type AutoDownloadOrigin string
+
+// AutoDownloadOriginNone is the default value of the AutoDownloadOrigin enum.
+const DefaultAutoDownloadOrigin = AutoDownloadOriginNone
+
+// AutoDownloadOrigin values.
+const (
+	AutoDownloadOriginNone      AutoDownloadOrigin = "none"
+	AutoDownloadOriginNew       AutoDownloadOrigin = "new"
+	AutoDownloadOriginCatalogue AutoDownloadOrigin = "catalogue"
+)
+
+func (ado AutoDownloadOrigin) String() string {
+	return string(ado)
+}
+
+// AutoDownloadOriginValidator is a validator for the "auto_download_origin" field enum values. It is called by the builders before save.
+func AutoDownloadOriginValidator(ado AutoDownloadOrigin) error {
+	switch ado {
+	case AutoDownloadOriginNone, AutoDownloadOriginNew, AutoDownloadOriginCatalogue:
+		return nil
+	default:
+		return fmt.Errorf("subscription: invalid enum value for auto_download_origin field: %q", ado)
 	}
 }
 
@@ -331,4 +406,29 @@ func ByJavdbResolved(opts ...sql.OrderTermOption) OrderOption {
 // ByError orders the results by the error field.
 func ByError(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldError, opts...).ToFunc()
+}
+
+// ByAutoDownloadState orders the results by the auto_download_state field.
+func ByAutoDownloadState(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAutoDownloadState, opts...).ToFunc()
+}
+
+// ByAutoDownloadOrigin orders the results by the auto_download_origin field.
+func ByAutoDownloadOrigin(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAutoDownloadOrigin, opts...).ToFunc()
+}
+
+// ByAutoDownloadNextAt orders the results by the auto_download_next_at field.
+func ByAutoDownloadNextAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAutoDownloadNextAt, opts...).ToFunc()
+}
+
+// ByAutoDownloadAttempts orders the results by the auto_download_attempts field.
+func ByAutoDownloadAttempts(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAutoDownloadAttempts, opts...).ToFunc()
+}
+
+// ByAutoDownloadError orders the results by the auto_download_error field.
+func ByAutoDownloadError(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldAutoDownloadError, opts...).ToFunc()
 }

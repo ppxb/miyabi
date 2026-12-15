@@ -501,6 +501,11 @@ var (
 		{Name: "javdb_backfill_done", Type: field.TypeBool, Default: false},
 		{Name: "javdb_resolved", Type: field.TypeBool, Default: false},
 		{Name: "error", Type: field.TypeString, Nullable: true},
+		{Name: "auto_download_state", Type: field.TypeEnum, Enums: []string{"none", "pending", "submitted", "skipped", "failed"}, Default: "none"},
+		{Name: "auto_download_origin", Type: field.TypeEnum, Enums: []string{"none", "new", "catalogue"}, Default: "none"},
+		{Name: "auto_download_next_at", Type: field.TypeTime, Nullable: true},
+		{Name: "auto_download_attempts", Type: field.TypeInt, Default: 0},
+		{Name: "auto_download_error", Type: field.TypeString, Nullable: true},
 	}
 	// SubscriptionsTable holds the schema information for the "subscriptions" table.
 	SubscriptionsTable = &schema.Table{
@@ -532,6 +537,11 @@ var (
 				Name:    "subscription_origin_id_release_date_id",
 				Unique:  false,
 				Columns: []*schema.Column{SubscriptionsColumns[13], SubscriptionsColumns[12], SubscriptionsColumns[0]},
+			},
+			{
+				Name:    "subscription_auto_download_state_auto_download_next_at",
+				Unique:  false,
+				Columns: []*schema.Column{SubscriptionsColumns[25], SubscriptionsColumns[27]},
 			},
 		},
 	}

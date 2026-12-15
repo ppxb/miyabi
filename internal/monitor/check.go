@@ -13,6 +13,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
+	"github.com/ppxb/miyabi/internal/settings"
 )
 
 const (
@@ -37,7 +38,6 @@ func (service *Service) Check(ctx context.Context) error {
 		}
 		service.cleanupDone.Store(true)
 	}
-	cfg := service.config(ctx)
 	requests := 0
 	cutoff := time.Now()
 	var after *ent.Subscription
@@ -56,7 +56,7 @@ func (service *Service) Check(ctx context.Context) error {
 				}
 			}
 			requests++
-			if err := service.checkActor(ctx, record, cfg.CheckTime); err != nil {
+			if err := service.checkActor(ctx, record); err != nil {
 				if ctx.Err() != nil {
 					return err
 				}
@@ -136,7 +136,7 @@ func (service *Service) dueSubscriptions(ctx context.Context, kind subscription.
 	return records, nil
 }
 
-func (service *Service) checkActor(ctx context.Context, record *ent.Subscription, checkTime string) error {
+func (service *Service) checkActor(ctx context.Context, record *ent.Subscription) error {
 	now := time.Now()
 	cursor, err := decodeCursor(record.Cursor)
 	if err != nil {
@@ -198,6 +198,13 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 		spawnList = cursor.newWorks(movies)
 		cursor = cursor.advance(movies, today)
 	}
+	// Read the settings right before spawning so a mode change during a long
+	// check applies to works found later in the same run.
+	cfg, err := settings.LoadSubscription(ctx, service.database)
+	if err != nil {
+		return fmt.Errorf("load subscription settings: %w", err)
+	}
+	autoDownload := cfg.AutoDownload.Mode == settings.AutoDownloadNew || cfg.AutoDownload.Mode == settings.AutoDownloadAll
 	spawned := make(map[string]bool, len(spawnList))
 	if len(spawnList) > 0 {
 		// Remove may have committed during the remote lookup. Hold the same
@@ -210,7 +217,7 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 			writer := Service{database: tx.Client()}
 			for _, movie := range spawnList {
 				spawned[cursorMovieKey(movie)] = true
-				if err := writer.spawnMovie(ctx, record, movie, movieSource(movie)); err != nil {
+				if err := writer.spawnMovie(ctx, record, movie, movieSource(movie), autoDownload); err != nil {
 					spawnErrors = append(spawnErrors, err)
 				}
 			}
@@ -225,7 +232,7 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 	if err := service.promoteSeenFanza(ctx, movies, spawned); err != nil {
 		spawnErrors = append(spawnErrors, err)
 	}
-	update := record.Update().SetLastCheckedAt(now).SetNextCheckAt(nextDaily(now, checkTime)).
+	update := record.Update().SetLastCheckedAt(now).SetNextCheckAt(nextDaily(now, cfg.CheckTime)).
 		AddChecks(1).ClearError()
 	if len(spawnErrors) == 0 {
 		// Persist the cursor only when every new work was recorded: a failed

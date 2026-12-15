@@ -521,12 +521,18 @@
   - `web/tests/refresh-call-sites.test.tsx` 删除已随 `libraryKeys.movies` 合并而废弃的 `['library', 'movies']` 期望键，使其与 `libraryKeys.cards` 的实际刷新范围一致。
 - **遗留风险** 仅文件归属与调用路径调整，无行为、接口或数据结构变化。
 
-### `[OVER-007]` [P2] `monitor` 持有早已无用的下载偏好配置，迫使 `offline` 跨包匿名反序列化同一设置键
+### `[OVER-007]` [P2] [已完成] `monitor` 持有早已无用的下载偏好配置，迫使 `offline` 跨包匿名反序列化同一设置键
 - **定位**：`internal/monitor/service.go:21, 30-63, 127-129, 149-178`、`internal/offline/config.go:11-26`
 - **问题**：
   - `monitor` 已不触发任何离线下载（包内零引用 `Preferences`/`Download`），却仍托管该配置定义与保存；`offline` 为避循环依赖只能重新定义匿名结构体暗中反序列化 `"subscription.config"`，且读错行为分裂（`monitor` 静默降级默认，`offline` 直接阻断全站离线功能）。
 - **解决方案**：
   - 将下载/磁力偏好配置读写收口到共享设置模块（如 `domain/download` + 统一 loader），`monitor` 仅管理巡检时间，`offline` 与 API 复用同一类型与校验。
+- **已完成**
+  - 新增共享 `internal/settings`：统一承载 `subscription.config` 的 `Subscription` 类型（检查时间、磁力偏好、下载开关、自动下载三档模式与目标账号）、默认值、规范化与校验；`monitor` 与 `offline` 共用同一 loader，后台读取失败统一返回错误并由调用方记录日志/跳过本轮，不再一边静默降级一边阻断功能。
+  - API 的 `/api/settings/subscription` 改由 `settings.Store` 处理，`monitor` 移除 `Config`/`UpdateConfig` 等设置所有权；旧 JSON 配置保留原设置键与字段，反序列化自动补齐默认值。
+  - 同步交付关注演员三档自动下载功能：`subscription` 表新增自动下载状态/来源/下次尝试时间/尝试次数/错误字段（含索引），新作检查与全量回填分别按模式入队，`offline.AutoDownload` worker 复用现有磁力偏好 Picker 与离线提交流程，支持全量存量扫描、跳过已有库/离线任务、按来源区分重试上限、关闭/切换模式清理队列；前端下载设置页增加「关闭 / 只下载新作 / 下载全量作品」与挂载账号选择，并通过保存按钮统一提交草稿修改。
+- **回归测试** `go build ./...`、`go test ./internal/...` 全部通过；`cd web && npm test && npm run typecheck && npm run lint` 全部通过（新增 `internal/settings/settings_test.go`、`internal/monitor/auto_download_test.go`、`internal/offline/auto_test.go`、`internal/domain/download/schedule_test.go` 与 `web/tests/download-section.test.tsx`）。
+- **遗留风险** 全量模式下大目录会逐批排队下载，耗时取决于磁力抓取与网盘提交；自动下载失败/重试状态目前仅落库与记录日志，尚未在关注页展示错误提示，用户可随时关闭开关停止未提交队列；重试耗尽的 `failed` 作品不会自动重新入队，可手动下载。
 
 ---
 

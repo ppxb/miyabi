@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 	"github.com/ppxb/miyabi/internal/monitor"
+	"github.com/ppxb/miyabi/internal/settings"
 )
 
 type subscriptionStub struct {
@@ -79,9 +80,16 @@ func TestSubscriptionCreateOnlyAcceptsActors(t *testing.T) {
 	}
 }
 
-func (s *subscriptionStub) UpdateConfig(_ context.Context, cfg monitor.Config) (monitor.Config, error) {
-	if cfg.CheckTime == "" {
-		cfg.CheckTime = "00:00"
+type subscriptionSettingsStub struct{}
+
+func (s *subscriptionSettingsStub) Subscription(context.Context) (settings.Subscription, error) {
+	return settings.DefaultSubscription(), nil
+}
+
+func (s *subscriptionSettingsStub) UpdateSubscription(_ context.Context, cfg settings.Subscription) (settings.Subscription, error) {
+	cfg = cfg.Normalized()
+	if err := cfg.Validate(); err != nil {
+		return settings.Subscription{}, err
 	}
 	return cfg, nil
 }
@@ -205,7 +213,7 @@ func TestSubscriptionActorFeedReportsServerTotal(t *testing.T) {
 
 func TestSubscriptionSettingsUpdateHandler_ReturnsNormalizedConfig(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	stub := &subscriptionStub{}
+	stub := &subscriptionSettingsStub{}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequest(http.MethodPut, "/api/settings/subscription", bytes.NewReader([]byte(`{"check_time":""}`)))
@@ -216,11 +224,14 @@ func TestSubscriptionSettingsUpdateHandler_ReturnsNormalizedConfig(t *testing.T)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
-	var res monitor.Config
+	var res settings.Subscription
 	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
 		t.Fatal(err)
 	}
 	if res.CheckTime != "00:00" {
 		t.Fatalf("expected normalized check_time '00:00', got %q", res.CheckTime)
+	}
+	if res.AutoDownload.Mode != settings.AutoDownloadOff {
+		t.Fatalf("expected default auto download off, got %q", res.AutoDownload.Mode)
 	}
 }

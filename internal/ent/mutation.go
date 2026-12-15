@@ -13048,41 +13048,47 @@ func (m *StorageSourceMutation) ResetEdge(name string) error {
 // SubscriptionMutation represents an operation that mutates the Subscription nodes in the graph.
 type SubscriptionMutation struct {
 	config
-	op                     Op
-	typ                    string
-	id                     *int
-	created_at             *time.Time
-	updated_at             *time.Time
-	kind                   *subscription.Kind
-	target_id              *string
-	source                 *string
-	work_key               *string
-	fanza_id               *string
-	javdb_id               *string
-	code                   *string
-	title                  *string
-	cover                  *string
-	release_date           *string
-	origin_id              *int
-	addorigin_id           *int
-	status                 *subscription.Status
-	cursor                 *string
-	next_check_at          *time.Time
-	last_checked_at        *time.Time
-	checks                 *int
-	addchecks              *int
-	backfill_page          *int
-	addbackfill_page       *int
-	backfill_done          *bool
-	javdb_backfill_page    *int
-	addjavdb_backfill_page *int
-	javdb_backfill_done    *bool
-	javdb_resolved         *bool
-	error                  *string
-	clearedFields          map[string]struct{}
-	done                   bool
-	oldValue               func(context.Context) (*Subscription, error)
-	predicates             []predicate.Subscription
+	op                        Op
+	typ                       string
+	id                        *int
+	created_at                *time.Time
+	updated_at                *time.Time
+	kind                      *subscription.Kind
+	target_id                 *string
+	source                    *string
+	work_key                  *string
+	fanza_id                  *string
+	javdb_id                  *string
+	code                      *string
+	title                     *string
+	cover                     *string
+	release_date              *string
+	origin_id                 *int
+	addorigin_id              *int
+	status                    *subscription.Status
+	cursor                    *string
+	next_check_at             *time.Time
+	last_checked_at           *time.Time
+	checks                    *int
+	addchecks                 *int
+	backfill_page             *int
+	addbackfill_page          *int
+	backfill_done             *bool
+	javdb_backfill_page       *int
+	addjavdb_backfill_page    *int
+	javdb_backfill_done       *bool
+	javdb_resolved            *bool
+	error                     *string
+	auto_download_state       *subscription.AutoDownloadState
+	auto_download_origin      *subscription.AutoDownloadOrigin
+	auto_download_next_at     *time.Time
+	auto_download_attempts    *int
+	addauto_download_attempts *int
+	auto_download_error       *string
+	clearedFields             map[string]struct{}
+	done                      bool
+	oldValue                  func(context.Context) (*Subscription, error)
+	predicates                []predicate.Subscription
 }
 
 var _ ent.Mutation = (*SubscriptionMutation)(nil)
@@ -14193,6 +14199,232 @@ func (m *SubscriptionMutation) ResetError() {
 	delete(m.clearedFields, subscription.FieldError)
 }
 
+// SetAutoDownloadState sets the "auto_download_state" field.
+func (m *SubscriptionMutation) SetAutoDownloadState(sds subscription.AutoDownloadState) {
+	m.auto_download_state = &sds
+}
+
+// AutoDownloadState returns the value of the "auto_download_state" field in the mutation.
+func (m *SubscriptionMutation) AutoDownloadState() (r subscription.AutoDownloadState, exists bool) {
+	v := m.auto_download_state
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutoDownloadState returns the old "auto_download_state" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldAutoDownloadState(ctx context.Context) (v subscription.AutoDownloadState, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutoDownloadState is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutoDownloadState requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutoDownloadState: %w", err)
+	}
+	return oldValue.AutoDownloadState, nil
+}
+
+// ResetAutoDownloadState resets all changes to the "auto_download_state" field.
+func (m *SubscriptionMutation) ResetAutoDownloadState() {
+	m.auto_download_state = nil
+}
+
+// SetAutoDownloadOrigin sets the "auto_download_origin" field.
+func (m *SubscriptionMutation) SetAutoDownloadOrigin(sdo subscription.AutoDownloadOrigin) {
+	m.auto_download_origin = &sdo
+}
+
+// AutoDownloadOrigin returns the value of the "auto_download_origin" field in the mutation.
+func (m *SubscriptionMutation) AutoDownloadOrigin() (r subscription.AutoDownloadOrigin, exists bool) {
+	v := m.auto_download_origin
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutoDownloadOrigin returns the old "auto_download_origin" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldAutoDownloadOrigin(ctx context.Context) (v subscription.AutoDownloadOrigin, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutoDownloadOrigin is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutoDownloadOrigin requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutoDownloadOrigin: %w", err)
+	}
+	return oldValue.AutoDownloadOrigin, nil
+}
+
+// ResetAutoDownloadOrigin resets all changes to the "auto_download_origin" field.
+func (m *SubscriptionMutation) ResetAutoDownloadOrigin() {
+	m.auto_download_origin = nil
+}
+
+// SetAutoDownloadNextAt sets the "auto_download_next_at" field.
+func (m *SubscriptionMutation) SetAutoDownloadNextAt(t time.Time) {
+	m.auto_download_next_at = &t
+}
+
+// AutoDownloadNextAt returns the value of the "auto_download_next_at" field in the mutation.
+func (m *SubscriptionMutation) AutoDownloadNextAt() (r time.Time, exists bool) {
+	v := m.auto_download_next_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutoDownloadNextAt returns the old "auto_download_next_at" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldAutoDownloadNextAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutoDownloadNextAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutoDownloadNextAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutoDownloadNextAt: %w", err)
+	}
+	return oldValue.AutoDownloadNextAt, nil
+}
+
+// ClearAutoDownloadNextAt clears the value of the "auto_download_next_at" field.
+func (m *SubscriptionMutation) ClearAutoDownloadNextAt() {
+	m.auto_download_next_at = nil
+	m.clearedFields[subscription.FieldAutoDownloadNextAt] = struct{}{}
+}
+
+// AutoDownloadNextAtCleared returns if the "auto_download_next_at" field was cleared in this mutation.
+func (m *SubscriptionMutation) AutoDownloadNextAtCleared() bool {
+	_, ok := m.clearedFields[subscription.FieldAutoDownloadNextAt]
+	return ok
+}
+
+// ResetAutoDownloadNextAt resets all changes to the "auto_download_next_at" field.
+func (m *SubscriptionMutation) ResetAutoDownloadNextAt() {
+	m.auto_download_next_at = nil
+	delete(m.clearedFields, subscription.FieldAutoDownloadNextAt)
+}
+
+// SetAutoDownloadAttempts sets the "auto_download_attempts" field.
+func (m *SubscriptionMutation) SetAutoDownloadAttempts(i int) {
+	m.auto_download_attempts = &i
+	m.addauto_download_attempts = nil
+}
+
+// AutoDownloadAttempts returns the value of the "auto_download_attempts" field in the mutation.
+func (m *SubscriptionMutation) AutoDownloadAttempts() (r int, exists bool) {
+	v := m.auto_download_attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutoDownloadAttempts returns the old "auto_download_attempts" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldAutoDownloadAttempts(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutoDownloadAttempts is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutoDownloadAttempts requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutoDownloadAttempts: %w", err)
+	}
+	return oldValue.AutoDownloadAttempts, nil
+}
+
+// AddAutoDownloadAttempts adds i to the "auto_download_attempts" field.
+func (m *SubscriptionMutation) AddAutoDownloadAttempts(i int) {
+	if m.addauto_download_attempts != nil {
+		*m.addauto_download_attempts += i
+	} else {
+		m.addauto_download_attempts = &i
+	}
+}
+
+// AddedAutoDownloadAttempts returns the value that was added to the "auto_download_attempts" field in this mutation.
+func (m *SubscriptionMutation) AddedAutoDownloadAttempts() (r int, exists bool) {
+	v := m.addauto_download_attempts
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAutoDownloadAttempts resets all changes to the "auto_download_attempts" field.
+func (m *SubscriptionMutation) ResetAutoDownloadAttempts() {
+	m.auto_download_attempts = nil
+	m.addauto_download_attempts = nil
+}
+
+// SetAutoDownloadError sets the "auto_download_error" field.
+func (m *SubscriptionMutation) SetAutoDownloadError(s string) {
+	m.auto_download_error = &s
+}
+
+// AutoDownloadError returns the value of the "auto_download_error" field in the mutation.
+func (m *SubscriptionMutation) AutoDownloadError() (r string, exists bool) {
+	v := m.auto_download_error
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAutoDownloadError returns the old "auto_download_error" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldAutoDownloadError(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAutoDownloadError is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAutoDownloadError requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAutoDownloadError: %w", err)
+	}
+	return oldValue.AutoDownloadError, nil
+}
+
+// ClearAutoDownloadError clears the value of the "auto_download_error" field.
+func (m *SubscriptionMutation) ClearAutoDownloadError() {
+	m.auto_download_error = nil
+	m.clearedFields[subscription.FieldAutoDownloadError] = struct{}{}
+}
+
+// AutoDownloadErrorCleared returns if the "auto_download_error" field was cleared in this mutation.
+func (m *SubscriptionMutation) AutoDownloadErrorCleared() bool {
+	_, ok := m.clearedFields[subscription.FieldAutoDownloadError]
+	return ok
+}
+
+// ResetAutoDownloadError resets all changes to the "auto_download_error" field.
+func (m *SubscriptionMutation) ResetAutoDownloadError() {
+	m.auto_download_error = nil
+	delete(m.clearedFields, subscription.FieldAutoDownloadError)
+}
+
 // Where appends a list predicates to the SubscriptionMutation builder.
 func (m *SubscriptionMutation) Where(ps ...predicate.Subscription) {
 	m.predicates = append(m.predicates, ps...)
@@ -14227,7 +14459,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 24)
+	fields := make([]string, 0, 29)
 	if m.created_at != nil {
 		fields = append(fields, subscription.FieldCreatedAt)
 	}
@@ -14300,6 +14532,21 @@ func (m *SubscriptionMutation) Fields() []string {
 	if m.error != nil {
 		fields = append(fields, subscription.FieldError)
 	}
+	if m.auto_download_state != nil {
+		fields = append(fields, subscription.FieldAutoDownloadState)
+	}
+	if m.auto_download_origin != nil {
+		fields = append(fields, subscription.FieldAutoDownloadOrigin)
+	}
+	if m.auto_download_next_at != nil {
+		fields = append(fields, subscription.FieldAutoDownloadNextAt)
+	}
+	if m.auto_download_attempts != nil {
+		fields = append(fields, subscription.FieldAutoDownloadAttempts)
+	}
+	if m.auto_download_error != nil {
+		fields = append(fields, subscription.FieldAutoDownloadError)
+	}
 	return fields
 }
 
@@ -14356,6 +14603,16 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.JavdbResolved()
 	case subscription.FieldError:
 		return m.Error()
+	case subscription.FieldAutoDownloadState:
+		return m.AutoDownloadState()
+	case subscription.FieldAutoDownloadOrigin:
+		return m.AutoDownloadOrigin()
+	case subscription.FieldAutoDownloadNextAt:
+		return m.AutoDownloadNextAt()
+	case subscription.FieldAutoDownloadAttempts:
+		return m.AutoDownloadAttempts()
+	case subscription.FieldAutoDownloadError:
+		return m.AutoDownloadError()
 	}
 	return nil, false
 }
@@ -14413,6 +14670,16 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldJavdbResolved(ctx)
 	case subscription.FieldError:
 		return m.OldError(ctx)
+	case subscription.FieldAutoDownloadState:
+		return m.OldAutoDownloadState(ctx)
+	case subscription.FieldAutoDownloadOrigin:
+		return m.OldAutoDownloadOrigin(ctx)
+	case subscription.FieldAutoDownloadNextAt:
+		return m.OldAutoDownloadNextAt(ctx)
+	case subscription.FieldAutoDownloadAttempts:
+		return m.OldAutoDownloadAttempts(ctx)
+	case subscription.FieldAutoDownloadError:
+		return m.OldAutoDownloadError(ctx)
 	}
 	return nil, fmt.Errorf("unknown Subscription field %s", name)
 }
@@ -14590,6 +14857,41 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetError(v)
 		return nil
+	case subscription.FieldAutoDownloadState:
+		v, ok := value.(subscription.AutoDownloadState)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutoDownloadState(v)
+		return nil
+	case subscription.FieldAutoDownloadOrigin:
+		v, ok := value.(subscription.AutoDownloadOrigin)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutoDownloadOrigin(v)
+		return nil
+	case subscription.FieldAutoDownloadNextAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutoDownloadNextAt(v)
+		return nil
+	case subscription.FieldAutoDownloadAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutoDownloadAttempts(v)
+		return nil
+	case subscription.FieldAutoDownloadError:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAutoDownloadError(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Subscription field %s", name)
 }
@@ -14610,6 +14912,9 @@ func (m *SubscriptionMutation) AddedFields() []string {
 	if m.addjavdb_backfill_page != nil {
 		fields = append(fields, subscription.FieldJavdbBackfillPage)
 	}
+	if m.addauto_download_attempts != nil {
+		fields = append(fields, subscription.FieldAutoDownloadAttempts)
+	}
 	return fields
 }
 
@@ -14626,6 +14931,8 @@ func (m *SubscriptionMutation) AddedField(name string) (ent.Value, bool) {
 		return m.AddedBackfillPage()
 	case subscription.FieldJavdbBackfillPage:
 		return m.AddedJavdbBackfillPage()
+	case subscription.FieldAutoDownloadAttempts:
+		return m.AddedAutoDownloadAttempts()
 	}
 	return nil, false
 }
@@ -14663,6 +14970,13 @@ func (m *SubscriptionMutation) AddField(name string, value ent.Value) error {
 		}
 		m.AddJavdbBackfillPage(v)
 		return nil
+	case subscription.FieldAutoDownloadAttempts:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAutoDownloadAttempts(v)
+		return nil
 	}
 	return fmt.Errorf("unknown Subscription numeric field %s", name)
 }
@@ -14685,6 +14999,12 @@ func (m *SubscriptionMutation) ClearedFields() []string {
 	}
 	if m.FieldCleared(subscription.FieldError) {
 		fields = append(fields, subscription.FieldError)
+	}
+	if m.FieldCleared(subscription.FieldAutoDownloadNextAt) {
+		fields = append(fields, subscription.FieldAutoDownloadNextAt)
+	}
+	if m.FieldCleared(subscription.FieldAutoDownloadError) {
+		fields = append(fields, subscription.FieldAutoDownloadError)
 	}
 	return fields
 }
@@ -14714,6 +15034,12 @@ func (m *SubscriptionMutation) ClearField(name string) error {
 		return nil
 	case subscription.FieldError:
 		m.ClearError()
+		return nil
+	case subscription.FieldAutoDownloadNextAt:
+		m.ClearAutoDownloadNextAt()
+		return nil
+	case subscription.FieldAutoDownloadError:
+		m.ClearAutoDownloadError()
 		return nil
 	}
 	return fmt.Errorf("unknown Subscription nullable field %s", name)
@@ -14794,6 +15120,21 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldError:
 		m.ResetError()
+		return nil
+	case subscription.FieldAutoDownloadState:
+		m.ResetAutoDownloadState()
+		return nil
+	case subscription.FieldAutoDownloadOrigin:
+		m.ResetAutoDownloadOrigin()
+		return nil
+	case subscription.FieldAutoDownloadNextAt:
+		m.ResetAutoDownloadNextAt()
+		return nil
+	case subscription.FieldAutoDownloadAttempts:
+		m.ResetAutoDownloadAttempts()
+		return nil
+	case subscription.FieldAutoDownloadError:
+		m.ResetAutoDownloadError()
 		return nil
 	}
 	return fmt.Errorf("unknown Subscription field %s", name)

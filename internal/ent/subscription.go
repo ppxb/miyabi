@@ -64,8 +64,18 @@ type Subscription struct {
 	// JavdbResolved holds the value of the "javdb_resolved" field.
 	JavdbResolved bool `json:"javdb_resolved,omitempty"`
 	// Error holds the value of the "error" field.
-	Error        *string `json:"error,omitempty"`
-	selectValues sql.SelectValues
+	Error *string `json:"error,omitempty"`
+	// AutoDownloadState holds the value of the "auto_download_state" field.
+	AutoDownloadState subscription.AutoDownloadState `json:"auto_download_state,omitempty"`
+	// AutoDownloadOrigin holds the value of the "auto_download_origin" field.
+	AutoDownloadOrigin subscription.AutoDownloadOrigin `json:"auto_download_origin,omitempty"`
+	// AutoDownloadNextAt holds the value of the "auto_download_next_at" field.
+	AutoDownloadNextAt *time.Time `json:"auto_download_next_at,omitempty"`
+	// AutoDownloadAttempts holds the value of the "auto_download_attempts" field.
+	AutoDownloadAttempts int `json:"auto_download_attempts,omitempty"`
+	// AutoDownloadError holds the value of the "auto_download_error" field.
+	AutoDownloadError *string `json:"auto_download_error,omitempty"`
+	selectValues      sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -75,11 +85,11 @@ func (*Subscription) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case subscription.FieldBackfillDone, subscription.FieldJavdbBackfillDone, subscription.FieldJavdbResolved:
 			values[i] = new(sql.NullBool)
-		case subscription.FieldID, subscription.FieldOriginID, subscription.FieldChecks, subscription.FieldBackfillPage, subscription.FieldJavdbBackfillPage:
+		case subscription.FieldID, subscription.FieldOriginID, subscription.FieldChecks, subscription.FieldBackfillPage, subscription.FieldJavdbBackfillPage, subscription.FieldAutoDownloadAttempts:
 			values[i] = new(sql.NullInt64)
-		case subscription.FieldKind, subscription.FieldTargetID, subscription.FieldSource, subscription.FieldWorkKey, subscription.FieldFanzaID, subscription.FieldJavdbID, subscription.FieldCode, subscription.FieldTitle, subscription.FieldCover, subscription.FieldReleaseDate, subscription.FieldStatus, subscription.FieldCursor, subscription.FieldError:
+		case subscription.FieldKind, subscription.FieldTargetID, subscription.FieldSource, subscription.FieldWorkKey, subscription.FieldFanzaID, subscription.FieldJavdbID, subscription.FieldCode, subscription.FieldTitle, subscription.FieldCover, subscription.FieldReleaseDate, subscription.FieldStatus, subscription.FieldCursor, subscription.FieldError, subscription.FieldAutoDownloadState, subscription.FieldAutoDownloadOrigin, subscription.FieldAutoDownloadError:
 			values[i] = new(sql.NullString)
-		case subscription.FieldCreatedAt, subscription.FieldUpdatedAt, subscription.FieldNextCheckAt, subscription.FieldLastCheckedAt:
+		case subscription.FieldCreatedAt, subscription.FieldUpdatedAt, subscription.FieldNextCheckAt, subscription.FieldLastCheckedAt, subscription.FieldAutoDownloadNextAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -251,6 +261,38 @@ func (_m *Subscription) assignValues(columns []string, values []any) error {
 				_m.Error = new(string)
 				*_m.Error = value.String
 			}
+		case subscription.FieldAutoDownloadState:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field auto_download_state", values[i])
+			} else if value.Valid {
+				_m.AutoDownloadState = subscription.AutoDownloadState(value.String)
+			}
+		case subscription.FieldAutoDownloadOrigin:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field auto_download_origin", values[i])
+			} else if value.Valid {
+				_m.AutoDownloadOrigin = subscription.AutoDownloadOrigin(value.String)
+			}
+		case subscription.FieldAutoDownloadNextAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field auto_download_next_at", values[i])
+			} else if value.Valid {
+				_m.AutoDownloadNextAt = new(time.Time)
+				*_m.AutoDownloadNextAt = value.Time
+			}
+		case subscription.FieldAutoDownloadAttempts:
+			if value, ok := values[i].(*sql.NullInt64); !ok {
+				return fmt.Errorf("unexpected type %T for field auto_download_attempts", values[i])
+			} else if value.Valid {
+				_m.AutoDownloadAttempts = int(value.Int64)
+			}
+		case subscription.FieldAutoDownloadError:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field auto_download_error", values[i])
+			} else if value.Valid {
+				_m.AutoDownloadError = new(string)
+				*_m.AutoDownloadError = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -366,6 +408,25 @@ func (_m *Subscription) String() string {
 	builder.WriteString(", ")
 	if v := _m.Error; v != nil {
 		builder.WriteString("error=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	builder.WriteString("auto_download_state=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AutoDownloadState))
+	builder.WriteString(", ")
+	builder.WriteString("auto_download_origin=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AutoDownloadOrigin))
+	builder.WriteString(", ")
+	if v := _m.AutoDownloadNextAt; v != nil {
+		builder.WriteString("auto_download_next_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("auto_download_attempts=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AutoDownloadAttempts))
+	builder.WriteString(", ")
+	if v := _m.AutoDownloadError; v != nil {
+		builder.WriteString("auto_download_error=")
 		builder.WriteString(*v)
 	}
 	builder.WriteByte(')')

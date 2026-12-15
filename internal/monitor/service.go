@@ -2,66 +2,15 @@ package monitor
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"log/slog"
-	"regexp"
 	"sync/atomic"
 	"time"
 
-	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
-	"github.com/ppxb/miyabi/internal/domain/download"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
-	"github.com/ppxb/miyabi/internal/magnet"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
-
-const (
-	subscriptionConfigSetting = "subscription.config"
-	defaultCheckTime          = "00:00"
-)
-
-var checkTimePattern = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
-
-// Config is the download settings section: the magnet preferences and
-// download options offline downloads apply, plus the daily time at which actor
-// subscriptions are checked.
-type Config struct {
-	CheckTime   string             `json:"check_time"`
-	Preferences magnet.Preferences `json:"preferences"`
-	Download    download.Config    `json:"download"`
-}
-
-func DefaultConfig() Config {
-	return Config{CheckTime: defaultCheckTime, Preferences: magnet.DefaultPreferences(), Download: download.DefaultConfig()}
-}
-
-func (c *Config) UnmarshalJSON(data []byte) error {
-	type plain Config
-	value := plain(DefaultConfig())
-	if err := json.Unmarshal(data, &value); err != nil {
-		return err
-	}
-	*c = Config(value)
-	return nil
-}
-
-func (c Config) normalized() Config {
-	if c.CheckTime == "" {
-		c.CheckTime = defaultCheckTime
-	}
-	c.Preferences = c.Preferences.Normalized()
-	return c
-}
-
-func (c Config) validate() error {
-	if !checkTimePattern.MatchString(c.CheckTime) {
-		return domain.E(domain.KindInvalid, "检查时间格式应为 HH:MM", nil)
-	}
-	return c.Preferences.Validate()
-}
 
 // ItemPage is one page of subscription items plus the total over the same filter.
 type ItemPage struct {
@@ -127,7 +76,7 @@ type ActorLookup func(ctx context.Context, key string) (ActorIdentity, error)
 
 // Service manages actor subscriptions: it checks each actor's works on the
 // daily schedule and records new ones as movie subscriptions for display.
-// Downloading stays a manual action.
+// New works can be queued for automatic offline download.
 type Service struct {
 	database        *ent.Client
 	discover        Discoverer
@@ -146,37 +95,6 @@ func New(database *ent.Client, discover Discoverer, fanza ActressSource, actors 
 // actor's JavDB id once. A nil resolver keeps JavDB disabled.
 func (service *Service) SetActorIDResolver(resolver ActorIDResolver) {
 	service.actorIDResolver = resolver
-}
-
-func (service *Service) Config(ctx context.Context) (Config, error) {
-	cfg, found, err := database.LoadSetting[Config](ctx, service.database, subscriptionConfigSetting)
-	if err != nil {
-		return DefaultConfig(), err
-	}
-	if !found {
-		return DefaultConfig(), nil
-	}
-	return cfg, nil
-}
-
-// config serves background paths, which fall back to defaults when the row is unreadable.
-func (service *Service) config(ctx context.Context) Config {
-	cfg, err := service.Config(ctx)
-	if err != nil {
-		slog.WarnContext(ctx, "subscription settings unreadable; using defaults", "error", err)
-	}
-	return cfg
-}
-
-func (service *Service) UpdateConfig(ctx context.Context, cfg Config) (Config, error) {
-	cfg = cfg.normalized()
-	if err := cfg.validate(); err != nil {
-		return Config{}, err
-	}
-	if err := database.SaveSetting(ctx, service.database, subscriptionConfigSetting, cfg); err != nil {
-		return Config{}, err
-	}
-	return cfg, nil
 }
 
 // TargetItem is a lightweight projection used to check subscription status.

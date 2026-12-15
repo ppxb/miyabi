@@ -8,9 +8,11 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/domain/download"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
+	"github.com/ppxb/miyabi/internal/settings"
 )
 
 const subscriptionBatchSize = 500
@@ -21,6 +23,9 @@ type AddMovieOptions struct {
 	// Source is the listing that produced the work. FANZA data replaces a
 	// JavDB row for the same work; JavDB never overwrites FANZA data.
 	Source string
+	// AutoDownloadOrigin queues a newly created movie subscription for
+	// automatic download. Empty means no automatic download.
+	AutoDownloadOrigin string
 }
 
 // addMovie records a new work found by an actor check. Movies are never
@@ -109,6 +114,11 @@ func movieCreate(client *ent.SubscriptionClient, summary domain.MovieSummary, wo
 	if workKey != "" {
 		create.SetWorkKey(workKey)
 	}
+	if opts.AutoDownloadOrigin != "" {
+		create.SetAutoDownloadState(subscription.AutoDownloadStatePending).
+			SetAutoDownloadOrigin(subscription.AutoDownloadOrigin(opts.AutoDownloadOrigin)).
+			SetAutoDownloadNextAt(download.InitialAttempt(summary.ReleaseDate, time.Now()))
+	}
 	return create
 }
 
@@ -176,7 +186,11 @@ func (service *Service) Update(ctx context.Context, id int, opts UpdateOptions) 
 	}
 	update := record.Update().SetStatus(status)
 	if status == subscription.StatusActive {
-		next := nextDaily(time.Now(), service.config(ctx).CheckTime)
+		cfg, err := settings.LoadSubscription(ctx, service.database)
+		if err != nil {
+			return Item{}, fmt.Errorf("load subscription settings: %w", err)
+		}
+		next := nextDaily(time.Now(), cfg.CheckTime)
 		cursor, err := decodeCursor(record.Cursor)
 		if err != nil {
 			return Item{}, fmt.Errorf("decode subscription %d cursor: %w", id, err)

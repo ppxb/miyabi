@@ -149,9 +149,12 @@ func movieSource(movie domain.Movie) string {
 // actor's catalogue index. Failures are logged and returned so the caller
 // keeps the work unseen for a retry; one bad title must not stop the actor
 // check.
-func (service *Service) spawnMovie(ctx context.Context, origin *ent.Subscription, movie domain.Movie, source string) error {
+func (service *Service) spawnMovie(ctx context.Context, origin *ent.Subscription, movie domain.Movie, source string, autoDownload bool) error {
 	summary := domain.MovieSummary{ID: movie.ID, Code: movie.Code, Title: movie.Title, Cover: movie.Cover, ReleaseDate: movie.ReleaseDate}
 	opts := AddMovieOptions{OriginID: &origin.ID, Source: source}
+	if autoDownload {
+		opts.AutoDownloadOrigin = string(subscription.AutoDownloadOriginNew)
+	}
 	if _, err := service.addMovie(ctx, summary, opts); err != nil {
 		slog.WarnContext(ctx, "actor subscription could not track a work", "actor", origin.Title, "code", movie.Code, "error", err)
 		return fmt.Errorf("track actor work %s: %w", movie.Code, err)

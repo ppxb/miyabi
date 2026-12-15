@@ -7,6 +7,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/settings"
 )
 
 const (
@@ -115,8 +116,8 @@ func nextDaily(now time.Time, checkTime string) time.Time {
 }
 
 func checkTimeOn(day time.Time, checkTime string) time.Time {
-	if !checkTimePattern.MatchString(checkTime) {
-		checkTime = defaultCheckTime
+	if !settings.ValidCheckTime(checkTime) {
+		checkTime = settings.DefaultCheckTime
 	}
 	var hour, minute int
 	_, _ = fmt.Sscanf(checkTime, "%d:%d", &hour, &minute)

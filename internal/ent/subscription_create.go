@@ -350,6 +350,76 @@ func (_c *SubscriptionCreate) SetNillableError(v *string) *SubscriptionCreate {
 	return _c
 }
 
+// SetAutoDownloadState sets the "auto_download_state" field.
+func (_c *SubscriptionCreate) SetAutoDownloadState(v subscription.AutoDownloadState) *SubscriptionCreate {
+	_c.mutation.SetAutoDownloadState(v)
+	return _c
+}
+
+// SetNillableAutoDownloadState sets the "auto_download_state" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableAutoDownloadState(v *subscription.AutoDownloadState) *SubscriptionCreate {
+	if v != nil {
+		_c.SetAutoDownloadState(*v)
+	}
+	return _c
+}
+
+// SetAutoDownloadOrigin sets the "auto_download_origin" field.
+func (_c *SubscriptionCreate) SetAutoDownloadOrigin(v subscription.AutoDownloadOrigin) *SubscriptionCreate {
+	_c.mutation.SetAutoDownloadOrigin(v)
+	return _c
+}
+
+// SetNillableAutoDownloadOrigin sets the "auto_download_origin" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableAutoDownloadOrigin(v *subscription.AutoDownloadOrigin) *SubscriptionCreate {
+	if v != nil {
+		_c.SetAutoDownloadOrigin(*v)
+	}
+	return _c
+}
+
+// SetAutoDownloadNextAt sets the "auto_download_next_at" field.
+func (_c *SubscriptionCreate) SetAutoDownloadNextAt(v time.Time) *SubscriptionCreate {
+	_c.mutation.SetAutoDownloadNextAt(v)
+	return _c
+}
+
+// SetNillableAutoDownloadNextAt sets the "auto_download_next_at" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableAutoDownloadNextAt(v *time.Time) *SubscriptionCreate {
+	if v != nil {
+		_c.SetAutoDownloadNextAt(*v)
+	}
+	return _c
+}
+
+// SetAutoDownloadAttempts sets the "auto_download_attempts" field.
+func (_c *SubscriptionCreate) SetAutoDownloadAttempts(v int) *SubscriptionCreate {
+	_c.mutation.SetAutoDownloadAttempts(v)
+	return _c
+}
+
+// SetNillableAutoDownloadAttempts sets the "auto_download_attempts" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableAutoDownloadAttempts(v *int) *SubscriptionCreate {
+	if v != nil {
+		_c.SetAutoDownloadAttempts(*v)
+	}
+	return _c
+}
+
+// SetAutoDownloadError sets the "auto_download_error" field.
+func (_c *SubscriptionCreate) SetAutoDownloadError(v string) *SubscriptionCreate {
+	_c.mutation.SetAutoDownloadError(v)
+	return _c
+}
+
+// SetNillableAutoDownloadError sets the "auto_download_error" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableAutoDownloadError(v *string) *SubscriptionCreate {
+	if v != nil {
+		_c.SetAutoDownloadError(*v)
+	}
+	return _c
+}
+
 // Mutation returns the SubscriptionMutation object of the builder.
 func (_c *SubscriptionCreate) Mutation() *SubscriptionMutation {
 	return _c.mutation
@@ -457,6 +527,18 @@ func (_c *SubscriptionCreate) defaults() {
 		v := subscription.DefaultJavdbResolved
 		_c.mutation.SetJavdbResolved(v)
 	}
+	if _, ok := _c.mutation.AutoDownloadState(); !ok {
+		v := subscription.DefaultAutoDownloadState
+		_c.mutation.SetAutoDownloadState(v)
+	}
+	if _, ok := _c.mutation.AutoDownloadOrigin(); !ok {
+		v := subscription.DefaultAutoDownloadOrigin
+		_c.mutation.SetAutoDownloadOrigin(v)
+	}
+	if _, ok := _c.mutation.AutoDownloadAttempts(); !ok {
+		v := subscription.DefaultAutoDownloadAttempts
+		_c.mutation.SetAutoDownloadAttempts(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -547,6 +629,30 @@ func (_c *SubscriptionCreate) check() error {
 	}
 	if _, ok := _c.mutation.JavdbResolved(); !ok {
 		return &ValidationError{Name: "javdb_resolved", err: errors.New(`ent: missing required field "Subscription.javdb_resolved"`)}
+	}
+	if _, ok := _c.mutation.AutoDownloadState(); !ok {
+		return &ValidationError{Name: "auto_download_state", err: errors.New(`ent: missing required field "Subscription.auto_download_state"`)}
+	}
+	if v, ok := _c.mutation.AutoDownloadState(); ok {
+		if err := subscription.AutoDownloadStateValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_state", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_state": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.AutoDownloadOrigin(); !ok {
+		return &ValidationError{Name: "auto_download_origin", err: errors.New(`ent: missing required field "Subscription.auto_download_origin"`)}
+	}
+	if v, ok := _c.mutation.AutoDownloadOrigin(); ok {
+		if err := subscription.AutoDownloadOriginValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_origin", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_origin": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.AutoDownloadAttempts(); !ok {
+		return &ValidationError{Name: "auto_download_attempts", err: errors.New(`ent: missing required field "Subscription.auto_download_attempts"`)}
+	}
+	if v, ok := _c.mutation.AutoDownloadAttempts(); ok {
+		if err := subscription.AutoDownloadAttemptsValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_attempts", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_attempts": %w`, err)}
+		}
 	}
 	return nil
 }
@@ -670,6 +776,26 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Error(); ok {
 		_spec.SetField(subscription.FieldError, field.TypeString, value)
 		_node.Error = &value
+	}
+	if value, ok := _c.mutation.AutoDownloadState(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadState, field.TypeEnum, value)
+		_node.AutoDownloadState = value
+	}
+	if value, ok := _c.mutation.AutoDownloadOrigin(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadOrigin, field.TypeEnum, value)
+		_node.AutoDownloadOrigin = value
+	}
+	if value, ok := _c.mutation.AutoDownloadNextAt(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadNextAt, field.TypeTime, value)
+		_node.AutoDownloadNextAt = &value
+	}
+	if value, ok := _c.mutation.AutoDownloadAttempts(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadAttempts, field.TypeInt, value)
+		_node.AutoDownloadAttempts = value
+	}
+	if value, ok := _c.mutation.AutoDownloadError(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadError, field.TypeString, value)
+		_node.AutoDownloadError = &value
 	}
 	return _node, _spec
 }
@@ -1050,6 +1176,84 @@ func (u *SubscriptionUpsert) UpdateError() *SubscriptionUpsert {
 // ClearError clears the value of the "error" field.
 func (u *SubscriptionUpsert) ClearError() *SubscriptionUpsert {
 	u.SetNull(subscription.FieldError)
+	return u
+}
+
+// SetAutoDownloadState sets the "auto_download_state" field.
+func (u *SubscriptionUpsert) SetAutoDownloadState(v subscription.AutoDownloadState) *SubscriptionUpsert {
+	u.Set(subscription.FieldAutoDownloadState, v)
+	return u
+}
+
+// UpdateAutoDownloadState sets the "auto_download_state" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateAutoDownloadState() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldAutoDownloadState)
+	return u
+}
+
+// SetAutoDownloadOrigin sets the "auto_download_origin" field.
+func (u *SubscriptionUpsert) SetAutoDownloadOrigin(v subscription.AutoDownloadOrigin) *SubscriptionUpsert {
+	u.Set(subscription.FieldAutoDownloadOrigin, v)
+	return u
+}
+
+// UpdateAutoDownloadOrigin sets the "auto_download_origin" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateAutoDownloadOrigin() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldAutoDownloadOrigin)
+	return u
+}
+
+// SetAutoDownloadNextAt sets the "auto_download_next_at" field.
+func (u *SubscriptionUpsert) SetAutoDownloadNextAt(v time.Time) *SubscriptionUpsert {
+	u.Set(subscription.FieldAutoDownloadNextAt, v)
+	return u
+}
+
+// UpdateAutoDownloadNextAt sets the "auto_download_next_at" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateAutoDownloadNextAt() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldAutoDownloadNextAt)
+	return u
+}
+
+// ClearAutoDownloadNextAt clears the value of the "auto_download_next_at" field.
+func (u *SubscriptionUpsert) ClearAutoDownloadNextAt() *SubscriptionUpsert {
+	u.SetNull(subscription.FieldAutoDownloadNextAt)
+	return u
+}
+
+// SetAutoDownloadAttempts sets the "auto_download_attempts" field.
+func (u *SubscriptionUpsert) SetAutoDownloadAttempts(v int) *SubscriptionUpsert {
+	u.Set(subscription.FieldAutoDownloadAttempts, v)
+	return u
+}
+
+// UpdateAutoDownloadAttempts sets the "auto_download_attempts" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateAutoDownloadAttempts() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldAutoDownloadAttempts)
+	return u
+}
+
+// AddAutoDownloadAttempts adds v to the "auto_download_attempts" field.
+func (u *SubscriptionUpsert) AddAutoDownloadAttempts(v int) *SubscriptionUpsert {
+	u.Add(subscription.FieldAutoDownloadAttempts, v)
+	return u
+}
+
+// SetAutoDownloadError sets the "auto_download_error" field.
+func (u *SubscriptionUpsert) SetAutoDownloadError(v string) *SubscriptionUpsert {
+	u.Set(subscription.FieldAutoDownloadError, v)
+	return u
+}
+
+// UpdateAutoDownloadError sets the "auto_download_error" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateAutoDownloadError() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldAutoDownloadError)
+	return u
+}
+
+// ClearAutoDownloadError clears the value of the "auto_download_error" field.
+func (u *SubscriptionUpsert) ClearAutoDownloadError() *SubscriptionUpsert {
+	u.SetNull(subscription.FieldAutoDownloadError)
 	return u
 }
 
@@ -1480,6 +1684,97 @@ func (u *SubscriptionUpsertOne) UpdateError() *SubscriptionUpsertOne {
 func (u *SubscriptionUpsertOne) ClearError() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.ClearError()
+	})
+}
+
+// SetAutoDownloadState sets the "auto_download_state" field.
+func (u *SubscriptionUpsertOne) SetAutoDownloadState(v subscription.AutoDownloadState) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadState(v)
+	})
+}
+
+// UpdateAutoDownloadState sets the "auto_download_state" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateAutoDownloadState() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadState()
+	})
+}
+
+// SetAutoDownloadOrigin sets the "auto_download_origin" field.
+func (u *SubscriptionUpsertOne) SetAutoDownloadOrigin(v subscription.AutoDownloadOrigin) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadOrigin(v)
+	})
+}
+
+// UpdateAutoDownloadOrigin sets the "auto_download_origin" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateAutoDownloadOrigin() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadOrigin()
+	})
+}
+
+// SetAutoDownloadNextAt sets the "auto_download_next_at" field.
+func (u *SubscriptionUpsertOne) SetAutoDownloadNextAt(v time.Time) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadNextAt(v)
+	})
+}
+
+// UpdateAutoDownloadNextAt sets the "auto_download_next_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateAutoDownloadNextAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadNextAt()
+	})
+}
+
+// ClearAutoDownloadNextAt clears the value of the "auto_download_next_at" field.
+func (u *SubscriptionUpsertOne) ClearAutoDownloadNextAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearAutoDownloadNextAt()
+	})
+}
+
+// SetAutoDownloadAttempts sets the "auto_download_attempts" field.
+func (u *SubscriptionUpsertOne) SetAutoDownloadAttempts(v int) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadAttempts(v)
+	})
+}
+
+// AddAutoDownloadAttempts adds v to the "auto_download_attempts" field.
+func (u *SubscriptionUpsertOne) AddAutoDownloadAttempts(v int) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.AddAutoDownloadAttempts(v)
+	})
+}
+
+// UpdateAutoDownloadAttempts sets the "auto_download_attempts" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateAutoDownloadAttempts() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadAttempts()
+	})
+}
+
+// SetAutoDownloadError sets the "auto_download_error" field.
+func (u *SubscriptionUpsertOne) SetAutoDownloadError(v string) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadError(v)
+	})
+}
+
+// UpdateAutoDownloadError sets the "auto_download_error" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateAutoDownloadError() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadError()
+	})
+}
+
+// ClearAutoDownloadError clears the value of the "auto_download_error" field.
+func (u *SubscriptionUpsertOne) ClearAutoDownloadError() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearAutoDownloadError()
 	})
 }
 
@@ -2076,6 +2371,97 @@ func (u *SubscriptionUpsertBulk) UpdateError() *SubscriptionUpsertBulk {
 func (u *SubscriptionUpsertBulk) ClearError() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.ClearError()
+	})
+}
+
+// SetAutoDownloadState sets the "auto_download_state" field.
+func (u *SubscriptionUpsertBulk) SetAutoDownloadState(v subscription.AutoDownloadState) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadState(v)
+	})
+}
+
+// UpdateAutoDownloadState sets the "auto_download_state" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateAutoDownloadState() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadState()
+	})
+}
+
+// SetAutoDownloadOrigin sets the "auto_download_origin" field.
+func (u *SubscriptionUpsertBulk) SetAutoDownloadOrigin(v subscription.AutoDownloadOrigin) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadOrigin(v)
+	})
+}
+
+// UpdateAutoDownloadOrigin sets the "auto_download_origin" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateAutoDownloadOrigin() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadOrigin()
+	})
+}
+
+// SetAutoDownloadNextAt sets the "auto_download_next_at" field.
+func (u *SubscriptionUpsertBulk) SetAutoDownloadNextAt(v time.Time) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadNextAt(v)
+	})
+}
+
+// UpdateAutoDownloadNextAt sets the "auto_download_next_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateAutoDownloadNextAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadNextAt()
+	})
+}
+
+// ClearAutoDownloadNextAt clears the value of the "auto_download_next_at" field.
+func (u *SubscriptionUpsertBulk) ClearAutoDownloadNextAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearAutoDownloadNextAt()
+	})
+}
+
+// SetAutoDownloadAttempts sets the "auto_download_attempts" field.
+func (u *SubscriptionUpsertBulk) SetAutoDownloadAttempts(v int) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadAttempts(v)
+	})
+}
+
+// AddAutoDownloadAttempts adds v to the "auto_download_attempts" field.
+func (u *SubscriptionUpsertBulk) AddAutoDownloadAttempts(v int) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.AddAutoDownloadAttempts(v)
+	})
+}
+
+// UpdateAutoDownloadAttempts sets the "auto_download_attempts" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateAutoDownloadAttempts() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadAttempts()
+	})
+}
+
+// SetAutoDownloadError sets the "auto_download_error" field.
+func (u *SubscriptionUpsertBulk) SetAutoDownloadError(v string) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetAutoDownloadError(v)
+	})
+}
+
+// UpdateAutoDownloadError sets the "auto_download_error" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateAutoDownloadError() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateAutoDownloadError()
+	})
+}
+
+// ClearAutoDownloadError clears the value of the "auto_download_error" field.
+func (u *SubscriptionUpsertBulk) ClearAutoDownloadError() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearAutoDownloadError()
 	})
 }
 

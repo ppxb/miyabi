@@ -13,6 +13,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 	"github.com/ppxb/miyabi/internal/magnet"
+	"github.com/ppxb/miyabi/internal/settings"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
 
@@ -269,32 +270,39 @@ func TestRemovingActorDropsOnlyItsOwnWorks(t *testing.T) {
 
 func TestSubscriptionSettings(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
-	cfg, err := f.service.Config(ctx)
-	if err != nil || cfg.CheckTime != "00:00" || cfg.Preferences != magnet.DefaultPreferences() {
-		t.Fatalf("default config mismatch: %#v %v", cfg, err)
+	store := settings.NewStore(f.client)
+	cfg, err := store.Subscription(ctx)
+	if err != nil || cfg.CheckTime != "00:00" || cfg.Preferences != magnet.DefaultPreferences() || cfg.AutoDownload.Mode != settings.AutoDownloadOff {
+		t.Fatalf("default settings mismatch: %#v %v", cfg, err)
 	}
 	cfg.CheckTime, cfg.Preferences.Subtitle = "05:30", magnet.PreferenceRequired
 	cfg.Download.AutoSwitch = false
-	if _, err := f.service.UpdateConfig(ctx, cfg); err != nil {
+	if _, err := store.UpdateSubscription(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if saved, err := f.service.Config(ctx); err != nil || saved != cfg {
+	if saved, err := store.Subscription(ctx); err != nil || saved != cfg {
 		t.Fatalf("round trip mismatch: %#v %v", saved, err)
 	}
-	normalized, err := f.service.UpdateConfig(ctx, Config{CheckTime: ""})
-	if err != nil || normalized.CheckTime != "00:00" {
-		t.Fatalf("expected normalized check_time 00:00, got %#v %v", normalized, err)
+	normalized, err := store.UpdateSubscription(ctx, settings.Subscription{CheckTime: ""})
+	if err != nil || normalized.CheckTime != "00:00" || normalized.AutoDownload.Mode != settings.AutoDownloadOff {
+		t.Fatalf("expected normalized defaults, got %#v %v", normalized, err)
 	}
-	for name, mutate := range map[string]func(*Config){
-		"hour out of range": func(c *Config) { c.CheckTime = "25:00" },
-		"missing minutes":   func(c *Config) { c.CheckTime = "4" },
-		"unknown level":     func(c *Config) { c.Preferences.HD = "sometimes" },
+	for name, mutate := range map[string]func(*settings.Subscription){
+		"hour out of range": func(c *settings.Subscription) { c.CheckTime = "25:00" },
+		"missing minutes":   func(c *settings.Subscription) { c.CheckTime = "4" },
+		"unknown level":     func(c *settings.Subscription) { c.Preferences.HD = "sometimes" },
+		"unknown auto mode": func(c *settings.Subscription) { c.AutoDownload.Mode = "everything" },
+		"missing account":   func(c *settings.Subscription) { c.AutoDownload = settings.AutoDownload{Mode: settings.AutoDownloadNew} },
 	} {
 		bad := cfg
 		mutate(&bad)
-		if _, err := f.service.UpdateConfig(ctx, bad); !domain.IsKind(err, domain.KindInvalid) {
+		if _, err := store.UpdateSubscription(ctx, bad); !domain.IsKind(err, domain.KindInvalid) {
 			t.Errorf("%s: expected KindInvalid, got %v", name, err)
 		}
+	}
+	cfg.AutoDownload = settings.AutoDownload{Mode: settings.AutoDownloadAll, AccountID: "account-1"}
+	if saved, err := store.UpdateSubscription(ctx, cfg); err != nil || saved.AutoDownload != cfg.AutoDownload {
+		t.Fatalf("auto download round trip: %#v %v", saved, err)
 	}
 }
 

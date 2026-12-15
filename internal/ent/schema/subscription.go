@@ -83,6 +83,24 @@ func (Subscription) Fields() []ent.Field {
 		field.String("error").
 			Optional().
 			Nillable(),
+		// Automatic download state for movie subscriptions created or queued
+		// from followed actors. Origin records whether the work came from a
+		// new-work check or from the actor's back catalogue.
+		field.Enum("auto_download_state").
+			Values("none", "pending", "submitted", "skipped", "failed").
+			Default("none"),
+		field.Enum("auto_download_origin").
+			Values("none", "new", "catalogue").
+			Default("none"),
+		field.Time("auto_download_next_at").
+			Optional().
+			Nillable(),
+		field.Int("auto_download_attempts").
+			NonNegative().
+			Default(0),
+		field.String("auto_download_error").
+			Optional().
+			Nillable(),
 	}
 }
 
@@ -94,5 +112,6 @@ func (Subscription) Indexes() []ent.Index {
 		// Actor feeds page by release date; id breaks ties and keeps the order stable.
 		index.Fields("kind", "release_date", "id"),
 		index.Fields("origin_id", "release_date", "id"),
+		index.Fields("auto_download_state", "auto_download_next_at"),
 	}
 }

@@ -400,6 +400,95 @@ func (_u *SubscriptionUpdate) ClearError() *SubscriptionUpdate {
 	return _u
 }
 
+// SetAutoDownloadState sets the "auto_download_state" field.
+func (_u *SubscriptionUpdate) SetAutoDownloadState(v subscription.AutoDownloadState) *SubscriptionUpdate {
+	_u.mutation.SetAutoDownloadState(v)
+	return _u
+}
+
+// SetNillableAutoDownloadState sets the "auto_download_state" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableAutoDownloadState(v *subscription.AutoDownloadState) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetAutoDownloadState(*v)
+	}
+	return _u
+}
+
+// SetAutoDownloadOrigin sets the "auto_download_origin" field.
+func (_u *SubscriptionUpdate) SetAutoDownloadOrigin(v subscription.AutoDownloadOrigin) *SubscriptionUpdate {
+	_u.mutation.SetAutoDownloadOrigin(v)
+	return _u
+}
+
+// SetNillableAutoDownloadOrigin sets the "auto_download_origin" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableAutoDownloadOrigin(v *subscription.AutoDownloadOrigin) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetAutoDownloadOrigin(*v)
+	}
+	return _u
+}
+
+// SetAutoDownloadNextAt sets the "auto_download_next_at" field.
+func (_u *SubscriptionUpdate) SetAutoDownloadNextAt(v time.Time) *SubscriptionUpdate {
+	_u.mutation.SetAutoDownloadNextAt(v)
+	return _u
+}
+
+// SetNillableAutoDownloadNextAt sets the "auto_download_next_at" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableAutoDownloadNextAt(v *time.Time) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetAutoDownloadNextAt(*v)
+	}
+	return _u
+}
+
+// ClearAutoDownloadNextAt clears the value of the "auto_download_next_at" field.
+func (_u *SubscriptionUpdate) ClearAutoDownloadNextAt() *SubscriptionUpdate {
+	_u.mutation.ClearAutoDownloadNextAt()
+	return _u
+}
+
+// SetAutoDownloadAttempts sets the "auto_download_attempts" field.
+func (_u *SubscriptionUpdate) SetAutoDownloadAttempts(v int) *SubscriptionUpdate {
+	_u.mutation.ResetAutoDownloadAttempts()
+	_u.mutation.SetAutoDownloadAttempts(v)
+	return _u
+}
+
+// SetNillableAutoDownloadAttempts sets the "auto_download_attempts" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableAutoDownloadAttempts(v *int) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetAutoDownloadAttempts(*v)
+	}
+	return _u
+}
+
+// AddAutoDownloadAttempts adds value to the "auto_download_attempts" field.
+func (_u *SubscriptionUpdate) AddAutoDownloadAttempts(v int) *SubscriptionUpdate {
+	_u.mutation.AddAutoDownloadAttempts(v)
+	return _u
+}
+
+// SetAutoDownloadError sets the "auto_download_error" field.
+func (_u *SubscriptionUpdate) SetAutoDownloadError(v string) *SubscriptionUpdate {
+	_u.mutation.SetAutoDownloadError(v)
+	return _u
+}
+
+// SetNillableAutoDownloadError sets the "auto_download_error" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableAutoDownloadError(v *string) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetAutoDownloadError(*v)
+	}
+	return _u
+}
+
+// ClearAutoDownloadError clears the value of the "auto_download_error" field.
+func (_u *SubscriptionUpdate) ClearAutoDownloadError() *SubscriptionUpdate {
+	_u.mutation.ClearAutoDownloadError()
+	return _u
+}
+
 // Mutation returns the SubscriptionMutation object of the builder.
 func (_u *SubscriptionUpdate) Mutation() *SubscriptionMutation {
 	return _u.mutation
@@ -471,6 +560,21 @@ func (_u *SubscriptionUpdate) check() error {
 	if v, ok := _u.mutation.JavdbBackfillPage(); ok {
 		if err := subscription.JavdbBackfillPageValidator(v); err != nil {
 			return &ValidationError{Name: "javdb_backfill_page", err: fmt.Errorf(`ent: validator failed for field "Subscription.javdb_backfill_page": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.AutoDownloadState(); ok {
+		if err := subscription.AutoDownloadStateValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_state", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_state": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.AutoDownloadOrigin(); ok {
+		if err := subscription.AutoDownloadOriginValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_origin", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_origin": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.AutoDownloadAttempts(); ok {
+		if err := subscription.AutoDownloadAttemptsValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_attempts", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_attempts": %w`, err)}
 		}
 	}
 	return nil
@@ -583,6 +687,30 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.ErrorCleared() {
 		_spec.ClearField(subscription.FieldError, field.TypeString)
+	}
+	if value, ok := _u.mutation.AutoDownloadState(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadState, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.AutoDownloadOrigin(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadOrigin, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.AutoDownloadNextAt(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadNextAt, field.TypeTime, value)
+	}
+	if _u.mutation.AutoDownloadNextAtCleared() {
+		_spec.ClearField(subscription.FieldAutoDownloadNextAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.AutoDownloadAttempts(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadAttempts, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedAutoDownloadAttempts(); ok {
+		_spec.AddField(subscription.FieldAutoDownloadAttempts, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AutoDownloadError(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadError, field.TypeString, value)
+	}
+	if _u.mutation.AutoDownloadErrorCleared() {
+		_spec.ClearField(subscription.FieldAutoDownloadError, field.TypeString)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -976,6 +1104,95 @@ func (_u *SubscriptionUpdateOne) ClearError() *SubscriptionUpdateOne {
 	return _u
 }
 
+// SetAutoDownloadState sets the "auto_download_state" field.
+func (_u *SubscriptionUpdateOne) SetAutoDownloadState(v subscription.AutoDownloadState) *SubscriptionUpdateOne {
+	_u.mutation.SetAutoDownloadState(v)
+	return _u
+}
+
+// SetNillableAutoDownloadState sets the "auto_download_state" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableAutoDownloadState(v *subscription.AutoDownloadState) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetAutoDownloadState(*v)
+	}
+	return _u
+}
+
+// SetAutoDownloadOrigin sets the "auto_download_origin" field.
+func (_u *SubscriptionUpdateOne) SetAutoDownloadOrigin(v subscription.AutoDownloadOrigin) *SubscriptionUpdateOne {
+	_u.mutation.SetAutoDownloadOrigin(v)
+	return _u
+}
+
+// SetNillableAutoDownloadOrigin sets the "auto_download_origin" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableAutoDownloadOrigin(v *subscription.AutoDownloadOrigin) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetAutoDownloadOrigin(*v)
+	}
+	return _u
+}
+
+// SetAutoDownloadNextAt sets the "auto_download_next_at" field.
+func (_u *SubscriptionUpdateOne) SetAutoDownloadNextAt(v time.Time) *SubscriptionUpdateOne {
+	_u.mutation.SetAutoDownloadNextAt(v)
+	return _u
+}
+
+// SetNillableAutoDownloadNextAt sets the "auto_download_next_at" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableAutoDownloadNextAt(v *time.Time) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetAutoDownloadNextAt(*v)
+	}
+	return _u
+}
+
+// ClearAutoDownloadNextAt clears the value of the "auto_download_next_at" field.
+func (_u *SubscriptionUpdateOne) ClearAutoDownloadNextAt() *SubscriptionUpdateOne {
+	_u.mutation.ClearAutoDownloadNextAt()
+	return _u
+}
+
+// SetAutoDownloadAttempts sets the "auto_download_attempts" field.
+func (_u *SubscriptionUpdateOne) SetAutoDownloadAttempts(v int) *SubscriptionUpdateOne {
+	_u.mutation.ResetAutoDownloadAttempts()
+	_u.mutation.SetAutoDownloadAttempts(v)
+	return _u
+}
+
+// SetNillableAutoDownloadAttempts sets the "auto_download_attempts" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableAutoDownloadAttempts(v *int) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetAutoDownloadAttempts(*v)
+	}
+	return _u
+}
+
+// AddAutoDownloadAttempts adds value to the "auto_download_attempts" field.
+func (_u *SubscriptionUpdateOne) AddAutoDownloadAttempts(v int) *SubscriptionUpdateOne {
+	_u.mutation.AddAutoDownloadAttempts(v)
+	return _u
+}
+
+// SetAutoDownloadError sets the "auto_download_error" field.
+func (_u *SubscriptionUpdateOne) SetAutoDownloadError(v string) *SubscriptionUpdateOne {
+	_u.mutation.SetAutoDownloadError(v)
+	return _u
+}
+
+// SetNillableAutoDownloadError sets the "auto_download_error" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableAutoDownloadError(v *string) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetAutoDownloadError(*v)
+	}
+	return _u
+}
+
+// ClearAutoDownloadError clears the value of the "auto_download_error" field.
+func (_u *SubscriptionUpdateOne) ClearAutoDownloadError() *SubscriptionUpdateOne {
+	_u.mutation.ClearAutoDownloadError()
+	return _u
+}
+
 // Mutation returns the SubscriptionMutation object of the builder.
 func (_u *SubscriptionUpdateOne) Mutation() *SubscriptionMutation {
 	return _u.mutation
@@ -1060,6 +1277,21 @@ func (_u *SubscriptionUpdateOne) check() error {
 	if v, ok := _u.mutation.JavdbBackfillPage(); ok {
 		if err := subscription.JavdbBackfillPageValidator(v); err != nil {
 			return &ValidationError{Name: "javdb_backfill_page", err: fmt.Errorf(`ent: validator failed for field "Subscription.javdb_backfill_page": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.AutoDownloadState(); ok {
+		if err := subscription.AutoDownloadStateValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_state", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_state": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.AutoDownloadOrigin(); ok {
+		if err := subscription.AutoDownloadOriginValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_origin", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_origin": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.AutoDownloadAttempts(); ok {
+		if err := subscription.AutoDownloadAttemptsValidator(v); err != nil {
+			return &ValidationError{Name: "auto_download_attempts", err: fmt.Errorf(`ent: validator failed for field "Subscription.auto_download_attempts": %w`, err)}
 		}
 	}
 	return nil
@@ -1189,6 +1421,30 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if _u.mutation.ErrorCleared() {
 		_spec.ClearField(subscription.FieldError, field.TypeString)
+	}
+	if value, ok := _u.mutation.AutoDownloadState(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadState, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.AutoDownloadOrigin(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadOrigin, field.TypeEnum, value)
+	}
+	if value, ok := _u.mutation.AutoDownloadNextAt(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadNextAt, field.TypeTime, value)
+	}
+	if _u.mutation.AutoDownloadNextAtCleared() {
+		_spec.ClearField(subscription.FieldAutoDownloadNextAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.AutoDownloadAttempts(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadAttempts, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AddedAutoDownloadAttempts(); ok {
+		_spec.AddField(subscription.FieldAutoDownloadAttempts, field.TypeInt, value)
+	}
+	if value, ok := _u.mutation.AutoDownloadError(); ok {
+		_spec.SetField(subscription.FieldAutoDownloadError, field.TypeString, value)
+	}
+	if _u.mutation.AutoDownloadErrorCleared() {
+		_spec.ClearField(subscription.FieldAutoDownloadError, field.TypeString)
 	}
 	_node = &Subscription{config: _u.config}
 	_spec.Assign = _node.assignValues

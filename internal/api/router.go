@@ -24,6 +24,7 @@ type Dependencies struct {
 	Drive          DriveManager
 	Offline        OfflineManager
 	Monitor        SubscriptionManager
+	Settings       SubscriptionSettings
 	Library        LibraryManager
 	Play           PlayManager
 	STRM           STRMRelay
@@ -118,8 +119,8 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.PUT("/javdb", javdbUpdateHandler(deps.JavDB))
 	settingsAPI.POST("/javdb/captcha", javdbCaptchaHandler(deps.JavDB))
 	settingsAPI.POST("/javdb/login", javdbLoginHandler(deps.JavDB))
-	settingsAPI.GET("/subscription", subscriptionSettingsGetHandler(deps.Monitor))
-	settingsAPI.PUT("/subscription", subscriptionSettingsUpdateHandler(deps.Monitor))
+	settingsAPI.GET("/subscription", subscriptionSettingsGetHandler(deps.Settings))
+	settingsAPI.PUT("/subscription", subscriptionSettingsUpdateHandler(deps.Settings))
 	settingsAPI.GET("/sources", sourceListHandler(deps.Sources))
 	settingsAPI.PUT("/sources", sourceUpdateHandler(deps.Sources))
 

@@ -164,6 +164,21 @@ func Error(v string) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldError, v))
 }
 
+// AutoDownloadNextAt applies equality check predicate on the "auto_download_next_at" field. It's identical to AutoDownloadNextAtEQ.
+func AutoDownloadNextAt(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldAutoDownloadNextAt, v))
+}
+
+// AutoDownloadAttempts applies equality check predicate on the "auto_download_attempts" field. It's identical to AutoDownloadAttemptsEQ.
+func AutoDownloadAttempts(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldAutoDownloadAttempts, v))
+}
+
+// AutoDownloadError applies equality check predicate on the "auto_download_error" field. It's identical to AutoDownloadErrorEQ.
+func AutoDownloadError(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldAutoDownloadError, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldCreatedAt, v))
@@ -1317,6 +1332,211 @@ func ErrorEqualFold(v string) predicate.Subscription {
 // ErrorContainsFold applies the ContainsFold predicate on the "error" field.
 func ErrorContainsFold(v string) predicate.Subscription {
 	return predicate.Subscription(sql.FieldContainsFold(FieldError, v))
+}
+
+// AutoDownloadStateEQ applies the EQ predicate on the "auto_download_state" field.
+func AutoDownloadStateEQ(v AutoDownloadState) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldAutoDownloadState, v))
+}
+
+// AutoDownloadStateNEQ applies the NEQ predicate on the "auto_download_state" field.
+func AutoDownloadStateNEQ(v AutoDownloadState) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldAutoDownloadState, v))
+}
+
+// AutoDownloadStateIn applies the In predicate on the "auto_download_state" field.
+func AutoDownloadStateIn(vs ...AutoDownloadState) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldAutoDownloadState, vs...))
+}
+
+// AutoDownloadStateNotIn applies the NotIn predicate on the "auto_download_state" field.
+func AutoDownloadStateNotIn(vs ...AutoDownloadState) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldAutoDownloadState, vs...))
+}
+
+// AutoDownloadOriginEQ applies the EQ predicate on the "auto_download_origin" field.
+func AutoDownloadOriginEQ(v AutoDownloadOrigin) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldAutoDownloadOrigin, v))
+}
+
+// AutoDownloadOriginNEQ applies the NEQ predicate on the "auto_download_origin" field.
+func AutoDownloadOriginNEQ(v AutoDownloadOrigin) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldAutoDownloadOrigin, v))
+}
+
+// AutoDownloadOriginIn applies the In predicate on the "auto_download_origin" field.
+func AutoDownloadOriginIn(vs ...AutoDownloadOrigin) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldAutoDownloadOrigin, vs...))
+}
+
+// AutoDownloadOriginNotIn applies the NotIn predicate on the "auto_download_origin" field.
+func AutoDownloadOriginNotIn(vs ...AutoDownloadOrigin) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldAutoDownloadOrigin, vs...))
+}
+
+// AutoDownloadNextAtEQ applies the EQ predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtEQ(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldAutoDownloadNextAt, v))
+}
+
+// AutoDownloadNextAtNEQ applies the NEQ predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtNEQ(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldAutoDownloadNextAt, v))
+}
+
+// AutoDownloadNextAtIn applies the In predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtIn(vs ...time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldAutoDownloadNextAt, vs...))
+}
+
+// AutoDownloadNextAtNotIn applies the NotIn predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtNotIn(vs ...time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldAutoDownloadNextAt, vs...))
+}
+
+// AutoDownloadNextAtGT applies the GT predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtGT(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldAutoDownloadNextAt, v))
+}
+
+// AutoDownloadNextAtGTE applies the GTE predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtGTE(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldAutoDownloadNextAt, v))
+}
+
+// AutoDownloadNextAtLT applies the LT predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtLT(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldAutoDownloadNextAt, v))
+}
+
+// AutoDownloadNextAtLTE applies the LTE predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtLTE(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldAutoDownloadNextAt, v))
+}
+
+// AutoDownloadNextAtIsNil applies the IsNil predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtIsNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldIsNull(FieldAutoDownloadNextAt))
+}
+
+// AutoDownloadNextAtNotNil applies the NotNil predicate on the "auto_download_next_at" field.
+func AutoDownloadNextAtNotNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotNull(FieldAutoDownloadNextAt))
+}
+
+// AutoDownloadAttemptsEQ applies the EQ predicate on the "auto_download_attempts" field.
+func AutoDownloadAttemptsEQ(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldAutoDownloadAttempts, v))
+}
+
+// AutoDownloadAttemptsNEQ applies the NEQ predicate on the "auto_download_attempts" field.
+func AutoDownloadAttemptsNEQ(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldAutoDownloadAttempts, v))
+}
+
+// AutoDownloadAttemptsIn applies the In predicate on the "auto_download_attempts" field.
+func AutoDownloadAttemptsIn(vs ...int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldAutoDownloadAttempts, vs...))
+}
+
+// AutoDownloadAttemptsNotIn applies the NotIn predicate on the "auto_download_attempts" field.
+func AutoDownloadAttemptsNotIn(vs ...int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldAutoDownloadAttempts, vs...))
+}
+
+// AutoDownloadAttemptsGT applies the GT predicate on the "auto_download_attempts" field.
+func AutoDownloadAttemptsGT(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldAutoDownloadAttempts, v))
+}
+
+// AutoDownloadAttemptsGTE applies the GTE predicate on the "auto_download_attempts" field.
+func AutoDownloadAttemptsGTE(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldAutoDownloadAttempts, v))
+}
+
+// AutoDownloadAttemptsLT applies the LT predicate on the "auto_download_attempts" field.
+func AutoDownloadAttemptsLT(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldAutoDownloadAttempts, v))
+}
+
+// AutoDownloadAttemptsLTE applies the LTE predicate on the "auto_download_attempts" field.
+func AutoDownloadAttemptsLTE(v int) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldAutoDownloadAttempts, v))
+}
+
+// AutoDownloadErrorEQ applies the EQ predicate on the "auto_download_error" field.
+func AutoDownloadErrorEQ(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorNEQ applies the NEQ predicate on the "auto_download_error" field.
+func AutoDownloadErrorNEQ(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorIn applies the In predicate on the "auto_download_error" field.
+func AutoDownloadErrorIn(vs ...string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldAutoDownloadError, vs...))
+}
+
+// AutoDownloadErrorNotIn applies the NotIn predicate on the "auto_download_error" field.
+func AutoDownloadErrorNotIn(vs ...string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldAutoDownloadError, vs...))
+}
+
+// AutoDownloadErrorGT applies the GT predicate on the "auto_download_error" field.
+func AutoDownloadErrorGT(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorGTE applies the GTE predicate on the "auto_download_error" field.
+func AutoDownloadErrorGTE(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorLT applies the LT predicate on the "auto_download_error" field.
+func AutoDownloadErrorLT(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorLTE applies the LTE predicate on the "auto_download_error" field.
+func AutoDownloadErrorLTE(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorContains applies the Contains predicate on the "auto_download_error" field.
+func AutoDownloadErrorContains(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldContains(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorHasPrefix applies the HasPrefix predicate on the "auto_download_error" field.
+func AutoDownloadErrorHasPrefix(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldHasPrefix(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorHasSuffix applies the HasSuffix predicate on the "auto_download_error" field.
+func AutoDownloadErrorHasSuffix(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldHasSuffix(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorIsNil applies the IsNil predicate on the "auto_download_error" field.
+func AutoDownloadErrorIsNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldIsNull(FieldAutoDownloadError))
+}
+
+// AutoDownloadErrorNotNil applies the NotNil predicate on the "auto_download_error" field.
+func AutoDownloadErrorNotNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotNull(FieldAutoDownloadError))
+}
+
+// AutoDownloadErrorEqualFold applies the EqualFold predicate on the "auto_download_error" field.
+func AutoDownloadErrorEqualFold(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEqualFold(FieldAutoDownloadError, v))
+}
+
+// AutoDownloadErrorContainsFold applies the ContainsFold predicate on the "auto_download_error" field.
+func AutoDownloadErrorContainsFold(v string) predicate.Subscription {
+	return predicate.Subscription(sql.FieldContainsFold(FieldAutoDownloadError, v))
 }
 
 // And groups predicates with the AND operator between them.

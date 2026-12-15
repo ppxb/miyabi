@@ -5,6 +5,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/monitor"
+	"github.com/ppxb/miyabi/internal/settings"
 )
 
 type SubscriptionManager interface {
@@ -14,8 +15,11 @@ type SubscriptionManager interface {
 	Update(ctx context.Context, id int, opts monitor.UpdateOptions) (monitor.Item, error)
 	Remove(ctx context.Context, id int) error
 	ActorFeedPage(ctx context.Context, actorID int, page int, limit int) (monitor.ItemPage, error)
-	Config(ctx context.Context) (monitor.Config, error)
-	UpdateConfig(ctx context.Context, cfg monitor.Config) (monitor.Config, error)
+}
+
+type SubscriptionSettings interface {
+	Subscription(ctx context.Context) (settings.Subscription, error)
+	UpdateSubscription(ctx context.Context, cfg settings.Subscription) (settings.Subscription, error)
 }
 
 type subscriptionListQuery struct {
@@ -126,20 +130,20 @@ func subscriptionActorFeedHandler(mgr SubscriptionManager) gin.HandlerFunc {
 	}
 }
 
-func subscriptionSettingsGetHandler(mgr SubscriptionManager) gin.HandlerFunc {
+func subscriptionSettingsGetHandler(store SubscriptionSettings) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		cfg, err := mgr.Config(c.Request.Context())
+		cfg, err := store.Subscription(c.Request.Context())
 		respond(c, cfg, err)
 	}
 }
 
-func subscriptionSettingsUpdateHandler(mgr SubscriptionManager) gin.HandlerFunc {
+func subscriptionSettingsUpdateHandler(store SubscriptionSettings) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		cfg, ok := bindJSON[monitor.Config](c)
+		cfg, ok := bindJSON[settings.Subscription](c)
 		if !ok {
 			return
 		}
-		saved, err := mgr.UpdateConfig(c.Request.Context(), cfg)
+		saved, err := store.UpdateSubscription(c.Request.Context(), cfg)
 		respond(c, saved, err)
 	}
 }

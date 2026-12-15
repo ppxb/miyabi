@@ -11,6 +11,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
+	"github.com/ppxb/miyabi/internal/settings"
 )
 
 // Backfill imports one page of a followed actor's back catalogue per call.
@@ -68,8 +69,17 @@ func (service *Service) backfillJavdb(ctx context.Context, record *ent.Subscript
 }
 
 func (service *Service) recordBackfillPage(ctx context.Context, record *ent.Subscription, movies []domain.Movie, source string, hasMore bool) error {
+	cfg, err := settings.LoadSubscription(ctx, service.database)
+	if err != nil {
+		service.touchBackfill(ctx, record)
+		return fmt.Errorf("load subscription settings: %w", err)
+	}
+	autoOrigin := ""
+	if cfg.AutoDownload.Mode == settings.AutoDownloadAll {
+		autoOrigin = string(subscription.AutoDownloadOriginCatalogue)
+	}
 	changed := false
-	err := ent.WithTx(ctx, service.database, func(tx *ent.Tx) error {
+	err = ent.WithTx(ctx, service.database, func(tx *ent.Tx) error {
 		// A subscription may have been removed or advanced while fetching the page.
 		update := tx.Subscription.UpdateOneID(record.ID).Where(subscription.StatusEQ(subscription.StatusActive))
 		if source == "fanza" {
@@ -88,7 +98,7 @@ func (service *Service) recordBackfillPage(ctx context.Context, record *ent.Subs
 			return nil
 		}
 		changed = true
-		return importBackfillWorks(ctx, tx, record.ID, movies, source)
+		return importBackfillWorks(ctx, tx, record.ID, movies, source, autoOrigin)
 	})
 	if err != nil {
 		service.touchBackfill(ctx, record)
@@ -102,7 +112,7 @@ func (service *Service) recordBackfillPage(ctx context.Context, record *ent.Subs
 
 // Fetch both identities in one query. A legacy row can have a source ID but
 // no normalized work key. A shared work still needs this actor's catalogue link.
-func importBackfillWorks(ctx context.Context, tx *ent.Tx, actorID int, movies []domain.Movie, source string) error {
+func importBackfillWorks(ctx context.Context, tx *ent.Tx, actorID int, movies []domain.Movie, source, autoOrigin string) error {
 	keys := make([]string, len(movies))
 	targets := make([]string, len(movies))
 	preferred := make(map[string]int, len(movies))
@@ -140,7 +150,8 @@ func importBackfillWorks(ctx context.Context, tx *ent.Tx, actorID int, movies []
 		}
 		summary := domain.MovieSummary{ID: movie.ID, Code: movie.Code, Title: movie.Title, Cover: movie.Cover, ReleaseDate: movie.ReleaseDate}
 		if existing == nil {
-			creates = append(creates, movieCreate(tx.Subscription, summary, key, AddMovieOptions{OriginID: &actorID, Source: source}))
+			creates = append(creates, movieCreate(tx.Subscription, summary, key, AddMovieOptions{
+				OriginID: &actorID, Source: source, AutoDownloadOrigin: autoOrigin}))
 		} else if source == "fanza" && key != "" && existing.Source != "fanza" {
 			target := byTarget[movie.ID]
 			if err := updateFanzaFields(existing, summary, target != nil && target.ID != existing.ID).Exec(ctx); err != nil {
