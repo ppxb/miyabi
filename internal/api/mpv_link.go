@@ -54,6 +54,7 @@ func mpvLinkHandler(play PlayManager, relay STRMRelay, subtitles SubtitleManager
 		base := requestBase(c)
 		videoURL, relayURL := relay.MPVTargets(c.Request.Context(), file.FileID, file.Provider, file.Local, base, token, mpvUserAgent)
 		link := "miyabi-mpv://play?u=" + url.QueryEscape(videoURL)
+		result := gin.H{"url": link, "video_url": videoURL, "relay_url": relayURL}
 
 		tracks, err := subtitles.List(c.Request.Context(), query.MovieID)
 		if err != nil {
@@ -63,8 +64,10 @@ func mpvLinkHandler(play PlayManager, relay STRMRelay, subtitles SubtitleManager
 		if len(tracks) > 0 {
 			subURL := withToken(base+"/api/subtitle-file/"+strconv.Itoa(tracks[0].ID), token)
 			link += "&s=" + url.QueryEscape(subURL)
+			result["url"] = link
+			result["subtitle_url"] = subURL
 		}
-		respond(c, gin.H{"url": link, "video_url": videoURL, "relay_url": relayURL}, nil)
+		respond(c, result, nil)
 	}
 }
 

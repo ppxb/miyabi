@@ -66,7 +66,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 
 	loginLimiter := newLoginRateLimiter(5, 5*time.Minute, 24*time.Hour)
 
-	api := router.Group("/api", noStore(), sameOriginMiddleware(), forwardedHTTPS(deps.TrustedProxies))
+	api := router.Group("/api", noStore(), forwardedHTTPS(deps.TrustedProxies))
 
 	authAPI := api.Group("/auth")
 	authAPI.GET("/config", accessConfigHandler(deps.Access))

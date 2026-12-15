@@ -8,7 +8,47 @@ import (
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 )
+
+func TestWatchHistoryFollowsLibraryScope(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	visible := store.Client.Movie.Create().SetCode("VIS-001").SaveX(ctx)
+	hidden := store.Client.Movie.Create().SetCode("HID-001").SaveX(ctx)
+	store.Client.File.Create().SetFileID("f1").SetName("VIS-001.mp4").SetSize(1).
+		SetAccountID("valid").SetRootID("root").SetMovieID(visible.ID).ExecX(ctx)
+	store.Client.File.Create().SetFileID("f2").SetName("HID-001.mp4").SetSize(1).
+		SetAccountID("invalid").SetRootID("root").SetMovieID(hidden.ID).ExecX(ctx)
+	store.Client.PanAccount.Create().SetAccountID("valid").SetAccessToken("token").SetDirectoryID("root").SaveX(ctx)
+	store.Client.PanAccount.Create().SetAccountID("invalid").SetDirectoryID("root").SaveX(ctx)
+
+	service := &Service{database: store.Client}
+	service.SetFileScope(func(context.Context) (predicate.File, error) {
+		return database.LibraryFiles(domain.LibrarySource{
+			AccountID: "valid",
+			Directory: domain.LibraryDirectory{ID: "root"},
+		}), nil
+	})
+	if err := service.SaveProgress(ctx, visible.ID, domain.FileReference("valid", "f1"), 10, 100, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SaveProgress(ctx, hidden.ID, domain.FileReference("invalid", "f2"), 10, 100, nil); err != nil {
+		t.Fatal(err)
+	}
+	page, err := service.History(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Items) != 1 || page.Items[0].MovieID != visible.ID {
+		t.Fatalf("history = %+v", page)
+	}
+}
 
 func TestWatchHistorySourceUsesMountedProvider(t *testing.T) {
 	ctx := context.Background()

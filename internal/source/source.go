@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/panaccount"
 	"github.com/ppxb/miyabi/internal/ent/storagesource"
 )
 
@@ -149,14 +150,20 @@ func scanTargetsChanged(before, after []Source) bool {
 	return false
 }
 
-// LibrarySources returns the enabled cloud sources that have a mounted directory.
-// Mounts are read once and matched by account id.
+// LibrarySources returns the enabled cloud sources that have a mounted
+// directory and a signed-in account. An account whose refresh was rejected
+// keeps its mount so it can sign in again, but stays out of the library until
+// then.
 func (s *Service) LibrarySources(ctx context.Context) ([]domain.LibrarySource, error) {
 	sources, err := s.List(ctx)
 	if err != nil {
 		return nil, err
 	}
 	mounted, err := s.mounts.Mounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	active, err := s.signedInAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +185,7 @@ func (s *Service) LibrarySources(ctx context.Context) ([]domain.LibrarySource, e
 			continue
 		}
 		accountID := strings.TrimSpace(src.Config["account_id"])
-		if accountID == "" {
+		if accountID == "" || !active[accountID] {
 			continue
 		}
 		if mount, ok := byAccount[kind+"|"+accountID]; ok {
@@ -186,6 +193,23 @@ func (s *Service) LibrarySources(ctx context.Context) ([]domain.LibrarySource, e
 		}
 	}
 	return result, nil
+}
+
+// signedInAccounts lists accounts that still store credentials. A rejected
+// refresh clears both tokens, which is the durable "sign in again" state.
+func (s *Service) signedInAccounts(ctx context.Context) (map[string]bool, error) {
+	ids, err := s.client.PanAccount.Query().
+		Where(panaccount.AccessTokenNEQ("")).
+		Select(panaccount.FieldAccountID).
+		Strings(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list signed-in pan accounts: %w", err)
+	}
+	active := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		active[id] = true
+	}
+	return active, nil
 }
 
 // LocalTargets returns the enabled local source directories with their mode.

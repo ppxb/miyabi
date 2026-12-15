@@ -136,6 +136,8 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	// Saving sources queues an incremental scan from the source service, which
 	// is constructed first because the library reads its source list.
 	sourceSvc.SetSyncScheduler(libSvc)
+	// Watch history follows the same visible library sources as the browse lists.
+	playSvc.SetFileScope(libSvc.FileScope)
 	javbusClient, err := javbus.New(javbus.Options{Proxy: networkSvc.ProxyManager()})
 	if err != nil {
 		return nil, err
@@ -213,6 +215,8 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		actors.NewAVLeague(networkSvc.ProxyManager()),
 		actors.NewMinNano(networkSvc.ProxyManager()),
 	)
+	// Actors without a movie in the visible library sources stay out of the catalog.
+	actorsSvc.SetFileScope(libSvc.FileScope)
 	monitorSvc := monitor.New(store.Client, catalogueSvc, fanza, followedActor(actorsSvc), taskSvc)
 	monitorSvc.SetActorIDResolver(catalogueSvc)
 	if err := monitorSvc.MigrateWorkKeys(ctx); err != nil {

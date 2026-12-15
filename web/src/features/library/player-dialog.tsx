@@ -24,10 +24,17 @@ import { InlineError } from '@/components/error-state'
 import { LibraryMovieBadges } from '@/components/movie/movie-badges'
 import { MovieStats } from '@/components/movie/movie-stats'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { VideoSkin } from '@/components/videojs/video/skin'
 import { PlayerSubtitles, subtitleOffsetOptions } from '@/features/library/player-subtitles'
+import {
+  externalPlayerName,
+  externalPlayerPlayLabel,
+  isIOSDevice,
+  resolveExternalPlayerURL
+} from '@/lib/external-player'
 import { createPlaybackProgressQueue } from './playback-progress'
 
 // The subset of the player store the parent needs to snapshot before a quality
@@ -192,7 +199,8 @@ export function LibraryPlayerBody({
                 qualityOptions={qualityOptions}
                 qualityValue={qualityValue}
                 onQualityChange={handleQualityChange}
-                mpvMovieId={movieId}
+                movieId={movieId}
+                movieName={detail.data?.code}
                 onSettingsOpen={() => setQualitiesRequested(true)}
                 subtitleOffsetMenu={
                   subtitleTracks.length > 0
@@ -258,10 +266,8 @@ export function LibraryPlayerBody({
           </div>
         )}
       </div>
-      <aside
-        className="scroll-fade-y min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain border-t bg-background p-5 lg:w-[26rem] lg:flex-none lg:border-t-0 lg:border-l"
-      >
-        <MovieInfo detail={detail} />
+      <aside className="min-h-0 min-w-0 flex-1 scroll-fade-y overflow-y-auto overscroll-contain border-t bg-background p-5 lg:w-[26rem] lg:flex-none lg:border-t-0 lg:border-l">
+        <MovieInfo detail={detail} movieId={movieId} />
       </aside>
     </>
   )
@@ -370,29 +376,44 @@ function PlaybackSync({
     ): Promise<boolean> => {
       if (!targetFileID) return true
       const live = player.state
-      const progress = live.duration > 0
-        ? { currentTime: live.currentTime, duration: live.duration, playbackRate: live.playbackRate }
-        : lastProgress.current
-      const snapshot = progress && restoringPositionRef.current !== null
-        ? { ...progress, currentTime: Math.min(restoringPositionRef.current, Math.max(0, progress.duration - 1)) }
-        : progress
+      const progress =
+        live.duration > 0
+          ? {
+              currentTime: live.currentTime,
+              duration: live.duration,
+              playbackRate: live.playbackRate
+            }
+          : lastProgress.current
+      const snapshot =
+        progress && restoringPositionRef.current !== null
+          ? {
+              ...progress,
+              currentTime: Math.min(
+                restoringPositionRef.current,
+                Math.max(0, progress.duration - 1)
+              )
+            }
+          : progress
       if (!snapshot || !(snapshot.currentTime > 0) || !(snapshot.duration > 0)) return true
       const sequence = ++progressSequenceRef.current
       const toastID = progressToastID(targetMovieID, targetFileID)
       try {
-        await progressQueue.save({
-          movieID: targetMovieID,
-          fileID: targetFileID,
-          position: snapshot.currentTime,
-          duration: snapshot.duration,
-          settings: {
-            rate: snapshot.playbackRate,
-            ...(quality ? { quality } : {}),
-            ...(subtitle ? { subtitle } : {}),
-            ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
+        await progressQueue.save(
+          {
+            movieID: targetMovieID,
+            fileID: targetFileID,
+            position: snapshot.currentTime,
+            duration: snapshot.duration,
+            settings: {
+              rate: snapshot.playbackRate,
+              ...(quality ? { quality } : {}),
+              ...(subtitle ? { subtitle } : {}),
+              ...(subtitleOffset !== undefined ? { subtitle_offset: subtitleOffset } : {})
+            },
+            version: progressGeneration ? { generation: progressGeneration, sequence } : undefined
           },
-          version: progressGeneration ? { generation: progressGeneration, sequence } : undefined
-        }, options?.keepalive)
+          options?.keepalive
+        )
         if (sequence < lastSettledSequence.current) return true
         lastSettledSequence.current = sequence
         saveFailed.current = false
@@ -428,8 +449,12 @@ function PlaybackSync({
     const rate = resume.settings?.rate
     if (rate && rate > 0) player.setPlaybackRate(rate)
     if (resume.position > 0) {
-      const finishRestore = () => { restoringPositionRef.current = null }
-      void player.seek(Math.min(resume.position, Math.max(0, duration - 1))).then(finishRestore, finishRestore)
+      const finishRestore = () => {
+        restoringPositionRef.current = null
+      }
+      void player
+        .seek(Math.min(resume.position, Math.max(0, duration - 1)))
+        .then(finishRestore, finishRestore)
     }
   }, [duration, fileID, resume, player])
 
@@ -506,7 +531,13 @@ function PlaybackSync({
   return null
 }
 
-function MovieInfo({ detail }: { detail: ReturnType<typeof useLibraryMovie> }) {
+function MovieInfo({
+  detail,
+  movieId
+}: {
+  detail: ReturnType<typeof useLibraryMovie>
+  movieId: number
+}) {
   const movie = detail.data
 
   if (detail.isError) {
@@ -536,6 +567,7 @@ function MovieInfo({ detail }: { detail: ReturnType<typeof useLibraryMovie> }) {
         {movie.origin_title && movie.origin_title !== movie.title ? (
           <p className="text-sm text-muted-foreground">{movie.origin_title}</p>
         ) : null}
+        {isIOSDevice() ? <ExternalPlayerButton movieId={movieId} code={movie.code} /> : null}
       </div>
 
       <MovieStats movie={movie} />
@@ -581,6 +613,35 @@ function MovieInfo({ detail }: { detail: ReturnType<typeof useLibraryMovie> }) {
         </InfoRow>
       ) : null}
     </div>
+  )
+}
+
+function ExternalPlayerButton({ movieId, code }: { movieId: number; code?: string }) {
+  const [launching, setLaunching] = useState(false)
+
+  async function launch() {
+    if (launching) return
+    setLaunching(true)
+    try {
+      const { url } = await resolveExternalPlayerURL(movieId, code)
+      window.location.href = url
+    } catch (error) {
+      toast.error(`无法唤起 ${externalPlayerName()}`, { description: describeApiError(error) })
+    } finally {
+      setLaunching(false)
+    }
+  }
+
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={launching}
+      onClick={() => void launch()}
+    >
+      {launching ? '正在唤起…' : externalPlayerPlayLabel()}
+    </Button>
   )
 }
 

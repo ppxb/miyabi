@@ -75,17 +75,7 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
    The online player does not support the current video source. Switch the quality or use the local MPV player instead.
 
-2. **Login or saving settings fails with a cross-origin error**
-
-   The backend rejected the request as cross-origin (HTTP 403, code `CROSS_ORIGIN_DENIED`, message: 不允许跨来源修改请求). This usually means a reverse proxy rewrites the `Host` header, so the browser's `Origin` no longer matches the host Miyabi sees. Configure the proxy to forward the original host, for example with nginx:
-
-   ```nginx
-   proxy_set_header Host $host;
-   ```
-
-   Setting only `X-Forwarded-Host` does not help on current releases. If the error persists in a modern browser, the request is genuinely cross-origin: check the `Origin` and `Sec-Fetch-Site` headers of the failing request in the browser's developer tools. Accessing Miyabi directly by its LAN address is a quick way to confirm whether the proxy is the cause.
-
-3. **Will Miyabi retry a failed offline download submission? Why can't I always cancel immediately?**
+2. **Will Miyabi retry a failed offline download submission? Why can't I always cancel immediately?**
 
    An invalid magnet link creates no task. If the cloud drive rejects a submission and no earlier attempt is pending, the task shows as failed and you can cancel it immediately. For temporary errors, Miyabi retries each magnet up to five times, normally after intervals of 1, 2, 4, 8, and 16 minutes. The drive may require a longer wait when rate limiting applies. Restarting Miyabi preserves the retry count.
 

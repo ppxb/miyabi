@@ -27,8 +27,10 @@ export interface VideoSkinProps extends Omit<
   subtitleOffsetMenu?: NonNullable<
     ComponentProps<typeof DefaultVideoControls>
   >['subtitleOffsetMenu']
-  /** Enables the MPV fallback action in the player's built-in error dialog. */
-  mpvMovieId?: number
+  /** Enables the external player fallback action in the player's built-in error dialog. */
+  movieId?: number
+  /** Display name passed to external players such as SenPlayer. */
+  movieName?: string
 }
 
 export function VideoSkin({
@@ -41,7 +43,8 @@ export function VideoSkin({
   onQualityChange,
   onSettingsOpen,
   subtitleOffsetMenu,
-  mpvMovieId,
+  movieId,
+  movieName,
   ...props
 }: VideoSkinProps) {
   return (
@@ -54,7 +57,7 @@ export function VideoSkin({
       {children}
       <Poster renderImage={renderPoster} />
       <BufferingIndicator />
-      <ErrorDialog movieId={mpvMovieId} />
+      <ErrorDialog movieId={movieId} movieName={movieName} />
       <Title />
 
       <DefaultVideoControls

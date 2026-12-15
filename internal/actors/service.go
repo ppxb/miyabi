@@ -12,6 +12,7 @@ import (
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/gfriends"
 )
 
@@ -80,6 +81,9 @@ type Service struct {
 	dataDir   string
 	imageHTTP *http.Client
 	providers []Provider
+	// fileScope restricts the catalog, counts and details to movies that have
+	// a file in the currently visible library sources.
+	fileScope func(context.Context) (predicate.File, error)
 	persistMu sync.Mutex
 	// reconcileMu serializes profile identity merges, including the targeted
 	// merge after enrichment and the cross-language merge after a scrape, so a
@@ -114,6 +118,13 @@ func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *http.Cli
 		providers:      providers,
 		enrichInFlight: make(map[int]struct{}),
 	}
+}
+
+// SetFileScope binds the library file scope so actors without any visible
+// movie are hidden and counts only include visible movies. Call during startup;
+// nil disables scoping.
+func (s *Service) SetFileScope(scope func(context.Context) (predicate.File, error)) {
+	s.fileScope = scope
 }
 
 const (

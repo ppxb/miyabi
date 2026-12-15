@@ -4,7 +4,6 @@ import { toast } from 'sonner'
 
 import { describeApiError } from '@/api/client'
 import { useRescrapeLibraryMovie, type LibraryMovie } from '@/api/library'
-import { fetchMpvLink } from '@/api/play'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
@@ -22,6 +21,11 @@ import { Input } from '@/components/ui/input'
 import { SubtitleDialog } from '@/features/library/subtitle-dialog'
 import { MovieDetailDialogContext } from '@/features/movie-detail/dialog-context'
 import { notifyTaskError, useNotifyScanTask } from '@/features/tasks/task-toast'
+import {
+  externalPlayerName,
+  externalPlayerPlayLabel,
+  resolveExternalPlayerURL
+} from '@/lib/external-player'
 
 // Renders the context-menu content and its correction dialog. The ContextMenu
 // root/trigger live in the card so right-clicking the whole card opens it.
@@ -39,23 +43,23 @@ export function LibraryMovieActions({
   const scrape = useRescrapeLibraryMovie(movie.id)
   const notifyScan = useNotifyScanTask()
   const busy = scrape.isPending
-  const [launchingMpv, setLaunchingMpv] = useState(false)
+  const [launchingExternal, setLaunchingExternal] = useState(false)
 
   // Menu selection closes the popup before dialogs and mutation callbacks finish.
   useEffect(() => {
-    if (!menuOpen && !dialog && !busy && !launchingMpv) onIdle()
-  }, [menuOpen, dialog, busy, launchingMpv, onIdle])
+    if (!menuOpen && !dialog && !busy && !launchingExternal) onIdle()
+  }, [menuOpen, dialog, busy, launchingExternal, onIdle])
 
-  async function playWithMpv() {
-    if (launchingMpv) return
-    setLaunchingMpv(true)
+  async function playWithExternalPlayer() {
+    if (launchingExternal) return
+    setLaunchingExternal(true)
     try {
-      const { url } = await fetchMpvLink(movie.id)
+      const { url } = await resolveExternalPlayerURL(movie.id, movie.code)
       window.location.href = url
     } catch (error) {
-      toast.error('无法唤起 MPV', { description: describeApiError(error) })
+      toast.error(`无法唤起 ${externalPlayerName()}`, { description: describeApiError(error) })
     } finally {
-      setLaunchingMpv(false)
+      setLaunchingExternal(false)
     }
   }
 
@@ -93,9 +97,9 @@ export function LibraryMovieActions({
           <CaptionsIcon />
           字幕下载
         </ContextMenuItem>
-        <ContextMenuItem disabled={launchingMpv} onClick={() => void playWithMpv()}>
+        <ContextMenuItem disabled={launchingExternal} onClick={() => void playWithExternalPlayer()}>
           <PlayIcon />
-          使用 MPV 播放
+          {externalPlayerPlayLabel()}
         </ContextMenuItem>
         <ContextMenuItem onClick={() => openMovie?.({ libraryId: movie.id, code: movie.code })}>
           <InfoIcon />
@@ -138,70 +142,70 @@ function CorrectionDialog({
         if (!next) onClosed()
       }}
     >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>纠正番号</DialogTitle>
-            <DialogDescription>
-              当前番号：{movie.code}。保存后会重新刮削，并在后续同步与重建时沿用纠正结果。
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="space-y-6"
-            onSubmit={event => {
-              event.preventDefault()
-              if (busy) return
-              const trimmed = code.trim()
-              if (!trimmed) {
-                setCodeError('番号不能为空')
-                return
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>纠正番号</DialogTitle>
+          <DialogDescription>
+            当前番号：{movie.code}。保存后会重新刮削，并在后续同步与重建时沿用纠正结果。
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-6"
+          onSubmit={event => {
+            event.preventDefault()
+            if (busy) return
+            const trimmed = code.trim()
+            if (!trimmed) {
+              setCodeError('番号不能为空')
+              return
+            }
+            if (trimmed === movie.code) {
+              setCodeError('番号未变化，无需保存')
+              return
+            }
+            setCodeError(null)
+            scrape.mutate(trimmed, {
+              onSuccess: task => {
+                setOpen(false)
+                notifyScan(task)
               }
-              if (trimmed === movie.code) {
-                setCodeError('番号未变化，无需保存')
-                return
-              }
-              setCodeError(null)
-              scrape.mutate(trimmed, {
-                onSuccess: task => {
-                  setOpen(false)
-                  notifyScan(task)
-                }
-              })
-            }}
-          >
-            <Field data-invalid={Boolean(codeError)}>
-              <FieldLabel htmlFor={codeId}>新番号</FieldLabel>
-              <Input
-                id={codeId}
-                value={code}
-                onChange={event => {
-                  setCode(event.target.value)
-                  setCodeError(null)
-                }}
-                maxLength={120}
-                disabled={scrape.isPending}
-                aria-invalid={Boolean(codeError)}
-                aria-describedby={codeError ? `${codeId}-error` : undefined}
-                autoFocus
-              />
-              {codeError ? <FieldError id={`${codeId}-error`}>{codeError}</FieldError> : null}
-            </Field>
-            {scrape.error ? <InlineError>{describeApiError(scrape.error)}</InlineError> : null}
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={scrape.isPending}
-                onClick={() => setOpen(false)}
-              >
-                取消
-              </Button>
-              <Button type="submit" disabled={busy}>
-                {scrape.isPending ? <Spinner data-icon="inline-start" /> : null}
-                保存并重新刮削
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
+            })
+          }}
+        >
+          <Field data-invalid={Boolean(codeError)}>
+            <FieldLabel htmlFor={codeId}>新番号</FieldLabel>
+            <Input
+              id={codeId}
+              value={code}
+              onChange={event => {
+                setCode(event.target.value)
+                setCodeError(null)
+              }}
+              maxLength={120}
+              disabled={scrape.isPending}
+              aria-invalid={Boolean(codeError)}
+              aria-describedby={codeError ? `${codeId}-error` : undefined}
+              autoFocus
+            />
+            {codeError ? <FieldError id={`${codeId}-error`}>{codeError}</FieldError> : null}
+          </Field>
+          {scrape.error ? <InlineError>{describeApiError(scrape.error)}</InlineError> : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={scrape.isPending}
+              onClick={() => setOpen(false)}
+            >
+              取消
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {scrape.isPending ? <Spinner data-icon="inline-start" /> : null}
+              保存并重新刮削
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
     </Dialog>
   )
 }

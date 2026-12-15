@@ -4,28 +4,34 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { describeApiError } from '@/api/client'
-import { fetchMpvLink } from '@/api/play'
 import { Button } from '@/components/videojs/ui/button'
+import {
+  externalPlayerName,
+  externalPlayerPlayLabel,
+  resolveExternalPlayerURL
+} from '@/lib/external-player'
 import { cn } from '@/lib/resolve-class-name'
 
 const primaryButtonClass =
   'h-media-control w-full flex-1 bg-media-primary! px-4 py-2 font-medium text-media-primary-foreground!'
 
-export function ErrorDialog({ movieId }: { movieId?: number }) {
+export function ErrorDialog({ movieId, movieName }: { movieId?: number; movieName?: string }) {
   const error = usePlayer(state => state.error)
   const [launching, setLaunching] = useState(false)
   // Decode (3) and unsupported-source/format (4) errors are exactly the cases
-  // where the local MPV player is the useful fallback.
+  // where the external player is the useful fallback.
   const undecodable = error != null && (error.code === 3 || error.code === 4)
+  const externalPlayer = externalPlayerName()
+  const externalPlayerHint = externalPlayer === 'MPV' ? '本地 MPV 播放器' : 'SenPlayer 播放器'
 
-  async function playWithMpv() {
+  async function playWithExternalPlayer() {
     if (launching || movieId === undefined) return
     setLaunching(true)
     try {
-      const { url } = await fetchMpvLink(movieId)
+      const { url } = await resolveExternalPlayerURL(movieId, movieName)
       window.location.href = url
     } catch (err) {
-      toast.error('无法唤起 MPV', { description: describeApiError(err) })
+      toast.error(`无法唤起 ${externalPlayerName()}`, { description: describeApiError(err) })
     } finally {
       setLaunching(false)
     }
@@ -58,7 +64,9 @@ export function ErrorDialog({ movieId }: { movieId?: number }) {
             {undecodable ? '在线播放器解码失败' : null}
           </ErrorDialogPrimitive.Title>
           <ErrorDialogPrimitive.Description className={'m-0 wrap-anywhere opacity-70'}>
-            {undecodable ? '当前视频的编码浏览器无法解码，请使用本地 MPV 播放器观看。' : null}
+            {undecodable
+              ? `当前视频的编码浏览器无法解码，请使用${externalPlayerHint}观看。`
+              : null}
           </ErrorDialogPrimitive.Description>
         </div>
         <div className={'flex shrink-0 gap-2'}>
@@ -66,10 +74,10 @@ export function ErrorDialog({ movieId }: { movieId?: number }) {
             <Button
               type="button"
               disabled={launching}
-              onClick={() => void playWithMpv()}
+              onClick={() => void playWithExternalPlayer()}
               className={primaryButtonClass}
             >
-              {launching ? '正在唤起…' : '使用 MPV 播放'}
+              {launching ? '正在唤起…' : externalPlayerPlayLabel()}
             </Button>
           ) : null}
           <ErrorDialogPrimitive.Close render={<Button />} className={primaryButtonClass} />

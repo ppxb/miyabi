@@ -24,8 +24,6 @@ import (
 // 499 distinguishes requests abandoned by the caller from server failures.
 const statusClientClosedRequest = 499
 
-var errCrossOrigin = domain.E(domain.KindInvalid, "不允许跨来源修改请求", nil)
-
 // codedError adds a machine-readable code to the standard error response.
 type codedError interface {
 	Error() string
@@ -115,9 +113,6 @@ func mapErrorStatus(err error) (int, domain.Kind, string) {
 	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 		return http.StatusRequestEntityTooLarge, domain.KindInvalid, "请求数据过大"
 	}
-	if errors.Is(err, errCrossOrigin) {
-		return http.StatusForbidden, domain.KindInvalid, errCrossOrigin.PublicMessage()
-	}
 	kind := domain.KindOf(err)
 	if kind != domain.KindUnexpected {
 		return httpStatusForKind(kind), kind, domain.PublicMessage(err)
@@ -130,8 +125,6 @@ func mapErrorStatus(err error) (int, domain.Kind, string) {
 
 func errorCode(err error) string {
 	switch {
-	case errors.Is(err, errCrossOrigin):
-		return "CROSS_ORIGIN_DENIED"
 	case errors.Is(err, pan.ErrUnauthorized):
 		return "PAN_UNAUTHORIZED"
 	case errors.Is(err, drive.ErrMediaDirectoryRequired):

@@ -12,10 +12,28 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 )
+
+// moviePredicate returns the library visibility scope as a movie predicate, or
+// nil when no scope is bound.
+func (s *Service) moviePredicate(ctx context.Context) (predicate.Movie, error) {
+	if s.fileScope == nil {
+		return nil, nil
+	}
+	files, err := s.fileScope(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if files == nil {
+		return nil, nil
+	}
+	return movie.HasFilesWith(files), nil
+}
 
 // CatalogFilter controls the actor catalog query. Following is nil for all
 // actors, true for followed actors, and false for actors without a follow.
@@ -37,7 +55,15 @@ func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, erro
 	if limit < 1 {
 		limit = 20
 	}
-	where := []predicate.ActorProfile{actorprofile.HasSourcesWith(actor.HasMovies())}
+	scope, err := s.moviePredicate(ctx)
+	if err != nil {
+		return Page{}, err
+	}
+	actorWithMovies := actor.HasMovies()
+	if scope != nil {
+		actorWithMovies = actor.HasMoviesWith(scope)
+	}
+	where := []predicate.ActorProfile{actorprofile.HasSourcesWith(actorWithMovies)}
 	if q := domain.NormalizeActorName(filter.Query); q != "" {
 		where = append(where, actorprofile.Or(
 			actorprofile.MatchKeyContains(q),
@@ -74,7 +100,7 @@ func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, erro
 	for i, p := range profiles {
 		pids[i] = p.ID
 	}
-	counts, err := s.movieCounts(ctx, pids)
+	counts, err := s.movieCounts(ctx, pids, scope)
 	if err != nil {
 		return Page{}, err
 	}
@@ -254,34 +280,51 @@ func summaryOf(p *ent.ActorProfile, movieCount int) Summary {
 	return summary
 }
 
-// movieCounts returns how many distinct movies each profile's provider actors
-// appear in, in one grouped query instead of preloading every movie id.
-func (s *Service) movieCounts(ctx context.Context, pids []int) (map[int]int, error) {
+// movieCounts returns how many distinct visible movies each profile's provider
+// actors appear in. scope limits the count to the current library sources.
+func (s *Service) movieCounts(ctx context.Context, pids []int, scope predicate.Movie) (map[int]int, error) {
 	counts := make(map[int]int, len(pids))
 	if len(pids) == 0 {
 		return counts, nil
 	}
-	args := make([]any, len(pids))
-	for i, pid := range pids {
-		args[i] = pid
+	preds := []predicate.Actor{actor.HasProfileWith(actorprofile.IDIn(pids...))}
+	if scope != nil {
+		preds = append(preds, actor.HasMoviesWith(scope))
 	}
-	query := "SELECT actors.actor_profile, COUNT(DISTINCT movie_actors.movie_id)" +
-		" FROM actors JOIN movie_actors ON movie_actors.actor_id = actors.id" +
-		" WHERE actors.actor_profile IN (" + strings.TrimSuffix(strings.Repeat("?,", len(pids)), ",") + ")" +
-		" GROUP BY actors.actor_profile"
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	records, err := s.db.Actor.Query().
+		Where(preds...).
+		Select(actor.FieldID).
+		WithProfile(func(query *ent.ActorProfileQuery) {
+			query.Select(actorprofile.FieldID)
+		}).
+		WithMovies(func(query *ent.MovieQuery) {
+			query.Select(movie.FieldID)
+			if scope != nil {
+				query.Where(scope)
+			}
+		}).
+		All(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var pid, count int
-		if err := rows.Scan(&pid, &count); err != nil {
-			return nil, err
+	seen := make(map[int]map[int]struct{}, len(pids))
+	for _, record := range records {
+		if record.Edges.Profile == nil {
+			continue
 		}
-		counts[pid] = count
+		pid := record.Edges.Profile.ID
+		if seen[pid] == nil {
+			seen[pid] = make(map[int]struct{})
+		}
+		for _, film := range record.Edges.Movies {
+			if _, ok := seen[pid][film.ID]; ok {
+				continue
+			}
+			seen[pid][film.ID] = struct{}{}
+			counts[pid]++
+		}
 	}
-	return counts, rows.Err()
+	return counts, nil
 }
 
 // sourceNames lists the distinct provider spellings of a loaded profile.
@@ -293,12 +336,25 @@ func sourceNames(p *ent.ActorProfile) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// loadProfile loads a profile that still has provider actors. A profile without
-// any would match every movie when its films are listed by name, so it is
-// reported as not found.
+// loadProfile loads a profile that still has provider actors. When a library
+// scope is bound it must also have an actor with a movie inside that scope.
 func (s *Service) loadProfile(ctx context.Context, id int) (*ent.ActorProfile, error) {
+	scope, err := s.moviePredicate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.loadProfileInScope(ctx, id, scope)
+}
+
+func (s *Service) loadProfileInScope(ctx context.Context, id int, scope predicate.Movie) (*ent.ActorProfile, error) {
+	where := []predicate.ActorProfile{actorprofile.ID(id)}
+	if scope != nil {
+		where = append(where, actorprofile.HasSourcesWith(actor.HasMoviesWith(scope)))
+	} else {
+		where = append(where, actorprofile.HasSources())
+	}
 	p, err := s.db.ActorProfile.Query().
-		Where(actorprofile.ID(id), actorprofile.HasSources()).
+		Where(where...).
 		WithSources(withOrderedSources).
 		WithAliases().
 		Only(ctx)
@@ -335,35 +391,48 @@ func (s *Service) profileByNames(ctx context.Context, primary string, names []st
 	if len(ids) == 0 {
 		return nil, ErrNotFound
 	}
-	return s.loadProfile(ctx, ids[0])
+	scope, err := s.moviePredicate(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.loadProfileInScope(ctx, ids[0], scope)
 }
 
 // Read both counts against the same profile row. A missing row signals a
 // concurrent merge, even when a surviving profile would have zero movies.
-func (s *Service) detailCounts(ctx context.Context, id int) (movies, images int, err error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT
-		(SELECT COUNT(DISTINCT movie_actors.movie_id) FROM actors
-		 JOIN movie_actors ON movie_actors.actor_id = actors.id WHERE actors.actor_profile = p.id),
-		(SELECT COUNT(*) FROM actor_images WHERE actor_profile_images = p.id AND role = 'gallery')
-		FROM actor_profiles p WHERE p.id = ?`, id)
+func (s *Service) detailCounts(ctx context.Context, id int, scope predicate.Movie) (movies, images int, err error) {
+	exists, err := s.db.ActorProfile.Query().Where(actorprofile.IDEQ(id)).Exist(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
-	defer rows.Close()
-	if !rows.Next() {
-		if err := rows.Err(); err != nil {
-			return 0, 0, err
-		}
+	if !exists {
 		return 0, 0, ErrNotFound
 	}
-	err = rows.Scan(&movies, &images)
-	return movies, images, err
+	preds := []predicate.Movie{movie.HasActorsWith(actor.HasProfileWith(actorprofile.IDEQ(id)))}
+	if scope != nil {
+		preds = append(preds, scope)
+	}
+	movies, err = s.db.Movie.Query().Where(preds...).Count(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	images, err = s.db.ActorImage.Query().
+		Where(actorimage.HasActorWith(actorprofile.IDEQ(id)), actorimage.RoleEQ("gallery")).
+		Count(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	return movies, images, nil
 }
 
 // Detail returns one canonical actor with aliases, images and biography from
 // the database. Provider lookups happen in the background worker instead.
 func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
-	p, err := s.loadProfile(ctx, id)
+	scope, err := s.moviePredicate(ctx)
+	if err != nil {
+		return Detail{}, err
+	}
+	p, err := s.loadProfileInScope(ctx, id, scope)
 	if err != nil {
 		return Detail{}, err
 	}
@@ -372,7 +441,7 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 	// The enrichment worker can fold this profile into another one while the
 	// request reads it. A missing row means a merge deleted it, so resolve the
 	// surviving profile by the spellings already loaded.
-	movies, images, err := s.detailCounts(ctx, id)
+	movies, images, err := s.detailCounts(ctx, id, scope)
 	if err == ErrNotFound {
 		survivor, resolveErr := s.profileByNames(ctx, p.Name, names)
 		if resolveErr != nil {
@@ -380,7 +449,7 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		}
 		p = survivor
 		names = sourceNames(p)
-		movies, images, err = s.detailCounts(ctx, p.ID)
+		movies, images, err = s.detailCounts(ctx, p.ID, scope)
 	}
 	if err != nil {
 		return Detail{}, err

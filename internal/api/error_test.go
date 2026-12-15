@@ -63,18 +63,6 @@ func TestBindingErrorsHavePublicMessages(t *testing.T) {
 	}
 }
 
-func TestCrossOriginErrorHasDiagnostics(t *testing.T) {
-	var logs bytes.Buffer
-	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
-	request := httptest.NewRequest(http.MethodPost, "/api/subscriptions", nil)
-	request.Header.Set("Sec-Fetch-Site", "cross-site")
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "CROSS_ORIGIN_DENIED") || !strings.Contains(logs.String(), "不允许跨来源修改请求") {
-		t.Errorf("expected diagnosed cross-origin denial, status=%d", response.Code)
-	}
-}
-
 func TestExternalMediaRoutesRequireAccessBeforeBinding(t *testing.T) {
 	router := NewRouter(Dependencies{
 		Access: NewAccessGateService("", ""), STRMToken: t.Name(),

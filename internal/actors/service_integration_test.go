@@ -21,6 +21,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 	"github.com/ppxb/miyabi/internal/gfriends"
 )
@@ -120,6 +121,58 @@ func TestLinkProfilesGroupsSpellingsIntoCatalog(t *testing.T) {
 		if err != nil || page.Total != want {
 			t.Fatalf("search %q: total %d, err %v", q, page.Total, err)
 		}
+	}
+}
+
+func TestCatalogAndDetailFollowLibraryScope(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	visibleActor := db.Actor.Create().SetProvider("javdb").SetSourceID("s1").SetName("Visible").SaveX(ctx)
+	hiddenActor := db.Actor.Create().SetProvider("javdb").SetSourceID("s2").SetName("Hidden").SaveX(ctx)
+	sharedActor := db.Actor.Create().SetProvider("javdb").SetSourceID("s3").SetName("Shared").SaveX(ctx)
+	visibleMovie := db.Movie.Create().SetCode("VIS-001").AddActors(visibleActor, sharedActor).SaveX(ctx)
+	hiddenMovie := db.Movie.Create().SetCode("HID-001").AddActors(hiddenActor, sharedActor).SaveX(ctx)
+	db.File.Create().SetFileID("f1").SetName("VIS-001.mp4").SetSize(1).
+		SetAccountID("valid").SetRootID("visible-root").SetMovieID(visibleMovie.ID).ExecX(ctx)
+	db.File.Create().SetFileID("f2").SetName("HID-001.mp4").SetSize(1).
+		SetAccountID("invalid").SetRootID("hidden-root").SetMovieID(hiddenMovie.ID).ExecX(ctx)
+	link(t, db, visibleActor, hiddenActor, sharedActor)
+
+	svc := New(db, nil, "", nil)
+	svc.SetFileScope(func(context.Context) (predicate.File, error) {
+		return database.LibraryFiles(domain.LibrarySource{
+			AccountID: "valid",
+			Directory: domain.LibraryDirectory{ID: "visible-root"},
+		}), nil
+	})
+
+	page, err := svc.Catalog(ctx, CatalogFilter{Page: 1, Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 2 || len(page.Actors) != 2 {
+		t.Fatalf("catalog = %+v", page)
+	}
+	byName := make(map[string]Summary, len(page.Actors))
+	for _, item := range page.Actors {
+		byName[item.Name] = item
+	}
+	if _, ok := byName["Hidden"]; ok {
+		t.Fatalf("hidden actor listed: %+v", page.Actors)
+	}
+	if byName["Visible"].MovieCount != 1 || byName["Shared"].MovieCount != 1 {
+		t.Fatalf("counts = %+v", page.Actors)
+	}
+
+	if _, err := svc.Detail(ctx, pidOf(t, db, hiddenActor.ID)); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("hidden detail err = %v, want ErrNotFound", err)
+	}
+	detail, err := svc.Detail(ctx, pidOf(t, db, sharedActor.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if detail.MovieCount != 1 {
+		t.Fatalf("shared detail count = %d, want 1", detail.MovieCount)
 	}
 }
 

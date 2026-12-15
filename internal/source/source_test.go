@@ -9,6 +9,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent/panaccount"
 )
 
 func newTestService(t *testing.T, mounts MountProvider) *Service {
@@ -198,6 +199,7 @@ func TestLibrarySources(t *testing.T) {
 		Directory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"},
 	}
 	service := newTestService(t, fakeMounts{mounts: map[string]domain.LibrarySource{"A": mounted}})
+	service.client.PanAccount.Create().SetAccountID("A").SetAccessToken("token").SaveX(ctx)
 
 	if _, err := service.Replace(ctx, []Source{
 		{Kind: Kind115, Name: "broken", Enabled: true, Config: map[string]string{"account_id": "ERR"}},
@@ -241,6 +243,8 @@ func TestLibrarySourcesSeparatesProviders(t *testing.T) {
 		},
 	}
 	service := newTestService(t, fakeMounts{mounts: mounts})
+	service.client.PanAccount.Create().SetAccountID("A").SetAccessToken("token").SaveX(ctx)
+	service.client.PanAccount.Create().SetAccountID("B").SetAccessToken("token").SaveX(ctx)
 	if _, err := service.Replace(ctx, []Source{
 		{Kind: Kind115, Name: "115", Enabled: true, Config: map[string]string{"account_id": "A"}},
 		{Kind: KindGuangya, Name: "guangya", Enabled: true, Config: map[string]string{"account_id": "A"}},
@@ -273,6 +277,39 @@ func TestLibrarySourcesSeparatesProviders(t *testing.T) {
 		if byProviderAccount[key] != directory {
 			t.Errorf("%s directory = %q, want %q", key, byProviderAccount[key], directory)
 		}
+	}
+}
+
+func TestLibrarySourcesHidesSignedOutAccount(t *testing.T) {
+	ctx := t.Context()
+	mounts := map[string]domain.LibrarySource{
+		"valid":   {AccountID: "A", Directory: domain.LibraryDirectory{ID: "10", Name: "Valid", Path: "/valid"}},
+		"invalid": {AccountID: "B", Directory: domain.LibraryDirectory{ID: "20", Name: "Invalid", Path: "/invalid"}},
+	}
+	service := newTestService(t, fakeMounts{mounts: mounts})
+	service.client.PanAccount.Create().SetAccountID("A").SetAccessToken("token").SaveX(ctx)
+	// A rejected refresh clears the tokens but keeps the mount for re-login.
+	service.client.PanAccount.Create().SetAccountID("B").SetDirectoryID("20").SaveX(ctx)
+	if _, err := service.Replace(ctx, []Source{
+		{Kind: Kind115, Name: "valid", Enabled: true, Config: map[string]string{"account_id": "A"}},
+		{Kind: Kind115, Name: "invalid", Enabled: true, Config: map[string]string{"account_id": "B"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := service.LibrarySources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 1 || list[0].AccountID != "A" {
+		t.Fatalf("library sources = %+v", list)
+	}
+	service.client.PanAccount.Update().
+		Where(panaccount.AccountIDEQ("B")).
+		SetAccessToken("fresh-token").
+		ExecX(ctx)
+	list, err = service.LibrarySources(ctx)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("after relogin library sources = %+v, %v", list, err)
 	}
 }
 

@@ -400,6 +400,13 @@ func (s *Service) scope(ctx context.Context) (predicate.File, error) {
 	return sources.fileScope(""), nil
 }
 
+// FileScope returns the predicate matching files in the currently enabled
+// library sources. Other read models (actors, watch history) use it to hide
+// movies from sources that are no longer visible.
+func (s *Service) FileScope(ctx context.Context) (predicate.File, error) {
+	return s.scope(ctx)
+}
+
 func (s *Service) cloudSources(ctx context.Context) ([]domain.LibrarySource, error) {
 	if s.sources != nil {
 		return s.sources(ctx)

@@ -18,6 +18,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/watchhistory"
 	"github.com/ppxb/miyabi/internal/movieflags"
 )
@@ -165,7 +166,19 @@ func mergePlaybackSettings(base, incoming *domain.PlaybackSettings) *domain.Play
 // History lists watched movies newest first.
 func (service *Service) History(ctx context.Context, page int) (domain.WatchHistoryPage, error) {
 	result := domain.WatchHistoryPage{Items: []domain.WatchHistoryItem{}, Page: page, Limit: HistoryPageSize}
-	query := service.database.WatchHistory.Query().Where(watchhistory.HasMovie())
+	preds := []predicate.WatchHistory{watchhistory.HasMovie()}
+	var fileScope predicate.File
+	if service.fileScope != nil {
+		scope, err := service.fileScope(ctx)
+		if err != nil {
+			return result, fmt.Errorf("resolve library scope: %w", err)
+		}
+		if scope != nil {
+			fileScope = scope
+			preds = append(preds, watchhistory.HasMovieWith(movie.HasFilesWith(scope)))
+		}
+	}
+	query := service.database.WatchHistory.Query().Where(preds...)
 	total, err := query.Clone().Count(ctx)
 	if err != nil {
 		return result, fmt.Errorf("count watch history: %w", err)
@@ -216,7 +229,11 @@ func (service *Service) History(ctx context.Context, page int) (domain.WatchHist
 			mounted[[2]string{account.AccountID, account.DirectoryID}] = true
 		}
 	}
-	flags, err := movieflags.Load(ctx, service.database, ids, providers, mounted)
+	var flagScope []predicate.File
+	if fileScope != nil {
+		flagScope = []predicate.File{fileScope}
+	}
+	flags, err := movieflags.Load(ctx, service.database, ids, providers, mounted, flagScope...)
 	if err != nil {
 		return result, err
 	}

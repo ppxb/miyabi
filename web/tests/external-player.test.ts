@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict'
+import { test, vi } from 'vitest'
+
+import { resolveExternalPlayerURL, senPlayerURL } from '@/lib/external-player'
+
+test('senPlayerURL encodes the video URL, title and optional subtitle', () => {
+  const videoURL = 'http://192.168.1.2:8080/api/strm/play/115-f1/file.mp4?token=t'
+  const subtitleURL = 'http://192.168.1.2:8080/api/subtitle-file/9?token=t'
+  const url = senPlayerURL(
+    {
+      url: 'miyabi-mpv://play?u=x',
+      video_url: videoURL,
+      relay_url: videoURL,
+      subtitle_url: subtitleURL
+    },
+    'ABP-001'
+  )
+  assert.equal(
+    url,
+    `senplayer://x-callback-url/play?url=${encodeURIComponent(videoURL)}&name=ABP-001&sub=${encodeURIComponent(subtitleURL)}`
+  )
+})
+
+test('senPlayerURL omits name and subtitle when absent', () => {
+  const link = {
+    url: 'miyabi-mpv://play?u=x',
+    video_url: 'http://miyabi.test/stream',
+    relay_url: ''
+  }
+  assert.equal(
+    senPlayerURL(link),
+    `senplayer://x-callback-url/play?url=${encodeURIComponent('http://miyabi.test/stream')}`
+  )
+})
+
+test('iOS resolves to a SenPlayer link while other devices keep the MPV link', async () => {
+  const link = {
+    url: 'miyabi-mpv://play?u=x',
+    video_url: 'http://miyabi.test/api/strm/play/f1?token=t',
+    relay_url: 'http://miyabi.test/api/strm/play/f1?token=t'
+  }
+  vi.stubGlobal('window', { location: { origin: 'http://miyabi.test' } })
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify(link)))
+
+  vi.stubGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
+    platform: 'iPhone',
+    maxTouchPoints: 5
+  })
+  const ios = await resolveExternalPlayerURL(3, 'ABP-001')
+  assert.deepEqual(ios, { url: senPlayerURL(link, 'ABP-001'), player: 'SenPlayer' })
+
+  vi.stubGlobal('navigator', {
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    platform: 'Win32',
+    maxTouchPoints: 0
+  })
+  const desktop = await resolveExternalPlayerURL(3, 'ABP-001')
+  assert.deepEqual(desktop, { url: link.url, player: 'MPV' })
+})

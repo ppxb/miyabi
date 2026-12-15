@@ -140,18 +140,6 @@ func extractToken(c *gin.Context) string {
 	return token
 }
 
-func sameOriginMiddleware() gin.HandlerFunc {
-	protection := http.NewCrossOriginProtection()
-	return func(c *gin.Context) {
-		if err := protection.Check(c.Request); err != nil {
-			c.Error(errCrossOrigin)
-			c.Abort()
-			return
-		}
-		c.Next()
-	}
-}
-
 func setAuthCookie(c *gin.Context, token string, maxAge int) {
 	secure := isHTTPS(c)
 	c.SetSameSite(http.SameSiteLaxMode)

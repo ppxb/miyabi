@@ -106,36 +106,3 @@ func TestCookieFlags(t *testing.T) {
 		})
 	}
 }
-
-func TestCrossOriginMutations(t *testing.T) {
-	for _, path := range []string{"/api/discover/viewed", "/api/auth/login"} {
-		for _, tc := range []struct {
-			name, site, origin string
-			allowed            bool
-		}{
-			{"same origin", "same-origin", "http://miyabi.test", true},
-			{"same origin fallback", "", "http://miyabi.test", true},
-			{"non browser", "", "", true},
-			{"cross site", "cross-site", "https://evil.test", false},
-			{"sibling origin", "same-site", "http://other.miyabi.test", false},
-			{"foreign origin fallback", "", "https://evil.test", false},
-			{"opaque origin", "", "null", false},
-		} {
-			t.Run(path+"/"+tc.name, func(t *testing.T) {
-				router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
-				req := httptest.NewRequest(http.MethodPost, "http://miyabi.test"+path, nil)
-				req.Header.Set("Sec-Fetch-Site", tc.site)
-				req.Header.Set("Origin", tc.origin)
-				rec := httptest.NewRecorder()
-				router.ServeHTTP(rec, req)
-				want := http.StatusForbidden
-				if tc.allowed {
-					want = http.StatusBadRequest // Empty login/history bodies fail validation after the origin check.
-				}
-				if rec.Code != want {
-					t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-				}
-			})
-		}
-	}
-}
