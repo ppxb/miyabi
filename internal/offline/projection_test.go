@@ -167,6 +167,59 @@ func TestOfflineActionDependsOnCurrentFilesRatherThanDownloadHistory(t *testing.
 	}
 }
 
+func TestOfflineActivityUsesFileIndexWhenScanIsMissing(t *testing.T) {
+	service, running, input, source := offlineFixture(t)
+	ctx := t.Context()
+	input.Hash, input.InfoHash = offlineHashA, offlineHashA
+	history := createDownload(service.database, input).SetStatus(offlinedownload.StatusDone).
+		SetFileID("folder").SetFileIds([]string{"video"}).SetScanTaskID(999).SaveX(ctx)
+
+	assertPhase := func(phase string, libraryID int) {
+		t.Helper()
+		activity, err := service.Activity(ctx)
+		if err != nil || len(activity.Tasks) != 2 {
+			t.Fatalf("mixed activity: %+v, %v", activity, err)
+		}
+		got, active := activity.Tasks[0], activity.Tasks[1]
+		if active.TaskID != running.ID || active.Phase != "downloading" {
+			t.Fatalf("running download changed: %+v", active)
+		}
+		if got.TaskID != history.ID || got.ScanTaskID != history.ScanTaskID || got.Processing ||
+			got.Phase != phase || got.LibraryID != libraryID {
+			t.Fatalf("want %s with library ID %d, got %+v", phase, libraryID, got)
+		}
+	}
+	assertPhase("available", 0)
+	video := service.database.File.Create().SetFileID("video").SetName("video.mp4").SetSize(1).
+		SetAccountID(source.AccountID).SetRootID(source.Directory.ID).SaveX(ctx)
+	assertPhase("downloaded", 0)
+	film := service.database.Movie.Create().SetCode(input.Code).SaveX(ctx)
+	video.Update().SetMovieID(film.ID).ExecX(ctx)
+	assertPhase("in_library", film.ID)
+}
+
+func TestOfflineAddDistinguishesPendingAndMissingScan(t *testing.T) {
+	r := newRecoveryRig(t)
+	ctx := t.Context()
+	original := r.add(offlineHashA)
+	r.s.database.OfflineDownload.UpdateOneID(original.ID).SetStatus(offlinedownload.StatusDone).
+		SetProgress(100).SetFileID("folder").ExecX(ctx)
+
+	pending, err := r.s.AddForAccount(ctx, original.AccountID, original.Code, offlineHashA)
+	if err != nil || pending.TaskID != original.ID || !pending.Processing || len(r.events) != 1 {
+		t.Fatalf("expected pending scan to block resubmission: %+v, %v", pending, err)
+	}
+	const missingScanID = 999
+	r.s.database.OfflineDownload.UpdateOneID(original.ID).SetScanTaskID(missingScanID).ExecX(ctx)
+	added, err := r.s.AddForAccount(ctx, original.AccountID, original.Code, offlineHashA)
+	if err != nil || added.TaskID == 0 || added.TaskID == original.ID || len(r.events) != 2 {
+		t.Fatalf("expected new submission after missing scan: %+v, %v", added, err)
+	}
+	if saved := r.s.database.OfflineDownload.GetX(ctx, original.ID); saved.ScanTaskID != missingScanID {
+		t.Fatalf("historical scan reference changed to %d", saved.ScanTaskID)
+	}
+}
+
 func TestCompletedOfflineTaskDefersScanForAnotherMount(t *testing.T) {
 	service, record, input, source := offlineFixture(t)
 	sess, err := service.drive.OpenSource(t.Context(), source)
