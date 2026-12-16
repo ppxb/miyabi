@@ -23,11 +23,10 @@ func NewOnePondo(proxy *netx.ProxyManager) *OnePondo {
 
 func (*OnePondo) ID() string { return "onepondo" }
 
-var onePondoCode = regexp.MustCompile(`^\d{6}[-_]\d{3}$`)
+var onePondoCode = regexp.MustCompile(`(?i)^(?:1PONDO-\d{6}[-_]\d{2,3}|\d{6}[-_]\d{3})$`)
 
 func (*OnePondo) Supports(code string) bool {
-	upper := strings.ToUpper(code)
-	return strings.HasPrefix(upper, "1PONDO-") || onePondoCode.MatchString(upper)
+	return onePondoCode.MatchString(code)
 }
 
 func (s *OnePondo) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {

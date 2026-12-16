@@ -21,41 +21,26 @@ import (
 	"golang.org/x/time/rate"
 )
 
-const heyzoPage = `<html><head>
-<meta property="og:url" content="//www.heyzo.com/moviepages/1234/index.html">
-<meta property="og:image" content="//www.heyzo.com/contents/3000/1234/images/player_thumbnail.jpg">
-</head><body><div id="movie"><h1>Official &amp; title</h1>
-<script type="application/ld+json">{"@type":"Movie","duration":"PT1H1M31S","dateCreated":"2026-03-14","description":"Excluded synopsis"}</script>
-<table class="movieInfo">
-<tr class="table-release-day"><td>Release</td><td>2026-03-15</td></tr>
-<tr class="table-actor"><td><a href="/listpages/actor_580_1.html?sort=pop">Actor</a><a href="/listpages/actor_580_1.html">Actor</a></td></tr>
-<tr class="table-series"><td><a href="/listpages/series_12_1.html">Series</a></td></tr>
-<tr class="table-actor-type"><td><a href="/listpages/category_22_1.html?sort=pop">Category</a></td></tr>
-<tr class="table-tag-keyword-small"><td><a href="/search/Keyword/1.html">Keyword</a></td></tr>
-<tr class="table-tag-keyword-big"><td><a href="/search/Keyword/1.html?sort=pop">Keyword</a><a href="https://foreign.example/listpages/category_23_1.html">Foreign</a></td></tr>
-<tr class="table-estimate"><td><span itemprop="ratingValue">4.5</span><span itemprop="ratingCount">20</span></td></tr>
-</table></div>
-<section id="section_gallery"><div class="sample-images">
-<script>
-if (isLogin()) {
-  document.write('<a href="/member/contents/3000/1234/gallery/001.jpg"><img src="/member/contents/3000/1234/gallery/thumbnail_001.jpg"></a>');
-} else {
-  document.write('<a href="/contents/3000/1234/gallery/001.jpg"><img src="/contents/3000/1234/gallery/thumbnail_001.jpg"></a>');
-  document.write('<a href="//www.heyzo.com/contents/3000/1234/gallery/002.jpg">Sample</a>');
-  document.write('<img src="/contents/3000/1234/gallery/thumbnail_004.jpg">');
-}
-</script>
-<a href="/contents/3000/1234/gallery/002.jpg">Duplicate</a>
-<a href="/contents/3000/1234/gallery/003.jpg">Sample</a>
-<a href="/contents/3000/1234/gallery/thumbnail_004.jpg">Thumbnail</a>
-<a href="/contents/3000/4321/gallery/001.jpg">Different film</a>
-<a href="https://heyzo.com.evil.example/contents/3000/1234/gallery/004.jpg">Foreign</a>
-<a href="https://user@www.heyzo.com/contents/3000/1234/gallery/005.jpg">Credentials</a>
-<a href="http://www.heyzo.com/contents/3000/1234/gallery/006.jpg">Insecure</a>
-<a href="https://www.heyzo.com:8080/contents/3000/1234/gallery/007.jpg">Port</a>
-<a href="javascript:alert(1)">Script</a>
+const heyzoPage = `<!DOCTYPE html><html><head>
+<link rel="canonical" href="https://www.heyzo.com/movie/1234"/>
+<meta property="og:image" content="https://www.heyzo.com/contents/3000/1234/images/player_thumbnail.jpg"/>
+</head><body><div class="Movie_movieInfo__P1QoM"><h1>Official &amp; title</h1>
+<div class="Movie_item__5i6St"><span>出演</span><span><a href="/listpages/actor_580_1?sort=pop">Actor</a><a href="/listpages/actor_580_1">Actor</a></span></div>
+<div class="Movie_item__5i6St"><span>配信日</span>2026年3月15日</div>
+<div class="Movie_item__5i6St"><span>シリーズ</span><a href="/listpages/series_12_1">Series</a></div>
+<div class="Movie_item__5i6St"><span>タグ</span><div class="Movie_tags__5D_UT"><a href="/listpages/category_22_1?sort=pop">Category</a><a href="/listpages/category_22_1">Category</a><a href="/search/Keyword/1.html">Keyword</a><a href="https://foreign.example/listpages/category_23_1">Foreign</a></div></div>
+<div class="Movie_item__5i6St Movie_ratingItem__vqKoT"><span>評価</span><span role="img" aria-label="4.5 Stars" class="MuiRating-root Movie_rating__9ozY4"></span></div>
+</div><p class="Movie_memo__Oq_R5">Synopsis</p>
+<section><div class="Movie_galleryContainer__LIKsj grid-auto w100">
+<div><button><img alt="1" src="/_next/image?url=https%3A%2F%2Fwww.heyzo.com%2Fcontents%2F3000%2F1234%2Fgallery%2Fthumbnail_001.jpg&amp;w=256&amp;q=75"/></button></div>
+<div><button><img alt="2" src="/_next/image?url=https%3A%2F%2Fwww.heyzo.com%2Fcontents%2F3000%2F1234%2Fgallery%2Fthumbnail_002.jpg&amp;w=256&amp;q=75"/></button></div>
+<div class="Movie_guestBlurredThumbnail__qQHB4"><button class="Movie_guestLockedThumbnail__9cpd9"><img alt="3" src="/_next/image?url=https%3A%2F%2Fwww.heyzo.com%2Fcontents%2F3000%2F1234%2Fgallery%2Fthumbnail_003.jpg&amp;w=256&amp;q=75"/></button></div>
+<div><button><img alt="duplicate" src="/_next/image?url=https%3A%2F%2Fwww.heyzo.com%2Fcontents%2F3000%2F1234%2Fgallery%2Fthumbnail_001.jpg&amp;w=96&amp;q=75"/></button></div>
+<div><button><img alt="foreign" src="https://foreign.example/contents/3000/1234/gallery/thumbnail_004.jpg"/></button></div>
+<div><button><img alt="other film" src="https://www.heyzo.com/contents/3000/4321/gallery/thumbnail_005.jpg"/></button></div>
+<div><button><img alt="6" src="/_next/image?url=https%3A%2F%2Fwww.heyzo.com%2Fcontents%2F3000%2F1234%2Fgallery%2Fthumbnail_006.jpg&amp;w=256&amp;q=75"/></button></div>
 </div></section>
-<section><h1>Recommendations</h1><a href="/contents/3000/1234/gallery/099.jpg">Outside gallery</a></section>
+<script>self.__next_f.push([1,"{\"movie\":{\"movie_seq\":1246,\"movie_id\":\"1234\",\"monthly_start_date\":\"$D2026-03-14T00:00:00.000Z\",\"download\":{\"whole\":[{\"duration\":\"01:01:31\"}]}}}"])</script>
 </body></html>`
 
 func TestHEYZOParsesIdentityMetadataAndPublicOriginals(t *testing.T) {
@@ -84,24 +69,29 @@ func TestHEYZOParsesIdentityMetadataAndPublicOriginals(t *testing.T) {
 		{Provider: "heyzo", Role: "cover", URL: prefix + "images/player_thumbnail.jpg", Layout: domain.CoverSingle},
 		{Provider: "heyzo", Role: "preview", URL: prefix + "gallery/001.jpg"},
 		{Provider: "heyzo", Role: "preview", URL: prefix + "gallery/002.jpg"},
-		{Provider: "heyzo", Role: "preview", URL: prefix + "gallery/003.jpg"},
+		{Provider: "heyzo", Role: "preview", URL: prefix + "gallery/006.jpg"},
 	}
 	if !reflect.DeepEqual(m.Images, wantImages) || d.Cover != wantImages[0].URL || d.Thumbnail != d.Cover {
 		t.Fatalf("wrong artwork: %+v", m)
 	}
-	if d.Plot != "Excluded synopsis" {
+	if d.Plot != "Synopsis" {
 		t.Fatalf("plot = %q", d.Plot)
 	}
 	encoded, err := json.Marshal(m)
-	if err != nil || !bytes.Contains(encoded, []byte("Excluded synopsis")) {
+	if err != nil || !bytes.Contains(encoded, []byte("Synopsis")) {
 		t.Fatal("expected synopsis or serialization error")
 	}
 }
 
 func TestHEYZORejectsUnconfirmedIdentity(t *testing.T) {
-	for _, identity := range []string{"", "//www.heyzo.com/moviepages/4321/index.html", "https://foreign.example/moviepages/1234/index.html", "https://www.heyzo.com/"} {
+	for _, identity := range []string{
+		"",
+		"https://www.heyzo.com/movie/4321",
+		"https://foreign.example/movie/1234",
+		"https://www.heyzo.com/moviepages/1234/index.html",
+	} {
 		t.Run(identity, func(t *testing.T) {
-			body := strings.Replace(heyzoPage, "//www.heyzo.com/moviepages/1234/index.html", identity, 1)
+			body := strings.Replace(heyzoPage, `<link rel="canonical" href="https://www.heyzo.com/movie/1234"/>`, `<link rel="canonical" href="`+identity+`"/>`, 1)
 			if _, err := parseHEYZO(body, "https://www.heyzo.com/", "1234"); err == nil {
 				t.Fatal("unconfirmed page accepted")
 			}
@@ -109,22 +99,31 @@ func TestHEYZORejectsUnconfirmedIdentity(t *testing.T) {
 	}
 	body := strings.Replace(heyzoPage, "<h1>Official &amp; title</h1>", "", 1)
 	if _, err := parseHEYZO(body, "https://www.heyzo.com/", "1234"); err == nil {
-		t.Fatal("recommendation title accepted as movie title")
+		t.Fatal("page without a movie title accepted")
 	}
 }
 
 func TestHEYZOOptionalFieldsAndCoverOwnership(t *testing.T) {
-	for _, cover := range []string{"", "https://foreign.example/contents/3000/1234/images/player_thumbnail.jpg", "//www.heyzo.com/contents/3000/4321/images/player_thumbnail.jpg"} {
-		body := `<meta property="og:url" content="https://www.heyzo.com/moviepages/1234/index.html"><meta property="og:image" content="` + cover + `"><div id="movie"><h1>Title</h1></div>`
+	for _, cover := range []string{"", "https://foreign.example/contents/3000/1234/images/player_thumbnail.jpg", "https://www.heyzo.com/contents/3000/4321/images/player_thumbnail.jpg"} {
+		body := `<link rel="canonical" href="https://www.heyzo.com/movie/1234"><meta property="og:image" content="` + cover + `"><div class="Movie_movieInfo__x"><h1>Title</h1></div>`
 		m, err := parseHEYZO(body, "https://www.heyzo.com/", "1234")
 		if err != nil || m.Detail.Title != "Title" || m.Detail.Cover != "" || len(m.Images) != 0 {
 			t.Fatalf("optional fields or cover ownership: %+v %v", m, err)
 		}
 	}
-	body := strings.Replace(heyzoPage, "2026-03-15", "", 1)
+	body := strings.Replace(heyzoPage, "<span>配信日</span>2026年3月15日", "", 1)
 	m, err := parseHEYZO(body, "https://www.heyzo.com/", "1234")
 	if err != nil || m.Detail.ReleaseDate != "2026-03-14" {
 		t.Fatalf("structured release date not used: %+v %v", m.Detail, err)
+	}
+}
+
+func TestHEYZODurationFallsBackToFullAttribute(t *testing.T) {
+	body := `<link rel="canonical" href="https://www.heyzo.com/movie/1234"/><div class="Movie_movieInfo__x"><h1>Title</h1></div>
+<script>self.__next_f.push([1,"{\"movie\":{\"movie_id\":\"1234\",\"download\":{\"whole\":[{\"duration\":\"00:00:00\"}]},\"attributes\":[{\"movie_seq\":1,\"attribute_id\":19,\"attribute_value\":\"{\\\"full\\\":\\\"01:01:31\\\"}\"}]}}"])</script>`
+	m, err := parseHEYZO(body, "https://www.heyzo.com/", "1234")
+	if err != nil || m.Detail.Duration != 61 {
+		t.Fatalf("full duration fallback failed: %d %v", m.Detail.Duration, err)
 	}
 }
 
@@ -132,13 +131,13 @@ func TestHEYZOFetchAndRouting(t *testing.T) {
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
-		if r.Method != http.MethodGet || r.Header.Get("User-Agent") == "" || r.Header.Get("Referer") == "" {
+		if r.Method != http.MethodGet || r.Header.Get("User-Agent") == "" || r.Header.Get("Referer") == "" || r.Header.Get("Accept") != "text/html" {
 			t.Error("incorrect source request")
 		}
 		switch r.URL.Path {
-		case "/moviepages/1234/index.html":
-			_, _ = w.Write([]byte(strings.ReplaceAll(heyzoPage, `content="//`, `content="https://`)))
-		case "/moviepages/9999/index.html":
+		case "/movie/1234":
+			_, _ = w.Write([]byte(heyzoPage))
+		case "/movie/9999":
 			w.WriteHeader(http.StatusNotFound)
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)

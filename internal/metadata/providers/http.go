@@ -85,6 +85,24 @@ func (c *client) getHTML(ctx context.Context, target string) (string, error) {
 	return decodeHTML(body, header.Get("Content-Type")), nil
 }
 
+// getHTMLAccept fetches an HTML page that only serves pages matching a
+// specific Accept header.
+func (c *client) getHTMLAccept(ctx context.Context, target, accept string) (string, error) {
+	if err := c.admit(ctx); err != nil {
+		return "", err
+	}
+	req, err := c.request(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Accept", accept)
+	body, header, err := c.doWith(req, "metadata", 16<<20, metadataStatus)
+	if err != nil {
+		return "", err
+	}
+	return decodeHTML(body, header.Get("Content-Type")), nil
+}
+
 func (c *client) getWithHeaders(ctx context.Context, target string) ([]byte, http.Header, error) {
 	if err := c.admit(ctx); err != nil {
 		return nil, nil, err

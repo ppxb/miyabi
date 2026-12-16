@@ -20,7 +20,9 @@ import (
 )
 
 var (
-	ErrNotFound       = errors.New("metadata not found")
+	ErrNotFound = errors.New("metadata not found")
+	// ErrNotApplicable is a miss for callers, but provides no evidence about the title.
+	ErrNotApplicable  = fmt.Errorf("source cannot query this identity: %w", ErrNotFound)
 	errAbandoned      = errors.New("metadata supplemental fetch abandoned")
 	errSourceCooldown = errors.New("metadata source in cooldown")
 )
@@ -57,8 +59,9 @@ type inflightFetch struct {
 }
 
 type sourceHealth struct {
-	failures int
-	until    time.Time
+	failures  int
+	until     time.Time
+	retryable bool
 }
 
 type Service struct {
@@ -142,70 +145,65 @@ func (s *Service) UpdateSettings(ctx context.Context, settings []domain.SourceTo
 	return nil
 }
 
-// Resolve queries every enabled source for each identity layer concurrently and
-// merges the collected results in source order. No source is privileged; a
-// network failure never permits a weaker identity.
+// Resolve queries sources concurrently within each identity layer and merges
+// confirmed results in source order.
 func (s *Service) Resolve(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	return s.resolve(ctx, ref)
 }
 
 func (s *Service) resolve(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
+	if err := ctx.Err(); err != nil {
+		return domain.MovieMetadata{}, err
+	}
 	settings := s.Settings()
 	var failures []error
 	var failedSources []string
-	var supplementalFailures []error
-	var supplementalSources []string
-	// Without an authoritative source nothing can confirm a title, so a
-	// supplemental outage still leaves the scrape retryable.
-	authoritative := false
-	for _, setting := range settings {
-		if setting.Enabled && s.authoritative(setting.ID) {
-			authoritative = true
-			break
-		}
-	}
 	for _, layer := range codeid.Layers(ref.Code) {
-		// Query every enabled source for this layer concurrently, then merge the
-		// collected results in source order. Authoritative sources always finish;
-		// best-effort supplemental sources are abandoned once the fields the
-		// detail page needs are already present.
 		prefetched := s.prefetchLayer(ctx, layer, ref.Refresh)
 		type outcome struct {
-			id     string
-			result domain.MovieMetadata
-			err    error
-			used   bool
+			index         int
+			id            string
+			result        domain.MovieMetadata
+			err           error
+			authoritative bool
+			official      bool
 		}
-		outcomes := make([]outcome, len(settings))
-		finished := make([]bool, len(settings))
-		completed := make(chan int, len(settings))
+		// Only the collector writes outcomes. A completion can trigger a merge
+		// while other sources are still fetching.
+		outcomes := make([]*outcome, len(settings))
+		completed := make(chan *outcome, len(settings))
 		workCtx, cancelWork := context.WithCancelCause(ctx)
 		active := 0
+		layerAuthoritative := false
 		remainingAuthoritative := 0
 		for i, setting := range settings {
 			if !setting.Enabled {
 				continue
 			}
 			source := s.sources[setting.ID]
-			if source == nil {
+			if source == nil || !slices.ContainsFunc(layer, source.Supports) {
+				continue
+			}
+			policy := source.Policy()
+			authoritative := !policy.Supplemental || policy.Official
+			// A stronger layer with only community outages may still resolve
+			// after stripping a studio prefix, but needs catalogue confirmation.
+			if len(failures) > 0 && !authoritative {
 				continue
 			}
 			active++
-			if s.authoritative(setting.ID) {
+			if authoritative {
 				remainingAuthoritative++
 			}
-			outcomes[i] = outcome{id: setting.ID, used: true}
-			go func(index int, source Source) {
+			go func() {
 				result, err := s.resolveLayer(workCtx, source, ref, layer, prefetched)
-				outcomes[index].result = result
-				outcomes[index].err = err
-				completed <- index
-			}(i, source)
+				completed <- &outcome{index: i, id: setting.ID, result: result, err: err, authoritative: authoritative, official: policy.Official}
+			}()
 		}
 		collect := func() domain.MovieMetadata {
 			var results []domain.MovieMetadata
-			for index, item := range outcomes {
-				if !finished[index] || !item.used || item.err != nil || item.result.Detail.Code == "" {
+			for _, item := range outcomes {
+				if item == nil || item.err != nil || item.result.Detail.Code == "" {
 					continue
 				}
 				results = append(results, item.result)
@@ -221,15 +219,16 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef) (domain.Movi
 			case <-ctx.Done():
 				cancelWork(ctx.Err())
 				return domain.MovieMetadata{}, ctx.Err()
-			case index := <-completed:
-				finished[index] = true
-				justFinishedAuth := false
-				if s.authoritative(outcomes[index].id) {
+			case item := <-completed:
+				outcomes[item.index] = item
+				if item.authoritative {
 					remainingAuthoritative--
-					justFinishedAuth = remainingAuthoritative == 0
+					if !errors.Is(item.err, ErrNotApplicable) {
+						layerAuthoritative = true
+					}
 				}
-				hasNewData := justFinishedAuth || (outcomes[index].err == nil && outcomes[index].result.Detail.Code != "")
-				if !abandoned && !ref.Refresh && authoritative && active > 0 && remainingAuthoritative == 0 &&
+				hasNewData := item.authoritative || (item.err == nil && item.result.Detail.Code != "")
+				if !abandoned && !ref.Refresh && layerAuthoritative && remainingAuthoritative == 0 &&
 					hasNewData && metadataFieldsComplete(collect().Detail) {
 					abandoned = true
 					cancelWork(errAbandoned)
@@ -237,45 +236,52 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef) (domain.Movi
 			}
 		}
 		cancelWork(nil)
+		if err := ctx.Err(); err != nil {
+			return domain.MovieMetadata{}, err
+		}
 		var results []domain.MovieMetadata
 		var confirmedCode string
 		var femaleCast []string
 		layerFailure := false
+		officialResults := 0
 		for _, item := range outcomes {
-			if !item.used {
-				continue
-			}
-			if abandoned && !s.authoritative(item.id) && item.err != nil {
-				// The source was cancelled after authoritative data was complete.
+			if item == nil {
 				continue
 			}
 			if item.err != nil {
-				if errors.Is(item.err, ErrNotFound) {
+				if domain.IsKind(item.err, domain.KindConflict) {
+					return domain.MovieMetadata{}, item.err
+				}
+				if errors.Is(item.err, ErrNotFound) || abandoned && errors.Is(item.err, context.Canceled) {
 					continue
 				}
-				if !s.authoritative(item.id) {
-					// Supplemental sources are best effort: their outage must not
-					// hide a title another source carries, block a weaker code layer,
-					// or surface as a network failure the main sources did not have.
+				if !item.authoritative {
 					if errors.Is(item.err, errSourceCooldown) {
 						slog.DebugContext(ctx, "supplemental metadata source skipped during cooldown", "source", item.id)
 					} else {
 						slog.WarnContext(ctx, "supplemental metadata source failed", "source", item.id, "error", item.err)
 					}
-					supplementalFailures = append(supplementalFailures, fmt.Errorf("%s: %w", item.id, item.err))
-					if !slices.Contains(supplementalSources, item.id) {
-						supplementalSources = append(supplementalSources, item.id)
+					if layerAuthoritative {
+						continue
 					}
-					continue
+				} else {
+					layerFailure = true
 				}
 				failures = append(failures, fmt.Errorf("%s: %w", item.id, item.err))
 				if !slices.Contains(failedSources, item.id) {
 					failedSources = append(failedSources, item.id)
 				}
-				layerFailure = true
 				continue
 			}
 			if code := item.result.Detail.Code; code != "" {
+				// Distinct studio catalogues can reuse the same bare date-serial
+				// number for different movies; only one may confirm it here.
+				if item.official {
+					officialResults++
+					if officialResults > 1 {
+						return domain.MovieMetadata{}, domain.E(domain.KindConflict, "多个官方片源匹配到了同一番号的不同影片，无法自动合并", nil)
+					}
+				}
 				if confirmedCode == "" {
 					confirmedCode = code
 				} else if !codeid.IsFormatEquivalent(confirmedCode, code) {
@@ -311,10 +317,6 @@ func (s *Service) resolve(ctx context.Context, ref domain.MovieRef) (domain.Movi
 	if len(failures) > 0 {
 		message := "刮削来源查询失败: " + strings.Join(failedSources, "、") + "，请检查网络和代理设置"
 		return domain.MovieMetadata{}, domain.E(domain.KindUpstream, message, errors.Join(failures...))
-	}
-	if len(supplementalFailures) > 0 && !authoritative {
-		message := "刮削来源查询失败: " + strings.Join(supplementalSources, "、") + "，请检查网络和代理设置"
-		return domain.MovieMetadata{}, domain.E(domain.KindUpstream, message, errors.Join(supplementalFailures...))
 	}
 	return domain.MovieMetadata{}, domain.E(domain.KindNotFound, "已启用的来源未找到可确认的影片资料", ErrNotFound)
 }
@@ -373,6 +375,8 @@ func (s *Service) prefetchLayer(ctx context.Context, codes []string, refresh boo
 
 func (s *Service) resolveLayer(ctx context.Context, source Source, ref domain.MovieRef, codes []string, prefetched map[string]*ent.MetadataCache) (domain.MovieMetadata, error) {
 	var matched domain.MovieMetadata
+	var failures []error
+	miss := ErrNotApplicable
 	for _, code := range codes {
 		if !source.Supports(code) {
 			continue
@@ -381,21 +385,33 @@ func (s *Service) resolveLayer(ctx context.Context, source Source, ref domain.Mo
 		candidate.Code = code
 		candidate.SearchJavDB = ref.SearchJavDB && code == ref.Code
 		result, err := s.fetch(ctx, source, candidate, prefetched)
+		if errors.Is(err, ErrNotApplicable) {
+			continue
+		}
 		if errors.Is(err, ErrNotFound) {
+			miss = ErrNotFound
 			continue
 		}
 		if err != nil {
-			return domain.MovieMetadata{}, err
+			if ctx.Err() != nil || domain.IsKind(err, domain.KindConflict) {
+				return domain.MovieMetadata{}, err
+			}
+			// Other candidates at the same strength can still confirm the film.
+			failures = append(failures, err)
+			continue
 		}
 		if matched.Detail.Code != "" && !codeid.IsFormatEquivalent(matched.Detail.Code, result.Detail.Code) {
 			return domain.MovieMetadata{}, domain.E(domain.KindConflict, "同层候选无法唯一匹配影片", nil)
 		}
 		matched = result
 	}
-	if matched.Detail.Code == "" {
-		return matched, ErrNotFound
+	if matched.Detail.Code != "" {
+		return matched, nil
 	}
-	return matched, nil
+	if len(failures) > 0 {
+		return matched, errors.Join(failures...)
+	}
+	return matched, miss
 }
 
 // attachSourceIdentity surfaces the JavDB catalogue id when a JavDB source is
@@ -470,7 +486,11 @@ func (s *Service) fetch(ctx context.Context, source Source, ref domain.MovieRef,
 		return domain.MovieMetadata{}, context.Canceled
 	}
 	if !ref.Refresh && s.inCooldownLocked(source.ID()) {
+		health := s.health[source.ID()]
 		s.mu.Unlock()
+		if health.retryable {
+			return domain.MovieMetadata{}, &domain.RetryError{Cause: errSourceCooldown, After: time.Until(health.until)}
+		}
 		return domain.MovieMetadata{}, errSourceCooldown
 	}
 	flight, joined := s.flights[key]
@@ -556,7 +576,7 @@ func (s *Service) runFetch(
 
 	// A queued request observes source disabling before starting network I/O.
 	if !s.enabled(source.ID()) {
-		flight.err = ErrNotFound
+		flight.err = ErrNotApplicable
 		return
 	}
 
@@ -567,6 +587,10 @@ func (s *Service) runFetch(
 	defer cancelFetch()
 
 	result, err := source.Fetch(fetchCtx, ref)
+	if errors.Is(err, ErrNotApplicable) {
+		flight.err = err
+		return
+	}
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		if reqCtx.Err() == nil {
 			s.recordFailure(source.ID(), err)
@@ -613,7 +637,7 @@ func (s *Service) runFetch(
 }
 
 func (s *Service) slotsFor(source Source) chan struct{} {
-	if s.authoritative(source.ID()) {
+	if s.primary(source.ID()) {
 		return s.authSlots
 	}
 	return s.suppSlots
@@ -626,7 +650,7 @@ func (s *Service) inCooldown(id string) bool {
 }
 
 func (s *Service) inCooldownLocked(id string) bool {
-	if s.authoritative(id) {
+	if s.primary(id) {
 		return false
 	}
 	until := s.health[id].until
@@ -634,7 +658,7 @@ func (s *Service) inCooldownLocked(id string) bool {
 }
 
 func (s *Service) recordSuccess(id string) {
-	if s.authoritative(id) {
+	if s.primary(id) {
 		return
 	}
 	s.mu.Lock()
@@ -643,7 +667,7 @@ func (s *Service) recordSuccess(id string) {
 }
 
 func (s *Service) recordFailure(id string, err error) {
-	if s.authoritative(id) || errors.Is(err, context.Canceled) {
+	if s.primary(id) || errors.Is(err, context.Canceled) {
 		return
 	}
 	s.mu.Lock()
@@ -651,7 +675,9 @@ func (s *Service) recordFailure(id string, err error) {
 	h.failures++
 	if h.failures >= suppFailureThreshold {
 		h.failures = 0
-		h.until = time.Now().Add(suppCooldownDuration)
+		wait, retry := domain.RetryDelay(err)
+		h.until = time.Now().Add(max(suppCooldownDuration, wait))
+		h.retryable = retry
 	}
 	s.health[id] = h
 	s.mu.Unlock()

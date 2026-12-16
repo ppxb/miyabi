@@ -6,8 +6,12 @@ import (
 	"github.com/ppxb/miyabi/internal/metadata"
 )
 
-// Source policies. Providers not listed here are best-effort community sources
-// and return metadata.DefaultSourcePolicy.
+// A studio can confirm its own codes independently of scheduling priority.
+func officialPolicy() metadata.SourcePolicy {
+	p := metadata.DefaultSourcePolicy()
+	p.Official = true
+	return p
+}
 
 func (*FANZA) Policy() metadata.SourcePolicy {
 	p := metadata.DefaultSourcePolicy()
@@ -33,22 +37,22 @@ func (*Avmoo) Policy() metadata.SourcePolicy {
 	return p
 }
 
-func (*Caribbeancom) Policy() metadata.SourcePolicy        { return metadata.DefaultSourcePolicy() }
-func (*CaribbeancomPremium) Policy() metadata.SourcePolicy { return metadata.DefaultSourcePolicy() }
+func (*Caribbeancom) Policy() metadata.SourcePolicy        { return officialPolicy() }
+func (*CaribbeancomPremium) Policy() metadata.SourcePolicy { return officialPolicy() }
 func (*CodeAV) Policy() metadata.SourcePolicy              { return metadata.DefaultSourcePolicy() }
-func (*Dahlia) Policy() metadata.SourcePolicy              { return metadata.DefaultSourcePolicy() }
+func (*Dahlia) Policy() metadata.SourcePolicy              { return officialPolicy() }
 func (*Duga) Policy() metadata.SourcePolicy                { return metadata.DefaultSourcePolicy() }
-func (*FC2) Policy() metadata.SourcePolicy                 { return metadata.DefaultSourcePolicy() }
+func (*FC2) Policy() metadata.SourcePolicy                 { return officialPolicy() }
 func (*FC2DB) Policy() metadata.SourcePolicy               { return metadata.DefaultSourcePolicy() }
-func (*h0930Source) Policy() metadata.SourcePolicy         { return metadata.DefaultSourcePolicy() }
-func (*Heydouga) Policy() metadata.SourcePolicy            { return metadata.DefaultSourcePolicy() }
-func (*HEYZO) Policy() metadata.SourcePolicy               { return metadata.DefaultSourcePolicy() }
+func (*h0930Source) Policy() metadata.SourcePolicy         { return officialPolicy() }
+func (*Heydouga) Policy() metadata.SourcePolicy            { return officialPolicy() }
+func (*HEYZO) Policy() metadata.SourcePolicy               { return officialPolicy() }
 func (*Jav321) Policy() metadata.SourcePolicy              { return metadata.DefaultSourcePolicy() }
 func (*JavBooks) Policy() metadata.SourcePolicy            { return metadata.DefaultSourcePolicy() }
 func (*JavBus) Policy() metadata.SourcePolicy              { return metadata.DefaultSourcePolicy() }
-func (*MuraMura) Policy() metadata.SourcePolicy            { return metadata.DefaultSourcePolicy() }
-func (*OnePondo) Policy() metadata.SourcePolicy            { return metadata.DefaultSourcePolicy() }
-func (*Pacopacomama) Policy() metadata.SourcePolicy        { return metadata.DefaultSourcePolicy() }
+func (*MuraMura) Policy() metadata.SourcePolicy            { return officialPolicy() }
+func (*OnePondo) Policy() metadata.SourcePolicy            { return officialPolicy() }
+func (*Pacopacomama) Policy() metadata.SourcePolicy        { return officialPolicy() }
 func (*R18) Policy() metadata.SourcePolicy                 { return metadata.DefaultSourcePolicy() }
-func (*TenMusume) Policy() metadata.SourcePolicy           { return metadata.DefaultSourcePolicy() }
-func (*TokyoHot) Policy() metadata.SourcePolicy            { return metadata.DefaultSourcePolicy() }
+func (*TenMusume) Policy() metadata.SourcePolicy           { return officialPolicy() }
+func (*TokyoHot) Policy() metadata.SourcePolicy            { return officialPolicy() }

@@ -576,13 +576,18 @@
 - **解决方案**：
   - `scans[record.ScanTaskID]` 未命中时视为扫描已结束（记录 warn 不再报错）；合并 `activityFor` 冗余查询并对 `ActivityForCode` 批量查询消除多账号 N+1。
 
-### `[FALL-005]` [P1] `metadata.Service.resolve` 全局判定 `authoritative`，将非 FANZA 官方源网络故障伪装为 `NotFound`
+### `[FALL-005]` [P1] [已完成] `metadata.Service.resolve` 全局判定 `authoritative`，将非 FANZA 官方源网络故障伪装为 `NotFound`
 - **定位**：`internal/metadata/service.go:125-131, 194-198, 218-235, 265-277`、`internal/metadata/providers/policies.go:12-54`
 - **问题**：
   - `policies.go` 仅标 `FANZA`/`JavDB` 为权威源（`Supplemental: false`），所有 FC2/HEYZO/无码官方片商源均标为 `Supplemental: true`；`service.go:125-131` 只看全局是否启用 FANZA/JavDB，不看它们是否支持当前 `code`。
   - 刮削 `FC2-PPV-*`/`HEYZO-*`/无码本地片（无 `JavdbID`）时：若官方片商源全因代理故障报错，错误被归入 `supplementalFailures` 最终误返 `KindNotFound`（后台任务误判永久不存在不再重试，且继续向弱层查询引起错配）；若社区源先返回 6 个基础字段，`194-197` 还会直接 `cancelWork()` 放弃正在拉取中的官方源。
 - **解决方案**：
   - 将严格限定片商番号格式的官方源标为 `Supplemental: false`；`resolve` 按**本层实际支持当前 `code`（对 JavDB 需有 `JavdbID`）的权威源**统计 `layerAuthoritative`，无有效权威源参与时 `supplementalFailures` 必须触发 `KindUpstream`。
+- **已完成**
+  - 官方片商源保留补充请求槽位与失败冷却，但按层参与权威判定：`JavDB` 无 `JavdbID` 且未搜索时返回 `ErrNotApplicable`（不作为身份缺失证据），本层无有效权威源时官方源故障按 `KindUpstream` 保留重试并触发冷却；社区源先完成字段时不再取消仍在执行的官方源，同层候选故障/冲突可正确汇总。
+  - 官方片商 `Supports` 收窄至各自完整番号格式；OnePondo 支持 `1PONDO-` 前缀、MuraMura 支持 4 位日期序号、Heydouga 要求 `四位数-序号`、Caribbeancom 支持 `CARIB-` 前缀并保持前缀身份。同一裸日期番号被多个不同官方片商同时确认时返回 `KindConflict`，不再合并；带官方前缀可唯一定位片商。
+  - HEYZO 适配新版 Next.js 站点：请求 `/movie/<id>` 并携带 `Accept: text/html`，以 canonical 校验影片身份，解析新版影片信息、日文配信日、`download.whole` 时长（为 0 时回退 `attribute_id=19` 的 `full` 时长）、评分、剧情、演员/标签/系列，并将公开图库缩略图还原为原图（跳过锁定图与异源图片）。
+- **回归测试** `go test -mod=readonly ./...` 全部通过；新增官方源冲突/前缀消歧、HEYZO 新版解析与时长回退用例。另经本地代理实测：Caribbeancom/OnePondo 真实样本 32 个番号中 15 个同号双命中均返回 `KindConflict`、17 个单命中正确、47 个前缀查询全部正确且缓存命中；HEYZO 新版真实样本 19 个番号元数据、缓存与图库解析全部通过。
 
 ### `[FALL-006]` [P1] 磁力聚合吞掉全源封禁并缓存 5 分钟空结果，`freejavbt` 绕过超时，`hasHanziWithoutKana` 系统性误标字幕
 - **定位**：`internal/magnet/aggregator.go:105-118, 134-164`、`internal/catalogue/magnets.go:55-64`、`internal/freejavbt/client.go:145-171`、`internal/magnet/quality.go:67-70, 109-121`

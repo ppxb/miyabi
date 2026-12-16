@@ -57,10 +57,14 @@ func TestJavDBRefreshRequestsFreshCatalogueDetail(t *testing.T) {
 }
 
 func TestJavDBWithoutIDIsMetadataMiss(t *testing.T) {
-	s := &javdbStub{detail: domain.MovieDetail{Movie: domain.Movie{ID: "known", Code: "ABP-123", Title: "Title"}}}
+	s := &javdbStub{}
 	_, err := NewJavDB(s).Fetch(t.Context(), domain.MovieRef{Code: "ABP-123"})
-	if !errors.Is(err, metadata.ErrNotFound) || s.details != 0 || s.searched != "" {
+	if !errors.Is(err, metadata.ErrNotApplicable) || !errors.Is(err, metadata.ErrNotFound) || s.details != 0 || s.searched != "" {
 		t.Fatalf("missing id error = %v, detail calls = %d", err, s.details)
+	}
+	_, err = NewJavDB(s).Fetch(t.Context(), domain.MovieRef{Code: "ABP-123", SearchJavDB: true})
+	if !errors.Is(err, metadata.ErrNotFound) || errors.Is(err, metadata.ErrNotApplicable) || s.searched != "ABP-123" {
+		t.Fatalf("empty search was treated as a skipped lookup: %v", err)
 	}
 }
 

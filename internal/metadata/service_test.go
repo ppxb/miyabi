@@ -17,13 +17,16 @@ import (
 )
 
 type sourceStub struct {
-	id    string
-	calls atomic.Int32
-	fetch func(context.Context, string) (domain.MovieMetadata, error)
+	id       string
+	calls    atomic.Int32
+	supports func(string) bool
+	fetch    func(context.Context, string) (domain.MovieMetadata, error)
 }
 
-func (s *sourceStub) ID() string         { return s.id }
-func (*sourceStub) Supports(string) bool { return true }
+func (s *sourceStub) ID() string { return s.id }
+func (s *sourceStub) Supports(code string) bool {
+	return s.supports == nil || s.supports(code)
+}
 func (s *sourceStub) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	s.calls.Add(1)
 	return s.fetch(ctx, ref.Code)
@@ -37,6 +40,10 @@ func sourcePolicy(id string) SourcePolicy {
 	case "fanza":
 		p := DefaultSourcePolicy()
 		p.Order, p.Supplemental = -3, false
+		return p
+	case "fc2", "onepondo", "caribbeancom":
+		p := DefaultSourcePolicy()
+		p.Official = true
 		return p
 	case "avwho":
 		p := DefaultSourcePolicy()
@@ -297,6 +304,26 @@ func TestResolveLayerUsesPrefetchedCache(t *testing.T) {
 		}
 	})
 
+	t.Run("same-layer timeout", func(t *testing.T) {
+		src := &sourceStub{id: "javdb", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+			return domain.MovieMetadata{}, context.DeadlineExceeded
+		}}
+		s := newTestService(t, src)
+		const code, other = "050826-001", "PONDO-050826-001"
+		cached := fixture(src.id, code, "cached title")
+		ref := domain.MovieRef{Code: code, JavdbID: code}
+		cached.Detail.ID = ref.JavdbID
+		prefetched := map[string]*ent.MetadataCache{
+			"javdb:" + code: {Provider: src.id, Code: code, Result: &cached, ExpiresAt: time.Now().Add(time.Hour)},
+		}
+		for _, codes := range [][]string{{code, other}, {other, code}} {
+			got, err := s.resolveLayer(t.Context(), src, ref, codes, prefetched)
+			if err != nil || got.Detail.Code != code {
+				t.Fatalf("same-layer match lost for %v: %v", codes, err)
+			}
+		}
+	})
+
 	t.Run("expired entry falls back to the source", func(t *testing.T) {
 		src := source("fresh title")
 		s := newTestService(t, src)
@@ -539,6 +566,212 @@ func TestResolveDropsMalePerformersWithoutAvwho(t *testing.T) {
 	}
 	if len(m.Detail.Actors) != 1 || m.Detail.Actors[0].Name != "松永さな" {
 		t.Fatalf("actors = %+v, want only the actress", m.Detail.Actors)
+	}
+}
+
+func TestResolveCountsOnlyApplicableCatalogues(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		miss error
+		want domain.Kind
+	}{
+		{"anonymous JavDB", ErrNotApplicable, domain.KindUpstream},
+		{"empty JavDB search", ErrNotFound, domain.KindNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fanza := &sourceStub{id: "fanza", supports: func(string) bool { return false }}
+			javdb := &sourceStub{id: "javdb", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+				return domain.MovieMetadata{}, tc.miss
+			}}
+			community := &sourceStub{id: "fc2db", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+				return domain.MovieMetadata{}, context.DeadlineExceeded
+			}}
+			s := newTestService(t, fanza, javdb, community)
+			_, err := s.Resolve(t.Context(), domain.MovieRef{Code: "FC2-PPV-5012219", SearchJavDB: tc.miss == ErrNotFound})
+			_, retry := domain.RetryDelay(err)
+			if domain.KindOf(err) != tc.want || retry != (tc.want == domain.KindUpstream) || fanza.calls.Load() != 0 {
+				t.Fatalf("err=%v retry=%v FANZA calls=%d", err, retry, fanza.calls.Load())
+			}
+		})
+	}
+}
+
+func TestResolveStudioFailureCanUseSameIdentity(t *testing.T) {
+	studio := &sourceStub{id: "fc2", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, context.DeadlineExceeded
+	}}
+	javdb := &sourceStub{id: "javdb", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, ErrNotFound
+	}}
+	community := &sourceStub{id: "fc2db", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		if code == "FC2-PPV-5012219" {
+			return domain.MovieMetadata{}, ErrNotFound
+		}
+		return fixture("fc2db", code, "same identity"), nil
+	}}
+	s := newTestService(t, studio, javdb, community)
+	_, err := s.Resolve(t.Context(), domain.MovieRef{Code: "FC2-PPV-5012219", SearchJavDB: true})
+	if !domain.IsKind(err, domain.KindUpstream) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("a catalogue miss hid the studio outage: %v", err)
+	}
+	got, err := s.Resolve(t.Context(), domain.MovieRef{Code: "FC2-PPV-4810350", SearchJavDB: true})
+	if err != nil || got.Detail.Code != "FC2-PPV-4810350" {
+		t.Fatalf("same-layer match lost: code=%q err=%v", got.Detail.Code, err)
+	}
+}
+
+func TestResolveWaitsForStudioAfterCommunityFieldsComplete(t *testing.T) {
+	started := make(chan struct{})
+	studio := &sourceStub{id: "fc2", fetch: func(ctx context.Context, code string) (domain.MovieMetadata, error) {
+		close(started)
+		select {
+		case <-ctx.Done():
+			return domain.MovieMetadata{}, ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+			return fixture("fc2", code, "official title"), nil
+		}
+	}}
+	community := &sourceStub{id: "fc2db", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		<-started
+		return completeFixture("fc2db", code), nil
+	}}
+	javdb := &sourceStub{id: "javdb", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, ErrNotFound
+	}}
+	s := newTestService(t, javdb, studio, community)
+	got, err := s.Resolve(t.Context(), domain.MovieRef{Code: "FC2-PPV-5012219", SearchJavDB: true})
+	if err != nil || got.Detail.Title != "official title" || len(got.Detail.Sources) != 2 {
+		t.Fatalf("studio result was abandoned: sources=%v err=%v", got.Detail.Sources, err)
+	}
+}
+
+func TestCompleteStudioResultPreservesEarlierConflict(t *testing.T) {
+	conflict := domain.E(domain.KindConflict, "同层候选无法唯一匹配影片", nil)
+	reported := make(chan struct{})
+	community := &sourceStub{id: "fc2db", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		close(reported)
+		return domain.MovieMetadata{}, conflict
+	}}
+	studio := &sourceStub{id: "fc2", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		<-reported
+		return completeFixture("fc2", code), nil
+	}}
+	s := newTestService(t, community, studio)
+	_, err := s.Resolve(t.Context(), domain.MovieRef{Code: "FC2-PPV-5012219"})
+	if !errors.Is(err, conflict) {
+		t.Fatalf("early completion hid the identity conflict: %v", err)
+	}
+}
+
+func TestCanceledResolveWithoutEligibleSources(t *testing.T) {
+	s := newTestService(t, &sourceStub{id: "fanza", supports: func(string) bool { return false }})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, code := range []string{"", "HEYZO-4003"} {
+		if _, err := s.Resolve(ctx, domain.MovieRef{Code: code}); !errors.Is(err, context.Canceled) {
+			t.Fatalf("canceled lookup for %q returned %v", code, err)
+		}
+	}
+}
+
+func TestStudioOutageStopsWeakerMatchesAndRetainsRetry(t *testing.T) {
+	const retryAfter = 2 * suppCooldownDuration
+	studio := &sourceStub{id: "onepondo", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, &domain.RetryError{Cause: context.DeadlineExceeded, After: retryAfter}
+	}}
+	s := newTestService(t, studio)
+	if s.slotsFor(studio) != s.suppSlots {
+		t.Fatal("studio occupied a primary slot")
+	}
+	for i := range suppFailureThreshold + 1 {
+		_, err := s.Resolve(t.Context(), domain.MovieRef{Code: "1PONDO-050826-001"})
+		wait, retry := domain.RetryDelay(err)
+		if domain.KindOf(err) != domain.KindUpstream || !retry {
+			t.Fatalf("attempt %d: err=%v retry=%v", i, err, retry)
+		}
+		if i < suppFailureThreshold && (!errors.Is(err, context.DeadlineExceeded) || int(studio.calls.Load()) != i+1) {
+			t.Fatalf("lost cause or tried a weaker identity: %v, calls=%d", err, studio.calls.Load())
+		}
+		if i == suppFailureThreshold && (!errors.Is(err, errSourceCooldown) || wait <= suppCooldownDuration || studio.calls.Load() != suppFailureThreshold) {
+			t.Fatalf("cooldown not respected: %v, wait=%v calls=%d", err, wait, studio.calls.Load())
+		}
+	}
+}
+
+func TestCommunityOutageStillAllowsStudioPrefixFallback(t *testing.T) {
+	community := &sourceStub{id: "avwho", fetch: func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, context.DeadlineExceeded
+	}}
+	studio := &sourceStub{id: "caribbeancom", supports: func(code string) bool { return code == "121626-001" },
+		fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+			return fixture("caribbeancom", code, "confirmed by studio"), nil
+		}}
+	s := newTestService(t, community, studio)
+	got, err := s.Resolve(t.Context(), domain.MovieRef{Code: "CARIB-121626-001"})
+	if err != nil || got.Detail.Code != "121626-001" || studio.calls.Load() != 1 || community.calls.Load() != 1 {
+		t.Fatalf("err=%v studio=%d community=%d", err, studio.calls.Load(), community.calls.Load())
+	}
+}
+
+func TestSameLayerIdentityConflictSurvivesAggregation(t *testing.T) {
+	community := &sourceStub{id: "avwho", fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		if code == "1PONDO-050826-001" {
+			return domain.MovieMetadata{}, ErrNotFound
+		}
+		return fixture("avwho", code, "ambiguous"), nil
+	}}
+	s := newTestService(t, community)
+	_, err := s.Resolve(t.Context(), domain.MovieRef{Code: "1PONDO-050826-001"})
+	if domain.KindOf(err) != domain.KindConflict {
+		t.Fatalf("expected ambiguous candidates to conflict, got %v", err)
+	}
+}
+
+func TestDistinctOfficialCataloguesConflictOnSharedBareCode(t *testing.T) {
+	caribbean := &sourceStub{id: "caribbeancom", supports: func(code string) bool { return code == "120526-001" },
+		fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+			return fixture("caribbeancom", code, "caribbean title"), nil
+		}}
+	onepondo := &sourceStub{id: "onepondo", supports: func(code string) bool { return code == "120526-001" },
+		fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+			return fixture("onepondo", code, "onepondo title"), nil
+		}}
+	s := newTestService(t, caribbean, onepondo)
+	got, err := s.Resolve(t.Context(), domain.MovieRef{Code: "120526-001"})
+	if domain.KindOf(err) != domain.KindConflict || len(got.Detail.Sources) != 0 {
+		t.Fatalf("different official movies merged: sources=%v err=%v", got.Detail.Sources, err)
+	}
+	// One studio missing the code is not a conflict.
+	onepondo.fetch = func(context.Context, string) (domain.MovieMetadata, error) {
+		return domain.MovieMetadata{}, ErrNotFound
+	}
+	got, err = s.Resolve(t.Context(), domain.MovieRef{Code: "120526-001", Refresh: true})
+	if err != nil || got.Detail.Title != "caribbean title" || len(got.Detail.Sources) != 1 || got.Detail.Sources[0].Provider != "caribbeancom" {
+		t.Fatalf("single studio confirmation rejected: %+v %v", got.Detail, err)
+	}
+}
+
+func TestOfficialPrefixDisambiguatesSharedBareCode(t *testing.T) {
+	caribbean := &sourceStub{id: "caribbeancom", supports: func(code string) bool {
+		return code == "CARIB-120526-001" || code == "120526-001"
+	}, fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		return fixture("caribbeancom", code, "caribbean title"), nil
+	}}
+	onepondo := &sourceStub{id: "onepondo", supports: func(code string) bool {
+		return code == "1PONDO-120526-001" || code == "120526-001"
+	}, fetch: func(_ context.Context, code string) (domain.MovieMetadata, error) {
+		return fixture("onepondo", code, "onepondo title"), nil
+	}}
+	s := newTestService(t, caribbean, onepondo)
+	for _, tc := range []struct{ code, provider, title string }{
+		{"CARIB-120526-001", "caribbeancom", "caribbean title"},
+		{"1PONDO-120526-001", "onepondo", "onepondo title"},
+	} {
+		got, err := s.Resolve(t.Context(), domain.MovieRef{Code: tc.code})
+		if err != nil || got.Detail.Code != tc.code || got.Detail.Title != tc.title ||
+			len(got.Detail.Sources) != 1 || got.Detail.Sources[0].Provider != tc.provider {
+			t.Fatalf("%s routed incorrectly: %+v %v", tc.code, got.Detail, err)
+		}
 	}
 }
 

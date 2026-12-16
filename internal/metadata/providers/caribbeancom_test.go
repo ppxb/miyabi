@@ -3,6 +3,8 @@ package providers
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -11,6 +13,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
+	"golang.org/x/time/rate"
 )
 
 const caribbeancomPage = `<html><body>
@@ -69,14 +72,36 @@ func TestCaribbeanDateFallbackAndRejects(t *testing.T) {
 		t.Fatalf("missing container accepted: %v", err)
 	}
 	p := &Caribbeancom{}
-	if !p.Supports("050422-001") || !p.Supports("050422_001") || p.Supports("SSIS-033") {
+	if !p.Supports("050422-001") || !p.Supports("050422_001") || !p.Supports("CARIB-050422-001") || p.Supports("CARIB-050422-01") || p.Supports("SSIS-033") {
 		t.Fatal("caribbeancom Supports wrong")
 	}
 	if _, err := p.Fetch(t.Context(), domain.MovieRef{Code: "SSIS-033"}); !errors.Is(err, metadata.ErrNotFound) {
 		t.Fatalf("unsupported fetched: %v", err)
 	}
-	if q := (&CaribbeancomPremium{}); !q.Supports("052121_002") || q.Supports("SSIS-033") {
+	if q := (&CaribbeancomPremium{}); !q.Supports("052121_002") || q.Supports("CARIB-052121_002") || q.Supports("SSIS-033") {
 		t.Fatal("caribbeancompr Supports wrong")
+	}
+}
+
+func TestCaribbeanPrefixedCodeKeepsIdentityAndFetchesBareSiteID(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/moviepages/050422-001/index.html" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(caribbeancomPage))
+	}))
+	defer server.Close()
+	s := NewCaribbeancom(nil)
+	s.base, s.http, s.limiter = server.URL+"/", server.Client(), rate.NewLimiter(rate.Inf, 1)
+	defer s.Close()
+	m, err := s.Fetch(context.Background(), domain.MovieRef{Code: "CARIB-050422-001"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Detail.Code != "CARIB-050422-001" || m.Detail.Title != "サンプル作品" ||
+		m.Detail.Cover != "https://www.caribbeancom.com/moviepages/050422-001/images/l.jpg" {
+		t.Fatalf("prefixed fetch lost identity or site id: %+v", m.Detail)
 	}
 }
 

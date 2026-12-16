@@ -9,9 +9,11 @@ type SourcePolicy struct {
 	Order int
 	// Timeout bounds one shared fetch for this source.
 	Timeout time.Duration
-	// Supplemental sources are best effort: their outage must not hide a title
-	// another source carries or surface as an upstream failure.
+	// Supplemental sources share the supplemental slots and failure cooldown.
 	Supplemental bool
+	// Official marks a studio's own catalogue. Wait for it on supported codes
+	// without moving it into the shared FANZA/JavDB request pool.
+	Official bool
 	// PlotFallback marks the source whose plot fills in only when no other
 	// source has one.
 	PlotFallback bool
@@ -30,7 +32,7 @@ func (s *Service) order(id string) int {
 	return 0
 }
 
-func (s *Service) authoritative(id string) bool {
+func (s *Service) primary(id string) bool {
 	source := s.sources[id]
 	return source != nil && !source.Policy().Supplemental
 }

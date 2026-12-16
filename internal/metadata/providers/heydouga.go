@@ -24,25 +24,27 @@ func NewHeydouga(proxy *netx.ProxyManager) *Heydouga {
 
 func (*Heydouga) ID() string { return "heydouga" }
 
+func heydougaParts(code string) (string, string, bool) {
+	rest, ok := strings.CutPrefix(strings.ToUpper(code), "HEYDOUGA-")
+	first, second, split := strings.Cut(rest, "-")
+	return first, second, ok && split && len(first) == 4 && isAllDigits(first) && isAllDigits(second)
+}
+
 func (*Heydouga) Supports(code string) bool {
-	return strings.HasPrefix(strings.ToUpper(code), "HEYDOUGA-")
+	_, _, ok := heydougaParts(code)
+	return ok
 }
 
 func (s *Heydouga) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
-	code := codeid.Normalize(ref.Code)
-	if code == "" || !s.Supports(code) {
+	first, second, ok := heydougaParts(codeid.Normalize(ref.Code))
+	if !ok {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	rest := strings.TrimPrefix(strings.ToUpper(code), "HEYDOUGA-")
-	parts := strings.SplitN(rest, "-", 2)
-	if len(parts) != 2 || !isAllDigits(parts[0]) || !isAllDigits(parts[1]) {
-		return domain.MovieMetadata{}, metadata.ErrNotFound
-	}
-	body, err := s.get(ctx, s.base+"moviepages/"+url.PathEscape(parts[0])+"/"+url.PathEscape(parts[1])+"/index.html")
+	body, err := s.get(ctx, s.base+"moviepages/"+url.PathEscape(first)+"/"+url.PathEscape(second)+"/index.html")
 	if err != nil {
 		return domain.MovieMetadata{}, err
 	}
-	return parseHeydouga(string(body), s.base, parts[0], parts[1])
+	return parseHeydouga(string(body), s.base, first, second)
 }
 
 func parseHeydouga(body, base, part1, part2 string) (domain.MovieMetadata, error) {

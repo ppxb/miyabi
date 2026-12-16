@@ -11,6 +11,7 @@ const (
 	compactPrefix  = `(?:[A-Z]+|[0-9]+[A-Z]+)`
 	fc2Number      = `FC2[-_. ]*(?:PPV)?[-_. ]*[0-9]{3,}`
 	heydougaNumber = `HEYDOUGA[-_. ]*[0-9]{4}[-_. ]+[0-9]+`
+	dateNumber     = `[0-9]{6}[-_][0-9]{2,4}`
 	// Catalogue suffixes can contain names and variants, not just numbers.
 	// Words require a dash or underscore so file extensions and titles stay outside the number.
 	catalogueSuffix = `(?:[-_]+[A-Z0-9]+)*`
@@ -24,10 +25,10 @@ var (
 	delimiters          = regexp.MustCompile(`[-_. ]+`)
 	fc2Pattern          = regexp.MustCompile(`^FC2[-_. ]*(?:PPV)?[-_. ]*([0-9]+)(` + catalogueSuffix + `)$`)
 	westernPattern      = regexp.MustCompile(`^(` + westernNumber + `)(` + catalogueSuffix + `)$`)
-	numericPattern      = regexp.MustCompile(`^([0-9]{6})[-_]([0-9]{2,3})$`)
+	numericPattern      = regexp.MustCompile(`^` + dateNumber + `$`)
 	labelPrefix         = regexp.MustCompile(`^[0-9]+[A-Z][A-Z0-9]*$`)
 	heydougaPattern     = regexp.MustCompile(`^(HEYDOUGA)[-_. ]*([0-9]{4}[-_. ]+` + numberSuffix + `)$`)
-	compactDatePattern  = regexp.MustCompile(`^(` + compactPrefix + `)([0-9]{6}[-_][0-9]{2,3})$`)
+	compactDatePattern  = regexp.MustCompile(`^(` + compactPrefix + `)(` + dateNumber + `)$`)
 	separatedPattern    = regexp.MustCompile(`^(` + prefix + `)[-_. ]+(` + numberSuffix + `)$`)
 	letterSerialPattern = regexp.MustCompile(`^(` + prefix + `)[-_ ]+([A-Z]+[0-9][A-Z0-9]*` + catalogueSuffix + `)$`)
 	compactPattern      = regexp.MustCompile(`^(` + compactPrefix + `)(` + numberSuffix + `)$`)
@@ -39,8 +40,8 @@ var (
 		westernNumber + `|` +
 		fc2Number + `|` +
 		heydougaNumber + `|` +
-		prefix + `[-_. ]*[0-9]{6}[-_][0-9]{2,3}|` +
-		`[0-9]{6}[-_][0-9]{2,3}|` +
+		prefix + `[-_. ]*` + dateNumber + `|` +
+		dateNumber + `|` +
 		prefix + `[-_ ]+[A-Z]+[0-9][A-Z0-9]*|` +
 		prefix + `[-_. ]+[0-9]+[A-Z0-9]*|` +
 		compactPrefix + `[0-9]{2,}[A-Z0-9]*)(?:[^A-Z0-9]|$)`)

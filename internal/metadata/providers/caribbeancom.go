@@ -27,19 +27,28 @@ func (*Caribbeancom) ID() string { return "caribbeancom" }
 
 var (
 	caribbeanDateCode   = regexp.MustCompile(`^\d{6}[-_]\d{3}$`)
+	caribbeanCode       = regexp.MustCompile(`(?i)^(?:CARIB-)?\d{6}[-_]\d{3}$`)
 	caribbeanDateFromID = regexp.MustCompile(`^(\d{6})[-_]\d+`)
 	caribbeanEmimg      = regexp.MustCompile(`(?i)emimg\s*=\s*'([^']+)'`)
 	caribbeanPoster     = regexp.MustCompile(`posterImage\s*=\s*'([^']+)'\s*\+\s*movie_id\s*\+\s*'([^']+)'`)
 )
 
-func (*Caribbeancom) Supports(code string) bool { return caribbeanDateCode.MatchString(code) }
+func (*Caribbeancom) Supports(code string) bool { return caribbeanCode.MatchString(code) }
+
+func caribbeanSiteID(code string) (string, bool) {
+	bare := strings.TrimPrefix(strings.ToUpper(code), "CARIB-")
+	if !caribbeanDateCode.MatchString(bare) {
+		return "", false
+	}
+	return strings.ReplaceAll(bare, "_", "-"), true
+}
 
 func (s *Caribbeancom) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMetadata, error) {
 	code := codeid.Normalize(ref.Code)
-	if !caribbeanDateCode.MatchString(code) {
+	siteID, ok := caribbeanSiteID(code)
+	if !ok {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	siteID := strings.ReplaceAll(code, "_", "-")
 	body, err := s.getHTML(ctx, s.base+"moviepages/"+url.PathEscape(siteID)+"/index.html")
 	if err != nil {
 		return domain.MovieMetadata{}, err

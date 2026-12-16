@@ -20,7 +20,7 @@ func NewMuraMura(proxy *netx.ProxyManager) *MuraMura {
 
 func (*MuraMura) ID() string { return "muramura" }
 
-var muraMuraCode = regexp.MustCompile(`^\d{6}[-_]\d{3}$`)
+var muraMuraCode = regexp.MustCompile(`^\d{6}[-_]\d{3,4}$`)
 
 func (*MuraMura) Supports(code string) bool { return muraMuraCode.MatchString(code) }
 
