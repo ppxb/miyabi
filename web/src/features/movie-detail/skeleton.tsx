@@ -11,8 +11,10 @@ export function MovieDetailSkeleton() {
         <div className="min-w-0 space-y-5 py-1">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              <Skeleton className="h-5 w-24 rounded-full" />
-              <Skeleton className="h-5 w-16 rounded-full" />
+              <Skeleton className="h-5 w-20 rounded-full" />
+              <Skeleton className="h-5 w-10 rounded-full" />
+              <Skeleton className="h-5 w-12 rounded-full" />
+              <Skeleton className="h-7 w-16 rounded-lg" />
             </div>
             <div className="space-y-1">
               <Skeleton className="h-7 w-full sm:h-8" />
@@ -20,12 +22,8 @@ export function MovieDetailSkeleton() {
             </div>
           </div>
           <StatListSkeleton />
-          <div className="flex flex-wrap gap-2">
-            <Skeleton className="h-5 w-12 rounded-full" />
-            <Skeleton className="h-5 w-16 rounded-full" />
-          </div>
           <div className="space-y-3">
-            {['w-2/3', 'w-1/2', 'w-3/4'].map(width => (
+            {['w-2/3', 'w-1/2', 'w-3/4', 'w-1/3'].map(width => (
               <div key={width} className="flex min-h-6 items-center gap-4">
                 <Skeleton className="h-4 w-10 shrink-0" />
                 <div className="min-w-0 flex-1">
@@ -44,6 +42,13 @@ export function MovieDetailSkeleton() {
           </div>
         </div>
       </section>
+      <div className="space-y-2">
+        <Skeleton className="h-7 w-12" />
+        <div className="space-y-2">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      </div>
       <div className="space-y-4">
         <Skeleton className="h-7 w-20" />
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
@@ -83,8 +88,8 @@ export function MovieMagnetsSkeleton() {
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
-                <Skeleton className="h-8 w-16 rounded-full" />
-                <Skeleton className="h-8 w-28 rounded-full" />
+                <Skeleton className="size-7 rounded-lg" />
+                <Skeleton className="h-7 w-24 rounded-lg" />
               </div>
             </div>
           </CardContent>
