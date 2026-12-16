@@ -230,6 +230,13 @@ func (s *Service) removeCurrent(ctx context.Context, sess drive.Session, record 
 	if err != nil {
 		return err
 	}
+	wasFailed := remote.Status == pan.OfflineStatusFailed || state.RemoteStatus == pan.OfflineStatusFailed
+	if state.Action == actionSwitch && found {
+		remote, found, err = s.confirmFailedTask(ctx, sess, remote, cache)
+		if err != nil {
+			return err
+		}
+	}
 	if found && state.SubmissionStarted && remote.DirectoryID != record.DirectoryID {
 		// A late listing of somebody else's task cannot confirm this submission.
 		found = false
@@ -249,18 +256,22 @@ func (s *Service) removeCurrent(ctx context.Context, sess drive.Session, record 
 	if found && remote.Status != pan.OfflineStatusWaiting && remote.Status != pan.OfflineStatusRunning && remote.Status != pan.OfflineStatusFailed {
 		return fmt.Errorf("网盘返回了未知的离线任务状态 %d", remote.Status)
 	}
-	if state.Action == actionSwitch && !state.RemovalStarted {
-		if !found {
-			return domain.E(domain.KindConflict, "网盘中未找到原任务，请确认下载结果后重试", nil)
-		}
-		// A fresh observation always wins over an earlier stall decision.
-		if !state.Manual && remote.Status != pan.OfflineStatusFailed && (remote.ProgressUnknown || rawProgress(remote) > state.Progress || remote.Status == pan.OfflineStatusWaiting) {
+	if state.Action == actionSwitch && found && !state.Manual && remote.Status != pan.OfflineStatusFailed {
+		// A failed task that resumed at zero needs a new observation window.
+		changed := remote.ProgressUnknown || rawProgress(remote) > state.Progress || remote.Status == pan.OfflineStatusWaiting
+		if wasFailed || !state.RemovalStarted && changed {
 			state.Action, state.NextHash, state.Reason = "", "", ""
-			state.Stalled = false
+			state.Stalled, state.RemovalStarted = false, false
+			state.RemoteStatus = remote.Status
 			state.ProgressAt, state.ObservedAt, state.Progress = s.now(), s.now(), rawProgress(remote)
 			return sess.Commit(ctx, func(tx *ent.Tx) error {
 				return tx.OfflineDownload.UpdateOneID(record.ID).SetRecovery(state).SetProgress(remote.Progress).ClearError().Exec(ctx)
 			})
+		}
+	}
+	if state.Action == actionSwitch && !state.RemovalStarted {
+		if !found {
+			return domain.E(domain.KindConflict, "网盘中未找到原任务，请确认下载结果后重试", nil)
 		}
 		present, err := s.database.Movie.Query().Where(movie.CodeEQ(codeid.Normalize(record.Code)), movie.HasFilesWith(
 			file.AccountIDEQ(record.AccountID), file.RootIDEQ(record.DirectoryID))).Exist(ctx)
@@ -280,21 +291,20 @@ func (s *Service) removeCurrent(ctx context.Context, sess drive.Session, record 
 			return domain.E(domain.KindConflict, "候选磁力已有下载任务，稍后重试", nil)
 		}
 	}
-	// A provider may report a stale failed/running status after the video has
-	// already landed. Do not remove the task or switch candidates until the
-	// output is confirmed absent; a present video completes the download.
-	// Removal retries re-check too, since the output may have landed after a
-	// failed RemoveOffline.
+	// A video can land even after a failed RemoveOffline. Check any reported
+	// location on every attempt before removing the task.
 	if state.Action == actionSwitch && found {
-		if remote.FileID == "" {
-			return domain.E(domain.KindConflict, "网盘任务未提供资源位置，请先在网盘客户端确认下载结果", nil)
-		}
-		videoPresent, err := s.remoteHasVideo(ctx, sess, remote.FileID)
-		if err != nil {
+		if err := checkRemovalTarget(remote, record.DirectoryID); err != nil {
 			return err
 		}
-		if videoPresent {
-			return completeRemote()
+		if remote.FileID != "" {
+			videoPresent, err := s.remoteHasVideo(ctx, sess, remote.FileID)
+			if err != nil {
+				return err
+			}
+			if videoPresent {
+				return completeRemote()
+			}
 		}
 	}
 	// A missing task list entry does not prove the submission never reached the

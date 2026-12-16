@@ -57,3 +57,13 @@ test('a confirmed JavDB id has a separate result from a code-only magnet lookup'
   expect(magnetQueryKey('found')).not.toEqual(magnetQueryKey())
   expect(magnetQueryKey('found')).not.toEqual(magnetQueryKey('other'))
 })
+
+test('magnet queries use their own namespace instead of the movie detail prefix', () => {
+  expect(discoverKeys.magnets('movie-one', 'ABC-123', 'JAVDB-1')).toEqual([
+    'discover',
+    'magnets',
+    'movie-one',
+    'ABC-123',
+    'JAVDB-1'
+  ])
+})

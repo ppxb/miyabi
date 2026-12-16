@@ -64,11 +64,18 @@ const options = {
 } as const
 
 // A playback session is released on the server when its query unmounts.
+export function releasePlayback(id: string) {
+  // keepalive lets the release finish while the page unloads.
+  return apiDelete<void>(`/api/play/${id}`, { keepalive: true }).catch(error => {
+    console.warn(`Failed to release playback session ${id}`, error)
+  })
+}
+
 function useReleasePlayback(id: string | undefined) {
   useEffect(() => {
     if (!id) return
     return () => {
-      void apiDelete(`/api/play/${id}`).catch(() => {})
+      void releasePlayback(id)
     }
   }, [id])
 }

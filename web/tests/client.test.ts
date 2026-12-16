@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, onTestFinished, vi } from 'vitest'
 
-import { ApiError, apiPost, notifyUnauthorized } from '@/api/client'
+import { ApiError, apiDelete, apiPost, notifyUnauthorized } from '@/api/client'
 
 test('requests use cookies without reading or sending a stored JWT', async () => {
   const originalStorage = globalThis.localStorage
@@ -29,6 +29,15 @@ test('apiPost can keep a final request alive across page unload', async () => {
     return new Response('{}')
   })
   await apiPost('/api/test', { value: 1 }, { keepalive: true })
+})
+
+test('apiDelete forwards keepalive for unload cleanup', async () => {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (_path, init) => {
+    assert.equal(init?.method, 'DELETE')
+    assert.equal(init?.keepalive, true)
+    return new Response(null, { status: 204 })
+  })
+  await apiDelete('/api/play/session-1', { keepalive: true })
 })
 
 for (const scenario of [

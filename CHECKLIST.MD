@@ -627,13 +627,18 @@
   - `Accounts` 并发复用 `AccountStatusFor`（按 `accountID` `singleflight` 与独立 generation），重登立即失效状态缓存，后台刷新失败记录退避或清陈旧态；
   - `nameOf`/`pathFor`/`vodURL` 透传鉴权/限流/取消错误；修复 `pikpak.space` 空结果覆写原错 Bug。
 
-### `[FALL-011]` [P1] 前端 `movie-detail-cache.ts` 键碰撞将磁力数组伪装成影片详情致渲染崩溃
+### `[FALL-011]` [P1] [已完成] 前端 `movie-detail-cache.ts` 键碰撞将磁力数组伪装成影片详情致渲染崩溃
 - **定位**：`web/src/api/keys.ts:28-29`、`web/src/api/movie-detail-cache.ts:8-21, 38-49`、`web/src/api/discover.ts:216-229`、`web/src/api/play.ts:63-70`、`web/index.html:16-22`
 - **问题**：
   - `discoverKeys.magnets(id, code)` 为 `['discover', 'movie', id, 'magnets', code]`，命中 `containsMovieCards` 的 `key[1] === 'movie' && key[2] === id`，`cachedCard:18` 直接把 `DiscoverMagnet[]` 数组强转成 `DiscoverMovieDetail` 返回；详情接口失败回退时 `cardToDetail` 展开数组造成缺字段渲染崩溃。
   - 另：`useReleasePlayback` 调不支持 `keepalive` 的 `apiDelete` 并 `.catch(() => {})` 吞错；`index.html:16-22` 读到损坏的 `miyabi-theme`（如 `"{}"`）时原样赋给 `theme` 回退浅色而非 `'system'`。
 - **解决方案**：
   - 将 `discoverKeys.magnets` 改为 `['discover', 'magnets', id, code ?? '']` 并在 `cachedCard` 增加 `!Array.isArray(data)` 守卫；为 `apiDelete` 支持 `keepalive`；`index.html` 校验主题值白名单。
+- **已完成**
+  - `discoverKeys.magnets` 改为独立命名空间 `['discover', 'magnets', id, code, javdbID]`；`movie-detail-cache.ts` 用 `movieCardSource` 精确区分列表与详情 key，并以 `isRecord`/`findMovie` 统一守卫 detail 与 list 缓存形状，坏形状不再进入详情回退。
+  - `apiDelete` 透传 `RequestOptions`，`useReleasePlayback` 通过 `releasePlayback` 发送 `keepalive: true` 请求并在失败时 `console.warn`，不再静默吞错。
+  - 首屏主题脚本仅读取自身写入的 Zustand 持久化值，评估后不增加损坏值白名单校验（避免过度防御）。
+- **回归测试** `cd web && npm test && npm run typecheck && npm run lint` 全部通过（新增磁力 key 命名空间、缓存形状守卫、`apiDelete` keepalive 与会话释放失败上报用例）。
 
 ---
 
