@@ -162,7 +162,7 @@ func (s *LocalScanner) Scan(ctx context.Context, rootDir string) (*LocalScanResu
 				path: mediaPath, name: media.Name(), size: media.Size(), code: code,
 				nfoPath:    nfoPath,
 				posterPath: posterPath, fanartPath: fanartPath,
-				subPaths: findMatchingSubtitles(stem, group.subFiles),
+				subPaths: findMatchingSubtitles(stem, code, group.subFiles),
 			})
 			if len(batch) == localScanBatchSize {
 				if err := s.ingestBatch(ctx, rootDir, batch, result); err != nil {
@@ -266,21 +266,20 @@ func isImageFile(name string) bool {
 	return ext == ".jpg" || ext == ".jpeg" || ext == ".png" || ext == ".webp"
 }
 
+// findMatchingNFO returns the NFO named after the media file stem or its
+// catalogue number. Without an exact match the media is treated as having no
+// NFO and is scraped normally instead of guessing ownership.
 func findMatchingNFO(dir, stem, code string, nfoFiles []string) string {
 	candidates := []string{filepath.Join(dir, stem+".nfo")}
 	if code != "" {
 		candidates = append(candidates, filepath.Join(dir, code+".nfo"))
 	}
-	candidates = append(candidates, filepath.Join(dir, "movie.nfo"))
 	for _, cand := range candidates {
 		for _, f := range nfoFiles {
 			if strings.EqualFold(f, cand) {
 				return f
 			}
 		}
-	}
-	if len(nfoFiles) == 1 {
-		return nfoFiles[0]
 	}
 	return ""
 }
@@ -338,18 +337,18 @@ func findMatchingArtwork(dir, stem string, imageFiles []string) (posterPath, fan
 	return posterPath, fanartPath
 }
 
-// findMatchingSubtitles returns the subtitles named after a media file, such
-// as IPX-123.zh-CN.srt for IPX-123.strm. A lone subtitle belongs to the lone
-// media file in its directory.
-func findMatchingSubtitles(stem string, subFiles []string) []string {
+// findMatchingSubtitles returns the subtitles named after a media file stem
+// or catalogue number, such as IPX-123.zh-CN.srt for IPX-123.strm or
+// ABP-001.srt for ABP-001-title.mp4. Without an exact prefix match nothing is
+// attached, so a shared directory never hands one movie another movie's file.
+func findMatchingSubtitles(stem, code string, subFiles []string) []string {
 	var matches []string
 	for _, f := range subFiles {
-		if strings.HasPrefix(strings.ToLower(filepath.Base(f)), strings.ToLower(stem)+".") {
+		base := strings.ToLower(filepath.Base(f))
+		if strings.HasPrefix(base, strings.ToLower(stem)+".") ||
+			code != "" && strings.HasPrefix(base, strings.ToLower(code)+".") {
 			matches = append(matches, f)
 		}
-	}
-	if len(matches) == 0 && len(subFiles) == 1 {
-		return subFiles
 	}
 	return matches
 }

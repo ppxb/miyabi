@@ -627,13 +627,19 @@
 - **回归测试** `go test -mod=readonly ./internal/actors` 通过；覆盖双侧未知/单侧未知/显式 female/已知 male 与 profile 含 male 行、共享 ID 不泄漏进姓名索引及不与同名匹配键误合、跨批次共享 ID 桥接保持有效、reconcile 失败时重建错误透传且已提交的清空重建结果保留。
 - **遗留风险**：修复前已因误合而删除的 profile 无法自动拆分恢复；无 `femaleCast` 且两侧性别为 `unknown` 的合法跨语言别名不再自动合并，依赖后续别名/导入或人工确认。
 
-### `[FALL-008]` [P1] 本地扫描 NFO/字幕回退漏判单影片目录致平铺目录串写，且吞掉海报读取失败
+### `[FALL-008]` [P1] [已完成] 本地扫描 NFO/字幕回退漏判单影片目录致平铺目录串写，且吞掉海报读取失败
 - **定位**：`internal/library/scan/local.go:138-166, 295-312, 370-381`、`internal/library/scan/local_ingest.go:191, 211`
 - **问题**：
   - `findMatchingNFO:308` 与 `findMatchingSubtitles:377` 在精确匹配为空且目录恰好有 1 个 `.nfo`/字幕时直接兜底绑定，**未检查目录是否只含一部影片**（对比云盘 `identity.go:118-136` 严格检查 `!shared`）。平铺目录下其余 N-1 部影片都会被串写同一份错误 NFO/字幕。
   - `local_ingest.go:191, 211` 静默忽略海报读盘和 `images.Restore` 错误，无任何日志。
 - **解决方案**：
   - 在处理每个 `dirGroup` 前判断是否仅含单一影片，仅非共享目录启用唯一 NFO/字幕回退；海报读取/解码失败补记 `slog.WarnContext`。
+- **已完成**
+  - `findMatchingNFO` 仅保留 `<媒体 stem>.nfo` 与 `<媒体/目录番号>.nfo` 精准匹配，移除通用 `movie.nfo` 候选和「目录仅 1 个 NFO」猜测兜底；匹配失败视为无 NFO，由现有 Pending 刮削流程重新获取元数据。
+  - `findMatchingSubtitles` 移除「目录仅 1 个字幕」兜底，仅按媒体 stem 或番号前缀精准关联；共享目录不再串写 NFO/字幕。
+  - `prepareMedia` 为海报读取失败、空海报、fanart 读取失败及 `images.Restore` 失败补记 `slog.WarnContext`，保持原有 best-effort 与 sidecar 指纹重试语义。
+- **回归测试** `go test -mod=readonly ./internal/library/scan` 通过；覆盖共享平铺目录不串写 NFO/字幕、精准命名仍正确绑定、标准 `movie.nfo` 仅在媒体名为 `movie` 等精准场景生效，以及海报/fanart 读取与解码失败告警且保留重试。
+- **遗留风险**：外部 NFO/字幕若未按媒体名或番号精准命名，将不再被自动采用而改为重新刮削/不挂字幕；文件名与目录均无番号且仅靠通用 `movie.nfo` 才能识别的文件会被跳过（不再猜测归属）。
 
 ### `[FALL-009]` [P1] 字幕搜索吞掉全部上游错误伪装 `200 []`；多处通知/探测吞错；本地缺文件错报 500
 - **定位**：`internal/subtitle/finder.go:51-87`、`internal/subtitle/subtitlecat.go:62-82`、`internal/subtitle/service.go:351`、`internal/api/strm.go:40`、`internal/strm/relay.go:60`、`internal/api/playback.go:170-180`

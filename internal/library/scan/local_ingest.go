@@ -221,27 +221,35 @@ func (s *LocalScanner) prepareMedia(ctx context.Context, media *localMedia) erro
 		}
 	}
 	if s.images != nil && media.posterPath != "" {
-		poster, _ := os.ReadFile(media.posterPath)
-		if len(poster) > 0 {
+		poster, err := os.ReadFile(media.posterPath)
+		if err != nil {
+			slog.WarnContext(ctx, "failed to read local poster", "path", media.posterPath, "error", err)
+		} else if len(poster) == 0 {
+			slog.WarnContext(ctx, "local poster is empty", "path", media.posterPath)
+		} else {
 			var fanart []byte
 			if media.fanartPath != "" {
-				read, err := os.ReadFile(media.fanartPath)
-				if err != nil {
+				read, readErr := os.ReadFile(media.fanartPath)
+				if readErr != nil {
 					// The poster fallback below keeps the artwork behavior, but an
 					// unreadable sidecar must leave the fingerprint unset to retry.
+					slog.WarnContext(ctx, "failed to read local fanart", "path", media.fanartPath, "error", readErr)
 					media.fanartFailed = true
 				} else {
 					fanart = read
 				}
 			}
 			var artwork mediaimage.Artwork
-			var err error
+			var restoreErr error
 			if len(fanart) > 0 {
-				artwork, err = s.images.Restore(poster, fanart)
+				artwork, restoreErr = s.images.Restore(poster, fanart)
 			} else {
-				artwork, err = s.images.Restore(poster, poster)
+				artwork, restoreErr = s.images.Restore(poster, poster)
 			}
-			if err == nil {
+			if restoreErr != nil {
+				slog.WarnContext(ctx, "failed to restore local artwork",
+					"poster", media.posterPath, "fanart", media.fanartPath, "error", restoreErr)
+			} else {
 				media.artwork = artwork
 			}
 		}

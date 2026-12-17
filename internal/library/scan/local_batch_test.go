@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/jpeg"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -575,7 +576,7 @@ func TestLegacyRootMigrationKeepsUnidentifiedMediaAndSkipsSibling(t *testing.T) 
 		"missing": filepath.Join(root, "gone.mp4"),
 		"sibling": filepath.Join(root+"-other", "sibling.mp4"),
 	} {
-		scanner.db.File.Create().SetFileID(name).SetName(name+".mp4").SetSize(1).
+		scanner.db.File.Create().SetFileID(name).SetName(name + ".mp4").SetSize(1).
 			SetAccountID(domain.LocalAccountID).SetRootID(domain.LocalAccountID).SetPath(path).ExecX(ctx)
 	}
 	result, err := scanner.Scan(ctx, root)
@@ -978,5 +979,166 @@ func TestLocalRescanSkipsSidecarlessVideos(t *testing.T) {
 	}
 	if second.NFORead != 0 || second.MoviesAdded != 0 || notified != 1 {
 		t.Fatalf("sidecarless rescan: nfo=%d added=%d notified=%d", second.NFORead, second.MoviesAdded, notified)
+	}
+}
+
+func TestFindMatchingSidecarsRequireExactName(t *testing.T) {
+	dir := t.TempDir()
+	join := func(name string) string { return filepath.Join(dir, name) }
+	movieNFO := join("movie.nfo")
+	if got := findMatchingNFO(dir, "video", "ABP-001", []string{movieNFO}); got != "" {
+		t.Fatalf("generic movie.nfo bound to unrelated media: %q", got)
+	}
+	if got := findMatchingNFO(dir, "movie", "", []string{movieNFO}); got != movieNFO {
+		t.Fatalf("movie.nfo did not match movie-named media: %q", got)
+	}
+	lone := join("AAA-111.nfo")
+	if got := findMatchingNFO(dir, "video", "ABP-001", []string{lone}); got != "" {
+		t.Fatalf("lone NFO bound despite mismatched code: %q", got)
+	}
+	if got := findMatchingNFO(dir, "ABP-001-title", "ABP-001", []string{join("ABP-001.nfo")}); got == "" {
+		t.Fatal("code-named NFO did not match")
+	}
+	if got := findMatchingNFO(dir, "ABP-001-title", "ABP-001", []string{lone}); got != "" {
+		t.Fatalf("unrelated code-named NFO matched: %q", got)
+	}
+
+	sub := join("AAA-111.srt")
+	if got := findMatchingSubtitles("video", "ABP-001", []string{sub}); len(got) != 0 {
+		t.Fatalf("lone subtitle bound despite mismatched stem/code: %v", got)
+	}
+	if got := findMatchingSubtitles("AAA-111-title", "AAA-111", []string{sub}); !slices.Equal(got, []string{sub}) {
+		t.Fatalf("code-prefixed subtitle = %v", got)
+	}
+	if got := findMatchingSubtitles("ABP-001", "ABP-001", []string{join("ABP-001.zh-CN.srt")}); len(got) != 1 {
+		t.Fatalf("stem-prefixed subtitle = %v", got)
+	}
+}
+
+func TestLocalScanDoesNotSerializeSidecarsAcrossSharedDirectory(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	writeLocalFile(t, root, "AAA-001.mp4", []byte("first"))
+	writeLocalFile(t, root, "BBB-002.mp4", []byte("second"))
+	nfoBody, err := nfo.Encode(nfo.Movie{Code: "AAA-001", Title: "wrong movie metadata"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLocalFile(t, root, "movie.nfo", nfoBody)
+	writeLocalFile(t, root, "CCC-003.srt", []byte("subtitle"))
+	result, err := scanner.Scan(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MediaFiles != 2 || result.MoviesAdded != 2 || result.NFORead != 0 || len(result.PendingMovieIDs) != 2 {
+		t.Fatalf("shared sidecars were applied: %+v", result)
+	}
+	if got := scanner.db.Subtitle.Query().CountX(ctx); got != 0 {
+		t.Fatalf("foreign subtitle was indexed: %d", got)
+	}
+	for _, code := range []string{"AAA-001", "BBB-002"} {
+		film := scanner.db.Movie.Query().Where(movie.CodeEQ(code)).OnlyX(ctx)
+		if film.Title == "wrong movie metadata" || film.ScrapeStatus != movie.ScrapeStatusPending {
+			t.Fatalf("movie %s consumed foreign NFO: %+v", code, film)
+		}
+	}
+}
+
+func TestLocalScanBindsExactSidecarsInSharedDirectory(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	writeLocalFile(t, root, "AAA-001.mp4", []byte("first"))
+	writeLocalFile(t, root, "BBB-002.mp4", []byte("second"))
+	nfoBody, err := nfo.Encode(nfo.Movie{Code: "AAA-001", Title: "exact NFO"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLocalFile(t, root, "AAA-001.nfo", nfoBody)
+	writeLocalFile(t, root, "AAA-001.srt", []byte("aaa subtitle"))
+	writeLocalFile(t, root, "BBB-002.srt", []byte("bbb subtitle"))
+	result, err := scanner.Scan(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.MediaFiles != 2 || result.MoviesAdded != 2 || result.NFORead != 1 {
+		t.Fatalf("exact sidecars were not applied: %+v", result)
+	}
+	aaa := scanner.db.Movie.Query().Where(movie.CodeEQ("AAA-001")).OnlyX(ctx)
+	bbb := scanner.db.Movie.Query().Where(movie.CodeEQ("BBB-002")).OnlyX(ctx)
+	if aaa.Title != "exact NFO" || aaa.ScrapeStatus != movie.ScrapeStatusDone {
+		t.Fatalf("exact NFO was not applied: %+v", aaa)
+	}
+	if bbb.Title == "exact NFO" || bbb.ScrapeStatus != movie.ScrapeStatusPending {
+		t.Fatalf("NFO leaked to another movie: %+v", bbb)
+	}
+	subs := scanner.db.Subtitle.Query().AllX(ctx)
+	if len(subs) != 2 {
+		t.Fatalf("subtitles = %d, want 2", len(subs))
+	}
+	for _, sub := range subs {
+		want := aaa.ID
+		if sub.Name == "BBB-002.srt" {
+			want = bbb.ID
+		}
+		if sub.MovieID != want {
+			t.Fatalf("subtitle %s bound to movie %d, want %d", sub.Name, sub.MovieID, want)
+		}
+	}
+}
+
+func TestLocalArtworkFailuresAreLoggedAndRetried(t *testing.T) {
+	scanner := localScannerFixture(t)
+	ctx, root := t.Context(), t.TempDir()
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	prepare := func(name, poster, fanart string) *localMedia {
+		t.Helper()
+		media := &localMedia{path: filepath.Join(root, name), name: name, posterPath: poster, fanartPath: fanart}
+		if err := scanner.prepareMedia(ctx, media); err != nil {
+			t.Fatal(err)
+		}
+		return media
+	}
+
+	invalid := filepath.Join(root, "invalid.jpg")
+	writeLocalFile(t, root, "invalid.jpg", []byte("not an image"))
+	media := prepare("AAA-001.mp4", invalid, "")
+	if media.artwork != (mediaimage.Artwork{}) || sidecarsApplied(media, true) {
+		t.Fatalf("invalid poster produced artwork or fingerprint: %+v", media)
+	}
+	if !strings.Contains(logs.String(), "failed to restore local artwork") || !strings.Contains(logs.String(), invalid) {
+		t.Fatalf("restore failure not logged: %q", logs.String())
+	}
+
+	missing := filepath.Join(root, "missing.jpg")
+	media = prepare("BBB-002.mp4", missing, "")
+	if media.artwork != (mediaimage.Artwork{}) || sidecarsApplied(media, true) {
+		t.Fatalf("missing poster produced artwork or fingerprint: %+v", media)
+	}
+	if !strings.Contains(logs.String(), "failed to read local poster") || !strings.Contains(logs.String(), missing) {
+		t.Fatalf("poster read failure not logged: %q", logs.String())
+	}
+
+	empty := filepath.Join(root, "empty.jpg")
+	writeLocalFile(t, root, "empty.jpg", nil)
+	media = prepare("CCC-003.mp4", empty, "")
+	if media.artwork != (mediaimage.Artwork{}) || sidecarsApplied(media, true) {
+		t.Fatalf("empty poster produced artwork or fingerprint: %+v", media)
+	}
+	if !strings.Contains(logs.String(), "local poster is empty") || !strings.Contains(logs.String(), empty) {
+		t.Fatalf("empty poster not logged: %q", logs.String())
+	}
+
+	poster := filepath.Join(root, "poster.jpg")
+	writeLocalFile(t, root, "poster.jpg", testJPEG(t))
+	media = prepare("DDD-004.mp4", poster, missing)
+	if media.artwork == (mediaimage.Artwork{}) || !media.fanartFailed || sidecarsApplied(media, true) {
+		t.Fatalf("fanart fallback state = %+v", media)
+	}
+	if !strings.Contains(logs.String(), "failed to read local fanart") || !strings.Contains(logs.String(), missing) {
+		t.Fatalf("fanart read failure not logged: %q", logs.String())
 	}
 }
