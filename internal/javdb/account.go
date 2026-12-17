@@ -206,7 +206,7 @@ type formTransport interface {
 
 // postForm posts a signed form to the App API host and decodes the envelope.
 func (c *Client) postForm(ctx context.Context, path string, form url.Values, destination any) error {
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := c.waitRequest(ctx, time.Now().Add(maxRateLimitWait)); err != nil {
 		return err
 	}
 	transport, ok := c.transport.(formTransport)

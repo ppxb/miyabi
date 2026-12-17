@@ -13,7 +13,6 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
-	"golang.org/x/time/rate"
 )
 
 const caribbeancomPage = `<html><body>
@@ -93,7 +92,7 @@ func TestCaribbeanPrefixedCodeKeepsIdentityAndFetchesBareSiteID(t *testing.T) {
 	}))
 	defer server.Close()
 	s := NewCaribbeancom(nil)
-	s.base, s.http, s.limiter = server.URL+"/", server.Client(), rate.NewLimiter(rate.Inf, 1)
+	s.base, s.fetch = server.URL+"/", testHTTPClient(server.Client())
 	defer s.Close()
 	m, err := s.Fetch(context.Background(), domain.MovieRef{Code: "CARIB-050422-001"})
 	if err != nil {

@@ -125,7 +125,7 @@ func TestLoginWithCaptchaFetchesChallengeAndSendsFields(t *testing.T) {
 
 	transport := &transport{
 		host:       server.URL,
-		client:     fingerprint,
+		client:     fingerprintFetchClient(fingerprint),
 		deviceUUID: deviceUUID,
 		device:     DeviceCredentials{DeviceID: deviceID, DeviceSecret: deviceSecret},
 	}
@@ -213,7 +213,7 @@ func TestBrowseRejectedTokenRequiresCaptchaLogin(t *testing.T) {
 
 	transport := &authRetryTransport{success: fixtureFile(t, "browse.json")}
 	client := clientWithTransport(transport)
-	client.fingerprint = fingerprint
+	client.fetch = fingerprintFetchClient(fingerprint)
 	client.deviceUUID = "00000000-0000-4000-8000-000000000000"
 	client.SetCredentials("user1", "pass1")
 	client.RestoreSession("stale-token", time.Now().Add(time.Hour))

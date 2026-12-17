@@ -71,13 +71,13 @@ func TestR18CachedMedia(t *testing.T) {
 	const oldURL = "https://pics.r18.com/digital/video/abc/abcpl.jpg?size=large"
 	const wantURL = "https://pics.dmm.co.jp/digital/video/abc/abcpl.jpg?size=large"
 	var ranges []string
-	provider.client.http.Transport = providerTransport(func(req *http.Request) (*http.Response, error) {
+	provider.client.fetch = testHTTPClient(&http.Client{Transport: providerTransport(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() != wantURL {
 			t.Fatalf("unexpected media URL: %s", req.URL)
 		}
 		ranges = append(ranges, req.Header.Get("Range"))
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("image"))}, nil
-	})
+	})})
 	if _, _, err := provider.MediaHeader(t.Context(), oldURL); err != nil {
 		t.Fatal(err)
 	}

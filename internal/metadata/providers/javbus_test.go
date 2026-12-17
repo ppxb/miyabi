@@ -67,9 +67,9 @@ func TestJavBusDirectMediaAndEquivalentCode(t *testing.T) {
 	if err != nil || result.Detail.Code != "SSIS-1" || strings.HasPrefix(result.Detail.Title, "SSIS-001") {
 		t.Fatalf("equivalent code: %q %q %v", result.Detail.Code, result.Detail.Title, err)
 	}
-	provider.media.http.Transport = providerTransport(func(req *http.Request) (*http.Response, error) {
+	provider.media.fetch = testHTTPClient(&http.Client{Transport: providerTransport(func(req *http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader("image"))}, nil
-	})
+	})})
 	if _, err := provider.Media(t.Context(), result.Detail.Cover); err != nil {
 		t.Fatal(err)
 	}

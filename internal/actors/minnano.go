@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -18,7 +17,9 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
+	"github.com/ppxb/miyabi/internal/syncx"
 	"golang.org/x/net/html"
+	"golang.org/x/time/rate"
 )
 
 // MinNano adapts minnano-av.com actress profiles (aliases, birthday, sizes,
@@ -29,27 +30,50 @@ type MinNano struct {
 	proxy *netx.ProxyManager
 	base  string
 
-	mu       sync.Mutex
-	scraper  *cloudscraper.Scraper
-	proxyKey string
-	// getMu serializes requests: the library swaps Transport.Proxy per request
-	// without synchronization, so concurrent Gets on one scraper race.
-	getMu sync.Mutex
+	mu             sync.Mutex
+	current        *minnanoSession
+	gate           *netx.RequestGate
+	newScraper     func(proxyURL string) (*cloudscraper.Scraper, error)
+	requestTimeout time.Duration
 }
 
+// minnanoSession serializes requests on one scraper because the library swaps
+// Transport.Proxy per request without synchronization, so concurrent Gets on
+// one scraper race. A cancelled request abandons its session; the next lookup
+// builds a fresh scraper instead of waiting behind the still-running call.
+type minnanoSession struct {
+	scraper  *cloudscraper.Scraper
+	proxyKey string
+	lock     syncx.ContextLock
+	ctx      context.Context
+	cancel   context.CancelFunc
+}
+
+func newMinNanoSession(scraper *cloudscraper.Scraper, proxyKey string) *minnanoSession {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &minnanoSession{scraper: scraper, proxyKey: proxyKey, ctx: ctx, cancel: cancel}
+}
+
+const minnanoRequestTimeout = 20 * time.Second
+
 func NewMinNano(proxy *netx.ProxyManager) *MinNano {
-	return &MinNano{proxy: proxy, base: "https://www.minnano-av.com/"}
+	return &MinNano{
+		proxy:          proxy,
+		base:           "https://www.minnano-av.com/",
+		gate:           netx.NewRequestGate(rate.NewLimiter(2, 2)),
+		requestTimeout: minnanoRequestTimeout,
+	}
 }
 
 func (*MinNano) Name() string { return "minnano-av" }
 
 func (m *MinNano) Lookup(ctx context.Context, name string) (*Profile, error) {
-	scraper, err := m.scraperFor()
+	session, err := m.sessionFor()
 	if err != nil {
 		return nil, err
 	}
 	searchURL := m.base + "search_result.php?search_scope=actress&search_word=" + url.QueryEscape(name) + "&search=search"
-	body, err := m.get(ctx, scraper, searchURL)
+	body, err := m.get(ctx, session, searchURL)
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +94,7 @@ func (m *MinNano) Lookup(ctx context.Context, name string) (*Profile, error) {
 			return nil, ErrProviderNotFound
 		}
 		pageURL := m.base + "actress" + id + ".html"
-		body, err := m.get(ctx, scraper, pageURL)
+		body, err := m.get(ctx, session, pageURL)
 		if err != nil {
 			return nil, err
 		}
@@ -88,9 +112,9 @@ func (m *MinNano) Lookup(ctx context.Context, name string) (*Profile, error) {
 	return nil, fmt.Errorf("minnano-av search for %q returned an unrecognized page", name)
 }
 
-// scraperFor returns a scraper bound to the proxy currently configured, so a
+// sessionFor returns a session bound to the proxy currently configured, so a
 // proxy change (and its new egress address) gets a fresh solved session.
-func (m *MinNano) scraperFor() (*cloudscraper.Scraper, error) {
+func (m *MinNano) sessionFor() (*minnanoSession, error) {
 	proxyURL := ""
 	if m.proxy != nil {
 		if u := m.proxy.Resolve(); u != nil {
@@ -98,9 +122,29 @@ func (m *MinNano) scraperFor() (*cloudscraper.Scraper, error) {
 		}
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.scraper != nil && m.proxyKey == proxyURL {
-		return m.scraper, nil
+	if m.current != nil && m.current.proxyKey == proxyURL {
+		current := m.current
+		m.mu.Unlock()
+		return current, nil
+	}
+	scraper, err := m.buildScraper(proxyURL)
+	if err != nil {
+		m.mu.Unlock()
+		return nil, err
+	}
+	replaced := m.current
+	session := newMinNanoSession(scraper, proxyURL)
+	m.current = session
+	m.mu.Unlock()
+	if replaced != nil && replaced.cancel != nil {
+		replaced.cancel()
+	}
+	return session, nil
+}
+
+func (m *MinNano) buildScraper(proxyURL string) (*cloudscraper.Scraper, error) {
+	if m.newScraper != nil {
+		return m.newScraper(proxyURL)
 	}
 	options := []cloudscraper.ScraperOption{
 		cloudscraper.WithBrowser(useragent.Config{Browser: "chrome", Platform: "windows", Desktop: true}),
@@ -112,32 +156,72 @@ func (m *MinNano) scraperFor() (*cloudscraper.Scraper, error) {
 	if proxyURL != "" {
 		options = append(options, cloudscraper.WithProxies([]string{proxyURL}, proxy.Sequential, 5*time.Minute))
 	}
-	scraper, err := cloudscraper.New(options...)
-	if err != nil {
-		return nil, err
-	}
-	m.scraper, m.proxyKey = scraper, proxyURL
-	return scraper, nil
+	return cloudscraper.New(options...)
 }
 
-func (m *MinNano) get(ctx context.Context, scraper *cloudscraper.Scraper, target string) ([]byte, error) {
-	m.getMu.Lock()
-	if err := ctx.Err(); err != nil {
-		m.getMu.Unlock()
-		return nil, err
+func (m *MinNano) abandon(session *minnanoSession) {
+	m.mu.Lock()
+	if m.current == session {
+		m.current = nil
+	}
+	m.mu.Unlock()
+	if session.cancel != nil {
+		session.cancel()
+	}
+}
+
+func (m *MinNano) get(ctx context.Context, session *minnanoSession, target string) ([]byte, error) {
+	if m.gate != nil {
+		if err := m.gate.Wait(ctx); err != nil {
+			return nil, err
+		}
+	}
+	for {
+		sessionCtx := session.ctx
+		if sessionCtx == nil {
+			sessionCtx = context.Background()
+		}
+		merged, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(sessionCtx, cancel)
+		lockErr := session.lock.Lock(merged)
+		stop()
+		cancel()
+		if lockErr == nil {
+			if sessionCtx.Err() != nil {
+				session.lock.Unlock()
+				next, err := m.sessionFor()
+				if err != nil {
+					return nil, err
+				}
+				session = next
+				continue
+			}
+			break
+		}
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if sessionCtx.Err() != nil {
+			next, err := m.sessionFor()
+			if err != nil {
+				return nil, err
+			}
+			session = next
+			continue
+		}
+		return nil, lockErr
 	}
 	type result struct {
 		body []byte
 		err  error
 	}
 	// cloudscraper cannot bind a request to a context, so the request itself
-	// keeps running after ctx ends. getMu is released only when the request
-	// actually finishes: the library swaps Transport.Proxy per request without
-	// synchronization, so overlapping Gets on one scraper race.
+	// keeps running after ctx ends. It releases this session's lock when done;
+	// a timeout abandons the session so later lookups use a fresh scraper.
 	done := make(chan result, 1)
 	go func() {
-		defer m.getMu.Unlock()
-		resp, err := scraper.Get(target)
+		defer session.lock.Unlock()
+		resp, err := session.scraper.Get(target)
 		if err != nil {
 			done <- result{err: err}
 			return
@@ -147,12 +231,27 @@ func (m *MinNano) get(ctx context.Context, scraper *cloudscraper.Scraper, target
 			done <- result{err: fmt.Errorf("minnano-av status %d", resp.StatusCode)}
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-		done <- result{body: body, err: err}
+		body, err := netx.ReadBody(resp.Body, 4<<20)
+		if err != nil {
+			done <- result{err: err}
+			return
+		}
+		if netx.IsCloudflareInterstitial(body) {
+			done <- result{err: domain.Blocked("minnano-av 遇到 Cloudflare 挑战")}
+			return
+		}
+		done <- result{body: body}
 	}()
+	timeout := m.requestTimeout
+	if timeout <= 0 {
+		timeout = minnanoRequestTimeout
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	case <-requestCtx.Done():
+		m.abandon(session)
+		return nil, requestCtx.Err()
 	case res := <-done:
 		return res.body, res.err
 	}

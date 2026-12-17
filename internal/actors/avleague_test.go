@@ -14,10 +14,22 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/net/html"
 	"golang.org/x/time/rate"
 )
+
+func avLeagueTestClient(httpClient *http.Client, limiter *rate.Limiter) *netx.Client {
+	if limiter == nil {
+		limiter = rate.NewLimiter(rate.Inf, 0)
+	}
+	return netx.NewStdWithHTTP(httpClient, avLeagueClientConfig(limiter))
+}
+
+func actorTestImageClient(httpClient *http.Client) *netx.Client {
+	return netx.NewStdWithHTTP(httpClient, netx.Config{Source: "actors", MaxBody: 10 << 20})
+}
 
 func TestParseMeasurements(t *testing.T) {
 	m, cup := parseMeasurements("B:84（F） / W:58 / H:88")
@@ -78,7 +90,7 @@ func TestLoadImageCachesOnDisk(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	svc := &Service{dataDir: t.TempDir(), imageHTTP: srv.Client()}
+	svc := &Service{dataDir: t.TempDir(), imageHTTP: netx.NewStdWithHTTP(srv.Client(), netx.Config{Source: "actors", MaxBody: 10 << 20})}
 	src := imageSource{provider: "av-league", ref: srv.URL}
 	first, err := svc.loadImage(t.Context(), src)
 	if err != nil {
@@ -107,7 +119,7 @@ func TestAvLeagueNamelessPageIsNotAMiss(t *testing.T) {
 		_, _ = w.Write([]byte(`<html><body>challenge</body></html>`))
 	}))
 	defer srv.Close()
-	a := &AVLeague{http: srv.Client(), base: srv.URL + "/"}
+	a := &AVLeague{http: avLeagueTestClient(srv.Client(), nil), base: srv.URL + "/"}
 
 	if _, err := a.Lookup(t.Context(), "三上悠亜"); err == nil || errors.Is(err, ErrProviderNotFound) {
 		t.Fatalf("nameless page: err = %v, want a retryable error", err)
@@ -124,7 +136,8 @@ func TestAvLeagueSpacesRequests(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	}))
 	defer srv.Close()
-	a := &AVLeague{http: srv.Client(), base: srv.URL + "/", limiter: rate.NewLimiter(rate.Every(100*time.Millisecond), 1)}
+	limiter := rate.NewLimiter(rate.Every(100*time.Millisecond), 1)
+	a := &AVLeague{http: avLeagueTestClient(srv.Client(), limiter), base: srv.URL + "/", limiter: limiter}
 
 	start := time.Now()
 	for range 2 {
@@ -147,7 +160,8 @@ func TestAvLeagueWaitDoesNotBlockBreakerState(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	}))
 	defer srv.Close()
-	a := &AVLeague{http: srv.Client(), base: srv.URL + "/", limiter: rate.NewLimiter(rate.Every(time.Hour), 1)}
+	limiter := rate.NewLimiter(rate.Every(time.Hour), 1)
+	a := &AVLeague{http: avLeagueTestClient(srv.Client(), limiter), base: srv.URL + "/", limiter: limiter}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	if _, err := a.get(ctx, srv.URL); err != nil {
@@ -188,7 +202,7 @@ func TestAvLeagueHonorsRetryAfter(t *testing.T) {
 		_, _ = w.Write([]byte("ok"))
 	}))
 	defer srv.Close()
-	a := &AVLeague{http: srv.Client(), base: srv.URL + "/"}
+	a := &AVLeague{http: avLeagueTestClient(srv.Client(), nil), base: srv.URL + "/"}
 
 	start := time.Now()
 	body, err := a.get(t.Context(), srv.URL)
@@ -216,7 +230,7 @@ func TestAvLeagueCircuitBreaker(t *testing.T) {
 		_, _ = w.Write([]byte(`<html><body>no match</body></html>`))
 	}))
 	defer srv.Close()
-	a := &AVLeague{http: srv.Client(), base: srv.URL + "/"}
+	a := &AVLeague{http: avLeagueTestClient(srv.Client(), nil), base: srv.URL + "/"}
 
 	lookup := func() error {
 		_, err := a.Lookup(t.Context(), "三上悠亜")
@@ -285,8 +299,8 @@ func TestAvLeagueFallsBackToDirectAfterProxyForbidden(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &AVLeague{
-		http:   &http.Client{Transport: avLeagueRoute{hits: &proxyHits, status: http.StatusForbidden}},
-		direct: &http.Client{Transport: avLeagueRoute{hits: &directHits, status: http.StatusOK, body: "ok"}},
+		http:   avLeagueTestClient(&http.Client{Transport: avLeagueRoute{hits: &proxyHits, status: http.StatusForbidden}}, nil),
+		direct: avLeagueTestClient(&http.Client{Transport: avLeagueRoute{hits: &directHits, status: http.StatusOK, body: "ok"}}, nil),
 		proxy:  proxy,
 	}
 
@@ -314,8 +328,8 @@ func TestAvLeagueDirectForbiddenTripsBreaker(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &AVLeague{
-		http:   &http.Client{Transport: avLeagueRoute{hits: &proxyHits, status: http.StatusForbidden}},
-		direct: &http.Client{Transport: avLeagueRoute{hits: &directHits, status: http.StatusForbidden}},
+		http:   avLeagueTestClient(&http.Client{Transport: avLeagueRoute{hits: &proxyHits, status: http.StatusForbidden}}, nil),
+		direct: avLeagueTestClient(&http.Client{Transport: avLeagueRoute{hits: &directHits, status: http.StatusForbidden}}, nil),
 		proxy:  proxy,
 	}
 
@@ -350,12 +364,68 @@ func TestNewAVLeagueWiresDirectClientAndInterval(t *testing.T) {
 	if got := a.limiter.Burst(); got != 1 {
 		t.Fatalf("limiter burst = %d, want 1", got)
 	}
-	direct, ok := a.direct.Transport.(*netx.SafeTransport)
-	if !ok || direct.Transport.Proxy != nil {
-		t.Fatalf("direct transport = %T proxy=%v, want a proxy-free transport", a.direct.Transport, direct)
+	if a.http == nil || a.direct == nil || a.http == a.direct {
+		t.Fatalf("clients http=%v direct=%v, want distinct proxied and direct clients", a.http, a.direct)
 	}
-	routed, ok := a.http.Transport.(*netx.SafeTransport)
-	if !ok || routed.Transport.Proxy == nil {
-		t.Fatalf("proxied transport = %T, want a proxy resolver", a.http.Transport)
+}
+
+func TestAvLeagueProxyChangeResetsDirectFallback(t *testing.T) {
+	var proxyHits, directHits int32
+	proxy, err := netx.NewProxyManager(netx.ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7890"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &AVLeague{
+		http:   avLeagueTestClient(&http.Client{Transport: avLeagueRoute{hits: &proxyHits, status: http.StatusForbidden}}, nil),
+		direct: avLeagueTestClient(&http.Client{Transport: avLeagueRoute{hits: &directHits, status: http.StatusOK, body: "ok"}}, nil),
+		proxy:  proxy,
+	}
+	target := "https://www.av-league.com/search/search.php?k=x"
+	if body, err := a.get(t.Context(), target); err != nil || string(body) != "ok" {
+		t.Fatalf("first get = %q, %v", body, err)
+	}
+	if body, err := a.get(t.Context(), target); err != nil || string(body) != "ok" {
+		t.Fatalf("second get = %q, %v", body, err)
+	}
+	if got := atomic.LoadInt32(&proxyHits); got != 1 {
+		t.Fatalf("proxy hits before change = %d, want 1", got)
+	}
+	next := netx.ProxyConfig{Enabled: true, URL: "http://127.0.0.1:7891"}
+	normalized, parsed, err := netx.Normalize(next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy.Apply(normalized, parsed)
+	if body, err := a.get(t.Context(), target); err != nil || string(body) != "ok" {
+		t.Fatalf("third get = %q, %v", body, err)
+	}
+	if got := atomic.LoadInt32(&proxyHits); got != 2 {
+		t.Fatalf("proxy hits after change = %d, want 2", got)
+	}
+	if got := atomic.LoadInt32(&directHits); got != 3 {
+		t.Fatalf("direct hits = %d, want 3", got)
+	}
+}
+
+func TestAvLeagueStatusParsesRetryAfterDateAndCaps(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		header string
+		min    time.Duration
+		max    time.Duration
+	}{
+		{name: "http date", header: time.Now().Add(2 * time.Second).UTC().Format(http.TimeFormat), min: time.Second, max: 2 * time.Second},
+		{name: "capped seconds", header: "120", min: 30 * time.Second, max: 30 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := avLeagueStatus(&netx.Response{
+				StatusCode: http.StatusTooManyRequests,
+				Header:     http.Header{"Retry-After": {tc.header}},
+			})
+			var response *domain.HTTPError
+			if !errors.As(err, &response) || response.RetryAfter < tc.min || response.RetryAfter > tc.max {
+				t.Fatalf("status error = %#v", err)
+			}
+		})
 	}
 }

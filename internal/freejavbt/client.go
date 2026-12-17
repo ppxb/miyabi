@@ -41,8 +41,7 @@ type Options struct {
 // It caches parsed detail pages so metadata and magnet lookups for the same code
 // share one HTTP request.
 type Client struct {
-	http    *http.Client
-	limiter *rate.Limiter
+	fetch   *netx.Client
 	timeout time.Duration
 	base    string
 
@@ -68,13 +67,15 @@ func New(options Options) (*Client, error) {
 	if cacheSize <= 0 {
 		cacheSize = defaultCacheCap
 	}
-	httpClient := options.Client
-	if httpClient == nil {
-		httpClient = netx.NewSafeDownloadClient(options.Proxy, timeout)
+	config := freejavbtFetchConfig(rate.NewLimiter(2, 2))
+	var fetch *netx.Client
+	if options.Client != nil {
+		fetch = netx.NewStdWithHTTP(options.Client, config)
+	} else {
+		fetch = netx.NewStd(options.Proxy, timeout, config)
 	}
 	return &Client{
-		http:    httpClient,
-		limiter: rate.NewLimiter(2, 2),
+		fetch:   fetch,
 		timeout: timeout,
 		base:    base,
 		cache:   ttlcache.New[string, detail](cacheTTL, cacheSize),
@@ -99,9 +100,22 @@ func (*Client) Name() string { return domain.MagnetSourceFreeJavBT }
 func (*Client) Supports(code string) bool { return codeid.Normalize(code) != "" }
 
 // Close releases idle connections.
-func (c *Client) Close() { c.http.CloseIdleConnections() }
+func freejavbtFetchConfig(limiter *rate.Limiter) netx.Config {
+	return netx.Config{
+		Source:  "freejavbt",
+		Limiter: limiter,
+		MaxBody: maxBodyBytes,
+		Status:  freejavbtStatus,
+	}
+}
 
-func freejavbtStatus(response *http.Response) error {
+func (c *Client) Close() {
+	if c.fetch != nil {
+		c.fetch.Close()
+	}
+}
+
+func freejavbtStatus(response *netx.Response) error {
 	switch response.StatusCode {
 	case http.StatusNotFound:
 		return metadata.ErrNotFound
@@ -113,18 +127,15 @@ func freejavbtStatus(response *http.Response) error {
 }
 
 func (c *Client) get(ctx context.Context, target string) ([]byte, error) {
-	if err := c.limiter.Wait(ctx); err != nil {
-		return nil, err
+	request := netx.Request{
+		Method: http.MethodGet,
+		URL:    target,
+		Header: http.Header{
+			"Accept":  {"text/html,application/xhtml+xml"},
+			"Referer": {c.base + "/"},
+		},
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return nil, err
-	}
-	request.Header.Set("User-Agent", userAgent)
-	request.Header.Set("Accept", "text/html,application/xhtml+xml")
-	request.Header.Set("Referer", c.base+"/")
-	polite := netx.PoliteClient{HTTP: c.http, MaxBody: maxBodyBytes, Source: "freejavbt", Status: freejavbtStatus}
-	body, err := polite.Do(ctx, request)
+	response, err := c.fetch.Do(ctx, request, netx.Call{MaxBody: maxBodyBytes})
 	if err != nil {
 		if errors.Is(err, metadata.ErrNotFound) {
 			return nil, err
@@ -136,12 +147,13 @@ func (c *Client) get(ctx context.Context, target string) ([]byte, error) {
 		if errors.As(err, &kind) {
 			return nil, err
 		}
+		var readErr *netx.ReadError
+		if errors.As(err, &readErr) {
+			err = readErr.Err
+		}
 		return nil, domain.E(domain.KindUpstream, "freejavbt 请求失败", err)
 	}
-	if netx.IsCloudflareInterstitial(body) {
-		return nil, domain.Blocked("freejavbt 遇到 Cloudflare 挑战")
-	}
-	return body, nil
+	return response.Body, nil
 }
 
 func (c *Client) detail(ctx context.Context, code string) (detail, error) {

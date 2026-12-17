@@ -11,6 +11,7 @@ import (
 	"time"
 
 	fhttp "github.com/bogdanfinn/fhttp"
+	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/time/rate"
 )
 
@@ -20,9 +21,9 @@ func (f retryTransport) getJSON(context.Context, string, url.Values, any) error 
 func (retryTransport) closeIdleConnections()                                    {}
 
 func TestTransportReadsRetryAfter(t *testing.T) {
-	tr := &transport{host: "https://fixture.example", device: DeviceCredentials{DeviceID: "device", DeviceSecret: "secret"}, client: &responseClient{response: &fhttp.Response{
+	tr := &transport{host: "https://fixture.example", device: DeviceCredentials{DeviceID: "device", DeviceSecret: "secret"}, client: fingerprintFetchClient(&responseClient{response: &fhttp.Response{
 		StatusCode: 429, Header: fhttp.Header{"Retry-After": []string{"60"}}, Body: io.NopCloser(strings.NewReader("limited")),
-	}}}
+	}})}
 	var response *HTTPError
 	if err := tr.getJSON(t.Context(), "/test", nil, nil); !errors.As(err, &response) || response.RetryAfter != time.Minute {
 		t.Fatalf("transport discarded Retry-After: %v", err)
@@ -33,7 +34,7 @@ func TestClientRetries429(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		var calls []time.Duration
-		client := &Client{limiter: rate.NewLimiter(rate.Inf, 1), transport: retryTransport(func() error {
+		client := &Client{gate: netx.NewRequestGate(rate.NewLimiter(rate.Inf, 1)), transport: retryTransport(func() error {
 			calls = append(calls, time.Since(start))
 			if len(calls) == 1 {
 				return &HTTPError{StatusCode: 429, RetryAfter: 5 * time.Second}
@@ -58,7 +59,7 @@ func TestClientLimits429RetriesAndHonorsLongCooldown(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				calls := 0
 				start := time.Now()
-				client := &Client{limiter: rate.NewLimiter(rate.Inf, 1), transport: retryTransport(func() error { calls++; return &HTTPError{StatusCode: 429, RetryAfter: delay} })}
+				client := &Client{gate: netx.NewRequestGate(rate.NewLimiter(rate.Inf, 1)), transport: retryTransport(func() error { calls++; return &HTTPError{StatusCode: 429, RetryAfter: delay} })}
 				var response *HTTPError
 				if err := client.getJSON(t.Context(), "/test", nil, nil); !errors.As(err, &response) || response.StatusCode != 429 {
 					t.Fatalf("limit error = %v", err)
@@ -82,7 +83,7 @@ func TestClientLimits429RetriesAndHonorsLongCooldown(t *testing.T) {
 
 func TestClientCooldownIsSharedExtendedAndCancelable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client := &Client{limiter: rate.NewLimiter(rate.Every(time.Second), 1)}
+		client := &Client{gate: netx.NewRequestGate(rate.NewLimiter(rate.Every(time.Second), 1))}
 		calls := make(chan time.Time, 4)
 		client.transport = retryTransport(func() error { calls <- time.Now(); return nil })
 		start := time.Now()
@@ -121,7 +122,7 @@ func TestClientCooldownIsSharedExtendedAndCancelable(t *testing.T) {
 
 func TestClientRechecksCooldownAfterWaitingForRateToken(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client := &Client{limiter: rate.NewLimiter(rate.Every(time.Second), 1)}
+		client := &Client{gate: netx.NewRequestGate(rate.NewLimiter(rate.Every(time.Second), 1))}
 		calls := make(chan time.Time, 4)
 		count := 0
 		start := time.Now()
@@ -148,4 +149,18 @@ func TestClientRechecksCooldownAfterWaitingForRateToken(t *testing.T) {
 			t.Fatalf("rate waiter skipped cooldown: %v", second.Sub(start))
 		}
 	})
+}
+
+func TestPostFormAndWebRespectSharedCooldown(t *testing.T) {
+	client := &Client{gate: netx.NewRequestGate(rate.NewLimiter(rate.Inf, 1)), transport: &fixtureTransport{}}
+	client.deferRequests(time.Hour)
+	var response *HTTPError
+	if err := client.postForm(t.Context(), "/test", nil, nil); !errors.As(err, &response) || response.StatusCode != 429 || response.RetryAfter <= 0 {
+		t.Fatalf("postForm during cooldown = %v", err)
+	}
+	fingerprint := &responseClient{response: &fhttp.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("page"))}}
+	client.fetch = fingerprintFetchClient(fingerprint)
+	if _, err := client.fetchWebHTML(t.Context(), "/v/test", nil); !errors.As(err, &response) || response.StatusCode != 429 || response.RetryAfter <= 0 {
+		t.Fatalf("web fetch during cooldown = %v", err)
+	}
 }

@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/time/rate"
 )
 
@@ -48,7 +49,19 @@ func fixtureFile(t *testing.T, name string) []byte {
 }
 
 func clientWithTransport(transport jsonTransport) *Client {
-	return &Client{limiter: rate.NewLimiter(rate.Inf, 1), transport: transport}
+	return &Client{
+		gate:      netx.NewRequestGate(rate.NewLimiter(rate.Inf, 1)),
+		transport: transport,
+	}
+}
+
+func fingerprintFetchClient(fingerprint netx.FingerprintHTTPClient) *netx.Client {
+	return netx.NewFingerprintWithHTTP(fingerprint, netx.Config{
+		Source:        "javdb",
+		MaxBody:       maxResponseBodyBytes,
+		Status:        apiStatus,
+		RetryCooldown: true,
+	})
 }
 
 var _ = domain.Media{}

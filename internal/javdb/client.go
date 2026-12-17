@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math/rand/v2"
-	"net/http"
 	"net/url"
 	"sync"
 	"time"
@@ -27,15 +25,12 @@ type jsonTransport interface {
 // Client is the JavDB App API client for the single public host. It uses the
 // web pages for detail and the optional account token only for category APIs.
 type Client struct {
-	limiter       *rate.Limiter
-	cooldownMu    sync.Mutex
-	cooldownUntil time.Time
-	media         *http.Client
+	gate          *netx.RequestGate
+	media         *netx.Client
 	webDetails    *ttlcache.Cache[string, domain.MovieDetail]
 	detailFetches singleflight.Group
 	transport     jsonTransport
-	fingerprint   *netx.ProxiedFingerprintClient
-	stopProxy     context.CancelFunc
+	fetch         *netx.Client
 	deviceUUID    string
 
 	authMu         sync.RWMutex
@@ -62,29 +57,32 @@ func New(options Options) (*Client, error) {
 		options.Timeout = defaultTimeout
 	}
 
-	fingerprint, err := netx.NewProxiedFingerprintClient(options.Proxy, netx.FingerprintOptions{Timeout: options.Timeout, CookieJar: true})
+	gate := netx.NewRequestGate(rate.NewLimiter(defaultRate, defaultBurst))
+	fetch, err := netx.NewFingerprint(options.Proxy, options.Timeout, netx.Config{
+		Source:        "javdb",
+		Gate:          gate,
+		MaxBody:       maxResponseBodyBytes,
+		Status:        apiStatus,
+		RetryCooldown: true,
+		SkipWait:      true,
+	})
 	if err != nil {
 		return nil, fmt.Errorf("create JavDB fingerprint client: %w", err)
 	}
 	client := &Client{
-		limiter:     rate.NewLimiter(defaultRate, defaultBurst),
-		media:       newMediaClient(options),
-		webDetails:  ttlcache.New[string, domain.MovieDetail](5*time.Minute, 128),
-		fingerprint: fingerprint,
-		deviceUUID:  options.DeviceUUID,
+		gate:       gate,
+		media:      newMediaClient(options),
+		webDetails: ttlcache.New[string, domain.MovieDetail](5*time.Minute, 128),
+		fetch:      fetch,
+		deviceUUID: options.DeviceUUID,
 	}
-	transport, err := newTransport(apiBaseURL, fingerprint, options)
+	transport, err := newTransport(apiBaseURL, fetch, options)
 	if err != nil {
-		fingerprint.Close()
+		fetch.Close()
+		client.media.Close()
 		return nil, err
 	}
 	client.transport = transport
-
-	if options.Proxy != nil {
-		proxyCtx, stop := context.WithCancel(context.Background())
-		client.stopProxy = stop
-		go client.watchProxy(proxyCtx)
-	}
 	return client, nil
 }
 
@@ -111,24 +109,14 @@ func (c *Client) SetDevicePersister(persist func(DeviceCredentials)) {
 	}
 }
 
-// watchProxy refreshes the fingerprint client when the configured proxy changes.
-func (c *Client) watchProxy(ctx context.Context) {
-	c.fingerprint.Watch(ctx.Done(), func() {
-		if err := c.fingerprint.Refresh(); err != nil {
-			slog.WarnContext(ctx, "refresh JavDB proxy client", "error", err)
-		}
-	})
-}
-
-// Close releases idle API and image connections.
+// Close releases idle API and image connections and stops proxy watching.
 func (c *Client) Close() {
-	if c.stopProxy != nil {
-		c.stopProxy()
+	if c.fetch != nil {
+		c.fetch.Close()
 	}
-	if c.fingerprint != nil {
-		c.fingerprint.Close()
+	if c.media != nil {
+		c.media.Close()
 	}
-	c.media.CloseIdleConnections()
 	if c.transport != nil {
 		c.transport.closeIdleConnections()
 	}

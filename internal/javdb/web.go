@@ -5,13 +5,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
-	http "github.com/bogdanfinn/fhttp"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/htmlx"
 	"github.com/ppxb/miyabi/internal/netx"
@@ -21,7 +21,6 @@ import (
 // JavDB gates its anonymous App API for detail; movie detail is served from
 // the public web pages.
 const (
-	webUserAgent  = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
 	webMaxBody    = 4 << 20
 	webAcceptHead = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
 )
@@ -38,44 +37,42 @@ var (
 // fetchWebHTML downloads one public page through the fingerprint client so it
 // keeps the configured proxy and browser TLS profile.
 func (c *Client) fetchWebHTML(ctx context.Context, path string, params url.Values) ([]byte, error) {
-	if c.fingerprint == nil {
+	if c.fetch == nil {
 		return nil, errors.New("JavDB web client is unavailable")
 	}
-	if err := c.limiter.Wait(ctx); err != nil {
+	if err := c.waitRequest(ctx, time.Now().Add(maxRateLimitWait)); err != nil {
 		return nil, err
 	}
 	endpoint := webBaseURL + path
 	if len(params) > 0 {
 		endpoint += "?" + params.Encode()
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	header := make(http.Header)
+	header.Set("accept", webAcceptHead)
+	header.Set("accept-language", defaultLanguage)
+	response, err := c.fetch.Do(ctx, netx.Request{Method: http.MethodGet, URL: endpoint, Header: header}, netx.Call{
+		MaxBody: webMaxBody,
+		Status: func(response *netx.Response) error {
+			return &HTTPError{
+				StatusCode: response.StatusCode,
+				RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now()),
+			}
+		},
+	})
 	if err != nil {
-		return nil, fmt.Errorf("create JavDB web request: %w", err)
-	}
-	request.Header.Set("user-agent", webUserAgent)
-	request.Header.Set("accept", webAcceptHead)
-	request.Header.Set("accept-language", defaultLanguage)
-
-	response, err := c.fingerprint.Do(request)
-	if err != nil {
+		var httpError *HTTPError
+		if errors.As(err, &httpError) {
+			return nil, err
+		}
+		if errors.Is(err, netx.ErrBodyTooLarge) {
+			return nil, &networkError{err: fmt.Errorf("JavDB web response exceeded %d bytes", webMaxBody)}
+		}
+		if errors.Is(err, domain.ErrBlocked) {
+			return nil, &networkError{err: errors.New("JavDB web challenge encountered")}
+		}
 		return nil, &networkError{err: err}
 	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.CopyN(io.Discard, response.Body, 4096)
-		return nil, &HTTPError{StatusCode: response.StatusCode}
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, webMaxBody+1))
-	if err != nil {
-		return nil, &networkError{err: fmt.Errorf("read JavDB web response: %w", err)}
-	}
-	if len(body) > webMaxBody {
-		return nil, &networkError{err: fmt.Errorf("JavDB web response exceeded %d bytes", webMaxBody)}
-	}
-	if netx.IsCloudflareInterstitial(body) {
-		return nil, &networkError{err: errors.New("JavDB web challenge encountered")}
-	}
-	return body, nil
+	return response.Body, nil
 }
 
 // movieDetailFromWeb fetches a public movie page. useCache is true for magnet

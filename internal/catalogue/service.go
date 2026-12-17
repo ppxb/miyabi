@@ -95,6 +95,12 @@ func New(
 	if err != nil {
 		return nil, err
 	}
+	ok := false
+	defer func() {
+		if !ok {
+			client.Close()
+		}
+	}()
 	client.SetCredentials(account.Username, account.Password)
 
 	// Wire the real JavDB client as an opportunistic magnet source. It only
@@ -113,6 +119,7 @@ func New(
 	if err := service.restoreMagnetSettings(ctx); err != nil {
 		return nil, err
 	}
+	ok = true
 	return service, nil
 }
 

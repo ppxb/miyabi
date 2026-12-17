@@ -1414,7 +1414,7 @@ func TestFetchAvatarUsesProviderAvatarWithoutGFriends(t *testing.T) {
 	db.ActorImage.Create().SetActorID(pid).SetURL(server.URL + "/league-gallery.jpg").
 		SetProvider("av-league").SetRole("gallery").SetPosition(0).SaveX(ctx)
 
-	svc := New(db, nil, "", server.Client(), &fixedProvider{name: "av-league"}, &fixedProvider{name: "minnano-av"})
+	svc := New(db, nil, "", actorTestImageClient(server.Client()), &fixedProvider{name: "av-league"}, &fixedProvider{name: "minnano-av"})
 	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
 		{ID: "av-league", Enabled: true},
 		{ID: "minnano-av", Enabled: true},
@@ -1515,7 +1515,7 @@ func TestFetchAvatarSkipsGFriendsPlaceholder(t *testing.T) {
 	db.ActorImage.Create().SetActorID(pid).SetURL(server.URL + "/provider.jpg").
 		SetProvider("av-league").SetRole("avatar").SetPosition(0).SaveX(ctx)
 
-	svc := New(db, gfriends.New(dir, gfHTTP), "", server.Client(), &fixedProvider{name: "av-league"})
+	svc := New(db, gfriends.New(dir, gfHTTP), "", actorTestImageClient(server.Client()), &fixedProvider{name: "av-league"})
 	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
 		{ID: "av-league", Enabled: true},
 		{ID: "minnano-av", Enabled: false},

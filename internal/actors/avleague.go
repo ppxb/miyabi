@@ -35,8 +35,8 @@ const (
 // AVLeague adapts av-league.com actress profiles (birthday, height, measurements,
 // cup, blood type, nationality, debut date, aliases, images).
 type AVLeague struct {
-	http   *http.Client
-	direct *http.Client
+	http   *netx.Client
+	direct *netx.Client
 	proxy  *netx.ProxyManager
 	base   string
 
@@ -44,21 +44,33 @@ type AVLeague struct {
 	limiter *rate.Limiter
 	mu      sync.Mutex
 	// directOnly is set once the configured proxy is refused with 403; later
-	// requests then bypass it.
-	directOnly bool
+	// requests then bypass it until the proxy configuration changes.
+	directOnly      bool
+	directOnlyProxy string
 	// forbidden counts consecutive 403 responses; cooldownUntil is when the
 	// circuit breaker closes again.
 	forbidden     int
 	cooldownUntil time.Time
 }
 
+func avLeagueClientConfig(limiter *rate.Limiter) netx.Config {
+	return netx.Config{
+		Source:  "av-league",
+		Limiter: limiter,
+		MaxBody: 4 << 20,
+		Status:  avLeagueStatus,
+	}
+}
+
 func NewAVLeague(proxy *netx.ProxyManager) *AVLeague {
+	limiter := rate.NewLimiter(rate.Every(avLeagueMinInterval), 1)
+	config := avLeagueClientConfig(limiter)
 	return &AVLeague{
-		http:    netx.NewSafeDownloadClient(proxy, 25*time.Second),
-		direct:  netx.NewSafeDownloadClient(nil, 25*time.Second),
+		http:    netx.NewStd(proxy, 25*time.Second, config),
+		direct:  netx.NewStd(nil, 25*time.Second, config),
 		proxy:   proxy,
 		base:    "https://www.av-league.com/",
-		limiter: rate.NewLimiter(rate.Every(avLeagueMinInterval), 1),
+		limiter: limiter,
 	}
 }
 
@@ -86,12 +98,13 @@ var errAVLeagueForbidden = errors.New("av-league status 403")
 // 403 switches this provider to a direct connection, which av-league allows
 // even when it refuses the proxy's egress on its endpoints.
 func (a *AVLeague) get(ctx context.Context, target string) ([]byte, error) {
-	if a.proxyActive() {
+	proxyURL := a.proxiedURL()
+	if proxyURL != "" {
 		data, err := a.download(ctx, a.http, target)
 		if !errors.Is(err, errAVLeagueForbidden) {
 			return data, err
 		}
-		a.useDirectOnly()
+		a.useDirectOnly(proxyURL)
 	}
 	data, err := a.download(ctx, a.directClient(), target)
 	if !errors.Is(err, errAVLeagueForbidden) {
@@ -107,13 +120,13 @@ func (a *AVLeague) get(ctx context.Context, target string) ([]byte, error) {
 
 // avLeagueStatus maps a non-200 response: 403 stays a route-level sentinel and
 // 429 keeps its capped Retry-After hint for the download backoff.
-func avLeagueStatus(response *http.Response) error {
+func avLeagueStatus(response *netx.Response) error {
 	if response.StatusCode == http.StatusForbidden {
 		return errAVLeagueForbidden
 	}
 	retryAfter := time.Duration(0)
 	if response.StatusCode == http.StatusTooManyRequests {
-		retryAfter = avLeagueRetryAfter(response.Header.Get("Retry-After"))
+		retryAfter = min(domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now()), avLeagueMaxRetryAfter)
 	}
 	return &domain.HTTPError{Source: "av-league", StatusCode: response.StatusCode, RetryAfter: retryAfter}
 }
@@ -121,40 +134,38 @@ func avLeagueStatus(response *http.Response) error {
 // download makes one route's request up to three times, backing off on rate
 // limiting and transient server errors. A 403 is final for the route and does
 // not touch the circuit breaker; get owns that decision.
-func (a *AVLeague) download(ctx context.Context, client *http.Client, target string) ([]byte, error) {
+func (a *AVLeague) download(ctx context.Context, client *netx.Client, target string) ([]byte, error) {
 	var lastErr error
 	for attempt := 1; attempt <= 3; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-		if err != nil {
-			return nil, err
+		request := netx.Request{
+			Method: http.MethodGet,
+			URL:    target,
+			Header: http.Header{"Accept-Language": {"ja"}},
 		}
-		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36")
-		req.Header.Set("Accept-Language", "ja")
-		polite := netx.PoliteClient{HTTP: client, Limiter: a.limiter, MaxBody: 4 << 20, Source: "av-league", Status: avLeagueStatus}
-		data, err := polite.Do(ctx, req)
+		response, err := client.Do(ctx, request, netx.Call{MaxBody: 4 << 20})
 		if errors.Is(err, errAVLeagueForbidden) {
 			return nil, err
 		}
 		if err == nil {
 			a.resetForbidden()
-			return data, nil
+			return response.Body, nil
 		}
-		var response *domain.HTTPError
-		if !errors.As(err, &response) {
+		var responseErr *domain.HTTPError
+		if !errors.As(err, &responseErr) {
 			return nil, err
 		}
 		a.resetForbidden()
 		lastErr = err
 		// Back off on rate limiting / transient server errors.
-		if response.StatusCode != http.StatusTooManyRequests && response.StatusCode < 500 {
+		if responseErr.StatusCode != http.StatusTooManyRequests && responseErr.StatusCode < 500 {
 			return nil, err
 		}
 		if attempt == 3 {
 			break
 		}
 		delay := time.Duration(attempt) * 2 * time.Second
-		if response.RetryAfter > 0 {
-			delay = response.RetryAfter
+		if responseErr.RetryAfter > 0 {
+			delay = responseErr.RetryAfter
 		}
 		select {
 		case <-ctx.Done():
@@ -165,23 +176,42 @@ func (a *AVLeague) download(ctx context.Context, client *http.Client, target str
 	return nil, lastErr
 }
 
-// proxyActive reports whether the next request should use the configured proxy.
-func (a *AVLeague) proxyActive() bool {
+// proxiedURL returns the configured proxy when requests should use it. A
+// changed or disabled proxy clears a previous 403 fallback so the new route is
+// tried again. Tests that build AVLeague by hand without a manager get "".
+func (a *AVLeague) proxiedURL() string {
+	var current string
+	if a.proxy != nil {
+		if u := a.proxy.Resolve(); u != nil {
+			current = u.String()
+		}
+	}
 	a.mu.Lock()
-	directOnly := a.directOnly
-	a.mu.Unlock()
-	return a.proxy != nil && !directOnly && a.proxy.Resolve() != nil
+	defer a.mu.Unlock()
+	if a.directOnly && (current == "" || a.directOnlyProxy != current) {
+		a.directOnly = false
+		a.directOnlyProxy = ""
+		a.forbidden = 0
+	}
+	if a.directOnly {
+		return ""
+	}
+	return current
 }
 
-func (a *AVLeague) useDirectOnly() {
+// proxyActive reports whether the next request should use the configured proxy.
+func (a *AVLeague) proxyActive() bool { return a.proxiedURL() != "" }
+
+func (a *AVLeague) useDirectOnly(proxyURL string) {
 	a.mu.Lock()
 	a.directOnly = true
+	a.directOnlyProxy = proxyURL
 	a.mu.Unlock()
 }
 
 // directClient returns the client that bypasses the proxy. Tests that build
 // AVLeague by hand only set http, which is direct when no manager is involved.
-func (a *AVLeague) directClient() *http.Client {
+func (a *AVLeague) directClient() *netx.Client {
 	if a.direct != nil {
 		return a.direct
 	}
@@ -212,20 +242,6 @@ func (a *AVLeague) resetForbidden() {
 	a.mu.Lock()
 	a.forbidden = 0
 	a.mu.Unlock()
-}
-
-// avLeagueRetryAfter parses a Retry-After delay in seconds, capped so a long
-// server-requested pause cannot block the worker indefinitely.
-func avLeagueRetryAfter(header string) time.Duration {
-	seconds, err := strconv.Atoi(strings.TrimSpace(header))
-	if err != nil || seconds <= 0 {
-		return 0
-	}
-	delay := time.Duration(seconds) * time.Second
-	if delay > avLeagueMaxRetryAfter {
-		return avLeagueMaxRetryAfter
-	}
-	return delay
 }
 
 func (a *AVLeague) searchID(ctx context.Context, name string) (string, error) {

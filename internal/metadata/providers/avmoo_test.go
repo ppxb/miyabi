@@ -11,7 +11,6 @@ import (
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
-	"golang.org/x/time/rate"
 )
 
 const avmooSearchFixture = `{"code":200,"data":[{"movieId":"fixture-movie","movieFanHao":"SSIS-001","title_ja":"Fixture Title","releaseDate":"2024-01-02","length":120}]}`
@@ -71,7 +70,7 @@ func newAvmooFixture(t *testing.T, searchBody, detailBody string) (*Avmoo, *int)
 		}
 	}))
 	t.Cleanup(server.Close)
-	provider := &Avmoo{client: client{http: server.Client(), limiter: rate.NewLimiter(rate.Inf, 1), base: server.URL + "/"}}
+	provider := &Avmoo{client: testProviderClient(server.Client(), server.URL+"/")}
 	return provider, &detailCalls
 }
 
@@ -175,7 +174,7 @@ func TestAvmooSupportsEveryNonEmptyCode(t *testing.T) {
 func TestAvmooSearchEndpointFailureIsUpstream(t *testing.T) {
 	server := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(server.Close)
-	provider := &Avmoo{client: client{http: server.Client(), limiter: rate.NewLimiter(rate.Inf, 1), base: server.URL + "/"}}
+	provider := &Avmoo{client: testProviderClient(server.Client(), server.URL+"/")}
 	_, err := provider.Fetch(t.Context(), domain.MovieRef{Code: "SSIS-001"})
 	if !domain.IsKind(err, domain.KindUpstream) || errors.Is(err, metadata.ErrNotFound) {
 		t.Fatalf("want a pure upstream error, got %v", err)
@@ -192,7 +191,7 @@ func TestAvmooDetailEndpointFailureIsUpstream(t *testing.T) {
 		}
 	}))
 	t.Cleanup(server.Close)
-	provider := &Avmoo{client: client{http: server.Client(), limiter: rate.NewLimiter(rate.Inf, 1), base: server.URL + "/"}}
+	provider := &Avmoo{client: testProviderClient(server.Client(), server.URL+"/")}
 	_, err := provider.Fetch(t.Context(), domain.MovieRef{Code: "SSIS-001"})
 	if !domain.IsKind(err, domain.KindUpstream) || errors.Is(err, metadata.ErrNotFound) {
 		t.Fatalf("want a pure upstream error, got %v", err)

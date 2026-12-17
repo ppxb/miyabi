@@ -1,25 +1,23 @@
 package javdb
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
 	"time"
 
-	http "github.com/bogdanfinn/fhttp"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
 )
 
 type transport struct {
 	host       string
-	client     netx.FingerprintHTTPClient
+	client     *netx.Client
 	deviceUUID string
 
 	deviceMu      sync.Mutex
@@ -27,7 +25,7 @@ type transport struct {
 	persistDevice func(DeviceCredentials)
 }
 
-func newTransport(host string, client netx.FingerprintHTTPClient, options Options) (*transport, error) {
+func newTransport(host string, client *netx.Client, options Options) (*transport, error) {
 	host = strings.TrimRight(strings.TrimSpace(host), "/")
 	if host == "" {
 		return nil, errors.New("JavDB host is required")
@@ -54,7 +52,9 @@ func (e *networkError) PublicMessage() string {
 }
 
 func (t *transport) closeIdleConnections() {
-	t.client.CloseIdleConnections()
+	if t.client != nil {
+		t.client.Close()
+	}
 }
 
 func (t *transport) setDevice(device DeviceCredentials) {
@@ -70,6 +70,33 @@ func (t *transport) setDevicePersister(persist func(DeviceCredentials)) {
 }
 
 const maxResponseBodyBytes = 4 << 20 // 4 MiB
+
+func apiStatus(response *netx.Response) error {
+	return &HTTPError{
+		StatusCode: response.StatusCode,
+		RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now()),
+	}
+}
+
+// classifyAPIFetchError keeps status/domain errors and wraps transport and
+// read failures in the network error type callers already retry on.
+func classifyAPIFetchError(err error, maxBody int64) error {
+	if err == nil {
+		return nil
+	}
+	var httpError *HTTPError
+	if errors.As(err, &httpError) {
+		return err
+	}
+	var domainError *domain.Error
+	if errors.As(err, &domainError) {
+		return err
+	}
+	if errors.Is(err, netx.ErrBodyTooLarge) {
+		return &networkError{err: fmt.Errorf("JavDB response exceeded %d bytes limit", maxBody)}
+	}
+	return &networkError{err: fmt.Errorf("read JavDB response: %w", err)}
+}
 
 func (t *transport) getJSON(
 	ctx context.Context,
@@ -91,17 +118,11 @@ func (t *transport) getJSON(
 	if err != nil {
 		return err
 	}
-	response, err := t.client.Do(request)
+	response, err := t.client.Do(ctx, request, netx.Call{MaxBody: maxResponseBodyBytes, Status: apiStatus})
 	if err != nil {
-		return &networkError{err: err}
+		return classifyAPIFetchError(err, maxResponseBodyBytes)
 	}
-	defer response.Body.Close()
-
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.CopyN(io.Discard, response.Body, 4096)
-		return &HTTPError{StatusCode: response.StatusCode, RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
-	}
-	return readJSONResponse(response, destination)
+	return decodeEnvelope(response.Body, destination)
 }
 
 func (t *transport) postForm(
@@ -123,32 +144,17 @@ func (t *transport) postForm(
 		return err
 	}
 	request.Header.Set("content-type", "application/x-www-form-urlencoded")
-	response, err := t.client.Do(request)
-	if err != nil {
-		return &networkError{err: err}
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.CopyN(io.Discard, response.Body, 4096)
+	status := func(response *netx.Response) error {
 		if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
 			return domain.E(domain.KindUnauthorized, "JavDB 登录失败，请检查用户名和密码", nil)
 		}
-		return &HTTPError{StatusCode: response.StatusCode, RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+		return apiStatus(response)
 	}
-	return readJSONResponse(response, destination)
-}
-
-func readJSONResponse(response *http.Response, destination any) error {
-	limited := io.LimitReader(response.Body, maxResponseBodyBytes+1)
-	body, err := io.ReadAll(limited)
+	response, err := t.client.Do(ctx, request, netx.Call{MaxBody: maxResponseBodyBytes, Status: status})
 	if err != nil {
-		return &networkError{err: fmt.Errorf("read JavDB response: %w", err)}
+		return classifyAPIFetchError(err, maxResponseBodyBytes)
 	}
-	if int64(len(body)) > maxResponseBodyBytes {
-		return &networkError{err: fmt.Errorf("JavDB response exceeded %d bytes limit", maxResponseBodyBytes)}
-	}
-	return decodeEnvelope(body, destination)
+	return decodeEnvelope(response.Body, destination)
 }
 
 type deviceRegistrationBody struct {
@@ -192,18 +198,12 @@ func (t *transport) registerDevice(ctx context.Context) (DeviceCredentials, erro
 		return DeviceCredentials{}, err
 	}
 	request.Header.Set("content-type", "application/json")
-	response, err := t.client.Do(request)
+	response, err := t.client.Do(ctx, request, netx.Call{MaxBody: maxResponseBodyBytes, Status: apiStatus})
 	if err != nil {
-		return DeviceCredentials{}, &networkError{err: err}
-	}
-	defer response.Body.Close()
-
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.CopyN(io.Discard, response.Body, 4096)
-		return DeviceCredentials{}, &HTTPError{StatusCode: response.StatusCode, RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+		return DeviceCredentials{}, classifyAPIFetchError(err, maxResponseBodyBytes)
 	}
 	var device DeviceCredentials
-	if err := readJSONResponse(response, &device); err != nil {
+	if err := decodeEnvelope(response.Body, &device); err != nil {
 		return DeviceCredentials{}, err
 	}
 	if device.DeviceID == "" || device.DeviceSecret == "" {
@@ -219,7 +219,7 @@ func (t *transport) newRequest(
 	query string,
 	body []byte,
 	credentials DeviceCredentials,
-) (*http.Request, error) {
+) (netx.Request, error) {
 	return t.signedRequest(ctx, method, path, query, body, []byte(credentials.DeviceSecret), credentials.DeviceID, "X-JD-Device")
 }
 
@@ -232,11 +232,11 @@ func (t *transport) signedRequest(
 	signingKey []byte,
 	signerID string,
 	signerHeader string,
-) (*http.Request, error) {
+) (netx.Request, error) {
 	timestamp := time.Now().Unix()
 	nonce, err := newNonce()
 	if err != nil {
-		return nil, fmt.Errorf("create JavDB nonce: %w", err)
+		return netx.Request{}, fmt.Errorf("create JavDB nonce: %w", err)
 	}
 	path = "/" + strings.TrimLeft(path, "/")
 	canonical := jd2Canonical(method, path, query, body, timestamp, nonce, signerID)
@@ -244,14 +244,7 @@ func (t *transport) signedRequest(
 	if query != "" {
 		endpoint += "?" + query
 	}
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, endpoint, reader)
-	if err != nil {
-		return nil, fmt.Errorf("create JavDB request: %w", err)
-	}
+	request := netx.Request{Method: method, URL: endpoint, Header: make(http.Header), Body: body}
 	request.Header.Set("accept-language", defaultLanguage)
 	request.Header.Set("connection", "keep-alive")
 	request.Header.Set(signerHeader, signerID)

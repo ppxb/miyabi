@@ -141,7 +141,7 @@ func TestActorWorksPageFetchesWebPage(t *testing.T) {
 	}
 	defer fingerprint.Close()
 	client := clientWithTransport(&fixtureTransport{responses: map[string][]byte{}})
-	client.fingerprint = fingerprint
+	client.fetch = fingerprintFetchClient(fingerprint)
 
 	movies, hasMore, err := client.ActorWorksPage(context.Background(), "kzx6", 2)
 	if err != nil {

@@ -727,7 +727,7 @@
 - **解决方案**：
   - 删除 `panKeys.account`；`refreshPanState` 改为前缀失效 `panKeys.accounts`（`exact: false`），清理 `library.ts:234` 死守卫；统一网盘登录路由为 `/api/pan/:provider/login` 并统一返回 `qr_code_url`，所有失效统一经 `refreshQueries`。
 
-### `[FLOW-004]` [P1] 后端四条外部抓取链路基础设施完全割裂，`MinNano` 挂起可永久死锁 `getMu`
+### `[FLOW-004]` [P1] [已完成] 后端四条外部抓取链路基础设施完全割裂，`MinNano` 挂起可永久死锁 `getMu`
 - **定位**：`internal/actors/minnano.go:28-38, 93-159`、`internal/actors/avleague.go:88-229`、`internal/javdb/{web.go:40-79, account.go:206-247}`、`internal/javbus/client.go:258-302`、`internal/magnetsearch/client.go:113-145`、`internal/metadata/providers/http.go:58-167`、`internal/catalogue/{service.go:103-108, cache.go:157-173}`
 - **问题**：
   - `MinNano` 独立引入第三套 HTTP 栈（`cloudscraper`），无超时、无限流、无冷却；`minnano.go:124-158` 持 `getMu` 启动不可取消子协程，一旦挂起触发 `ctx.Done()`，泄漏子协程永久霸占 `getMu` 死锁后续全部查找；代理切换未关闭旧客户端。

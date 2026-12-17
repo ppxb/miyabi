@@ -1,17 +1,14 @@
 package providers
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -21,55 +18,50 @@ import (
 )
 
 type client struct {
-	http          *http.Client
-	limiter       *rate.Limiter
-	base          string
-	cookie        string
-	hosts         []string
-	cooldownMu    sync.Mutex
-	cooldownUntil time.Time
-	cooldownError error
+	fetch  *netx.Client
+	base   string
+	cookie string
+	hosts  []string
 }
 
-func (c *client) Close() { c.http.CloseIdleConnections() }
-
-func (c *client) cooldown() error {
-	c.cooldownMu.Lock()
-	defer c.cooldownMu.Unlock()
-	if wait := time.Until(c.cooldownUntil); wait > 0 {
-		return &domain.RetryError{Cause: c.cooldownError, After: wait}
+func (c *client) Close() {
+	if c.fetch != nil {
+		c.fetch.Close()
 	}
-	return nil
 }
 
-func (c *client) admit(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
+func providerFetchConfig(limiter *rate.Limiter) netx.Config {
+	return netx.Config{
+		Source:           "metadata",
+		Limiter:          limiter,
+		MaxBody:          16 << 20,
+		Status:           metadataStatus,
+		RetryCooldown:    true,
+		MinCooldown:      15 * time.Second,
+		FailFastCooldown: true,
 	}
-	if err := c.cooldown(); err != nil {
-		return err
-	}
-	if err := c.limiter.Wait(ctx); err != nil {
-		return err
-	}
-	return c.cooldown()
-}
-
-func (c *client) failed(err error) error {
-	if wait, retry := domain.RetryDelay(err); retry {
-		c.cooldownMu.Lock()
-		until := time.Now().Add(max(wait, 15*time.Second))
-		if until.After(c.cooldownUntil) {
-			c.cooldownUntil, c.cooldownError = until, err
-		}
-		defer c.cooldownMu.Unlock()
-		return &domain.RetryError{Cause: err, After: time.Until(c.cooldownUntil)}
-	}
-	return err
 }
 
 func newClient(proxy *netx.ProxyManager, base, cookie string, hosts ...string) client {
-	return client{http: netx.NewSafeDownloadClient(proxy, 20*time.Second), limiter: rate.NewLimiter(2, 2), base: base, cookie: cookie, hosts: hosts}
+	return newClientWithLimiter(proxy, base, cookie, rate.NewLimiter(2, 2), hosts...)
+}
+
+func newClientWithLimiter(proxy *netx.ProxyManager, base, cookie string, limiter *rate.Limiter, hosts ...string) client {
+	return client{
+		fetch:  netx.NewStd(proxy, 20*time.Second, providerFetchConfig(limiter)),
+		base:   base,
+		cookie: cookie,
+		hosts:  hosts,
+	}
+}
+
+func newClientWithHTTP(httpClient *http.Client, base, cookie string, limiter *rate.Limiter, hosts ...string) client {
+	return client{
+		fetch:  netx.NewStdWithHTTP(httpClient, providerFetchConfig(limiter)),
+		base:   base,
+		cookie: cookie,
+		hosts:  hosts,
+	}
 }
 
 func (c *client) get(ctx context.Context, target string) ([]byte, error) {
@@ -88,45 +80,35 @@ func (c *client) getHTML(ctx context.Context, target string) (string, error) {
 // getHTMLAccept fetches an HTML page that only serves pages matching a
 // specific Accept header.
 func (c *client) getHTMLAccept(ctx context.Context, target, accept string) (string, error) {
-	if err := c.admit(ctx); err != nil {
-		return "", err
-	}
-	req, err := c.request(ctx, target)
+	request := c.request(http.MethodGet, target, nil, http.Header{"Accept": {accept}})
+	response, err := c.do(ctx, request, "metadata", 16<<20, nil)
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("Accept", accept)
-	body, header, err := c.doWith(req, "metadata", 16<<20, metadataStatus)
-	if err != nil {
-		return "", err
-	}
-	return decodeHTML(body, header.Get("Content-Type")), nil
+	return decodeHTML(response.Body, response.Header.Get("Content-Type")), nil
 }
 
 func (c *client) getWithHeaders(ctx context.Context, target string) ([]byte, http.Header, error) {
-	if err := c.admit(ctx); err != nil {
-		return nil, nil, err
-	}
-	req, err := c.request(ctx, target)
+	request := c.request(http.MethodGet, target, nil, nil)
+	response, err := c.do(ctx, request, "metadata", 16<<20, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	return c.doWith(req, "metadata", 16<<20, metadataStatus)
+	return response.Body, response.Header, nil
 }
 
-// request builds the GET used for pages and images, carrying the source's
-// browser headers.
-func (c *client) request(ctx context.Context, target string) (*http.Request, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return nil, err
+// request builds the neutral GET/POST request carrying the source's browser
+// headers. The shared client supplies the default User-Agent.
+func (c *client) request(method, target string, body []byte, header http.Header) netx.Request {
+	headers := make(http.Header, len(header)+2)
+	for key, values := range header {
+		headers[key] = append([]string(nil), values...)
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36")
-	req.Header.Set("Referer", c.base)
-	if strings.HasPrefix(target, c.base) {
-		req.Header.Set("Cookie", c.cookie)
+	headers.Set("Referer", c.base)
+	if c.cookie != "" && strings.HasPrefix(target, c.base) {
+		headers.Set("Cookie", c.cookie)
 	}
-	return req, nil
+	return netx.Request{Method: method, URL: target, Header: headers, Body: body}
 }
 
 // postJSON sends a JSON request body and reads a JSON response. The shared
@@ -137,61 +119,53 @@ func (c *client) postJSON(ctx context.Context, target string, payload any) ([]by
 
 // postJSONWith is postJSON with per-call overrides: header entries replace the
 // defaults, maxBody caps the response body, source labels generated errors and
-// status maps non-200 responses (nil keeps netx.PoliteClient's default).
-func (c *client) postJSONWith(ctx context.Context, target string, payload any, header http.Header, source string, maxBody int64, status func(*http.Response) error) ([]byte, error) {
+// status maps non-200 responses (nil keeps the default HTTPError mapping).
+func (c *client) postJSONWith(ctx context.Context, target string, payload any, header http.Header, source string, maxBody int64, status netx.StatusMapper) ([]byte, error) {
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return nil, fmt.Errorf("encode request: %w", err)
 	}
-	if err := c.admit(ctx); err != nil {
-		return nil, err
+	headers := http.Header{
+		"Content-Type": {"application/json"},
+		"Accept":       {"application/json"},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
+	for key, values := range header {
+		headers[key] = append([]string(nil), values...)
+	}
+	request := c.request(http.MethodPost, target, body, headers)
+	if status == nil {
+		status = func(response *netx.Response) error {
+			return netx.StatusError(source, response.StatusCode, response.Header)
+		}
+	}
+	response, err := c.do(ctx, request, source, maxBody, status)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36")
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Referer", c.base)
-	if strings.HasPrefix(target, c.base) {
-		req.Header.Set("Cookie", c.cookie)
-	}
-	for key, values := range header {
-		req.Header.Del(key)
-		for _, value := range values {
-			req.Header.Add(key, value)
-		}
-	}
-	result, _, err := c.doWith(req, source, maxBody, status)
-	return result, err
+	return response.Body, nil
 }
 
 // metadataStatus maps provider statuses the way they have always been mapped:
 // 404 is a miss, any other non-200 is a retryable HTTP error.
-func metadataStatus(response *http.Response) error {
+func metadataStatus(response *netx.Response) error {
 	if response.StatusCode == http.StatusNotFound {
 		return metadata.ErrNotFound
 	}
-	return &domain.HTTPError{Source: "metadata", StatusCode: response.StatusCode, RetryAfter: domain.ParseRetryAfter(response.Header.Get("Retry-After"), time.Now())}
+	return netx.StatusError("metadata", response.StatusCode, response.Header)
 }
 
-// doWith runs req through the shared polite client. source labels HTTP and
-// oversized-response errors, maxBody caps the response body and status maps
-// non-200 responses (nil keeps netx.PoliteClient's default).
-func (c *client) doWith(req *http.Request, source string, maxBody int64, status func(*http.Response) error) ([]byte, http.Header, error) {
-	polite := netx.PoliteClient{HTTP: c.http, MaxBody: maxBody, Source: source, Status: status}
-	body, header, err := polite.DoWithHeaders(req.Context(), req)
+// do runs a request through the shared client. source labels oversized-body
+// errors and maxBody caps the response body; status overrides the provider's
+// default mapper when non-nil.
+func (c *client) do(ctx context.Context, request netx.Request, source string, maxBody int64, status netx.StatusMapper) (*netx.Response, error) {
+	response, err := c.fetch.Do(ctx, request, netx.Call{Source: source, MaxBody: maxBody, Status: status})
 	if err != nil {
-		if errors.Is(err, metadata.ErrNotFound) {
-			return nil, nil, err
-		}
 		if errors.Is(err, netx.ErrBodyTooLarge) {
-			return nil, nil, fmt.Errorf("%s response exceeds %d MiB", source, maxBody>>20)
+			return nil, fmt.Errorf("%s response exceeds %d MiB", source, maxBody>>20)
 		}
-		return nil, nil, c.failed(err)
+		return nil, err
 	}
-	return body, header, nil
+	return response, nil
 }
 
 // mediaTarget rejects image URLs outside the https hosts this source owns.
@@ -228,33 +202,17 @@ func (c *client) MediaHeader(ctx context.Context, target string) (domain.Media, 
 	if err := c.mediaTarget(target); err != nil {
 		return domain.Media{}, false, err
 	}
-	if err := c.admit(ctx); err != nil {
-		return domain.Media{}, false, err
-	}
-	req, err := c.request(ctx, target)
+	request := c.request(http.MethodGet, target, nil, http.Header{
+		"Range": {fmt.Sprintf("bytes=0-%d", mediaHeaderBytes-1)},
+	})
+	response, err := c.fetch.Do(ctx, request, netx.Call{MaxBody: mediaHeaderBytes, Prefix: true})
 	if err != nil {
 		return domain.Media{}, false, err
 	}
-	req.Header.Set("Range", fmt.Sprintf("bytes=0-%d", mediaHeaderBytes-1))
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return domain.Media{}, false, c.failed(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-		statusErr := metadataStatus(resp)
-		if errors.Is(statusErr, metadata.ErrNotFound) {
-			return domain.Media{}, false, statusErr
-		}
-		return domain.Media{}, false, c.failed(statusErr)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, mediaHeaderBytes))
-	if err != nil {
-		return domain.Media{}, false, c.failed(err)
-	}
-	complete := resp.StatusCode == http.StatusOK && len(body) < mediaHeaderBytes
-	if resp.StatusCode == http.StatusPartialContent {
-		complete = partialComplete(resp.Header.Get("Content-Range"), int64(len(body)))
+	body := response.Body
+	complete := response.StatusCode == http.StatusOK && len(body) < mediaHeaderBytes
+	if response.StatusCode == http.StatusPartialContent {
+		complete = partialComplete(response.Header.Get("Content-Range"), int64(len(body)))
 	}
 	return domain.Media{Body: body, ContentType: http.DetectContentType(body)}, complete, nil
 }

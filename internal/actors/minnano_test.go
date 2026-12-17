@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,7 +23,13 @@ func testMinNano(t *testing.T, handler http.HandlerFunc) *MinNano {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &MinNano{base: server.URL + "/", scraper: scraper}
+	return &MinNano{
+		base:    server.URL + "/",
+		current: newMinNanoSession(scraper, ""),
+		newScraper: func(string) (*cloudscraper.Scraper, error) {
+			return cloudscraper.New(cloudscraper.WithStealth(stealth.Options{Enabled: false}))
+		},
+	}
 }
 
 func minnanoProfileHTML(id, name string) string {
@@ -153,7 +160,7 @@ func TestMinNanoGetHonorsContextCancellation(t *testing.T) {
 		<-release
 		_, _ = w.Write([]byte("ok"))
 	})
-	scraper, err := m.scraperFor()
+	session, err := m.sessionFor()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +168,7 @@ func TestMinNanoGetHonorsContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		_, err := m.get(ctx, scraper, m.base+"slow")
+		_, err := m.get(ctx, session, m.base+"slow")
 		done <- err
 	}()
 	<-started
@@ -173,5 +180,98 @@ func TestMinNanoGetHonorsContextCancellation(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("get did not return after context cancellation")
+	}
+}
+
+// After a cancelled request abandons its session, later lookups must not queue
+// behind the still-running cloudscraper call.
+func TestMinNanoAbandonedSessionDoesNotBlockLaterLookups(t *testing.T) {
+	release := make(chan struct{})
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			<-release
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/search_result.php") {
+			_, _ = w.Write([]byte(minnanoProfileHTML("681074", "三上悠亜")))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(server.Close)
+	build := func(string) (*cloudscraper.Scraper, error) {
+		return cloudscraper.New(cloudscraper.WithStealth(stealth.Options{Enabled: false}))
+	}
+	m := &MinNano{
+		base:           server.URL + "/",
+		newScraper:     build,
+		requestTimeout: time.Second,
+	}
+	session, err := m.sessionFor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := make(chan error, 1)
+	ctx, cancel := context.WithCancel(t.Context())
+	go func() {
+		_, err := m.get(ctx, session, m.base+"slow")
+		first <- err
+	}()
+	deadline := time.After(2 * time.Second)
+	for calls.Load() == 0 {
+		select {
+		case <-deadline:
+			t.Fatal("first request did not start")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-first; !errors.Is(err, context.Canceled) {
+		t.Fatalf("first error = %v, want context.Canceled", err)
+	}
+	finished := make(chan error, 1)
+	go func() {
+		_, err := m.Lookup(t.Context(), "三上悠亜")
+		finished <- err
+	}()
+	select {
+	case err := <-finished:
+		if err != nil {
+			t.Fatalf("lookup after abandonment = %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("lookup blocked behind abandoned session")
+	}
+	close(release)
+}
+
+func TestMinNanoGetHonorsExplicitTimeout(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		<-release
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+	defer close(release)
+	scraper, err := cloudscraper.New(cloudscraper.WithStealth(stealth.Options{Enabled: false}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := &MinNano{
+		base:           server.URL + "/",
+		current:        newMinNanoSession(scraper, ""),
+		requestTimeout: 30 * time.Millisecond,
+	}
+	session, err := m.sessionFor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	if _, err := m.get(t.Context(), session, m.base+"slow"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("error = %v, want deadline exceeded", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("timeout took %v", elapsed)
 	}
 }

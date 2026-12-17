@@ -153,21 +153,29 @@ func (cache *responseCache[T]) remove(element *list.Element) {
 	cache.recent.Remove(element)
 }
 
-// invalidate lets a refresh replace one entry without an older load overwriting it.
+// invalidate lets a refresh replace one entry without an older load overwriting it
+// and cancels any in-flight load for that key.
 func (cache *responseCache[T]) invalidate(key string) {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
 	if element := cache.entries[key]; element != nil {
 		cache.remove(element)
 	}
-	delete(cache.pending, key)
+	if call := cache.pending[key]; call != nil {
+		delete(cache.pending, key)
+		call.cancel()
+	}
 }
 
-// reset drops every cached entry; in-flight loads finish but are not stored.
+// reset drops every cached entry and cancels in-flight loads; detached loads
+// finish without being stored.
 func (cache *responseCache[T]) reset() {
 	cache.mu.Lock()
 	defer cache.mu.Unlock()
+	for key, call := range cache.pending {
+		delete(cache.pending, key)
+		call.cancel()
+	}
 	cache.entries = make(map[string]*list.Element)
 	cache.recent.Init()
-	clear(cache.pending)
 }

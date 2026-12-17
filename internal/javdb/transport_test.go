@@ -54,8 +54,11 @@ func TestTransportBuildsSignedAppRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	query := request.URL.Query()
+	parsed, err := url.Parse(request.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query := parsed.Query()
 	if query.Get("q") != "SSIS-589" || query.Get("device_uuid") != "device-1" {
 		t.Fatalf("query = %v", query)
 	}
@@ -73,7 +76,7 @@ func TestTransportBuildsSignedAppRequest(t *testing.T) {
 	if len(nonce) != appNonceLength {
 		t.Fatalf("X-JD-Nonce length = %d, want %d", len(nonce), appNonceLength)
 	}
-	canonical := jd2Canonical(httpclient.MethodGet, "/api/v2/search", request.URL.RawQuery, nil, ts, nonce, credentials.DeviceID)
+	canonical := jd2Canonical(httpclient.MethodGet, "/api/v2/search", parsed.RawQuery, nil, ts, nonce, credentials.DeviceID)
 	if got, want := request.Header.Get("X-JD-Sign"), jd2Sign([]byte(credentials.DeviceSecret), canonical); got != want {
 		t.Fatalf("X-JD-Sign = %q, want %q", got, want)
 	}
@@ -165,7 +168,7 @@ func TestTransportRegistersDeviceAndSignsRequests(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer fingerprint.Close()
-	tr := &transport{host: server.URL, client: fingerprint, deviceUUID: "00000000-0000-4000-8000-000000000000"}
+	tr := &transport{host: server.URL, client: fingerprintFetchClient(fingerprint), deviceUUID: "00000000-0000-4000-8000-000000000000"}
 	var persisted DeviceCredentials
 	tr.setDevicePersister(func(device DeviceCredentials) { persisted = device })
 
@@ -189,10 +192,10 @@ func TestTransportClassifiesResponseReadFailureAsNetworkError(t *testing.T) {
 		host:       "https://api.example",
 		deviceUUID: "device-1",
 		device:     DeviceCredentials{DeviceID: "device-1", DeviceSecret: "device-secret-1"},
-		client: &responseClient{response: &httpclient.Response{
+		client: fingerprintFetchClient(&responseClient{response: &httpclient.Response{
 			StatusCode: 200,
 			Body:       failingBody{},
-		}},
+		}}),
 	}
 
 	err := tr.getJSON(context.Background(), "/api/v2/search", nil, nil)
@@ -220,10 +223,10 @@ func TestTransportLimitsResponseBodyExceedingMax(t *testing.T) {
 		host:       "https://api.example",
 		deviceUUID: "device-1",
 		device:     DeviceCredentials{DeviceID: "device-1", DeviceSecret: "device-secret-1"},
-		client: &responseClient{response: &httpclient.Response{
+		client: fingerprintFetchClient(&responseClient{response: &httpclient.Response{
 			StatusCode: 200,
 			Body:       infiniteBody{},
-		}},
+		}}),
 	}
 
 	err := tr.getJSON(context.Background(), "/api/v2/search", nil, nil)

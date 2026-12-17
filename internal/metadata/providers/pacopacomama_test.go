@@ -21,7 +21,6 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
-	"golang.org/x/time/rate"
 )
 
 const pacopacomamaDetail = `{
@@ -54,7 +53,7 @@ func testPacopacomama(t *testing.T, handler http.HandlerFunc) *Pacopacomama {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	s := NewPacopacomama(nil)
-	s.base, s.http, s.limiter = server.URL+"/", server.Client(), rate.NewLimiter(rate.Inf, 1)
+	s.base, s.fetch = server.URL+"/", testHTTPClient(server.Client())
 	t.Cleanup(s.Close)
 	return s
 }

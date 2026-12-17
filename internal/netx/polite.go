@@ -3,8 +3,6 @@ package netx
 import (
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"time"
 
@@ -55,12 +53,9 @@ func (c *PoliteClient) DoWithHeaders(ctx context.Context, req *http.Request) ([]
 		}
 		return nil, nil, &domain.HTTPError{Source: c.Source, StatusCode: resp.StatusCode, RetryAfter: domain.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now())}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, c.MaxBody+1))
+	body, err := ReadBody(resp.Body, c.MaxBody)
 	if err != nil {
 		return nil, nil, err
-	}
-	if int64(len(body)) > c.MaxBody {
-		return nil, nil, fmt.Errorf("%w: %d > %d bytes", ErrBodyTooLarge, len(body), c.MaxBody)
 	}
 	return body, resp.Header, nil
 }

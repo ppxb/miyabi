@@ -77,7 +77,7 @@ func TestFetchAvatarCachesVariantBesideActorImages(t *testing.T) {
 	db.ActorImage.Create().SetActorID(pid).SetURL(avatarURL).
 		SetProvider("av-league").SetRole("avatar").SetPosition(0).SaveX(ctx)
 
-	svc := New(db, nil, dir, server.Client(), &fixedProvider{name: "av-league"})
+	svc := New(db, nil, dir, actorTestImageClient(server.Client()), &fixedProvider{name: "av-league"})
 	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
 		{ID: "av-league", Enabled: true},
 		{ID: "minnano-av", Enabled: false},

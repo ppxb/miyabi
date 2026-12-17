@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"testing"
+
+	"github.com/ppxb/miyabi/internal/netx"
 )
 
 // Fixed 2x3 synthetic PNG and its CDN envelope, with no online artwork.
@@ -28,7 +30,7 @@ func newMediaTestClient(t *testing.T, transport http.RoundTripper) *Client {
 		t.Fatal(err)
 	}
 	t.Cleanup(client.Close)
-	client.media.Transport = transport
+	client.media = netx.NewStdWithHTTP(&http.Client{Transport: transport}, mediaConfig())
 	return client
 }
 

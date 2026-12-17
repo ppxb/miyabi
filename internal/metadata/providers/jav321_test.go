@@ -13,7 +13,6 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
-	"golang.org/x/time/rate"
 )
 
 func newJav321TestServer(t *testing.T, status int, location string) (*Jav321, func()) {
@@ -25,7 +24,7 @@ func newJav321TestServer(t *testing.T, status int, location string) (*Jav321, fu
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte("x"))
 	}))
-	s := &Jav321{client: client{http: srv.Client(), limiter: rate.NewLimiter(rate.Inf, 1), base: srv.URL + "/"}}
+	s := &Jav321{client: testProviderClient(srv.Client(), srv.URL+"/")}
 	return s, srv.Close
 }
 

@@ -10,7 +10,6 @@ import (
 	"fmt"
 	stdimage "image"
 	"image/color"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -25,6 +24,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/netx"
 	_ "golang.org/x/image/webp" // Register WebP decoding for provider avatars.
 )
 
@@ -381,6 +381,8 @@ func (s *Service) loadImage(ctx context.Context, src imageSource) ([]byte, error
 	return data, nil
 }
 
+const maxImageBytes = 10 << 20
+
 func (s *Service) fetchImageBytes(ctx context.Context, src imageSource) ([]byte, error) {
 	if src.provider == "gfriends" {
 		return s.gfriends.FetchRel(ctx, src.ref)
@@ -388,23 +390,23 @@ func (s *Service) fetchImageBytes(ctx context.Context, src imageSource) ([]byte,
 	if s.imageHTTP == nil {
 		return nil, errors.New("actor image http client not configured")
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, src.ref, nil)
+	request := netx.Request{Method: http.MethodGet, URL: src.ref}
+	response, err := s.imageHTTP.Do(ctx, request, netx.Call{
+		MaxBody: maxImageBytes,
+		Status: func(response *netx.Response) error {
+			if response.StatusCode != http.StatusOK {
+				return fmt.Errorf("actor image status %d %s", response.StatusCode, http.StatusText(response.StatusCode))
+			}
+			return nil
+		},
+	})
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36")
-	resp, err := s.imageHTTP.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New("actor image status " + resp.Status)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "image/") {
+	if ct := response.Header.Get("Content-Type"); ct != "" && !strings.HasPrefix(strings.ToLower(ct), "image/") {
 		return nil, errors.New("actor image content-type " + ct)
 	}
-	return io.ReadAll(io.LimitReader(resp.Body, 10<<20))
+	return response.Body, nil
 }
 
 // seedGfriendsImages stores the actor's gfriends portraits once. The cheap row

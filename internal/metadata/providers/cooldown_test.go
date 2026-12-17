@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
-	"golang.org/x/time/rate"
 )
 
 func TestSourceCooldownStopsOtherMoviesAndExpires(t *testing.T) {
@@ -23,9 +22,7 @@ func TestSourceCooldownStopsOtherMoviesAndExpires(t *testing.T) {
 		w.Write([]byte("available"))
 	}))
 	defer server.Close()
-	c := newClient(nil, server.URL, "")
-	c.http = server.Client()
-	c.limiter = rate.NewLimiter(rate.Inf, 1)
+	c := testProviderClient(server.Client(), "")
 	defer c.Close()
 	for _, path := range []string{"/movie-a", "/movie-b", "/movie-c"} {
 		_, err := c.get(t.Context(), server.URL+path)
@@ -36,7 +33,7 @@ func TestSourceCooldownStopsOtherMoviesAndExpires(t *testing.T) {
 	if calls.Load() != 1 {
 		t.Fatal("cooling source was hit for every movie")
 	}
-	c.cooldownUntil = time.Now().Add(-time.Second)
+	c.fetch.ClearCooldown()
 	if _, err := c.get(t.Context(), server.URL+"/recovered"); err != nil || calls.Load() != 2 {
 		t.Fatalf("source did not recover: %v", err)
 	}

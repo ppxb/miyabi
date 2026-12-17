@@ -10,8 +10,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
-	"golang.org/x/time/rate"
 )
 
 func mediaHeaderClient(server *httptest.Server) *client {
@@ -20,7 +20,7 @@ func mediaHeaderClient(server *httptest.Server) *client {
 	httpClient.Transport.(*http.Transport).DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 	}
-	return &client{http: httpClient, limiter: rate.NewLimiter(rate.Inf, 1), hosts: []string{"127.0.0.1"}}
+	return &client{fetch: testHTTPClient(httpClient), hosts: []string{"127.0.0.1"}}
 }
 
 func TestMediaHeaderStreamsPrefixAndReportsCompleteness(t *testing.T) {
@@ -110,5 +110,22 @@ func TestMediaHostAndPortRules(t *testing.T) {
 	}
 	if fc2dbImage("https://fc2db.net/", "https://fc2db.net:8443/image.jpg") != "" || h0930Image("https://h0930.com/", "//cdn.h0930.com:443/image.jpg", "h0930.com") != "" {
 		t.Fatal("explicit media port accepted")
+	}
+}
+
+func TestProviderClientOmitsEmptyCookieAndRejectsChallengePage(t *testing.T) {
+	var sawCookie bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, sawCookie = r.Header["Cookie"]
+		_, _ = w.Write([]byte(`<html><title>Just a moment...</title></html>`))
+	}))
+	defer server.Close()
+	c := testProviderClient(server.Client(), server.URL+"/")
+	defer c.Close()
+	if _, err := c.getHTML(t.Context(), server.URL+"/page"); !errors.Is(err, domain.ErrBlocked) {
+		t.Fatalf("error = %v, want blocked challenge", err)
+	}
+	if sawCookie {
+		t.Fatal("empty Cookie header was sent")
 	}
 }

@@ -56,8 +56,7 @@ func TestGetHTMLUsesResponseCharset(t *testing.T) {
 		_, _ = writer.Write(mustEncodeSJIS(want))
 	}))
 	defer server.Close()
-	source := newClient(nil, server.URL, "")
-	source.http = server.Client()
+	source := testProviderClient(server.Client(), server.URL)
 	defer source.Close()
 	if got, err := source.getHTML(t.Context(), server.URL); err != nil || got != want {
 		t.Fatalf("getHTML = %q, %v", got, err)

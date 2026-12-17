@@ -142,22 +142,34 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	sourceSvc.SetSyncScheduler(libSvc)
 	// Watch history follows the same visible library sources as the browse lists.
 	playSvc.SetFileScope(libSvc.FileScope)
+	var pendingMagnets []func()
+	defer func() {
+		if err != nil {
+			for i := len(pendingMagnets) - 1; i >= 0; i-- {
+				pendingMagnets[i]()
+			}
+		}
+	}()
 	javbusClient, err := javbus.New(javbus.Options{Proxy: networkSvc.ProxyManager()})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("initialize JavBus source: %w", err)
 	}
+	pendingMagnets = append(pendingMagnets, javbusClient.Close)
 	sukebeiClient, err := sukebei.New(sukebei.Options{Proxy: networkSvc.ProxyManager()})
 	if err != nil {
 		return nil, fmt.Errorf("initialize Sukebei magnet source: %w", err)
 	}
+	pendingMagnets = append(pendingMagnets, sukebeiClient.Close)
 	freejavbtClient, err := freejavbt.New(freejavbt.Options{Proxy: networkSvc.ProxyManager()})
 	if err != nil {
 		return nil, fmt.Errorf("initialize freejavbt source: %w", err)
 	}
+	pendingMagnets = append(pendingMagnets, freejavbtClient.Close)
 	projectjavClient, err := projectjav.New(projectjav.Options{Proxy: networkSvc.ProxyManager()})
 	if err != nil {
 		return nil, fmt.Errorf("initialize ProjectJav magnet source: %w", err)
 	}
+	pendingMagnets = append(pendingMagnets, projectjavClient.Close)
 	// catalogue owns the magnet clients and metadata owns its providers: each
 	// service's Close releases what it was given, so they are not registered
 	// separately here. freejavbt is shared by both; its Close is idempotent.
@@ -165,6 +177,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	if err != nil {
 		return nil, fmt.Errorf("initialize catalogue service: %w", err)
 	}
+	pendingMagnets = nil // ownership transferred to catalogueSvc
 	cleanup = append(cleanup, catalogueSvc.Close)
 	proxy := networkSvc.ProxyManager()
 	// FANZA also lists followed actresses' works; metadata closes it.
@@ -215,7 +228,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		store.Client,
 		gfriendsClient,
 		cfg.DataDir,
-		netx.NewSafeDownloadClient(networkSvc.ProxyManager(), 30*time.Second),
+		netx.NewStd(networkSvc.ProxyManager(), 30*time.Second, netx.Config{Source: "actors", MaxBody: 10 << 20}),
 		actors.NewAVLeague(networkSvc.ProxyManager()),
 		actors.NewMinNano(networkSvc.ProxyManager()),
 	)

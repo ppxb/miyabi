@@ -58,12 +58,12 @@ func TestFC2UsesDeclaredOriginalAndReadsSiblingProductDetails(t *testing.T) {
 func TestFC2FetchNormalizesCode(t *testing.T) {
 	provider := NewFC2(nil)
 	defer provider.Close()
-	provider.http.Transport = providerTransport(func(req *http.Request) (*http.Response, error) {
+	provider.fetch = testHTTPClient(&http.Client{Transport: providerTransport(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Path != "/article/1234567/" {
 			t.Fatalf("unexpected path: %s", req.URL.Path)
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(fc2ProductPage))}, nil
-	})
+	})})
 	result, err := provider.Fetch(t.Context(), domain.MovieRef{Code: " fc2-ppv-1234567 "})
 	if err != nil || result.Detail.Code != "FC2-1234567" {
 		t.Fatalf("code = %q, %v", result.Detail.Code, err)

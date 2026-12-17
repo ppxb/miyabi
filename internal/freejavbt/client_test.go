@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/ttlcache"
 	"golang.org/x/time/rate"
 )
@@ -22,11 +23,10 @@ func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) 
 
 func newTestClient(body string) *Client {
 	client := &Client{
-		http: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		fetch: netx.NewStdWithHTTP(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
-		})},
+		})}, freejavbtFetchConfig(rate.NewLimiter(rate.Inf, 0))),
 		base:    defaultBaseURL,
-		limiter: rate.NewLimiter(rate.Inf, 0),
 		timeout: defaultTimeout,
 		// Zero TTL keeps the old zero-value client behavior: storage disabled.
 		cache: ttlcache.New[string, detail](0, 0),
@@ -75,12 +75,11 @@ func TestFindSkipsEmptyCode(t *testing.T) {
 func TestDetailCacheSharesOneFetch(t *testing.T) {
 	calls := 0
 	client := &Client{
-		http: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		fetch: netx.NewStdWithHTTP(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 			calls++
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(sampleHTML)), Header: make(http.Header)}, nil
-		})},
+		})}, freejavbtFetchConfig(rate.NewLimiter(rate.Inf, 0))),
 		base:    defaultBaseURL,
-		limiter: rate.NewLimiter(rate.Inf, 0),
 		timeout: defaultTimeout,
 		cache:   ttlcache.New[string, detail](time.Minute, 16),
 	}

@@ -18,7 +18,6 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
-	"golang.org/x/time/rate"
 )
 
 const heyzoPage = `<!DOCTYPE html><html><head>
@@ -145,7 +144,7 @@ func TestHEYZOFetchAndRouting(t *testing.T) {
 	}))
 	defer server.Close()
 	s := NewHEYZO(nil)
-	s.base, s.http, s.limiter = server.URL+"/", server.Client(), rate.NewLimiter(rate.Inf, 1)
+	s.base, s.fetch = server.URL+"/", testHTTPClient(server.Client())
 	defer s.Close()
 	fanza := &FANZA{}
 	if s.ID() != "heyzo" || !s.Supports("HEYZO-1234") || !s.Supports("HEYZO-0001") || fanza.Supports("HEYZO-1234") ||

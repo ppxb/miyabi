@@ -5,7 +5,6 @@ package actors
 
 import (
 	"context"
-	"net/http"
 	"slices"
 	"sync"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/gfriends"
+	"github.com/ppxb/miyabi/internal/netx"
 )
 
 // ErrNotFound is returned when no actor matches the requested key.
@@ -79,7 +79,7 @@ type Service struct {
 	db        *ent.Client
 	gfriends  *gfriends.Client
 	dataDir   string
-	imageHTTP *http.Client
+	imageHTTP *netx.Client
 	providers []Provider
 	// fileScope restricts the catalog, counts and details to movies that have
 	// a file in the currently visible library sources.
@@ -109,7 +109,7 @@ type Service struct {
 	settingsLoaded bool
 }
 
-func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *http.Client, providers ...Provider) *Service {
+func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *netx.Client, providers ...Provider) *Service {
 	return &Service{
 		db:             db,
 		gfriends:       g,

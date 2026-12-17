@@ -2,13 +2,11 @@ package providers
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -29,8 +27,6 @@ func NewJav321(proxy *netx.ProxyManager) *Jav321 {
 }
 
 func (*Jav321) ID() string { return "jav321" }
-
-const jav321UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
 
 var jav321Star = regexp.MustCompile(`/star/([0-9]+)`)
 
@@ -61,39 +57,40 @@ func (s *Jav321) Fetch(ctx context.Context, ref domain.MovieRef) (domain.MovieMe
 // /video/<id> URL it redirects to. No redirect with a /video target means the
 // site has no such entry.
 func (s *Jav321) resolveDetailURL(ctx context.Context, keyword string) (string, error) {
-	if err := s.admit(ctx); err != nil {
-		return "", err
-	}
 	form := url.Values{"sn": {keyword}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.base+"search", strings.NewReader(form.Encode()))
+	request := s.request(http.MethodPost, s.base+"search", []byte(form.Encode()), http.Header{
+		"Content-Type": {"application/x-www-form-urlencoded"},
+		"Referer":      {s.base},
+	})
+	// Read the redirect without following it; the shared client follows by default.
+	response, err := s.fetch.Do(ctx, request, netx.Call{
+		NoRedirect: true,
+		Status: func(response *netx.Response) error {
+			switch response.StatusCode {
+			case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+				return netx.ErrSkipBody
+			default:
+				// Rate limiting and server errors must feed the shared cooldown (honouring
+				// Retry-After) instead of being cached as a plain miss.
+				if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
+					return netx.StatusError("metadata", response.StatusCode, response.Header)
+				}
+				return metadata.ErrNotFound
+			}
+		},
+	})
 	if err != nil {
 		return "", err
 	}
-	req.Header.Set("User-Agent", jav321UserAgent)
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("Referer", s.base)
-
-	// Read the redirect without following it; the shared client follows by default.
-	redirectless := *s.http
-	redirectless.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := redirectless.Do(req)
-	if err != nil {
-		return "", s.failed(err)
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
-
-	switch resp.StatusCode {
+	switch response.StatusCode {
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 	default:
-		// Rate limiting and server errors must feed the shared cooldown (honouring
-		// Retry-After) instead of being cached as a plain miss.
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError {
-			return "", s.failed(&domain.HTTPError{Source: "metadata", StatusCode: resp.StatusCode, RetryAfter: domain.ParseRetryAfter(resp.Header.Get("Retry-After"), time.Now())})
+		if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
+			return "", netx.StatusError("metadata", response.StatusCode, response.Header)
 		}
 		return "", metadata.ErrNotFound
 	}
-	loc := resp.Header.Get("Location")
+	loc := response.Header.Get("Location")
 	if loc == "" {
 		return "", metadata.ErrNotFound
 	}

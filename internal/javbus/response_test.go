@@ -12,6 +12,7 @@ import (
 
 	http "github.com/bogdanfinn/fhttp"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 	"golang.org/x/time/rate"
 )
 
@@ -100,7 +101,7 @@ func TestClientResponseReadLimit(t *testing.T) {
 	const limit = 2 << 20
 	for _, stage := range []string{"detail", "ajax"} {
 		t.Run(stage, func(t *testing.T) {
-			// Content past the limit must neither be read nor affect validation.
+			// Content past the limit must be rejected instead of silently truncated.
 			body := &trackedResponseBody{Reader: strings.NewReader(strings.Repeat(" ", limit) + "challenge-platform")}
 			mock := newMockHTTPClient()
 			handler := func(*http.Request) (*http.Response, error) {
@@ -112,15 +113,11 @@ func TestClientResponseReadLimit(t *testing.T) {
 			defer client.Close()
 			var err error
 			if stage == "detail" {
-				var page string
-				page, err = client.MoviePage(t.Context(), "SSIS-001")
-				if len(page) != limit {
-					t.Errorf("page length = %d, want %d", len(page), limit)
-				}
+				_, err = client.MoviePage(t.Context(), "SSIS-001")
 			} else {
 				_, err = client.fetchMagnets(t.Context(), "SSIS-001", "123", "0", "cover.jpg")
 			}
-			if err != nil || body.bytesRead != limit || !body.closed {
+			if !errors.Is(err, netx.ErrBodyTooLarge) || !domain.IsKind(err, domain.KindUpstream) || body.bytesRead != limit+1 || !body.closed {
 				t.Fatalf("error = %v, bytes read = %d, closed = %t", err, body.bytesRead, body.closed)
 			}
 		})
@@ -174,7 +171,7 @@ func TestClientSharedRequestLimit(t *testing.T) {
 		mock := newMockHTTPClient()
 		client := NewForTest(mock)
 		defer client.Close()
-		client.limiter = rate.NewLimiter(1, 1)
+		client.fetch = netx.NewFingerprintWithHTTP(mock, javbusFetchConfig(rate.NewLimiter(1, 1)))
 		start := time.Now()
 		_, _ = client.MoviePage(t.Context(), "SSIS-001")
 		_, _ = client.fetchMagnets(t.Context(), "SSIS-001", "123", "0", "cover.jpg")

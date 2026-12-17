@@ -4,12 +4,11 @@ package magnetsearch
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
-	"sync"
+	"net/http"
 	"time"
 
-	http "github.com/bogdanfinn/fhttp"
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
@@ -21,7 +20,6 @@ const (
 	defaultRate    = 1
 	defaultBurst   = 2
 	maxBodyBytes   = 8 << 20
-	userAgent      = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36"
 )
 
 // Options describes a single torrent index.
@@ -42,16 +40,24 @@ type Options struct {
 
 // Client searches one torrent index for magnets by catalogue code.
 type Client struct {
-	source    string
-	name      string
-	limiter   *rate.Limiter
-	http      netx.FingerprintHTTPClient
-	baseURL   string
-	accept    string
-	endpoint  func(baseURL, code string) string
-	parse     func(body []byte, code string) ([]domain.Magnet, error)
-	done      chan struct{}
-	closeOnce sync.Once
+	source   string
+	name     string
+	fetch    *netx.Client
+	baseURL  string
+	accept   string
+	endpoint func(baseURL, code string) string
+	parse    func(body []byte, code string) ([]domain.Magnet, error)
+}
+
+func fetchConfig(name string, limiter *rate.Limiter) netx.Config {
+	return netx.Config{
+		Source:  name,
+		Limiter: limiter,
+		MaxBody: maxBodyBytes,
+		CloudflareError: func() error {
+			return domain.Blocked(name + " 遇到 Cloudflare 挑战")
+		},
+	}
 }
 
 // New creates a search client using the shared fingerprint transport.
@@ -60,42 +66,33 @@ func New(options Options) (*Client, error) {
 	if timeout <= 0 {
 		timeout = defaultTimeout
 	}
-	fingerprint, err := netx.NewProxiedFingerprintClient(options.Proxy, netx.FingerprintOptions{Timeout: timeout, CookieJar: true})
+	fetch, err := netx.NewFingerprint(options.Proxy, timeout, fetchConfig(options.Name, rate.NewLimiter(rate.Limit(defaultRate), defaultBurst)))
 	if err != nil {
 		return nil, fmt.Errorf("create %s fingerprint client: %w", options.Name, err)
 	}
-	client := newClient(options, fingerprint, rate.NewLimiter(rate.Limit(defaultRate), defaultBurst))
-	go client.watchProxy(fingerprint)
-	return client, nil
+	return newClient(options, fetch), nil
 }
 
 // NewForTest builds a client around an injected transport with no rate limit.
 func NewForTest(transport netx.FingerprintHTTPClient, options Options) *Client {
-	return newClient(options, transport, rate.NewLimiter(rate.Inf, 0))
+	fetch := netx.NewFingerprintWithHTTP(transport, fetchConfig(options.Name, rate.NewLimiter(rate.Inf, 0)))
+	return newClient(options, fetch)
 }
 
-func newClient(options Options, transport netx.FingerprintHTTPClient, limiter *rate.Limiter) *Client {
+func newClient(options Options, fetch *netx.Client) *Client {
 	return &Client{
 		source:   options.Source,
 		name:     options.Name,
-		limiter:  limiter,
-		http:     transport,
+		fetch:    fetch,
 		baseURL:  options.BaseURL,
 		accept:   options.Accept,
 		endpoint: options.Endpoint,
 		parse:    options.Parse,
-		done:     make(chan struct{}),
 	}
 }
 
 // Name identifies the index as a magnet source.
 func (c *Client) Name() string { return c.source }
-
-func (c *Client) watchProxy(fingerprint *netx.ProxiedFingerprintClient) {
-	fingerprint.Watch(c.done, func() {
-		_ = fingerprint.Refresh()
-	})
-}
 
 // Find returns the magnets whose search result matches the code.
 func (c *Client) Find(ctx context.Context, ref domain.MovieRef) ([]domain.Magnet, error) {
@@ -111,45 +108,43 @@ func (c *Client) Find(ctx context.Context, ref domain.MovieRef) ([]domain.Magnet
 }
 
 func (c *Client) search(ctx context.Context, code string) ([]byte, error) {
-	if err := c.limiter.Wait(ctx); err != nil {
-		return nil, err
+	request := netx.Request{
+		Method: http.MethodGet,
+		URL:    c.endpoint(c.baseURL, code),
+		Header: http.Header{"Accept": {c.accept}},
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint(c.baseURL, code), nil)
+	response, err := c.fetch.Do(ctx, request, netx.Call{
+		MaxBody: maxBodyBytes,
+		Status: func(response *netx.Response) error {
+			if response.StatusCode == http.StatusForbidden || response.StatusCode == http.StatusServiceUnavailable {
+				return domain.Blocked(fmt.Sprintf("%s 返回状态 %d", c.name, response.StatusCode))
+			}
+			if response.StatusCode < 200 || response.StatusCode >= 300 {
+				return domain.E(domain.KindUpstream, fmt.Sprintf("%s 返回状态 %d", c.name, response.StatusCode), nil)
+			}
+			return nil
+		},
+	})
 	if err != nil {
-		return nil, fmt.Errorf("create %s request: %w", c.name, err)
-	}
-	request.Header.Set("User-Agent", userAgent)
-	request.Header.Set("Accept", c.accept)
-
-	response, err := c.http.Do(request)
-	if err != nil {
+		var kind domain.HasKind
+		if errors.As(err, &kind) {
+			return nil, err
+		}
+		if errors.Is(err, netx.ErrBodyTooLarge) {
+			return nil, domain.E(domain.KindUpstream, "读取 "+c.name+" 响应失败", err)
+		}
+		var readErr *netx.ReadError
+		if errors.As(err, &readErr) {
+			return nil, domain.E(domain.KindUpstream, "读取 "+c.name+" 响应失败", readErr.Err)
+		}
 		return nil, domain.E(domain.KindUpstream, c.name+" 请求失败", err)
 	}
-	defer response.Body.Close()
-	if response.StatusCode == 403 || response.StatusCode == 503 {
-		_, _ = io.CopyN(io.Discard, response.Body, 4096)
-		return nil, domain.Blocked(fmt.Sprintf("%s 返回状态 %d", c.name, response.StatusCode))
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		_, _ = io.CopyN(io.Discard, response.Body, 4096)
-		return nil, domain.E(domain.KindUpstream, fmt.Sprintf("%s 返回状态 %d", c.name, response.StatusCode), nil)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxBodyBytes))
-	if err != nil {
-		return nil, domain.E(domain.KindUpstream, "读取 "+c.name+" 响应失败", err)
-	}
-	if netx.IsCloudflareInterstitial(body) {
-		return nil, domain.Blocked(c.name + " 遇到 Cloudflare 挑战")
-	}
-	return body, nil
+	return response.Body, nil
 }
 
 // Close releases the transport and stops proxy watching. Safe to call twice.
 func (c *Client) Close() {
-	c.closeOnce.Do(func() {
-		close(c.done)
-		if fingerprint, ok := c.http.(*netx.ProxiedFingerprintClient); ok {
-			fingerprint.Close()
-		}
-	})
+	if c.fetch != nil {
+		c.fetch.Close()
+	}
 }

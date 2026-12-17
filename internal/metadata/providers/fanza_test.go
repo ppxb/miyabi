@@ -19,7 +19,6 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/metadata"
 	"github.com/ppxb/miyabi/internal/netx"
-	"golang.org/x/time/rate"
 )
 
 type fanzaRequest struct {
@@ -63,8 +62,7 @@ func testFANZA(t *testing.T, handler func(fanzaRequest) any) *FANZA {
 	}))
 	t.Cleanup(server.Close)
 	s := NewFANZA(nil)
-	s.endpoint, s.http = server.URL, server.Client()
-	s.limiter = rate.NewLimiter(rate.Inf, 1)
+	s.endpoint, s.fetch = server.URL, testHTTPClient(server.Client())
 	t.Cleanup(s.Close)
 	return s
 }

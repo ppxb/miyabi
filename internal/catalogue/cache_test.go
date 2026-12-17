@@ -324,3 +324,41 @@ func TestResponseCacheResetDropsInFlightLoads(t *testing.T) {
 		t.Fatalf("reset result = %s, err = %v", got, err)
 	}
 }
+
+func TestResponseCacheInvalidateAndResetCancelInFlightLoads(t *testing.T) {
+	for _, operation := range []struct {
+		name string
+		run  func(*responseCache[string])
+	}{
+		{name: "invalidate", run: func(cache *responseCache[string]) { cache.invalidate("movie") }},
+		{name: "reset", run: func(cache *responseCache[string]) { cache.reset() }},
+	} {
+		t.Run(operation.name, func(t *testing.T) {
+			cache := newResponseCache[string](2, time.Hour)
+			started, canceled, finished := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			go func() {
+				defer close(finished)
+				_, _ = cache.get(t.Context(), "movie", func(ctx context.Context) (string, time.Duration, error) {
+					close(started)
+					<-ctx.Done()
+					close(canceled)
+					return "", 0, ctx.Err()
+				})
+			}()
+			<-started
+			operation.run(cache)
+			select {
+			case <-canceled:
+			case <-time.After(time.Second):
+				t.Fatal("in-flight load context was not canceled")
+			}
+			got, err := cache.get(t.Context(), "movie", func(context.Context) (string, time.Duration, error) {
+				return "fresh", 0, nil
+			})
+			if err != nil || got != "fresh" {
+				t.Fatalf("fresh get = %q, %v", got, err)
+			}
+			<-finished
+		})
+	}
+}

@@ -29,14 +29,12 @@ type Avwho struct {
 }
 
 func NewAvwho(proxy *netx.ProxyManager) *Avwho {
-	s := &Avwho{
-		client: newClient(proxy, avwhoBaseURL, "", "avwho.com", "pics.dmm.co.jp", "awsimgsrc.dmm.co.jp"),
-		base:   avwhoBaseURL,
-	}
 	// avwho is a Cloudflare-fronted community site; keep page requests modest so
 	// a full-library scrape does not trip its rate limiting.
-	s.client.limiter = rate.NewLimiter(rate.Every(time.Second), 4)
-	return s
+	return &Avwho{
+		client: newClientWithLimiter(proxy, avwhoBaseURL, "", rate.NewLimiter(rate.Every(time.Second), 4), "avwho.com", "pics.dmm.co.jp", "awsimgsrc.dmm.co.jp"),
+		base:   avwhoBaseURL,
+	}
 }
 
 func (*Avwho) ID() string { return "avwho" }
