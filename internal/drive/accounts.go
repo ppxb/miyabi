@@ -232,7 +232,7 @@ func (d *Drive) removeAccount(ctx context.Context, accountID string) error {
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		codes, err := removeAccountLibraryData(ctx, tx, accountID)
+		removedMovies, err := removeAccountLibraryData(ctx, tx, accountID)
 		if err != nil {
 			return err
 		}
@@ -246,13 +246,13 @@ func (d *Drive) removeAccount(ctx context.Context, accountID string) error {
 		d.invalidateAccountStatus(accountID)
 		if d.exportDir != nil {
 			if dir := d.exportDir(); dir != "" {
-				for _, code := range codes {
-					recreated, err := d.database.Movie.Query().Where(movie.CodeEQ(code)).Exist(ctx)
+				for _, removedMovie := range removedMovies {
+					recreated, err := d.database.Movie.Query().Where(movie.CodeEQ(removedMovie.code)).Exist(ctx)
 					if err != nil || recreated {
 						continue
 					}
-					if _, err := export.RemoveMovieExport(dir, code); err != nil {
-						slog.WarnContext(ctx, "remove account export failed", "account", accountID, "code", code, "error", err)
+					if _, err := export.RemoveMovieExport(dir, removedMovie.code, removedMovie.subtitles...); err != nil {
+						slog.WarnContext(ctx, "remove account export failed", "account", accountID, "code", removedMovie.code, "error", err)
 					}
 				}
 			}

@@ -357,7 +357,9 @@ func ensureScanTask(ctx context.Context, taskClient *ent.TaskClient, source doma
 			existing.Scan = domain.ScanProgress{Stage: "queued", CurrentPath: source.Directory.Path}
 			existing.ReusedTasks = nil
 			existing.ObsoleteCodes = nil
+			existing.ObsoleteSubtitles = nil
 			existing.RemovedCodes = nil
+			existing.RemovedSubtitles = nil
 			existing.ExportedCodes = nil
 		}
 		existing.MetadataOnly, existing.FolderCatalog = metadataOnly, folderCatalog

@@ -313,18 +313,26 @@ func (s *Service) Delete(ctx context.Context, movieID, trackID int) error {
 	if track.SourceURL == "" {
 		return domain.E(domain.KindInvalid, "本地字幕请在其所在目录中管理", nil)
 	}
-	if err := removeFile(track.StoragePath); err != nil {
+	if err := s.db.Subtitle.DeleteOne(track).Exec(ctx); err != nil {
 		return err
+	}
+	// The record is gone, so cleanup is best-effort: a leftover file is
+	// overwritten by the next download and must not turn a completed delete
+	// into a retry that can only return not found.
+	if err := removeFile(track.StoragePath); err != nil {
+		slog.WarnContext(ctx, "remove subtitle file after delete failed",
+			"movie_id", movieID, "track_id", trackID, "error", err)
 	}
 	if dir := s.exportMovieDir(code); dir != "" {
 		if exported := exportPath(dir, code, trackKind(track)); exported != track.StoragePath {
 			if err := removeFile(exported); err != nil {
-				return err
+				slog.WarnContext(ctx, "remove exported subtitle after delete failed",
+					"movie_id", movieID, "track_id", trackID, "error", err)
 			}
 		}
 		notifyDir = dir
 	}
-	return s.db.Subtitle.DeleteOne(track).Exec(ctx)
+	return nil
 }
 
 // SyncExport copies a movie's downloaded tracks beside its exported .strm,

@@ -79,14 +79,14 @@ func WriteMedia(cfg Config, code string, doc nfo.Movie, videos []pan.File, poste
 	expectedSTRMs := make(map[string]bool)
 	if len(videos) == 1 {
 		strmName := stem + ".strm"
-		expectedSTRMs[strmName] = true
+		expectedSTRMs[strings.ToLower(strmName)] = true
 		if err := write(strmName, STRMContent(cfg.PublicURL, videos[0].ID, cfg.STRMToken)); err != nil {
 			return changed, fmt.Errorf("write strm file: %w", err)
 		}
 	} else if len(videos) > 1 {
 		for i, v := range videos {
 			strmName := fmt.Sprintf("%s-cd%d.strm", stem, i+1)
-			expectedSTRMs[strmName] = true
+			expectedSTRMs[strings.ToLower(strmName)] = true
 			if err := write(strmName, STRMContent(cfg.PublicURL, v.ID, cfg.STRMToken)); err != nil {
 				return changed, fmt.Errorf("write strm file: %w", err)
 			}
@@ -103,12 +103,24 @@ func WriteMedia(cfg Config, code string, doc nfo.Movie, videos []pan.File, poste
 			continue
 		}
 		name := entry.Name()
-		if strings.HasSuffix(name, ".strm") && strings.HasPrefix(name, stem) && !expectedSTRMs[name] {
-			if err := os.Remove(filepath.Join(destDir, name)); err != nil {
-				return changed, err
-			}
-			changed = true
+		if expectedSTRMs[strings.ToLower(name)] {
+			continue
 		}
+		if !strings.EqualFold(filepath.Ext(name), ".strm") || !GeneratedExportName(name, stem) {
+			continue
+		}
+		path := filepath.Join(destDir, name)
+		marked, err := hasMiyabiMarker(path)
+		if err != nil {
+			return changed, err
+		}
+		if !marked {
+			continue
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return changed, err
+		}
+		changed = true
 	}
 
 	return changed, nil

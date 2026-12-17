@@ -315,7 +315,7 @@ func (s *LocalScanner) removeStaleLocalFiles(ctx context.Context, rootDir string
 			if err != nil {
 				return fmt.Errorf("remove missing local file indexes: %w", err)
 			}
-			codes, err := removeUnreferencedMovies(ctx, tx, movieIDs)
+			codes, _, err := removeUnreferencedMovies(ctx, tx, movieIDs)
 			if err != nil {
 				return err
 			}

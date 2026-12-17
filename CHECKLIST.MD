@@ -746,13 +746,13 @@
   - 本地扫描透传 `rebuild`、校验 `MinVideoSize`、仅对媒体文件 `d.Info()` 并周期执行 `Checkpoint`/`ReportScan`、对齐图片扩展名；
   - `RecropPoster` 仅在 `Role == "cover"` 时执行；`SaveMovieMetadata` 宽松解析日期，本地 NFO 演员以规范化姓名作 `source_id` 并批量化写入。
 
-### `[FLOW-006]` [P1] 导出、清理与字幕联动闭环断裂（带字幕影片清理残留、删字幕先删文件后删 DB）
-- **定位**：`internal/export/cleanup.go:12-45, 79-112`、`internal/export/media.go:106`、`internal/library/scrape/rename_export.go:19-52`、`internal/subtitle/service.go:254-265`
+### `[FLOW-006]` [P1] [已完成] 导出、清理与字幕联动闭环断裂（带字幕影片清理残留、删字幕先删文件后删 DB）
+- **定位**：`internal/export/cleanup.go`、`internal/export/media.go`、`internal/domain/subtitle/target.go`、`internal/library/scrape/rename_export.go`、`internal/subtitle/service.go`
 - **问题**：
   - `export.RemoveMovieExport` 的 `generatedExportName` 不认识己方导出的 `<stem>.*.srt/ass/ssa/vtt` 字幕，凡含导出字幕的影片删片或改番号重导出时 `allRecognized` 为 `false`，导致封面、字幕与目录全部残留；且 L79-86 对 `poster.jpg`/`fanart.jpg` 调 `hasMiyabiMarker` 先把整张图片读入内存再命中 `default` 丢弃。
   - `export/media.go:106` 删旧 `.strm` 大小写敏感且不校验 `generatedExportName`/`hasMiyabiMarker`；`rename_export.go` 不删已变空的旧目录也不迁移字幕；`subtitle.Delete:254-265` 先删本地与导出文件最后删 DB，若删 DB 失败会留下 404 且阻断重传（409）的孤儿 DB 行并误发 Emby 通知。
 - **解决方案**：
-  - `hasMiyabiMarker` 先按扩展名过滤避免读图片；`generatedExportName` 统一识别导出字幕并在改番号/删片时联动清理/迁移与回收空目录；`media.go:106` 复用安全校验；`subtitle.Delete` 改为先删 DB 再删磁盘文件并仅在成功后发通知。
+  - `hasMiyabiMarker` 先按扩展名过滤避免读图片；在 `internal/domain/subtitle` 统一导出字幕命名匹配并由 `export.GeneratedExportName` 收口导出文件识别；`RemoveMovieExport` 与改番号清理仅删除基于已下载字幕记录确认归属的导出字幕，保留用户本地字幕，并联动回收空目录；扫描与账号删除链路持久化归属字幕文件名以支持重试清理；`media.go` 旧 `.strm` 清理复用命名与 Miyabi 标记校验；`subtitle.Delete` 改为先删 DB，再将磁盘文件清理作为 best-effort，删库成功后通知 Emby。
 
 ### `[FLOW-007]` [P1] 播放与 STRM 中继链路分裂（缺文件夹/空 `PickCode`/空流校验、`HEAD` 双查库、路径拼装 4 处分散）
 - **定位**：`internal/strm/relay.go:35-72, 92-124`、`internal/api/strm.go:34-55`、`internal/api/mpv_link.go:25-30`、`internal/export/export.go:48-55`、`internal/playback/files.go:53-104, 496`

@@ -9,9 +9,12 @@ import (
 
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
+	subtitlemeta "github.com/ppxb/miyabi/internal/domain/subtitle"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
+	"github.com/ppxb/miyabi/internal/ent/subtitle"
+	"github.com/ppxb/miyabi/internal/nfo"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
 
@@ -137,12 +140,13 @@ func (r *scanRun) processPageTx(ctx context.Context, tx *ent.Tx, directoryPath s
 				return fmt.Errorf("mark unchanged scanned files: %w", err)
 			}
 		}
-		removed, err := removeUnreferencedMovies(ctx, tx, previousMovies)
+		removed, removedSubtitles, err := removeUnreferencedMovies(ctx, tx, previousMovies)
 		if err != nil {
 			return err
 		}
 		r.payload.Scan.RemovedMovies += len(removed)
 		r.payload.ObsoleteCodes = append(r.payload.ObsoleteCodes, removed...)
+		r.payload.ObsoleteSubtitles = mergeRemovedSubtitles(r.payload.ObsoleteSubtitles, removedSubtitles)
 		if len(videos) > 0 && r.payload.OfflineTaskID != 0 {
 			record, err := tx.OfflineDownload.Get(ctx, r.payload.OfflineTaskID)
 			if err != nil {
@@ -241,32 +245,74 @@ func IndexDownloadedMovie(ctx context.Context, tx *ent.Tx, payload domain.ScanPa
 	return record.ID, nil
 }
 
-// removeUnreferencedMovies deletes movie records that no longer have any associated media files and returns their codes.
-func removeUnreferencedMovies(ctx context.Context, tx *ent.Tx, ids []int) ([]string, error) {
+// mergeRemovedSubtitles appends persisted owned subtitle names by movie code.
+func mergeRemovedSubtitles(dst, src map[string][]string) map[string][]string {
+	if len(src) == 0 {
+		return dst
+	}
+	if dst == nil {
+		dst = make(map[string][]string, len(src))
+	}
+	for code, names := range src {
+		if len(names) > 0 {
+			dst[code] = append(dst[code], names...)
+		}
+	}
+	return dst
+}
+
+// removeUnreferencedMovies deletes movie records that no longer have any associated media files and returns their codes and owned exported subtitle names.
+func removeUnreferencedMovies(ctx context.Context, tx *ent.Tx, ids []int) ([]string, map[string][]string, error) {
 	if len(ids) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var removedCodes []string
+	removedSubtitles := make(map[string][]string)
 	for start := 0; start < len(ids); start += 500 {
 		batchIDs := ids[start:min(start+500, len(ids))]
-		codes, err := tx.Movie.Query().Where(
+		records, err := tx.Movie.Query().Where(
 			movie.IDIn(batchIDs...), movie.Not(movie.HasFiles()),
-		).Select(movie.FieldCode).Strings(ctx)
+		).Select(movie.FieldID, movie.FieldCode).All(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("find unreferenced movies: %w", err)
+			return nil, nil, fmt.Errorf("find unreferenced movies: %w", err)
 		}
-		if len(codes) == 0 {
+		if len(records) == 0 {
 			continue
+		}
+		removeIDs := make([]int, 0, len(records))
+		codesByID := make(map[int]string, len(records))
+		for _, record := range records {
+			removeIDs = append(removeIDs, record.ID)
+			codesByID[record.ID] = record.Code
+			removedCodes = append(removedCodes, record.Code)
+		}
+		tracks, err := tx.Subtitle.Query().
+			Where(subtitle.MovieIDIn(removeIDs...), subtitle.SourceURLNEQ("")).
+			Select(subtitle.FieldMovieID, subtitle.FieldLanguage, subtitle.FieldVersionTag, subtitle.FieldFormat).All(ctx)
+		if err != nil {
+			return nil, nil, fmt.Errorf("find removed movie subtitles: %w", err)
+		}
+		for _, track := range tracks {
+			code, ok := codesByID[track.MovieID]
+			if !ok {
+				continue
+			}
+			target := subtitlemeta.Target{Stem: nfo.FileStem(code)}
+			name := target.ExportFileName(subtitlemeta.Kind{
+				Language: subtitlemeta.Language(track.Language),
+				Version:  subtitlemeta.VersionTag(track.VersionTag),
+				Format:   track.Format,
+			})
+			removedSubtitles[code] = append(removedSubtitles[code], name)
 		}
 		_, err = tx.Movie.Delete().Where(
 			movie.IDIn(batchIDs...), movie.Not(movie.HasFiles()),
 		).Exec(ctx)
 		if err != nil {
-			return nil, fmt.Errorf("remove movies without files: %w", err)
+			return nil, nil, fmt.Errorf("remove movies without files: %w", err)
 		}
-		removedCodes = append(removedCodes, codes...)
 	}
-	return removedCodes, nil
+	return removedCodes, removedSubtitles, nil
 }
 
 // SaveScanProgress updates a scan task record's payload with latest progress.

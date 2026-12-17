@@ -278,6 +278,9 @@ func TestDeleteRemovesDownloadedTracksAndKeepsLocalOnes(t *testing.T) {
 			t.Fatalf("%s survived Delete", name)
 		}
 	}
+	if len(f.notifier.dirs) != 2 || f.notifier.dirs[1] != exportDir {
+		t.Fatalf("notifications after Delete = %v, want Save then Delete on %q", f.notifier.dirs, exportDir)
+	}
 
 	local := f.db.Subtitle.Create().SetMovieID(f.movieID).SetName("ABP-123.srt").SetStoragePath(filepath.Join(exportDir, "ABP-123.srt")).SaveX(ctx)
 	if err := f.service.Delete(ctx, f.movieID, local.ID); domain.KindOf(err) != domain.KindInvalid {
@@ -285,6 +288,9 @@ func TestDeleteRemovesDownloadedTracksAndKeepsLocalOnes(t *testing.T) {
 	}
 	if err := f.service.Delete(ctx, f.movieID, local.ID+100); domain.KindOf(err) != domain.KindNotFound {
 		t.Fatalf("deleting an unknown subtitle = %v, want not found", err)
+	}
+	if len(f.notifier.dirs) != 2 {
+		t.Fatalf("failed deletes notified media server: %v", f.notifier.dirs)
 	}
 }
 

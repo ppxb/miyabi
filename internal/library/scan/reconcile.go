@@ -89,7 +89,7 @@ func (r *scanRun) cleanupReassignedExports(ctx context.Context, cfg export.Confi
 			continue
 		}
 		dir := export.EmbyMovieDir(cfg.EmbyDir, code)
-		if _, err := export.RemoveMovieExport(cfg.EmbyDir, code); err != nil {
+		if _, err := export.RemoveMovieExport(cfg.EmbyDir, code, r.payload.ObsoleteSubtitles[code]...); err != nil {
 			return fmt.Errorf("remove reassigned movie export %s: %w", code, err)
 		}
 		if r.scanner.notifier != nil {
@@ -99,6 +99,7 @@ func (r *scanRun) cleanupReassignedExports(ctx context.Context, cfg export.Confi
 		}
 	}
 	r.payload.ObsoleteCodes = nil
+	r.payload.ObsoleteSubtitles = nil
 	return nil
 }
 
@@ -194,12 +195,13 @@ func (r *scanRun) reconcileCleanupTx(ctx context.Context, tx *ent.Tx) error {
 	}
 	// Keep removals counted by an earlier attempt whose transaction committed.
 	r.payload.Scan.RemovedFiles += removedFiles
-	removed, err := removeUnreferencedMovies(ctx, tx, movies)
+	removed, removedSubtitles, err := removeUnreferencedMovies(ctx, tx, movies)
 	if err != nil {
 		return err
 	}
 	r.payload.Scan.RemovedMovies += len(removed)
 	r.payload.RemovedCodes = append(r.payload.RemovedCodes, removed...)
+	r.payload.RemovedSubtitles = mergeRemovedSubtitles(r.payload.RemovedSubtitles, removedSubtitles)
 	if r.payload.OfflineTaskID != 0 {
 		indexed := file.And(database.LibraryFiles(r.payload.Source), file.ScanIDEQ(r.payload.ScanID))
 		files, err := tx.File.Query().Where(indexed).Select(file.FieldFileID).All(ctx)
@@ -320,7 +322,7 @@ func (r *scanRun) cleanupRemovedExports(ctx context.Context, cfg export.Config, 
 			continue
 		}
 		movieDir := export.EmbyMovieDir(cfg.EmbyDir, code)
-		if _, err := export.RemoveMovieExport(cfg.EmbyDir, code); err != nil {
+		if _, err := export.RemoveMovieExport(cfg.EmbyDir, code, r.payload.RemovedSubtitles[code]...); err != nil {
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("remove exported movie %s after commit: %w", code, err))
 			continue
 		}
@@ -344,6 +346,7 @@ func (r *scanRun) cleanupPendingExports(ctx context.Context, cfg export.Config) 
 		return &domain.RetryError{Cause: err}
 	}
 	r.payload.RemovedCodes = nil
+	r.payload.RemovedSubtitles = nil
 	return SaveScanProgress(ctx, r.scanner.db.Task, r.taskID, *r.payload)
 }
 
