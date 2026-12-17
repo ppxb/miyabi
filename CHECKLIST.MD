@@ -612,7 +612,7 @@
   - 移除 `hasHanziWithoutKana`，保留站点标志、字幕关键词及 `FHDC`、`-C`、`-CH`、`-UC` 等标记，保持 `Picker` 计分和筛选规则不变。
 - **回归测试** 修复前 6 项定向测试均复现问题。修复后 `internal/magnet`、`internal/catalogue`、`internal/freejavbt` 共 40 项定向测试及 `git diff --check` 通过。超时测试使用虚拟时钟和模拟 HTTP 请求，验证了调用方第 8 秒退出后，另一调用方第 10 秒仍能取得同一次请求的结果。因 `CGO_ENABLED=0`，未运行 `-race`。
 
-### `[FALL-007]` [P1] 演员跨语言归并误合未知性别演员、共享 ID 混入姓名索引且 `RebuildIdentities` 吞错
+### `[FALL-007]` [P1] [已完成] 演员跨语言归并误合未知性别演员、共享 ID 混入姓名索引且 `RebuildIdentities` 吞错
 - **定位**：`internal/actors/reconcile.go:35-96, 367-379, 530-565, 607-617, 724-726`
 - **问题**：
   - `MergeMovieCrossLanguage:64-95` 仅跳过 `GenderMale`，但约 20 个 provider 写入的性别为空/`unknown`，缺 `femaleCast` 时会把同片 1 名日文女优与 1 名未标性别的男优/欧美演员不可逆地合并为同一人。
@@ -620,6 +620,12 @@
   - `reconcile.go:724-726` 静默吞掉 `RebuildIdentities` 中的 reconcile 失败。
 - **解决方案**：
   - 仅在有 `femaleCast` 或双侧明确标注 `female` 时执行自动跨语言合并；将 `idKeys` 与姓名索引结构拆分；透传 `RebuildIdentities` 的错误。
+- **已完成**
+  - `MergeMovieCrossLanguage` 按 profile 聚合所有同片 actor 行的性别证据：任一 actor 行明确为男性即排除该 profile；无 `femaleCast` 时仅双侧 profile 均显式标注 `female` 才执行自动合并，避免未知性别男优/欧美演员被误合。
+  - `profileIdentity` 新增独立 `ids` 字段存放共享 provider ID，`newProfileIdentity` 不再把 ID 写入姓名 `index`；增量路径按 `entry.ids` 排队 `sharedIDs`，全量 reconcile 使用独立 `idOwner` 做共享 ID 合并，姓名匹配与共享 ID 隔离。
+  - `rebuildIdentities` 不再仅记录 warn 后返回成功，直接透传最终 reconcile 错误给 `RebuildIdentities`/API 调用方。
+- **回归测试** `go test -mod=readonly ./internal/actors` 通过；覆盖双侧未知/单侧未知/显式 female/已知 male 与 profile 含 male 行、共享 ID 不泄漏进姓名索引及不与同名匹配键误合、跨批次共享 ID 桥接保持有效、reconcile 失败时重建错误透传且已提交的清空重建结果保留。
+- **遗留风险**：修复前已因误合而删除的 profile 无法自动拆分恢复；无 `femaleCast` 且两侧性别为 `unknown` 的合法跨语言别名不再自动合并，依赖后续别名/导入或人工确认。
 
 ### `[FALL-008]` [P1] 本地扫描 NFO/字幕回退漏判单影片目录致平铺目录串写，且吞掉海报读取失败
 - **定位**：`internal/library/scan/local.go:138-166, 295-312, 370-381`、`internal/library/scan/local_ingest.go:191, 211`

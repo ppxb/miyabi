@@ -978,8 +978,10 @@ func TestMergeMovieCrossLanguageAndLaterLatinActor(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
 	m1 := db.Movie.Create().SetCode("MERGE-001").SaveX(ctx)
-	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("瀬戸環奈").AddMovieIDs(m1.ID).SaveX(ctx)
-	en := db.Actor.Create().SetProvider("javdatabase").SetSourceID("e1").SetName("Kanna Seto").AddMovieIDs(m1.ID).SaveX(ctx)
+	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("瀬戸環奈").
+		SetGender(actor.GenderFemale).AddMovieIDs(m1.ID).SaveX(ctx)
+	en := db.Actor.Create().SetProvider("javdatabase").SetSourceID("e1").SetName("Kanna Seto").
+		SetGender(actor.GenderFemale).AddMovieIDs(m1.ID).SaveX(ctx)
 	link(t, db, ja, en)
 	enProfile := pidOf(t, db, en.ID)
 
@@ -1033,6 +1035,65 @@ func TestMergeMovieCrossLanguageSkipsMaleWithoutConfirmedCast(t *testing.T) {
 	if pidOf(t, db, male.ID) == pidOf(t, db, actress.ID) ||
 		!db.ActorProfile.Query().Where(actorprofile.ID(maleProfile)).ExistX(ctx) {
 		t.Fatal("male performer was merged into the actress profile")
+	}
+}
+
+func TestMergeMovieCrossLanguageRequiresExplicitFemaleWithoutConfirmedCast(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		ja, en    actor.Gender
+		wantMerge int
+	}{
+		{"unknown genders", actor.GenderUnknown, actor.GenderUnknown, 0},
+		{"unknown Japanese side", actor.GenderUnknown, actor.GenderFemale, 0},
+		{"unknown Latin side", actor.GenderFemale, actor.GenderUnknown, 0},
+		{"known male Latin side", actor.GenderFemale, actor.GenderMale, 0},
+		{"both explicit female", actor.GenderFemale, actor.GenderFemale, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			db := openDB(t)
+			m := db.Movie.Create().SetCode("MERGE-020").SaveX(ctx)
+			ja := db.Actor.Create().SetProvider("fanza").SetSourceID("j20").SetName("瀬戸環奈").
+				SetGender(tc.ja).AddMovieIDs(m.ID).SaveX(ctx)
+			en := db.Actor.Create().SetProvider("javdatabase").SetSourceID("e20").SetName("Kanna Seto").
+				SetGender(tc.en).AddMovieIDs(m.ID).SaveX(ctx)
+			link(t, db, ja, en)
+			if pidOf(t, db, ja.ID) == pidOf(t, db, en.ID) {
+				t.Fatal("fixture did not create separate profiles")
+			}
+			svc := New(db, nil, "", nil)
+			merged, err := svc.MergeMovieCrossLanguage(ctx, m.ID, nil)
+			if err != nil || merged != tc.wantMerge {
+				t.Fatalf("merged=%d err=%v, want %d", merged, err, tc.wantMerge)
+			}
+			if same := pidOf(t, db, ja.ID) == pidOf(t, db, en.ID); same != (tc.wantMerge == 1) {
+				t.Fatalf("profiles merged=%v, want %d", same, tc.wantMerge)
+			}
+		})
+	}
+}
+
+func TestMergeMovieCrossLanguageSkipsProfileWithKnownMaleRow(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MERGE-021").SaveX(ctx)
+	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("j21").SetName("瀬戸環奈").
+		SetGender(actor.GenderFemale).AddMovieIDs(m.ID).SaveX(ctx)
+	male := db.Actor.Create().SetProvider("javdb").SetSourceID("e21").SetName("Kanna Seto").
+		SetGender(actor.GenderMale).AddMovieIDs(m.ID).SaveX(ctx)
+	unknown := db.Actor.Create().SetProvider("javdatabase").SetSourceID("e22").SetName("Kanna Seto").
+		SetGender(actor.GenderUnknown).AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, ja, male, unknown)
+	if pidOf(t, db, male.ID) != pidOf(t, db, unknown.ID) || pidOf(t, db, ja.ID) == pidOf(t, db, male.ID) {
+		t.Fatalf("fixture profiles: ja=%d male=%d unknown=%d", pidOf(t, db, ja.ID), pidOf(t, db, male.ID), pidOf(t, db, unknown.ID))
+	}
+	svc := New(db, nil, "", nil)
+	if merged, err := svc.MergeMovieCrossLanguage(ctx, m.ID, []string{"瀬戸環奈"}); err != nil || merged != 0 {
+		t.Fatalf("merged=%d err=%v, want 0 for a profile with a known-male row", merged, err)
+	}
+	if pidOf(t, db, ja.ID) == pidOf(t, db, male.ID) {
+		t.Fatal("known-male profile was merged into the actress profile")
 	}
 }
 
@@ -2076,6 +2137,43 @@ func TestReconcileIdentitiesBridgesSharedActorID(t *testing.T) {
 	}
 }
 
+func TestProfileIdentityKeepsSharedIDsOutOfNameIndex(t *testing.T) {
+	entry := newProfileIdentity(&ent.ActorProfile{ID: 1, Name: "田中ねね", MatchKey: "田中ねね"},
+		map[string]bool{"dmm:1060480": true})
+	if !slices.Equal(entry.ids, []string{"dmm:1060480"}) {
+		t.Fatalf("ids = %v", entry.ids)
+	}
+	if slices.Contains(entry.index, "dmm:1060480") {
+		t.Fatalf("shared id leaked into name index: %v", entry.index)
+	}
+}
+
+func TestReconcileIdentitiesDoesNotTreatSharedIDAsName(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	lookalike := db.ActorProfile.Create().SetMatchKey("dmm:1060480").SetName("dmm:1060480").SaveX(ctx)
+	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("1060480").SetName("田中ねね").
+		SetGender(actor.GenderFemale).SaveX(ctx)
+	link(t, db, ja)
+	jaProfile := pidOf(t, db, ja.ID)
+	if jaProfile == 0 || jaProfile == lookalike.ID {
+		t.Fatalf("fixture profiles: ja=%d lookalike=%d", jaProfile, lookalike.ID)
+	}
+	svc := New(db, nil, "", nil)
+	if merged, err := svc.ReconcileIdentities(ctx); err != nil || merged != 0 {
+		t.Fatalf("merged=%d err=%v", merged, err)
+	}
+	if err := svc.mergeAliasCollisions(ctx, jaProfile); err != nil {
+		t.Fatal(err)
+	}
+	if !db.ActorProfile.Query().Where(actorprofile.ID(lookalike.ID)).ExistX(ctx) {
+		t.Fatal("shared id key merged an unrelated name profile")
+	}
+	if n := db.ActorProfile.Query().CountX(ctx); n != 2 {
+		t.Fatalf("profiles = %d, want 2", n)
+	}
+}
+
 // profileByNames resolves the survivor when the requested profile was merged
 // away while the request was in flight.
 func TestProfileByNamesFindsMergedProfile(t *testing.T) {
@@ -2246,6 +2344,35 @@ func TestRebuildIdentitiesLinksEarlierCastOnlyRow(t *testing.T) {
 	pid := pidOf(t, db, trusted.ID)
 	if pid == 0 || pidOf(t, db, cast.ID) != pid {
 		t.Fatalf("earlier cast-only row not linked: trusted=%d cast=%d", pid, pidOf(t, db, cast.ID))
+	}
+}
+
+func TestRebuildIdentitiesPropagatesReconcileError(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("REBUILD-005").SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("a1").SetName("X").AddMovieIDs(m.ID).SaveX(ctx)
+	db.Actor.Create().SetProvider("javbus").SetSourceID("a2").SetName("Z").AddMovieIDs(m.ID).SaveX(ctx)
+	db.Actor.Create().SetProvider("fanza").SetSourceID("a3").SetName("X（Z）").AddMovieIDs(m.ID).SaveX(ctx)
+
+	injected := errors.New("injected reconcile failure")
+	updates := 0
+	db.ActorProfile.Use(func(next ent.Mutator) ent.Mutator {
+		return ent.MutateFunc(func(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+			if m.Op() == ent.OpUpdateOne {
+				updates++
+				return nil, injected
+			}
+			return next.Mutate(ctx, m)
+		})
+	})
+	svc := New(db, nil, "", nil)
+	profiles, err := svc.rebuildIdentities(ctx, 1)
+	if !errors.Is(err, injected) || profiles != 0 || updates != 1 {
+		t.Fatalf("profiles=%d updates=%d err=%v", profiles, updates, err)
+	}
+	if n := db.ActorProfile.Query().CountX(ctx); n != 2 {
+		t.Fatalf("profiles after failed reconcile = %d, want committed rebuild profiles", n)
 	}
 }
 

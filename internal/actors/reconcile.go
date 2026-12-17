@@ -2,7 +2,6 @@ package actors
 
 import (
 	"context"
-	"log/slog"
 	"maps"
 	"slices"
 	"strconv"
@@ -29,9 +28,11 @@ type actorSig struct {
 // MergeMovieCrossLanguage merges the profiles of the single Japanese-named and
 // single English-named actor of one movie when both exist. When femaleCast is
 // supplied (avwho's confirmed actress list), only that actress is considered on
-// the CJK side and known-male Latin rows are ignored, so male or extra cast
-// members cannot make the merge ambiguous. Cheap, DB-only; called right after a
-// movie is scraped so duplicates never surface.
+// the CJK side and known-male profiles are ignored, so male or extra cast
+// members cannot make the merge ambiguous. Without that confirmed list, only
+// two profiles explicitly marked female may merge: unknown genders can belong to
+// unrelated performers and merging them is irreversible. Cheap, DB-only; called
+// right after a movie is scraped so duplicates never surface.
 func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, femaleCast []string) (int, error) {
 	// Share reconcileMu with reconcile/rebuild: the actor snapshot below must
 	// stay valid until mergeProfiles runs.
@@ -60,11 +61,26 @@ func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, fema
 	if err != nil {
 		return 0, err
 	}
+	// A profile may carry several provider rows for this movie; aggregate the
+	// explicit gender evidence per profile before selecting candidates.
+	explicitFemale := make(map[int]bool)
+	knownMale := make(map[int]bool)
+	for _, r := range records {
+		if r.Edges.Profile == nil {
+			continue
+		}
+		switch r.Gender {
+		case actor.GenderFemale:
+			explicitFemale[r.Edges.Profile.ID] = true
+		case actor.GenderMale:
+			knownMale[r.Edges.Profile.ID] = true
+		}
+	}
 	var ja, en *actorSig
 	for _, r := range records {
 		// A male performer is never the other-language profile of an actress, with
 		// or without a confirmed cast; merging them is irreversible.
-		if domain.NormalizeActorName(r.Name) == "" || r.Edges.Profile == nil || r.Gender == actor.GenderMale {
+		if domain.NormalizeActorName(r.Name) == "" || r.Edges.Profile == nil || knownMale[r.Edges.Profile.ID] {
 			continue
 		}
 		sig := actorSig{name: r.Name, script: scriptOf(r.Name), profileID: r.Edges.Profile.ID}
@@ -87,6 +103,11 @@ func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, fema
 		}
 	}
 	if ja == nil || en == nil || ja.profileID == en.profileID {
+		return 0, nil
+	}
+	// Without a confirmed actress list only two explicitly female profiles are
+	// safe to merge automatically; unknown genders may be unrelated performers.
+	if len(verified) == 0 && (!explicitFemale[ja.profileID] || !explicitFemale[en.profileID]) {
 		return 0, nil
 	}
 	if err := s.mergeProfiles(ctx, ja.profileID, en.profileID); err != nil {
@@ -319,13 +340,15 @@ func empty(v *string) bool { return v == nil || *v == "" }
 
 // profileIdentity is one stored profile with every spelling it knows. index
 // holds the spellings that prove identity; spellings additionally holds names
-// that are only aliases to record.
+// that are only aliases to record; ids holds shared provider id keys, kept
+// separate from name matching.
 type profileIdentity struct {
 	profile   *ent.ActorProfile
 	primary   string
 	former    []string
 	spellings []string
 	index     []string
+	ids       []string
 }
 
 // ReconcileIdentities repairs profiles written before compound names were
@@ -376,7 +399,7 @@ func (s *Service) reconcileIdentityGroup(ctx context.Context, survivor int) (int
 				spellings = append(spellings, norm)
 			}
 		}
-		for key := range idKeys[p.ID] {
+		for _, key := range entry.ids {
 			if !queuedIDs[key] {
 				queuedIDs[key] = true
 				sharedIDs = append(sharedIDs, key)
@@ -531,7 +554,7 @@ func (s *Service) loadSharedActorIDs(ctx context.Context, pids []int, out map[in
 }
 
 // newProfileIdentity collects the spellings that identify one profile. idKeys
-// are the shared provider ids linked to it.
+// are the shared provider ids linked to it, kept out of the name index.
 func newProfileIdentity(p *ent.ActorProfile, idKeys map[string]bool) *profileIdentity {
 	primary, former := domain.SplitActorName(p.Name)
 	entry := &profileIdentity{profile: p, primary: primary, former: former}
@@ -563,9 +586,7 @@ func newProfileIdentity(p *ent.ActorProfile, idKeys map[string]bool) *profileIde
 		entry.index = append(entry.index, aliasPrimary)
 		entry.index = append(entry.index, aliasFormer...)
 	}
-	for key := range idKeys {
-		entry.index = append(entry.index, key)
-	}
+	entry.ids = slices.Sorted(maps.Keys(idKeys))
 	return entry
 }
 
@@ -580,6 +601,7 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 	var entries []*profileIdentity
 	set := newDisjointSet(0)
 	owner := make(map[string]int)
+	idOwner := make(map[string]int)
 	for after := 0; ; {
 		profiles, err := s.db.ActorProfile.Query().Where(actorprofile.IDGT(after)).
 			Order(ent.Asc(actorprofile.FieldID)).Limit(rebuildBatchSize).
@@ -615,7 +637,14 @@ func (s *Service) reconcileIdentitiesLocked(ctx context.Context, survivor int) (
 					owner[norm] = index
 				}
 			}
-			entry.index = nil
+			for _, key := range entry.ids {
+				if other, ok := idOwner[key]; ok {
+					set.union(index, other)
+				} else {
+					idOwner[key] = index
+				}
+			}
+			entry.index, entry.ids = nil, nil
 			after = p.ID
 		}
 		if len(profiles) < rebuildBatchSize {
@@ -706,7 +735,7 @@ func (s *Service) rebuildIdentities(ctx context.Context, batchSize int) (int, er
 	// LinkProfiles groups one batch at a time; a final reconcile folds
 	// identities that only meet across batch boundaries.
 	if _, err := s.reconcileIdentitiesLocked(ctx, 0); err != nil {
-		slog.WarnContext(ctx, "reconcile rebuilt actor identities failed", "error", err)
+		return 0, err
 	}
 	return s.db.ActorProfile.Query().Count(ctx)
 }
