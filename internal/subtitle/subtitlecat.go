@@ -3,7 +3,9 @@ package subtitle
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"sync"
@@ -60,24 +62,43 @@ func (p *SubtitleCatProvider) Search(ctx context.Context, code string) ([]Candid
 	// The detail pages are independent, so fetch them together: the worst case
 	// becomes one request timeout instead of one per entry.
 	results := make([][]Candidate, len(entries))
+	detailErrs := make([]error, len(entries))
 	var wg sync.WaitGroup
 	for i, entry := range entries {
 		wg.Go(func() {
 			detailResp, err := p.client.R().SetContext(ctx).Get(entry.DetailURL)
-			if err != nil || detailResp.StatusCode() != 200 {
+			if err != nil {
+				detailErrs[i] = fmt.Errorf("subtitlecat detail request %s: %w", entry.DetailURL, err)
+				return
+			}
+			if detailResp.StatusCode() != 200 {
+				detailErrs[i] = fmt.Errorf("subtitlecat detail %s status %d", entry.DetailURL, detailResp.StatusCode())
 				return
 			}
 			results[i] = parseSubtitleCatDetail(detailResp.Body(), entry.Name, p.origin)
 		})
 	}
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var failed []error
+	for _, err := range detailErrs {
+		if err != nil {
+			failed = append(failed, err)
+		}
+	}
+	if len(failed) == len(entries) {
+		return nil, fmt.Errorf("subtitlecat detail pages failed: %w", errors.Join(failed...))
+	}
+	if len(failed) > 0 {
+		slog.WarnContext(ctx, "subtitlecat detail pages partially failed",
+			"failed", len(failed), "total", len(entries), "error", errors.Join(failed...))
+	}
 
 	var candidates []Candidate
 	for _, items := range results {
 		candidates = append(candidates, items...)
-	}
-	if err := ctx.Err(); err != nil {
-		return candidates, err
 	}
 	return candidates, nil
 }

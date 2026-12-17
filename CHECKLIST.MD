@@ -641,13 +641,18 @@
 - **回归测试** `go test -mod=readonly ./internal/library/scan` 通过；覆盖共享平铺目录不串写 NFO/字幕、精准命名仍正确绑定、标准 `movie.nfo` 仅在媒体名为 `movie` 等精准场景生效，以及海报/fanart 读取与解码失败告警且保留重试。
 - **遗留风险**：外部 NFO/字幕若未按媒体名或番号精准命名，将不再被自动采用而改为重新刮削/不挂字幕；文件名与目录均无番号且仅靠通用 `movie.nfo` 才能识别的文件会被跳过（不再猜测归属）。
 
-### `[FALL-009]` [P1] 字幕搜索吞掉全部上游错误伪装 `200 []`；多处通知/探测吞错；本地缺文件错报 500
+### `[FALL-009]` [P1] [已完成] 字幕搜索吞掉全部上游错误伪装 `200 []`；多处通知/探测吞错；本地缺文件错报 500
 - **定位**：`internal/subtitle/finder.go:51-87`、`internal/subtitle/subtitlecat.go:62-82`、`internal/subtitle/service.go:351`、`internal/api/strm.go:40`、`internal/strm/relay.go:60`、`internal/api/playback.go:170-180`
 - **问题**：
   - `Finder.Search` 不返回 `error`，全部字幕源故障时伪装为空切片，且候选番号循环未检查 `ctx.Err()`；`SubtitleCatProvider` 详情页全败同样返回 `nil, nil`。
   - `subtitle.Service.notify`、`api/strm.go:40`（`Probe`）、`strm/relay.go:60`（`MPVTargets`）静默丢弃错误不打日志；`localStreamHandler` 遇到 `os.ErrNotExist` 透出裸错误被映射为 500 而非 404。
 - **解决方案**：
   - `Finder.Search` 返回 `([]Candidate, error)`（仅在全源失败时报错）并检查 `ctx.Err()`；补齐各静默吞错点日志；`localStreamHandler` 将 `os.IsNotExist` 映射为 `domain.KindNotFound`。
+- **已完成**
+  - `Finder.Search` 改为返回 `([]Candidate, error)`，循环前后检查 `ctx.Err()`；`search` 按 provider 汇总错误，仅当全部来源失败且无成功来源时返回合并错误，部分失败保留成功结果并继续记录 warn；`Service.Search` 将全源失败包装为 `KindUpstream` 返回，取消场景透传 `ctx.Err()`。
+  - `SubtitleCatProvider.Search` 收集每个详情页的请求/非 200 错误：全部失败返回合并错误，部分失败记录一条汇总 warn 并返回成功页候选。
+  - `finishFiles` 通知失败、`api/strm.go` HEAD 探测失败、`strm/relay.go` `MPVTargets` 直链解析失败均补记 `slog.WarnContext`，保留原有降级行为；`localStreamHandler` 对 `os.Open` 的 `os.ErrNotExist` 显式映射为 `domain.KindNotFound` 并返回明确提示（此前 `domain.KindOf` 已能将裸缺文件错误映射为 404）。
+- **回归测试** `go test -mod=readonly ./internal/subtitle ./internal/api ./internal/strm` 通过；覆盖全源失败返回错误、部分失败保留结果、健康空结果继续尝试宽松番号、取消不调用 provider、Service 上游错误映射、SubtitleCat 全败报错/部分失败日志、字幕通知失败日志、HEAD Probe 失败日志与降级重定向、MPV 直链失败日志与 relay 兜底、本地缺文件 404 提示。
 
 ### `[FALL-010]` [P1] `Drive.Accounts` 吞错并永留 6 小时假连接缓存；光鸭路径与 PikPak 配额降级吞错
 - **定位**：`internal/drive/accounts.go:298-352`、`internal/drive/account_ops.go:36-118`、`internal/guangya/client.go:757-760, 978-980, 997-1005`、`internal/pikpak/client.go:478-487`

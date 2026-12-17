@@ -1,9 +1,11 @@
 package subtitle
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -31,6 +33,18 @@ type fixedProvider []Candidate
 
 func (provider fixedProvider) Search(context.Context, string) ([]Candidate, error) {
 	return provider, nil
+}
+
+type failingProvider struct{ err error }
+
+func (provider failingProvider) Search(context.Context, string) ([]Candidate, error) {
+	return nil, provider.err
+}
+
+type providerFunc func(context.Context, string) ([]Candidate, error)
+
+func (provider providerFunc) Search(ctx context.Context, code string) ([]Candidate, error) {
+	return provider(ctx, code)
 }
 
 type subtitleTransport func(*http.Request) (*http.Response, error)
@@ -406,5 +420,95 @@ func TestFinderBlocksLoopbackDownloads(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "prohibited") && !strings.Contains(err.Error(), "blocked") {
 		t.Errorf("unexpected error message: %v", err)
+	}
+}
+
+func TestFinderSearchReportsAllProvidersFailed(t *testing.T) {
+	sentinel := errors.New("provider down")
+	got, err := NewFinder(nil, WithProviders(
+		failingProvider{sentinel},
+		failingProvider{errors.New("other provider down")},
+	)).Search(t.Context(), "ABP-123", false)
+	if err == nil || !errors.Is(err, sentinel) || got != nil {
+		t.Fatalf("got=%+v err=%v", got, err)
+	}
+}
+
+func TestFinderSearchKeepsPartialResultsAndHealthyEmpty(t *testing.T) {
+	candidate := Candidate{
+		Provider: "A", Name: "ABP-123.srt", URL: publicHost + "/ok.srt",
+		Format: "srt", Language: subtitlemeta.LangSimplifiedChinese, Version: subtitlemeta.VersionStandard,
+	}
+	got, err := NewFinder(nil, WithProviders(
+		failingProvider{errors.New("provider down")},
+		fixedProvider{candidate},
+	)).Search(t.Context(), "ABP-123", false)
+	if err != nil || len(got) != 1 || got[0].URL != candidate.URL {
+		t.Fatalf("partial results = %+v, %v", got, err)
+	}
+
+	got, err = NewFinder(nil, WithProviders(
+		failingProvider{errors.New("provider down")},
+		fixedProvider(nil),
+	)).Search(t.Context(), "ABP-123", false)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("healthy empty provider = %+v, %v", got, err)
+	}
+}
+
+func TestFinderSearchContinuesAfterHealthyEmptyCandidate(t *testing.T) {
+	candidate := Candidate{
+		Provider: "A", Name: "LUXU-1899.srt", URL: publicHost + "/l.srt",
+		Format: "srt", Language: subtitlemeta.LangSimplifiedChinese, Version: subtitlemeta.VersionStandard,
+	}
+	calls := 0
+	provider := providerFunc(func(context.Context, string) ([]Candidate, error) {
+		calls++
+		if calls == 1 {
+			return nil, nil
+		}
+		return []Candidate{candidate}, nil
+	})
+	got, err := NewFinder(nil, WithProviders(provider)).Search(t.Context(), "259LUXU-1899", false)
+	if err != nil || len(got) != 1 || got[0].URL != candidate.URL || calls < 2 {
+		t.Fatalf("got=%+v calls=%d err=%v", got, calls, err)
+	}
+}
+
+func TestFinderSearchHonorsCanceledContext(t *testing.T) {
+	calls := 0
+	provider := providerFunc(func(context.Context, string) ([]Candidate, error) {
+		calls++
+		return nil, nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got, err := NewFinder(nil, WithProviders(provider)).Search(ctx, "ABP-123", false); !errors.Is(err, context.Canceled) || got != nil || calls != 0 {
+		t.Fatalf("got=%v calls=%d err=%v", got, calls, err)
+	}
+}
+
+func TestServiceSearchMapsProviderFailureToUpstream(t *testing.T) {
+	f := newSubtitleFixture(t, nil)
+	f.service.finder = NewFinder(nil, WithProviders(failingProvider{errors.New("provider down")}))
+	if offers, err := f.service.Search(t.Context(), f.movieID); offers != nil || domain.KindOf(err) != domain.KindUpstream {
+		t.Fatalf("offers=%v err=%v", offers, err)
+	}
+}
+
+func TestSubtitleNotificationFailureIsLogged(t *testing.T) {
+	f := newSubtitleFixture(t, map[string]string{"/a.srt": simplifiedSRT})
+	f.exportSTRM(t)
+	notifyErr := errors.New("emby unavailable")
+	f.service.notifier = subtitleNotifierFunc(func(context.Context, string) error { return notifyErr })
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	if _, err := f.service.Save(t.Context(), f.movieID, offerFor("/a.srt", "srt", "zh-CN")); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "notify media server after subtitle change failed") || !strings.Contains(logs.String(), notifyErr.Error()) {
+		t.Fatalf("notification failure not logged: %q", logs.String())
 	}
 }

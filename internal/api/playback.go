@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -170,6 +171,9 @@ func localStreamHandler(play PlayManager) gin.HandlerFunc {
 		}
 		file, err := os.Open(path)
 		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				err = domain.E(domain.KindNotFound, "本地视频文件不存在，请重新扫描", err)
+			}
 			c.Error(err)
 			return
 		}

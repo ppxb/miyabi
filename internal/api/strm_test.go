@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -276,5 +277,44 @@ func TestSTRMStreamHandlerAcceptsSignedInSessionsBehindTheAccessGate(t *testing.
 				t.Fatalf("status = %d, want %d", response.Code, scenario.status)
 			}
 		})
+	}
+}
+
+func TestSTRMStreamHandlerLogsHEADProbeFailure(t *testing.T) {
+	stub := &strmRelayStub{
+		streamURL: "https://cdn.115.com/video.mp4",
+		headErr:   errors.New("probe failed"),
+	}
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""),
+		STRM:   stub,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodHead, "/api/strm/play/12345", nil))
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != stub.streamURL {
+		t.Fatalf("status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	if !strings.Contains(logs.String(), "probe upstream stream failed") || !strings.Contains(logs.String(), "probe failed") {
+		t.Fatalf("probe failure not logged: %q", logs.String())
+	}
+}
+
+func TestPlayLocalMissingFileReturnsNotFound(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.mp4")
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""),
+		Play:   localFilePlayStub{path: missing},
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/play-local/local-abc", nil))
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "本地视频文件不存在") {
+		t.Fatalf("status=%d body=%s", response.Code, response.Body.String())
 	}
 }

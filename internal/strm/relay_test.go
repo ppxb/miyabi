@@ -1,9 +1,11 @@
 package strm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -279,5 +281,23 @@ func TestStreamURLDoesNotFallbackOnFatalErrors(t *testing.T) {
 				t.Fatalf("StreamURL error = %v, want %v", err, tc.err)
 			}
 		})
+	}
+}
+
+func TestMPVTargetsLogsDirectResolutionFailure(t *testing.T) {
+	relay, _ := relayFixture(t, "pick-101")
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	const base = "https://miyabi.example"
+	video, relayURL := relay.MPVTargets(t.Context(), "missing", "guangya", false, base, "tok", "UA")
+	want := base + "/api/strm/play/missing?token=tok"
+	if video != want || relayURL != want {
+		t.Fatalf("guangya fallback = %q, %q", video, relayURL)
+	}
+	if !strings.Contains(logs.String(), "resolve direct playback url failed") || !strings.Contains(logs.String(), "missing") {
+		t.Fatalf("direct resolution failure not logged: %q", logs.String())
 	}
 }

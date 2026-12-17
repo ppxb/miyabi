@@ -6,6 +6,7 @@ package strm
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 
@@ -61,6 +62,9 @@ func (relay *Relay) MPVTargets(ctx context.Context, fileID, provider string, loc
 	if provider == drive.ProviderGuangya || provider == drive.ProviderPikPak {
 		if direct, err := relay.StreamURL(ctx, fileID, userAgent); err == nil && direct != "" {
 			return direct, relayURL
+		} else if err != nil {
+			slog.WarnContext(ctx, "resolve direct playback url failed",
+				"file_id", fileID, "provider", provider, "error", err)
 		}
 	}
 	return relayURL, relayURL

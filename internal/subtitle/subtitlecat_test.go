@@ -1,7 +1,9 @@
 package subtitle
 
 import (
+	"bytes"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -49,6 +51,10 @@ func TestSubtitleCatFetchesDetailPagesConcurrently(t *testing.T) {
 	defer server.Close()
 
 	provider := &SubtitleCatProvider{origin: server.URL, client: resty.New()}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
 	candidates, err := provider.Search(t.Context(), "SSIS-589")
 	if err != nil {
 		t.Fatal(err)
@@ -67,5 +73,24 @@ func TestSubtitleCatFetchesDetailPagesConcurrently(t *testing.T) {
 		if candidates[i].URL != want[i] {
 			t.Fatalf("candidate %d URL = %q, want %q", i, candidates[i].URL, want[i])
 		}
+	}
+	if !strings.Contains(logs.String(), "subtitlecat detail pages partially failed") {
+		t.Fatalf("partial detail failure not logged: %q", logs.String())
+	}
+}
+
+func TestSubtitleCatReportsAllDetailFailures(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/subs/") {
+			http.Error(w, "unavailable", http.StatusBadGateway)
+			return
+		}
+		fmt.Fprint(w, `<a href="/subs/1/movie.html">ABP-123 One</a><a href="/subs/2/movie.html">ABP-123 Two</a>`)
+	}))
+	defer server.Close()
+	provider := &SubtitleCatProvider{origin: server.URL, client: resty.New()}
+	candidates, err := provider.Search(t.Context(), "ABP-123")
+	if err == nil || candidates != nil || !strings.Contains(err.Error(), "subtitlecat detail pages failed") {
+		t.Fatalf("candidates=%+v err=%v", candidates, err)
 	}
 }

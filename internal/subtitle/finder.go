@@ -2,6 +2,7 @@ package subtitle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -47,26 +48,41 @@ func NewFinder(proxyManager *netx.ProxyManager, opts ...FinderOption) *Finder {
 
 // Search returns the ranked candidates for a catalogue number. Release names
 // may decorate the number catalogue sites use (259LUXU-1899 for LUXU-1899),
-// so relaxed forms are queried only when the exact number finds nothing.
-func (f *Finder) Search(ctx context.Context, code string, uncensored bool) []Candidate {
+// so relaxed forms are queried only when the exact number finds nothing. An
+// error is returned only when every provider failed.
+func (f *Finder) Search(ctx context.Context, code string, uncensored bool) ([]Candidate, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	for _, query := range codeid.Candidates(code) {
-		if ranked := Rank(f.search(ctx, query), code, uncensored); len(ranked) > 0 {
-			return ranked
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		candidates, err := f.search(ctx, query)
+		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+			return nil, err
+		}
+		if ranked := Rank(candidates, code, uncensored); len(ranked) > 0 {
+			return ranked, nil
 		}
 	}
-	return nil
+	return nil, nil
 }
 
 // search queries all providers concurrently. A failing provider must not hide
-// the others' results, so its error is only logged.
-func (f *Finder) search(ctx context.Context, query string) []Candidate {
+// the others' results; it is logged and only reported when every provider fails.
+func (f *Finder) search(ctx context.Context, query string) ([]Candidate, error) {
 	var (
 		mu         sync.Mutex
 		wg         sync.WaitGroup
 		candidates []Candidate
 		seen       = make(map[string]bool)
+		errs       = make([]error, len(f.providers))
 	)
-	for _, provider := range f.providers {
+	for i, provider := range f.providers {
 		wg.Go(func() {
 			results, err := provider.Search(ctx, query)
 			if err != nil {
@@ -74,6 +90,10 @@ func (f *Finder) search(ctx context.Context, query string) []Candidate {
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			if err != nil {
+				errs[i] = err
+				return
+			}
 			for _, candidate := range results {
 				if candidate.URL != "" && !seen[candidate.URL] {
 					seen[candidate.URL] = true
@@ -83,7 +103,19 @@ func (f *Finder) search(ctx context.Context, query string) []Candidate {
 		})
 	}
 	wg.Wait()
-	return candidates
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	var failed []error
+	for _, err := range errs {
+		if err != nil {
+			failed = append(failed, err)
+		}
+	}
+	if len(f.providers) > 0 && len(failed) == len(f.providers) {
+		return nil, fmt.Errorf("all subtitle providers failed for %q: %w", query, errors.Join(failed...))
+	}
+	return candidates, nil
 }
 
 // Download fetches a candidate and resolves an unknown language from its text.

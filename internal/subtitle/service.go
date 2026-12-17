@@ -73,7 +73,10 @@ func (s *Service) finishFiles(ctx context.Context, movieID int, notifyDir string
 	delete(s.files, movieID)
 	s.filesMu.Unlock()
 	if notifyDir != "" && s.notifier != nil {
-		_ = s.notifier.NotifyUpdated(ctx, notifyDir)
+		if err := s.notifier.NotifyUpdated(ctx, notifyDir); err != nil {
+			slog.WarnContext(ctx, "notify media server after subtitle change failed",
+				"movie_id", movieID, "path", notifyDir, "error", err)
+		}
 	}
 }
 
@@ -129,7 +132,13 @@ func (s *Service) Search(ctx context.Context, movieID int) ([]Offer, error) {
 			break
 		}
 	}
-	candidates := s.finder.Search(ctx, record.Code, uncensored)
+	candidates, err := s.finder.Search(ctx, record.Code, uncensored)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
+		return nil, domain.E(domain.KindUpstream, "字幕搜索失败，请稍后重试", err)
+	}
 	offers := make([]Offer, 0, len(candidates))
 	for _, candidate := range candidates {
 		offers = append(offers, Offer{

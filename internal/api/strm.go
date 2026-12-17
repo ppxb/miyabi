@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/subtle"
+	"log/slog"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -44,7 +45,8 @@ func strmStreamHandler(relay STRMRelay) gin.HandlerFunc {
 			return
 		}
 		if c.Request.Method == http.MethodHead {
-			if response, err := relay.Probe(c.Request.Context(), uri.FileID, streamURL, c.Request.Header); err == nil {
+			response, probeErr := relay.Probe(c.Request.Context(), uri.FileID, streamURL, c.Request.Header)
+			if probeErr == nil {
 				defer response.Body.Close()
 				for _, name := range []string{"Content-Type", "Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"} {
 					if value := response.Header.Get(name); value != "" {
@@ -57,6 +59,8 @@ func strmStreamHandler(relay STRMRelay) gin.HandlerFunc {
 				c.Status(response.StatusCode)
 				return
 			}
+			slog.WarnContext(c.Request.Context(), "probe upstream stream failed",
+				"file_id", uri.FileID, "error", probeErr)
 		}
 		c.Redirect(http.StatusFound, streamURL)
 	}
