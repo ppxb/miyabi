@@ -12,7 +12,6 @@ import type { DiscoverMovieDetail } from '@/api/discover'
 import { libraryKeys } from '@/api/keys'
 import { movieStateKeys } from '@/api/movie-states'
 import { refreshQueries, updateIfCurrent } from '@/api/query-refresh'
-import { panKeys, type PanAccountStatus } from '@/api/pan'
 import { useTaskStreamConnected } from '@/api/task-stream'
 import {
   parseTask,
@@ -216,14 +215,6 @@ export function useRescrapeLibraryMovie(id: number) {
 }
 
 function cacheScanTask(queryClient: QueryClient, task: ScanTask, previous: Task[] | undefined) {
-  const account = queryClient.getQueryData<PanAccountStatus>(panKeys.account)
-  if (
-    account &&
-    (!account.connected ||
-      account.account?.id !== task.source.account_id ||
-      account.directory?.id !== task.source.directory.id)
-  )
-    return
   updateIfCurrent(queryClient, taskKeys.all, previous, tasks => [
     task,
     ...(tasks ?? []).filter(item => item.id !== task.id)

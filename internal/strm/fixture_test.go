@@ -92,11 +92,11 @@ func relayFixture(t *testing.T, pickCode string) (*Relay, *panStub) {
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
-	login, err := d.BeginLogin(ctx)
+	login, err := d.BeginLogin(ctx, drive.Provider115)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, err := d.LoginStatus(ctx, login.ID); err != nil || status.State != pan.LoginAuthorized {
+	if status, err := d.LoginStatus(ctx, drive.Provider115, login.ID); err != nil || status.State != pan.LoginAuthorized {
 		t.Fatalf("fixture login = %+v, %v", status, err)
 	}
 	if _, err := d.SelectDirectoryForAccount(ctx, "100", "10"); err != nil {

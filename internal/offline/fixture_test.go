@@ -181,11 +181,11 @@ func directoryPage(directory domain.LibraryDirectory) pan.FilePage {
 func loginAccount(t testing.TB, d *drive.Drive, client *panStub, accountID string) {
 	t.Helper()
 	client.account = func(context.Context, string) (pan.Account, error) { return pan.Account{ID: accountID}, nil }
-	login, err := d.BeginLogin(t.Context())
+	login, err := d.BeginLogin(t.Context(), drive.Provider115)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status, err := d.LoginStatus(t.Context(), login.ID); err != nil || status.State != pan.LoginAuthorized {
+	if status, err := d.LoginStatus(t.Context(), drive.Provider115, login.ID); err != nil || status.State != pan.LoginAuthorized {
 		t.Fatalf("fixture login = %+v, %v", status, err)
 	}
 }

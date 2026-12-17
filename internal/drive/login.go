@@ -31,10 +31,11 @@ type loginStart struct {
 	poll     loginPoll
 }
 
-// LoginSession represents an active QR code login attempt.
+// LoginSession represents an active QR code login attempt. QRCodeURL holds
+// either a QR image data URL or the authorization URL the client encodes.
 type LoginSession struct {
-	ID     string `json:"id"`
-	QRCode string `json:"qr_code"`
+	ID        string `json:"id"`
+	QRCodeURL string `json:"qr_code_url"`
 }
 
 // LoginStatus represents the current state of a QR login session.
@@ -97,15 +98,7 @@ func pollQRLogin(ctx context.Context, client qrLoginClient, login *pan.Login, cu
 	return tokens, state, err
 }
 
-func (d *Drive) BeginLogin(ctx context.Context) (LoginSession, error) {
-	return d.beginLogin(ctx, Provider115)
-}
-
-func (d *Drive) LoginStatus(ctx context.Context, id string) (LoginStatus, error) {
-	return d.loginStatus(ctx, Provider115, id)
-}
-
-func (d *Drive) beginLogin(ctx context.Context, providerID string) (LoginSession, error) {
+func (d *Drive) BeginLogin(ctx context.Context, providerID string) (LoginSession, error) {
 	if err := ctx.Err(); err != nil {
 		return LoginSession{}, err
 	}
@@ -151,10 +144,10 @@ func (d *Drive) beginLogin(ctx context.Context, providerID string) (LoginSession
 		return LoginSession{}, domain.E(domain.KindConflict, provider.name+" 登录会话已变更，请重新扫码", nil)
 	}
 	provider.session = session
-	return LoginSession{ID: session.id, QRCode: start.qrCode}, nil
+	return LoginSession{ID: session.id, QRCodeURL: start.qrCode}, nil
 }
 
-func (d *Drive) loginStatus(ctx context.Context, providerID, id string) (LoginStatus, error) {
+func (d *Drive) LoginStatus(ctx context.Context, providerID, id string) (LoginStatus, error) {
 	if err := ctx.Err(); err != nil {
 		return LoginStatus{}, err
 	}

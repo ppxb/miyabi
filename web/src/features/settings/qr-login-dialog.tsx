@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 
 import {
   invalidatePanSource,
-  panKeys,
+  refreshPanAccounts,
   useBeginLogin,
   useLoginStatus,
   type LoginProvider,
@@ -24,13 +24,14 @@ import {
 } from '@/components/ui/dialog'
 
 const loginConfig = {
-  pan: {
+  '115': {
     title: '登录 115 网盘',
     description: '请使用 115 手机客户端扫码，并在手机上确认登录。',
     expiredMessage: '二维码已过期，正在刷新。',
     canceledMessage: '已取消授权，可以重新扫码。',
     refreshExpired: true,
-    deferAuthorized: false
+    deferAuthorized: false,
+    qrImage: true
   },
   guangya: {
     title: '登录光鸭云盘',
@@ -38,7 +39,8 @@ const loginConfig = {
     expiredMessage: '二维码已过期，请重新获取。',
     canceledMessage: '已取消授权或会话已被替换，请重新扫码。',
     refreshExpired: false,
-    deferAuthorized: true
+    deferAuthorized: true,
+    qrImage: false
   },
   pikpak: {
     title: '登录 PikPak',
@@ -46,7 +48,8 @@ const loginConfig = {
     expiredMessage: '二维码已过期，请重新获取。',
     canceledMessage: '已取消授权或会话已被替换，请重新扫码。',
     refreshExpired: false,
-    deferAuthorized: true
+    deferAuthorized: true,
+    qrImage: false
   }
 } as const
 
@@ -76,12 +79,12 @@ export function QrLoginDialog({
       login.reset()
       login.mutate()
     } else {
-      void queryClient.invalidateQueries({ queryKey: panKeys.accounts })
+      void refreshPanAccounts(queryClient)
     }
   }
 
   function completeLogin(accountID: string) {
-    invalidatePanSource(queryClient)
+    void invalidatePanSource(queryClient)
     if (config.deferAuthorized) authorizedAccountID.current = accountID
     changeOpen(false)
     if (!config.deferAuthorized && onAuthorized && accountID) {
@@ -199,9 +202,9 @@ function LoginContent({
         {pending ? (
           <Spinner className="size-8 text-muted-foreground" />
         ) : showQR ? (
-          session.provider === 'pan' ? (
+          config.qrImage ? (
             <img
-              src={session.qr_code}
+              src={session.qr_code_url}
               width={256}
               height={256}
               alt="登录二维码"

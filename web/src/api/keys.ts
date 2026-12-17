@@ -68,14 +68,13 @@ export const offlineKeys = {
 }
 
 export const panKeys = {
-  account: ['pan', 'account'] as const,
+  // Prefix covering the account list, per-account status and directory files.
   accounts: ['pan', 'accounts'] as const,
   accountStatus: (accountID: string) => ['pan', 'accounts', accountID] as const,
   accountFiles: (accountID: string, directoryID: string, page: number) =>
     ['pan', 'accounts', accountID, 'files', directoryID, page] as const,
-  login: (id: string) => ['pan', 'login', id] as const,
-  guangyaLogin: (id: string) => ['pan', 'guangya-login', id] as const,
-  pikpakLogin: (id: string) => ['pan', 'pikpak-login', id] as const
+  login: (provider: '115' | 'guangya' | 'pikpak', id: string) =>
+    ['pan', 'login', provider, id] as const
 }
 
 export const playKeys = {

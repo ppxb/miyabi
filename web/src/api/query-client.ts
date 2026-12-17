@@ -24,12 +24,15 @@ export function createAppQueryClient() {
       (error.code === 'PAN_DIRECTORY_REQUIRED' || error.code === 'PAN_SOURCE_CHANGED')
     if (!isPanUnauthorized(error) && !sourceChanged) return
 
-    // Account-query failures must not trigger a refetch of that same query.
+    // Account-query failures must not refetch the failed query, queries that
+    // already failed, or in-flight queries that are about to report their own result.
     void client.invalidateQueries(
       {
-        queryKey: panKeys.account,
-        exact: true,
-        predicate: query => query !== failedQuery
+        queryKey: panKeys.accounts,
+        predicate: query =>
+          query !== failedQuery &&
+          (failedQuery === undefined ||
+            (query.state.status !== 'error' && query.state.fetchStatus === 'idle'))
       },
       { cancelRefetch: false }
     )

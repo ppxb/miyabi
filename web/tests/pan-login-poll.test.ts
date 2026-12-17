@@ -12,7 +12,7 @@ beforeEach(() => {
 
 function observeLogin(id = 'fixture') {
   const client = new QueryClient()
-  const observer = new QueryObserver(client, loginStatusOptions('pan', id))
+  const observer = new QueryObserver(client, loginStatusOptions('115', id))
   const seen: ReturnType<typeof observer.getCurrentResult>[] = []
   const stop = observer.subscribe(result => seen.push(result))
   onTestFinished(() => {
@@ -76,7 +76,7 @@ test('waiting polls advance to scanned and authorized using the real endpoint', 
   const { observer } = observeLogin('qr/id')
   await vi.advanceTimersByTimeAsync(0)
   assert.equal(observer.getCurrentResult().data?.state, 'waiting')
-  assert.equal(fetch.mock.calls[0]![0], '/api/pan/login/qr%2Fid')
+  assert.equal(fetch.mock.calls[0]![0], '/api/pan/115/login/qr%2Fid')
   await vi.advanceTimersByTimeAsync(1500)
   assert.equal(observer.getCurrentResult().data?.state, 'scanned')
   await vi.advanceTimersByTimeAsync(1500)

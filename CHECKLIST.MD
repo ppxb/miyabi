@@ -25,7 +25,7 @@
 ### 优先修复路线（P0 速览）
 
 1. **安全与数据完整性** ~~`FLOW-001`（`/api/image` SSRF）~~（已完成）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、~~`FLOW-002`（`Drive.commit` 全局锁契约失效，且 `refreshAccountTokens` 脱离 `Close()` 生命周期）~~（已完成）。
-2. **线上定时炸弹与核心可用性**：~~`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）~~（已完成）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、~~`FALL-002`（离线提交无限重试）~~（已完成）、~~`FALL-003`（`FileID==""` 阻塞换源）~~（已完成）。
+2. **线上定时炸弹与核心可用性**：~~`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）~~（已完成）、~~`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）~~（已完成）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、~~`FALL-002`（离线提交无限重试）~~（已完成）、~~`FALL-003`（`FileID==""` 阻塞换源）~~（已完成）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
@@ -719,7 +719,7 @@
   - 将 `d.commit` 细化为按 `accountID` 分片锁并覆盖 `removeAccount`/`saveAccountMount`。为 `ResolveMedia` 增加无锁内存缓存快路径（仅核对 `AuthorizationVersion`）。
   - `refreshAccountTokens` 接入 `d.StartWork()`；`StartAccountRefresh` 用 `sync.Once` 守卫并在启动时立即执行一次巡检。
 
-### `[FLOW-003]` [P0] `panKeys.account` 孤儿键致网盘掉线全局失效断链；三网盘登录路由/返回体与缓存刷新不统一
+### `[FLOW-003]` [P0] [已完成] `panKeys.account` 孤儿键致网盘掉线全局失效断链；三网盘登录路由/返回体与缓存刷新不统一
 - **定位**：`web/src/api/keys.ts:71-80`、`web/src/api/query-client.ts:21-39`、`web/src/api/library.ts:233-246`、`web/src/api/pan.ts:53-112, 139-200`、`internal/api/router.go:206-211`
 - **问题**：
   - 全仓无任何生产 `useQuery` 使用 `panKeys.account`（`['pan', 'account']`），实际键为 `panKeys.accounts` 与 6 小时缓存的 `panKeys.accountStatus(id)`。发生 `PAN_UNAUTHORIZED`/`PAN_DIRECTORY_REQUIRED`/`PAN_SOURCE_CHANGED` 时，`query-client.ts:28-35` 以 `exact: true` 失效孤儿键命中 **0 条缓存**，UI 持续显示过期状态；`library.ts:234` 读取 `panKeys.account` 恒为 `undefined` 令扫描任务源校验退化为死代码。

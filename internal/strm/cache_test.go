@@ -226,11 +226,11 @@ func TestStreamCacheFollowsAuthorizationAndMountChanges(t *testing.T) {
 	}
 	login := func() {
 		t.Helper()
-		pending, err := relay.drive.BeginLogin(t.Context())
+		pending, err := relay.drive.BeginLogin(t.Context(), drive.Provider115)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if status, err := relay.drive.LoginStatus(t.Context(), pending.ID); err != nil || status.State != pan.LoginAuthorized {
+		if status, err := relay.drive.LoginStatus(t.Context(), drive.Provider115, pending.ID); err != nil || status.State != pan.LoginAuthorized {
 			t.Fatalf("login status=%v error=%v", status, err)
 		}
 	}
@@ -271,11 +271,11 @@ func TestStreamLookupRejectsSourceChangeDuringRequest(t *testing.T) {
 		finished := make(chan error, 1)
 		go func() { _, err := relay.StreamURL(t.Context(), "101", ""); finished <- err }()
 		synctest.Wait()
-		pending, err := relay.drive.BeginLogin(t.Context())
+		pending, err := relay.drive.BeginLogin(t.Context(), drive.Provider115)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if status, err := relay.drive.LoginStatus(t.Context(), pending.ID); err != nil || status.State != pan.LoginAuthorized {
+		if status, err := relay.drive.LoginStatus(t.Context(), drive.Provider115, pending.ID); err != nil || status.State != pan.LoginAuthorized {
 			t.Fatalf("login status=%v error=%v", status, err)
 		}
 		if _, err := relay.StreamURL(t.Context(), "101", ""); err != nil || calls.Load() != 2 {

@@ -12,20 +12,21 @@ import (
 type DriveManager interface {
 	Accounts(context.Context) ([]drive.AccountStatus, error)
 	AccountStatusFor(context.Context, string) (drive.AccountStatus, error)
-	BeginLogin(context.Context) (drive.LoginSession, error)
-	LoginStatus(context.Context, string) (drive.LoginStatus, error)
-	BeginGuangyaLogin(context.Context) (drive.GuangyaLoginSession, error)
-	GuangyaLoginStatus(context.Context, string) (drive.LoginStatus, error)
-	BeginPikPakLogin(context.Context) (drive.PikPakLoginSession, error)
-	PikPakLoginStatus(context.Context, string) (drive.LoginStatus, error)
+	BeginLogin(context.Context, string) (drive.LoginSession, error)
+	LoginStatus(context.Context, string, string) (drive.LoginStatus, error)
 	DisconnectAccount(context.Context, string) error
 	FilesFor(context.Context, string, string, int) (pan.FilePage, error)
 	SelectDirectoryForAccount(context.Context, string, string) (domain.LibraryDirectory, error)
 	ClearDirectoryForAccount(context.Context, string) error
 }
 
+type panLoginStartURI struct {
+	Provider string `uri:"provider" binding:"required,oneof=115 guangya pikpak"`
+}
+
 type panLoginURI struct {
-	ID string `uri:"id" binding:"required,uuid4"`
+	Provider string `uri:"provider" binding:"required,oneof=115 guangya pikpak"`
+	ID       string `uri:"id" binding:"required,uuid4"`
 }
 
 type panAccountURI struct {
@@ -126,7 +127,11 @@ func panAccountDisconnectHandler(pan DriveManager) gin.HandlerFunc {
 
 func panBeginLoginHandler(pan DriveManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		session, err := pan.BeginLogin(c.Request.Context())
+		uri, ok := bindURI[panLoginStartURI](c)
+		if !ok {
+			return
+		}
+		session, err := pan.BeginLogin(c.Request.Context(), uri.Provider)
 		respond(c, session, err)
 	}
 }
@@ -137,43 +142,7 @@ func panLoginStatusHandler(pan DriveManager) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		status, err := pan.LoginStatus(c.Request.Context(), uri.ID)
-		respond(c, status, err)
-	}
-}
-
-func panBeginGuangyaLoginHandler(pan DriveManager) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		session, err := pan.BeginGuangyaLogin(c.Request.Context())
-		respond(c, session, err)
-	}
-}
-
-func panGuangyaLoginStatusHandler(pan DriveManager) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		uri, ok := bindURI[panLoginURI](c)
-		if !ok {
-			return
-		}
-		status, err := pan.GuangyaLoginStatus(c.Request.Context(), uri.ID)
-		respond(c, status, err)
-	}
-}
-
-func panBeginPikPakLoginHandler(pan DriveManager) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		session, err := pan.BeginPikPakLogin(c.Request.Context())
-		respond(c, session, err)
-	}
-}
-
-func panPikPakLoginStatusHandler(pan DriveManager) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		uri, ok := bindURI[panLoginURI](c)
-		if !ok {
-			return
-		}
-		status, err := pan.PikPakLoginStatus(c.Request.Context(), uri.ID)
+		status, err := pan.LoginStatus(c.Request.Context(), uri.Provider, uri.ID)
 		respond(c, status, err)
 	}
 }

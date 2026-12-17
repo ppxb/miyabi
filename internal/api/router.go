@@ -220,12 +220,8 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	panAPI.PUT("/accounts/:accountID/directory", panAccountSelectDirectoryHandler(deps.Drive))
 	panAPI.DELETE("/accounts/:accountID/directory", panAccountClearDirectoryHandler(deps.Drive))
 	panAPI.DELETE("/accounts/:accountID", panAccountDisconnectHandler(deps.Drive))
-	panAPI.POST("/login", panBeginLoginHandler(deps.Drive))
-	panAPI.GET("/login/:id", panLoginStatusHandler(deps.Drive))
-	panAPI.POST("/guangya/login", panBeginGuangyaLoginHandler(deps.Drive))
-	panAPI.GET("/guangya/login/:id", panGuangyaLoginStatusHandler(deps.Drive))
-	panAPI.POST("/pikpak/login", panBeginPikPakLoginHandler(deps.Drive))
-	panAPI.GET("/pikpak/login/:id", panPikPakLoginStatusHandler(deps.Drive))
+	panAPI.POST("/:provider/login", panBeginLoginHandler(deps.Drive))
+	panAPI.GET("/:provider/login/:id", panLoginStatusHandler(deps.Drive))
 
 	if deps.Frontend != nil {
 		installFrontend(router, deps.Frontend)

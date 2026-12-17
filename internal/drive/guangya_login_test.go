@@ -25,9 +25,9 @@ func newGuangyaLoginDrive(t *testing.T, handler http.HandlerFunc) *Drive {
 	return d
 }
 
-func beginGuangyaLogin(t *testing.T, d *Drive) GuangyaLoginSession {
+func beginGuangyaLogin(t *testing.T, d *Drive) LoginSession {
 	t.Helper()
-	session, err := d.BeginGuangyaLogin(context.Background())
+	session, err := d.BeginLogin(context.Background(), ProviderGuangya)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestGuangyaLoginStatusWaitsForAuthorization(t *testing.T) {
 		}
 	})
 	session := beginGuangyaLogin(t, d)
-	status, err := d.GuangyaLoginStatus(context.Background(), session.ID)
+	status, err := d.LoginStatus(context.Background(), ProviderGuangya, session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestGuangyaLoginExpiresStaleSession(t *testing.T) {
 	d.mu.Lock()
 	d.providers[ProviderGuangya].session.expiresAt = time.Now().Add(-time.Second)
 	d.mu.Unlock()
-	status, err := d.GuangyaLoginStatus(context.Background(), session.ID)
+	status, err := d.LoginStatus(context.Background(), ProviderGuangya, session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestGuangyaLoginReplacedSessionIsCanceled(t *testing.T) {
 	})
 	first := beginGuangyaLogin(t, d)
 	beginGuangyaLogin(t, d)
-	status, err := d.GuangyaLoginStatus(context.Background(), first.ID)
+	status, err := d.LoginStatus(context.Background(), ProviderGuangya, first.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestGuangyaLoginStoresAuthorizedAccount(t *testing.T) {
 	d.providers[ProviderGuangya] = newGuangyaProvider(guangya.NewWithBases(server.URL, server.URL))
 
 	session := beginGuangyaLogin(t, d)
-	status, err := d.GuangyaLoginStatus(t.Context(), session.ID)
+	status, err := d.LoginStatus(t.Context(), ProviderGuangya, session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,7 +138,7 @@ func TestGuangyaLoginStoresAuthorizedAccount(t *testing.T) {
 	}
 
 	// Repeated polls after success must keep reporting the same account.
-	again, err := d.GuangyaLoginStatus(t.Context(), session.ID)
+	again, err := d.LoginStatus(t.Context(), ProviderGuangya, session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,10 +174,10 @@ func TestGuangyaLoginReusesIssuedTokenAfterAccountFailure(t *testing.T) {
 	d.providers[ProviderGuangya] = newGuangyaProvider(guangya.NewWithBases(server.URL, server.URL))
 
 	session := beginGuangyaLogin(t, d)
-	if _, err := d.GuangyaLoginStatus(t.Context(), session.ID); err == nil {
+	if _, err := d.LoginStatus(t.Context(), ProviderGuangya, session.ID); err == nil {
 		t.Fatal("expected account lookup failure")
 	}
-	status, err := d.GuangyaLoginStatus(t.Context(), session.ID)
+	status, err := d.LoginStatus(t.Context(), ProviderGuangya, session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestGuangyaLoginUnknownSessionExpires(t *testing.T) {
 	d := newGuangyaLoginDrive(t, func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, guangyaDeviceCodeResponse)
 	})
-	status, err := d.GuangyaLoginStatus(context.Background(), "missing")
+	status, err := d.LoginStatus(context.Background(), ProviderGuangya, "missing")
 	if err != nil {
 		t.Fatal(err)
 	}

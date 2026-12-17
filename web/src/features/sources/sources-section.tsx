@@ -263,10 +263,7 @@ function PanSourceCard({
   const profile = status.data?.account
   const providerLabel = KIND_LABELS[provider]
   const login = (trigger: ReactElement) => (
-    <QrLoginDialog
-      provider={provider === 'guangya' ? 'guangya' : provider === 'pikpak' ? 'pikpak' : 'pan'}
-      onAuthorized={onBind}
-    >
+    <QrLoginDialog provider={provider} onAuthorized={onBind}>
       {trigger}
     </QrLoginDialog>
   )

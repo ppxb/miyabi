@@ -10,6 +10,8 @@ import {
 import { apiDelete, apiGet, apiPost, apiPut } from '@/api/client'
 import { libraryKeys, offlineKeys, panKeys } from '@/api/keys'
 import { resetMovieStates } from '@/api/movie-states'
+import { refreshQueries } from '@/api/query-refresh'
+import type { PanProvider } from '@/lib/source'
 
 export type PanDirectory = {
   id: string
@@ -50,63 +52,44 @@ type PanFilePage = {
   limit: number
 }
 
-export type LoginProvider = 'pan' | 'guangya' | 'pikpak'
+export type LoginProvider = PanProvider
 
-export type PanLoginSession = {
+export type LoginSession = {
   id: string
-  qr_code: string
+  qr_code_url: string
 }
 
 export type PanLoginState = 'waiting' | 'scanned' | 'authorized' | 'expired' | 'canceled'
-
-export type GuangyaLoginSession = {
-  id: string
-  qr_code_url: string
-}
-
-export type PikPakLoginSession = {
-  id: string
-  qr_code_url: string
-}
-
-export type LoginSession =
-  | ({ provider: 'pan' } & PanLoginSession)
-  | ({ provider: 'guangya' } & GuangyaLoginSession)
-  | ({ provider: 'pikpak' } & PikPakLoginSession)
 
 type PanLoginStatus = {
   state: PanLoginState
   account_id?: string
 }
 
-const loginProviderConfig = {
-  pan: { path: '/api/pan/login', queryKey: panKeys.login, pollInterval: 1500 },
-  guangya: { path: '/api/pan/guangya/login', queryKey: panKeys.guangyaLogin, pollInterval: 2000 },
-  pikpak: { path: '/api/pan/pikpak/login', queryKey: panKeys.pikpakLogin, pollInterval: 2000 }
-} as const
+const loginProviderConfig: Record<LoginProvider, { pollInterval: number }> = {
+  '115': { pollInterval: 1500 },
+  guangya: { pollInterval: 2000 },
+  pikpak: { pollInterval: 2000 }
+}
+
+function loginPath(provider: LoginProvider) {
+  return `/api/pan/${provider}/login`
+}
 
 export { panKeys }
 
+export function refreshPanAccounts(queryClient: QueryClient) {
+  return refreshQueries(queryClient, panKeys.accounts)
+}
+
 export function invalidatePanSource(queryClient: QueryClient) {
-  void queryClient.invalidateQueries({ queryKey: libraryKeys.all })
-  void queryClient.invalidateQueries({ queryKey: offlineKeys.all })
   void resetMovieStates(queryClient)
+  return refreshQueries(queryClient, libraryKeys.all, offlineKeys.all)
 }
 
 export function useBeginLogin(provider: LoginProvider) {
   return useMutation({
-    mutationFn: async (): Promise<LoginSession> => {
-      if (provider === 'pan') {
-        const session = await apiPost<PanLoginSession>(loginProviderConfig.pan.path)
-        return { provider: 'pan', ...session }
-      }
-      if (provider === 'guangya') {
-        const session = await apiPost<GuangyaLoginSession>(loginProviderConfig.guangya.path)
-        return { provider: 'guangya', ...session }
-      }
-      const session = await apiPost<PikPakLoginSession>(loginProviderConfig.pikpak.path)
-      return { provider: 'pikpak', ...session }
-    },
+    mutationFn: () => apiPost<LoginSession>(loginPath(provider)),
     gcTime: 0
   })
 }
@@ -114,9 +97,9 @@ export function useBeginLogin(provider: LoginProvider) {
 export function loginStatusOptions(provider: LoginProvider, id: string) {
   const config = loginProviderConfig[provider]
   return queryOptions({
-    queryKey: config.queryKey(id),
+    queryKey: panKeys.login(provider, id),
     queryFn: ({ signal }) =>
-      apiGet<PanLoginStatus>(`${config.path}/${encodeURIComponent(id)}`, undefined, signal),
+      apiGet<PanLoginStatus>(`${loginPath(provider)}/${encodeURIComponent(id)}`, undefined, signal),
     enabled: id !== '',
     // Four retries plus the first attempt preserve the five-failure budget.
     retry: 4,
@@ -179,11 +162,8 @@ export function useSelectPanAccountDirectory(accountID: string) {
   return useMutation({
     mutationFn: (id: string) =>
       apiPut<PanDirectory>(`/api/pan/accounts/${encodeURIComponent(accountID)}/directory`, { id }),
-    onSuccess: () => {
-      invalidatePanSource(queryClient)
-      void queryClient.invalidateQueries({ queryKey: panKeys.accounts })
-      void queryClient.invalidateQueries({ queryKey: panKeys.accountStatus(accountID) })
-    }
+    onSuccess: () =>
+      Promise.all([invalidatePanSource(queryClient), refreshPanAccounts(queryClient)])
   })
 }
 
@@ -193,9 +173,9 @@ export function useDisconnectPanAccount(accountID: string) {
     mutationFn: () => apiDelete<void>(`/api/pan/accounts/${encodeURIComponent(accountID)}`),
     meta: { errorTitle: '网盘退出登录失败' },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: panKeys.accounts })
-      void queryClient.removeQueries({ queryKey: panKeys.accountStatus(accountID) })
-      invalidatePanSource(queryClient)
+      // accountStatus is a prefix that also removes this account's cached files.
+      queryClient.removeQueries({ queryKey: panKeys.accountStatus(accountID) })
+      return Promise.all([invalidatePanSource(queryClient), refreshPanAccounts(queryClient)])
     }
   })
 }

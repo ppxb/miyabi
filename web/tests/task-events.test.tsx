@@ -15,7 +15,6 @@ import * as clientAPI from '@/api/client'
 import { libraryKeys, useStartLibraryScan, useRescrapeLibraryMovie } from '@/api/library'
 import { movieStateKeys } from '@/api/movie-states'
 import { offlineKeys, useAddOffline, useOfflineControl, type OfflineActivity } from '@/api/offline'
-import { panKeys } from '@/api/pan'
 import { subscriptionKeys } from '@/api/subscriptions'
 import { taskKeys, type Task, type ScanTask } from '@/api/tasks'
 import { TaskEventsProvider, useTaskConnection } from '@/features/tasks/task-events'
@@ -680,11 +679,6 @@ function deferredResponses(f: ReturnType<typeof fixture>, readPath: string) {
 
 function observeActivity(f: ReturnType<typeof fixture>, tasks: OfflineActivity['tasks']) {
   f.client.setQueryData(offlineKeys.activity, { source, tasks })
-  f.client.setQueryData(panKeys.account, {
-    connected: true,
-    account: { id: source.account_id },
-    directory: source.directory
-  })
   const observer = new QueryObserver(f.client, {
     queryKey: offlineKeys.activity,
     queryFn: ({ signal }) => apiGet<OfflineActivity>('/api/offline/tasks', undefined, signal),
@@ -743,24 +737,6 @@ for (const scan of [
     await vi.advanceTimersByTimeAsync(0)
     expect(f.client.getQueryData(taskKeys.all)).toEqual([finishedScan])
     expect(reads).toHaveLength(1)
-  })
-
-  test(`${scan.name}: a response from the old account is not inserted after a source switch`, async () => {
-    const f = fixture()
-    f.client.setQueryData(taskKeys.all, [])
-    const { result, reads } = deferredResponses(f, '/api/tasks')
-    const mutation = operation(f.client, scan.useOperation).execute(scan.input)
-    await vi.advanceTimersByTimeAsync(0)
-    f.client.setQueryData(panKeys.account, {
-      connected: true,
-      account: { id: 'acc2' },
-      directory: { id: 'dir2' }
-    })
-    result.resolve(Response.json(queuedScan))
-    await vi.advanceTimersByTimeAsync(0)
-    expect(f.client.getQueryData(taskKeys.all)).toEqual([])
-    reads[0]!.resolve(Response.json([]))
-    await mutation
   })
 }
 
@@ -880,11 +856,6 @@ for (const { action, useOperation } of [
     await vi.advanceTimersByTimeAsync(0)
     const nextSource = { account_id: 'acc2', directory: { id: 'dir2', name: 'New', path: '/New' } }
     const current = { source: nextSource, tasks: [] }
-    f.client.setQueryData(panKeys.account, {
-      connected: true,
-      account: { id: 'acc2' },
-      directory: nextSource.directory
-    })
     f.client.setQueryData(offlineKeys.activity, current)
     result.resolve(Response.json(original))
     await vi.advanceTimersByTimeAsync(0)
