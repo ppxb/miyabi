@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"log/slog"
 	"math/rand/v2"
+	"net/http"
 	"net/url"
 	"sync"
 	"time"
 
-	"github.com/go-resty/resty/v2"
 	"github.com/google/uuid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/netx"
@@ -30,7 +30,7 @@ type Client struct {
 	limiter       *rate.Limiter
 	cooldownMu    sync.Mutex
 	cooldownUntil time.Time
-	media         *resty.Client
+	media         *http.Client
 	webDetails    *ttlcache.Cache[string, domain.MovieDetail]
 	detailFetches singleflight.Group
 	transport     jsonTransport
@@ -128,7 +128,7 @@ func (c *Client) Close() {
 	if c.fingerprint != nil {
 		c.fingerprint.Close()
 	}
-	c.media.GetClient().CloseIdleConnections()
+	c.media.CloseIdleConnections()
 	if c.transport != nil {
 		c.transport.closeIdleConnections()
 	}

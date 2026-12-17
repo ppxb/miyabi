@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/disintegration/imaging"
@@ -42,13 +43,15 @@ func TestImageHandlerCachesThumbnails(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub := &imageCatalogueStub{body: buffer.Bytes()}
+	signer := fixedImageSigner()
 	router := NewRouter(Dependencies{
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Access:    NewAccessGateService("", ""),
-		Catalogue: stub,
-		Images:    cache,
+		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Access:      NewAccessGateService("", ""),
+		Catalogue:   stub,
+		Images:      cache,
+		ImageSigner: signer,
 	})
-	target := "/api/image?url=" + url.QueryEscape("https://cdn.example/cover.png") + "&w=80"
+	target := signer.SignedURL("https://cdn.example/cover.png") + "&w=80"
 	var etag string
 	for attempt := 1; attempt <= 2; attempt++ {
 		request := httptest.NewRequest(http.MethodGet, target, nil)
@@ -99,13 +102,15 @@ func TestImageHandlerCachesOriginalImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub := &imageCatalogueStub{body: buffer.Bytes()}
+	signer := fixedImageSigner()
 	router := NewRouter(Dependencies{
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Access:    NewAccessGateService("", ""),
-		Catalogue: stub,
-		Images:    cache,
+		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Access:      NewAccessGateService("", ""),
+		Catalogue:   stub,
+		Images:      cache,
+		ImageSigner: signer,
 	})
-	target := "/api/image?url=" + url.QueryEscape("https://cdn.example/cover.png")
+	target := signer.SignedURL("https://cdn.example/cover.png")
 	for attempt := 1; attempt <= 2; attempt++ {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
@@ -125,13 +130,15 @@ func TestImageHandlerCachesProviderFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	stub := &imageCatalogueStub{err: domain.E(domain.KindNotFound, "image missing", nil)}
+	signer := fixedImageSigner()
 	router := NewRouter(Dependencies{
-		Logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Access:    NewAccessGateService("", ""),
-		Catalogue: stub,
-		Images:    cache,
+		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Access:      NewAccessGateService("", ""),
+		Catalogue:   stub,
+		Images:      cache,
+		ImageSigner: signer,
 	})
-	target := "/api/image?url=" + url.QueryEscape("https://cdn.example/missing.png") + "&w=80"
+	target := signer.SignedURL("https://cdn.example/missing.png") + "&w=80"
 	for attempt := 1; attempt <= 2; attempt++ {
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
@@ -141,5 +148,37 @@ func TestImageHandlerCachesProviderFailures(t *testing.T) {
 	}
 	if stub.calls != 1 {
 		t.Fatalf("upstream calls = %d, want 1", stub.calls)
+	}
+}
+
+func TestImageHandlerRejectsUnsignedOrTamperedRequests(t *testing.T) {
+	cache, err := mediaimage.NewCache(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := &imageCatalogueStub{}
+	signer := fixedImageSigner()
+	router := NewRouter(Dependencies{
+		Logger:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Access:      NewAccessGateService("", ""),
+		Catalogue:   stub,
+		Images:      cache,
+		ImageSigner: signer,
+	})
+	signed := signer.SignedURL("https://cdn.example/cover.png")
+	token := strings.TrimPrefix(signed, "/api/image?t=")
+	for _, target := range []string{
+		"/api/image?url=" + url.QueryEscape("https://cdn.example/cover.png"),
+		"/api/image?t=invalid",
+		"/api/image?t=" + "A" + token[1:],
+	} {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, target, nil))
+		if response.Code != http.StatusBadRequest {
+			t.Errorf("target %q: status = %d body = %s, want 400", target, response.Code, response.Body)
+		}
+	}
+	if stub.calls != 0 {
+		t.Fatalf("upstream calls = %d, want 0", stub.calls)
 	}
 }

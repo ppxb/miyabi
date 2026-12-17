@@ -119,6 +119,10 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	if err != nil {
 		return nil, fmt.Errorf("initialize images cache: %w", err)
 	}
+	imageSigner, err := api.LoadImageSigner(cfg.DataDir)
+	if err != nil {
+		return nil, fmt.Errorf("initialize image signer: %w", err)
+	}
 
 	exportMgr := export.NewManager(export.Config{
 		EmbyDir: cfg.EmbyDir, PublicURL: cfg.PublicURL, STRMToken: cfg.STRMToken,
@@ -269,6 +273,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		Tasks:          &taskViews{Service: taskSvc, database: store.Client, library: libSvc},
 		Artwork:        scrapeSvc,
 		Images:         images,
+		ImageSigner:    imageSigner,
 		Maintenance:    maintenanceSvc,
 		Logs:           maintenanceSvc,
 		Network:        networkSvc,

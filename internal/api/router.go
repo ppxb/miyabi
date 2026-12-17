@@ -31,6 +31,7 @@ type Dependencies struct {
 	Tasks          TaskManager
 	Artwork        ArtworkReader
 	Images         *mediaimage.Cache
+	ImageSigner    *ImageSigner
 	Maintenance    MaintenanceManager
 	Logs           LogReader
 	Network        NetworkManager
@@ -48,6 +49,13 @@ type Dependencies struct {
 // NewRouter requires an Access gate, including when password protection is disabled.
 func NewRouter(deps Dependencies) *gin.Engine {
 	router := gin.New()
+	if deps.ImageSigner == nil {
+		signer, err := newEphemeralImageSigner()
+		if err != nil {
+			panic(err)
+		}
+		deps.ImageSigner = signer
+	}
 
 	if err := router.SetTrustedProxies(deps.TrustedProxies); err != nil {
 		// Config validation should prevent this; fall back to trusting no proxy.
@@ -63,6 +71,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 		errorMiddleware(deps.Logger),
 		securityHeadersMiddleware(),
 		requestBodyLimitMiddleware(maxRequestBodySize),
+		imageSigningMiddleware(deps.ImageSigner),
 	)
 
 	loginLimiter := newLoginRateLimiter(5, 5*time.Minute, 24*time.Hour)
@@ -202,7 +211,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	protected.GET("/discover/movies/:id", discoverMovieHandler(deps.Catalogue))
 	protected.GET("/discover/movies/:id/magnets", discoverMagnetsHandler(deps.Catalogue))
 	protected.POST("/discover/movies/:id/offline", offlineAddHandler(deps.Offline))
-	protected.GET("/image", imageHandler(deps.Catalogue, deps.Images))
+	protected.GET("/image", imageHandler(deps.Catalogue, deps.Images, deps.ImageSigner))
 
 	panAPI := protected.Group("/pan")
 	panAPI.GET("/accounts", panAccountsHandler(deps.Drive))

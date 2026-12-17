@@ -348,3 +348,151 @@ func TestSafeClientValidatesProxiedTargets(t *testing.T) {
 		t.Fatalf("proxy hits = %d, want 1", hits)
 	}
 }
+
+func stubLookupIP(t *testing.T, lookups func(context.Context, string) ([]net.IP, error)) {
+	t.Helper()
+	previous := lookupIP
+	lookupIP = lookups
+	t.Cleanup(func() { lookupIP = previous })
+}
+
+func TestSafeTransportDialRejectsEmptyDNSResult(t *testing.T) {
+	stubLookupIP(t, func(context.Context, string) ([]net.IP, error) {
+		return nil, nil
+	})
+	transport := NewSafeTransport(nil)
+	defer transport.CloseIdleConnections()
+
+	conn, err := transport.DialContext(t.Context(), "tcp", "empty.example:443")
+	if conn != nil {
+		conn.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "no IP resolved") {
+		t.Fatalf("expected empty DNS result error, got conn=%v err=%v", conn, err)
+	}
+}
+
+func TestSafeDownloadResolvesHostOnce(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer proxy.Close()
+	manager, err := NewProxyManager(ProxyConfig{Enabled: true, URL: proxy.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookups := 0
+	stubLookupIP(t, func(context.Context, string) ([]net.IP, error) {
+		lookups++
+		return []net.IP{net.ParseIP("93.184.216.34")}, nil
+	})
+	client := NewSafeDownloadClient(manager, time.Second)
+	defer client.CloseIdleConnections()
+
+	body, err := SafeDownload(t.Context(), client, "http://example.com/sub.srt")
+	if err != nil || string(body) != "ok" {
+		t.Fatalf("download = %q, err = %v", body, err)
+	}
+	if lookups != 1 {
+		t.Fatalf("DNS lookups = %d, want 1", lookups)
+	}
+}
+
+func TestTrustedTargetSkipsLocalDNSWhenProxied(t *testing.T) {
+	hits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte("image"))
+	}))
+	defer proxy.Close()
+	manager, err := NewProxyManager(ProxyConfig{Enabled: true, URL: proxy.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookups := 0
+	stubLookupIP(t, func(context.Context, string) ([]net.IP, error) {
+		lookups++
+		return []net.IP{net.ParseIP("127.0.0.1")}, nil
+	})
+	client := NewSafeDownloadClient(manager, time.Second, TrustedTargets())
+	defer client.CloseIdleConnections()
+
+	body, err := SafeDownload(t.Context(), client, "http://cdn.example/cover.jpg")
+	if err != nil || string(body) != "image" {
+		t.Fatalf("trusted proxied download = %q, err = %v", body, err)
+	}
+	if lookups != 0 || hits != 1 {
+		t.Fatalf("DNS lookups = %d, proxy hits = %d, want 0 and 1", lookups, hits)
+	}
+}
+
+func TestTrustedTargetStillBlocksPrivateLiteralWhenProxied(t *testing.T) {
+	hits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte("unexpected"))
+	}))
+	defer proxy.Close()
+	manager, err := NewProxyManager(ProxyConfig{Enabled: true, URL: proxy.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := NewSafeDownloadClient(manager, time.Second, TrustedTargets())
+	defer client.CloseIdleConnections()
+
+	_, err = SafeDownload(t.Context(), client, "http://127.0.0.1/x")
+	if err == nil || !strings.Contains(err.Error(), "prohibited") {
+		t.Fatalf("trusted private literal error = %v, want shape rejection", err)
+	}
+	if hits != 0 {
+		t.Fatalf("proxy hits = %d, want 0", hits)
+	}
+}
+
+func TestUntrustedHostStillValidatesProxyDNS(t *testing.T) {
+	hits := 0
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		_, _ = w.Write([]byte("unexpected"))
+	}))
+	defer proxy.Close()
+	manager, err := NewProxyManager(ProxyConfig{Enabled: true, URL: proxy.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lookups := 0
+	stubLookupIP(t, func(context.Context, string) ([]net.IP, error) {
+		lookups++
+		return []net.IP{net.ParseIP("127.0.0.1")}, nil
+	})
+	client := NewSafeDownloadClient(manager, time.Second)
+	defer client.CloseIdleConnections()
+
+	_, err = SafeDownload(t.Context(), client, "http://evil.example/x")
+	if err == nil || !strings.Contains(err.Error(), "private/loopback") {
+		t.Fatalf("untrusted proxied target error = %v, want private/loopback rejection", err)
+	}
+	if lookups != 1 || hits != 0 {
+		t.Fatalf("DNS lookups = %d, proxy hits = %d, want 1 and 0", lookups, hits)
+	}
+}
+
+func TestTrustedTargetStillValidatesDirectDial(t *testing.T) {
+	stubLookupIP(t, func(context.Context, string) ([]net.IP, error) {
+		return []net.IP{net.ParseIP("127.0.0.1")}, nil
+	})
+	client := NewSafeDownloadClient(nil, time.Second, TrustedTargets())
+	defer client.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://cdn.example/cover.jpg", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if resp != nil {
+		resp.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "private/loopback") {
+		t.Fatalf("direct trusted target error = %v, want private/loopback rejection", err)
+	}
+}

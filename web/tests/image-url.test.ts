@@ -22,3 +22,15 @@ test('preview images carry the requested variant width', () => {
   assert.equal(imageURL('/api/library/movies/42/previews/0?v=123'), '/api/library/movies/42/previews/0?v=123')
   assert.equal(imageURL('/api/library/movies/42/previews/0', 320), '/api/library/movies/42/previews/0?w=320')
 })
+
+test('signed image URLs keep their token and add the requested width', () => {
+  const signed = '/api/image?t=payload.signature'
+  assert.equal(imageURL(signed), signed)
+  assert.equal(imageURL(signed, 480), `${signed}&w=480`)
+})
+
+test('raw remote URLs are not wrapped into unsigned proxy requests', () => {
+  const source = 'https://image.example/cover.jpg'
+  assert.equal(imageURL(source), source)
+  assert.equal(imageURL(source, 480), source)
+})

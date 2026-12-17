@@ -6,12 +6,12 @@
   "release_date": "2026-08-01",
   "duration": 120,
   "rating": 4.5,
-  "thumbnail": "https://media.example/thumb.jpg",
-  "cover": "https://media.example/cover.jpg",
+  "thumbnail": "/api/image?t=aHR0cHM6Ly9tZWRpYS5leGFtcGxlL3RodW1iLmpwZw.l1CgVA5IPbsZCzDEhF1xKt73TN5-0vzKHI-_EYAewLs",
+  "cover": "/api/image?t=aHR0cHM6Ly9tZWRpYS5leGFtcGxlL2NvdmVyLmpwZw.Pg5KEbYpIFtqwRzIZQw-0umSkZxLlk1kPgew673YMXc",
   "preview_images": [
     {
-      "thumbnail": "https://media.example/preview-thumb.jpg",
-      "original": "https://media.example/preview.jpg"
+      "thumbnail": "/api/image?t=aHR0cHM6Ly9tZWRpYS5leGFtcGxlL3ByZXZpZXctdGh1bWIuanBn.mlDHM7I0Oj29gW5LuktKbxSZdXfGjV6hNt4mLjS0X_g",
+      "original": "/api/image?t=aHR0cHM6Ly9tZWRpYS5leGFtcGxlL3ByZXZpZXcuanBn.0roCaNU-MGmH4bNteqYe7glHOq_0piNBGFdtIX-g2Y8"
     }
   ],
   "preview_video": "https://media.example/preview.m3u8",
@@ -23,13 +23,13 @@
       "id": "actor-1",
       "name": "Actor",
       "gender": "female",
-      "avatar": "https://media.example/actor.jpg"
+      "avatar": "/api/image?t=aHR0cHM6Ly9tZWRpYS5leGFtcGxlL2FjdG9yLmpwZw.ib8pODJRuPBlaCUSXlJqaMxCly9Z2dsuvdBPwS31ZMU"
     },
     {
       "id": "actor-2",
       "name": "Actor Two",
       "gender": "male",
-      "avatar": "https://media.example/actor-two.jpg"
+      "avatar": "/api/image?t=aHR0cHM6Ly9tZWRpYS5leGFtcGxlL2FjdG9yLXR3by5qcGc.EZzN__xxtHMe3xbkMwN6z6qpcqo5AdaJ2fZCIE9By0E"
     }
   ],
   "tags": [
@@ -57,14 +57,14 @@
     {
       "id": "actor-movie-1",
       "code": "ABP-124",
-      "thumbnail": "https://media.example/actor-movie.jpg"
+      "thumbnail": "/api/image?t=aHR0cHM6Ly9tZWRpYS5leGFtcGxlL2FjdG9yLW1vdmllLmpwZw.8rV8znl5h2qeiWB_vOSxmw-YbI2mtxe4V26ES-XNnCo"
     }
   ],
   "related_movies": [
     {
       "id": "related-movie-1",
       "code": "SONE-001",
-      "thumbnail": "https://media.example/related-movie.jpg"
+      "thumbnail": "/api/image?t=aHR0cHM6Ly9tZWRpYS5leGFtcGxlL3JlbGF0ZWQtbW92aWUuanBn.tAM3pYdaqPFQgZGu3Cmx6Y7T1iXH_LWGeRYXjFxqQsU"
     }
   ]
 }

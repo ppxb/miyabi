@@ -103,7 +103,7 @@ func discoverMovieStatesHandler(discover CatalogueManager) gin.HandlerFunc {
 }
 
 type imageQuery struct {
-	URL   string `form:"url" binding:"required,url"`
+	Token string `form:"t" binding:"required"`
 	Width int    `form:"w" binding:"omitempty,min=1,max=1600"`
 }
 
@@ -247,13 +247,18 @@ func discoverMagnetsHandler(discover CatalogueManager) gin.HandlerFunc {
 	}
 }
 
-func imageHandler(discover MediaFetcher, images *mediaimage.Cache) gin.HandlerFunc {
+func imageHandler(discover MediaFetcher, images *mediaimage.Cache, signer *ImageSigner) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		query, ok := bindQuery[imageQuery](c)
 		if !ok {
 			return
 		}
-		media, err := images.Thumbnail(c.Request.Context(), query.URL, query.Width, discover.Media)
+		source, err := signer.Verify(query.Token)
+		if err != nil {
+			c.Error(badRequest(err))
+			return
+		}
+		media, err := images.Thumbnail(c.Request.Context(), source, query.Width, discover.Media)
 		if err != nil {
 			c.Error(err)
 			return

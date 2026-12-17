@@ -54,23 +54,24 @@ export function notifyUnauthorized(): void {
   window.dispatchEvent(new CustomEvent('miyabi:unauthorized'))
 }
 
-// JavDB CDN hosts are not reachable from every browser network, so images go through the backend.
+// Remote image sources are signed by the backend into /api/image?t=...; the
+// frontend only adds the requested width and never invents proxy URLs.
 const PREVIEW_PATH = /^\/api\/library\/movies\/\d+\/previews\/\d+(?:\?v=\d+(?:&thumb=1)?)?$/
 
+function withWidth(source: string, width?: number) {
+  if (!width) return source
+  return `${source}${source.includes('?') ? '&' : '?'}w=${width}`
+}
+
 export function imageURL(source: string, width?: number) {
+  if (!source) return source
   if (source.startsWith('/api/library/artwork/')) return source
   if (source.startsWith('/api/actors/')) {
-    if (width && source.endsWith('/avatar')) {
-      return `${source}${source.includes('?') ? '&' : '?'}w=${width}`
-    }
-    return source
+    return width && source.endsWith('/avatar') ? withWidth(source, width) : source
   }
-  if (PREVIEW_PATH.test(source)) {
-    if (!width) return source
-    return `${source}${source.includes('?') ? '&' : '?'}w=${width}`
-  }
-  // Invalidate the encoded image responses cached before the backend decoded them.
-  return `/api/image?v=3&url=${encodeURIComponent(source)}${width ? `&w=${width}` : ''}`
+  if (PREVIEW_PATH.test(source)) return withWidth(source, width)
+  if (source.startsWith('/api/image?')) return withWidth(source, width)
+  return source
 }
 
 function requestJSON<T>(

@@ -73,7 +73,28 @@ func respondWithStatus(c *gin.Context, status int, value any, err error) {
 		c.Writer.WriteHeaderNow()
 		return
 	}
+	if signer := imageSignerFor(c); signer != nil {
+		value = signer.signResponse(value)
+	}
 	c.JSON(status, value)
+}
+
+const imageSignerContextKey = "miyabi.imageSigner"
+
+func imageSigningMiddleware(signer *ImageSigner) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Set(imageSignerContextKey, signer)
+		c.Next()
+	}
+}
+
+func imageSignerFor(c *gin.Context) *ImageSigner {
+	value, ok := c.Get(imageSignerContextKey)
+	if !ok {
+		return nil
+	}
+	signer, _ := value.(*ImageSigner)
+	return signer
 }
 
 // noStore returns a middleware setting Cache-Control: no-store header.

@@ -24,7 +24,7 @@
 
 ### 优先修复路线（P0 速览）
 
-1. **安全与数据完整性** `FLOW-001`（`/api/image` SSRF）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（部分完成，登录查询已移出提交锁，断连与改挂载漏锁等问题仍待处理）。
+1. **安全与数据完整性** ~~`FLOW-001`（`/api/image` SSRF）~~（已完成）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（部分完成，登录查询已移出提交锁，断连与改挂载漏锁等问题仍待处理）。
 2. **线上定时炸弹与核心可用性**：~~`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）~~（已完成）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、~~`FALL-002`（离线提交无限重试）~~（已完成）、~~`FALL-003`（`FileID==""` 阻塞换源）~~（已完成）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
@@ -686,14 +686,20 @@
 
 ## 七、流程统一性（端到端核心链路、状态机与基础设施收口）
 
-### `[FLOW-001]` [P0] `/api/image` -> `javdb.FetchMedia` 脱离全站 SSRF 体系；`netx.SafeTransport` 双查 DNS 且代理场景易误拦
+### `[FLOW-001]` [P0] [已完成] `/api/image` -> `javdb.FetchMedia` 脱离全站 SSRF 体系；`netx.SafeTransport` 双查 DNS 且代理场景易误拦
 - **定位**：`internal/api/discover.go:111-114, 273-286`、`internal/catalogue/service.go:294-300`、`internal/javdb/media.go:20-45`、`internal/netx/ssrf.go:113-141, 182-260, 287-320`
 - **问题**：
   - `GET /api/image?url=...` 经 `catalogue.Service.Media` 调用 `javdb.FetchMedia`，后者使用 `netx.NewRestyClient`（非 `NewSafeDownloadClient`）且仅检查 `parsed.Scheme == "https" && parsed.Host != ""`，无任何域名白名单或私网 IP 拦截，构成任意 HTTPS SSRF（默认未设 `MIYABI_ACCESS_PASSWORD` 时甚至免认证可触发）。
   - 另一方面，`netx.SafeDownload` 先 `ValidateSafeURL`（DNS #1）进 `SafeTransport` 后再查一次 DNS（DNS #2）；在走代理翻墙场景下 `transport.Proxy` 仍用本地 `DefaultResolver` 解析域名，遭 DNS 污染返回保留/回环 IP 时会误拦合法代理请求；且 `DialContext:232-256` 漏 `len(ips) == 0` 保护会返回 `nil, nil`。
 - **解决方案**：
-  - `javdb/media.go` 切至 `netx.NewSafeDownloadClient` 并加 JavDB 图床域名白名单；
-  - `SafeDownload` 仅做 URL 形态校验消除重复 DNS，补 `len(ips) == 0` 报错，并区分可信写死抓取域名与用户可控 URL 的代理 DNS 校验策略。
+  - `/api/image` 改为只接受后端签发的 HMAC 签名 token（`t` 参数），前端不再自行拼接任意 URL；后端在 API 响应出口统一把远端图片 URL 转换为签名代理地址，从根本上消除任意 URL SSRF 与图床白名单维护负担；
+  - `javdb.FetchMedia` 仅处理验签后的服务端选定 URL（保留 https、禁止重定向、4 MiB 上限与安全传输），`netx` 以服务端选定目标策略替代固定域名白名单。
+- **已完成**
+  - 新增 `internal/api/image_signer.go`：HMAC-SHA256 签发 `/api/image?t=<payload>.<sig>` 并使用常量时间校验；签名密钥持久化到 `dataDir/image-signing.key`，重启后旧签名地址仍有效；`respondWithStatus` 统一为影片、演员、订阅、播放历史等响应中的远端图片字段签名，本地路径与非图片字段保持原样。
+  - `imageHandler` 改为验签 `t` token 后按原始 URL 抓取，旧 `url=` 参数、缺失签名与篡改 token 均返回 400；`javdb/media.go` 移除 `jdbstatic.com` 域名白名单并改用 `netx.TrustedTargets()`，`netx` 移除 `TrustedHosts` 域名列表；直连仍解析并校验全部 IP，代理路径保留 URL 形态/私网字面量校验。
+  - `netx` 保留 `resolvePublicIPs` 的空 IP 报错与私网校验、`SafeDownload` 对安全 transport 的单次 DNS 校验；前端 `imageURL()` 不再拼 `/api/image?url=`，只对后端签名地址追加宽度，远端 URL 不经过前端伪造代理地址。
+- **回归测试** `go test ./internal/api ./internal/app ./internal/javdb ./internal/netx ./internal/catalogue ./internal/library`、`go build ./...` 与 `cd web && npm test && npm run typecheck && npm run lint` 全部通过（新增签名往返/篡改/持久化、响应图片字段签名与验签、非法 URL 拒绝、前端签名地址宽度与不再包装原始 URL 用例；golden 响应已更新为签名 URL）。
+- **遗留风险** 旧的无签名 `/api/image?url=` 请求不再兼容；若删除或重建 `image-signing.key`，已缓存或收藏的签名图片地址会失效，前端重新请求 API 即可获取新签名；后续新增返回远端图片的 API 字段必须纳入 `ImageSigner.signResponse`（或继续使用本地图片端点），否则前端将按原样直接加载外部 URL 而不走后端代理。
 
 ### `[FLOW-002]` [P0] [部分完成] `Drive.commit` 全局锁契约失效，且 `refreshAccountTokens` 脱离 `Close()` 生命周期
 - **定位** `internal/drive/accounts.go:119-137, 183-248, 362-403`、`internal/drive/login.go`（`pollLogin`）、`internal/drive/account.go`（`acceptLogin`）、`internal/drive/account_session.go:94-130, 233-260`、`internal/drive/media.go:56-92`

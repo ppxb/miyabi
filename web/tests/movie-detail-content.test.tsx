@@ -126,8 +126,9 @@ test('saved library metadata renders without a catalogue lookup', () => {
 test('library preview URLs keep their own provider route and revision', () => {
   const url = '/api/library/movies/42/previews/0?v=123456'
   expect(imageURL(url)).toBe(url)
-  expect(imageURL('https://image.example/preview.jpg')).toContain('/api/image?')
-  expect(imageURL('/api/library/movies/42/previews/0/../../other')).toContain('/api/image?')
+  expect(imageURL('/api/image?t=payload.signature', 320)).toBe('/api/image?t=payload.signature&w=320')
+  expect(imageURL('https://image.example/preview.jpg')).toBe('https://image.example/preview.jpg')
+  expect(imageURL('/api/library/movies/42/previews/0/../../other')).toBe('/api/library/movies/42/previews/0/../../other')
 })
 
 test('library magnets wait for the saved detail instead of using a stale target code', () => {

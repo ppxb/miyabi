@@ -137,10 +137,12 @@ func TestImageLoggingPreservesSourceAndRedactsErrorURLs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			signer := fixedImageSigner()
 			router := NewRouter(Dependencies{Logger: slog.New(slog.NewJSONHandler(&logs, nil)),
-				Access: NewAccessGateService("", ""), Catalogue: catalogue, Images: images})
-			query := "url=" + url.QueryEscape(source)
-			req := httptest.NewRequest(http.MethodGet, "/api/image?"+query, nil)
+				Access: NewAccessGateService("", ""), Catalogue: catalogue, Images: images, ImageSigner: signer})
+			signed := signer.SignedURL(source)
+			query := strings.TrimPrefix(signed, "/api/image?")
+			req := httptest.NewRequest(http.MethodGet, signed, nil)
 			response := httptest.NewRecorder()
 			router.ServeHTTP(response, req)
 			if catalogue.address != source || req.URL.RawQuery != query || response.Code != wantStatus || response.Body.String() != wantBody {
