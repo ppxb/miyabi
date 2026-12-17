@@ -486,3 +486,17 @@ func TestCoverSelectionFallsBackWhenHeaderIsIncomplete(t *testing.T) {
 		t.Fatalf("fetched = %v, want one full download", source.fetched)
 	}
 }
+
+func TestLocalImportedArtworkDoesNotRecropPosterOnPolicyChange(t *testing.T) {
+	service := &Service{}
+	input := Payload{
+		Document: nfo.Movie{SelectedImage: domain.ImageCandidate{Role: ""}},
+		Artwork:  &mediaimage.Artwork{Poster: "local-poster", Fanart: "local-fanart", Thumbnail: "local-thumbnail"},
+	}
+	if err := service.prepareArtwork(t.Context(), 0, &input); err != nil {
+		t.Fatal(err)
+	}
+	if input.Artwork.Poster != "local-poster" || input.PosterVersion != mediaimage.PosterVersion {
+		t.Fatalf("local artwork changed: %+v", input)
+	}
+}

@@ -229,7 +229,7 @@ func (s *Service) enqueueAllScans(ctx context.Context, rebuild bool) (domain.Tas
 			return first, queued, err
 		}
 		for _, target := range targets {
-			info, err := s.startLocalSourceScan(ctx, target.Path, target.MetadataOnly, false)
+			info, err := s.startLocalSourceScan(ctx, target.Path, target.MetadataOnly, false, rebuild)
 			if err := record(info, err); err != nil {
 				return first, queued, err
 			}

@@ -42,6 +42,7 @@ func TestArtworkCheckpointFailureReleasesLockAndCanRetry(t *testing.T) {
 			input := Payload{}
 			if failure == "missing fanart" {
 				input.Artwork = &mediaimage.Artwork{}
+				input.Document.SelectedImage.Role = "cover"
 			}
 			if failure == "cancelled lock wait" {
 				if !images.TryLockArtwork() {

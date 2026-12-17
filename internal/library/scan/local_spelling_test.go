@@ -31,7 +31,7 @@ func TestLocalScanReusesExistingShortCode(t *testing.T) {
 	scanner := localScannerFixture(t)
 	ctx, root := t.Context(), t.TempDir()
 	existing := scanner.db.Movie.Create().SetCode("LUXU-1899").SaveX(ctx)
-	writeLocalFile(t, root, "259LUXU-1899.mp4", []byte("video"))
+	writeLocalVideo(t, root, "259LUXU-1899.mp4", []byte("video"))
 
 	result, err := scanner.Scan(ctx, root)
 	if err != nil {
@@ -55,8 +55,8 @@ func TestLocalScanStoresShortestEquivalentCode(t *testing.T) {
 	ctx, root := t.Context(), t.TempDir()
 	// WalkDir visits 259LUXU-1899.mp4 before LUXU-1899.mp4, so first-seen
 	// creation would store the decorated spelling.
-	writeLocalFile(t, root, "259LUXU-1899.mp4", []byte("video"))
-	writeLocalFile(t, root, "LUXU-1899.mp4", []byte("video"))
+	writeLocalVideo(t, root, "259LUXU-1899.mp4", []byte("video"))
+	writeLocalVideo(t, root, "LUXU-1899.mp4", []byte("video"))
 
 	result, err := scanner.Scan(ctx, root)
 	if err != nil {

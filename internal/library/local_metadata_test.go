@@ -2,6 +2,7 @@ package library
 
 import (
 	"fmt"
+	"path/filepath"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -50,5 +51,48 @@ func TestApplyLocalMetadataModeQueuesAfterPublishedCheckpoint(t *testing.T) {
 			input.Rebuild || input.MovieID != film.ID || input.ScanTaskID != 7 || input.Code != film.Code {
 			t.Fatalf("job=%+v payload=%+v err=%v", job, input, err)
 		}
+	}
+}
+
+func TestApplyLocalMetadataModeRebuildQueuesAllSourceMovies(t *testing.T) {
+	lib, _, _ := libraryFixture(t)
+	ctx := t.Context()
+	root := t.TempDir()
+	canonical, err := canonicalDirectory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := domain.LibrarySource{
+		AccountID: domain.LocalAccountID,
+		Directory: domain.LibraryDirectory{ID: canonical, Name: "本地目录", Path: canonical},
+	}
+	done := lib.database.Movie.Create().SetCode("ABP-001").SetScrapeStatus(movie.ScrapeStatusDone).SetManualCode("ABP-001").SaveX(ctx)
+	pending := lib.database.Movie.Create().SetCode("ABP-002").SetScrapeStatus(movie.ScrapeStatusPending).SaveX(ctx)
+	for _, film := range []struct {
+		id   int
+		code string
+	}{{done.ID, done.Code}, {pending.ID, pending.Code}} {
+		lib.database.File.Create().SetFileID("local-" + film.code).SetName(film.code + ".mp4").SetSize(domain.MinVideoSize).
+			SetAccountID(local.AccountID).SetRootID(local.Directory.ID).
+			SetPath(filepath.Join(canonical, film.code+".mp4")).SetMovieID(film.id).ExecX(ctx)
+	}
+	payload := domain.ScanPayload{Source: local, Rebuild: true, MetadataOnly: true}
+	if err := lib.applyLocalMetadataMode(ctx, 11, payload, nil); err != nil {
+		t.Fatal(err)
+	}
+	jobs := lib.database.Task.Query().Where(task.TypeEQ(tasks.KindScrape.String())).AllX(ctx)
+	if len(jobs) != 2 {
+		t.Fatalf("scrape jobs = %d, want 2", len(jobs))
+	}
+	seen := make(map[int]scrapePkg.MetadataPayload, len(jobs))
+	for _, job := range jobs {
+		input, err := tasks.DecodePayload[scrapePkg.MetadataPayload](job.Payload)
+		if err != nil || !input.Rebuild || input.Source != local || input.ScanTaskID != 11 {
+			t.Fatalf("job=%+v payload=%+v err=%v", job, input, err)
+		}
+		seen[input.MovieID] = input
+	}
+	if seen[done.ID].Code != "ABP-001" || seen[done.ID].ManualCode != "ABP-001" || seen[pending.ID].Code != "ABP-002" {
+		t.Fatalf("rebuild job payloads = %+v", seen)
 	}
 }

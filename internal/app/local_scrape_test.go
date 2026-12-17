@@ -21,7 +21,11 @@ func TestLocalSourceAutoCompleteScrapesAndExports(t *testing.T) {
 	f.addCatalogueMovie(fixtureDetail())
 	root := t.TempDir()
 	for name, body := range map[string]string{"ABP-123.mp4": "video", "XYZ-999.mp4": "other"} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Truncate(path, domain.MinVideoSize+int64(len(body))); err != nil {
 			t.Fatal(err)
 		}
 	}

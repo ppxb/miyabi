@@ -336,9 +336,7 @@ func TestLocalScannerIdentifiesFromNFOWhenNamesLackCode(t *testing.T) {
 	if err := os.MkdirAll(movieDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(movieDir, "movie.mp4"), []byte("v"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeLocalVideo(t, movieDir, "movie.mp4", []byte("v"))
 	nfoBytes, err := nfo.Encode(nfo.Movie{Code: "ABP-777", Title: "NFO only title"})
 	if err != nil {
 		t.Fatal(err)

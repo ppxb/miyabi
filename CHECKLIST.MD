@@ -736,7 +736,7 @@
 - **解决方案**：
   - 统一收口为两套底层抓取客户端（`SafeTransport` 普通版 + `ProxiedFingerprintClient` 指纹版），集中提供代理热更新、统一 UA、`MaxBody+1` 防截断、CF 识别与共享冷却；`MinNano` 加显式超时并改 `syncx.ContextLock`（或迁至统一指纹客户端）；`javdb` 全接口走 `waitRequest`；修复 `cache.go` 取消与 `New()` 失败清理。
 
-### `[FLOW-005]` [P1] 本地扫描 vs 云盘扫描流程割裂（重建忽略本地、缺 100MB 阈值、本地海报被重裁、本地演员重复建行）
+### `[FLOW-005]` [P1] [已完成] 本地扫描 vs 云盘扫描流程割裂（重建忽略本地、缺 100MB 阈值、本地海报被重裁、本地演员重复建行）
 - **定位**：`internal/library/library.go:220-275`、`internal/library/scan/local.go:88-125, 290-293, 327-365`、`internal/library/scrape/artwork.go:53-61`、`internal/library/scrape/mapping.go:89-95, 121-152`
 - **问题**：
   - `StartRebuild` 调用 `enqueueAllScans(ctx, true)`，但本地源（`library.go:239`）调用的 `startLocalSourceScan(..., false)`（第 4 参为 `incremental`）与 `EnqueueScanMode` 根本未接收 `rebuild` 参数，导致重建指令对本地源完全失效。

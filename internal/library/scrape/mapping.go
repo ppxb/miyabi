@@ -3,9 +3,10 @@ package scrape
 import (
 	"context"
 	"fmt"
-	"github.com/ppxb/miyabi/internal/ent/predicate"
-	"strconv"
+	"strings"
 	"time"
+
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 
 	actorprofiles "github.com/ppxb/miyabi/internal/actors"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -78,6 +79,66 @@ func MovieNFO(record *ent.Movie) (nfo.Movie, error) {
 	return *record.Metadata, nil
 }
 
+// parseMetadataReleaseDate accepts the common date formats found in NFO files
+// and normalizes them to a UTC calendar date.
+func parseMetadataReleaseDate(value string) (time.Time, error) {
+	trimmed := strings.TrimSpace(value)
+	for _, layout := range []string{
+		time.DateOnly,
+		time.RFC3339,
+		time.RFC3339Nano,
+		"2006-01-02T15:04:05",
+		"2006-01-02 15:04:05",
+		"2006/01/02",
+		"2006.01.02",
+	} {
+		if parsed, err := time.Parse(layout, trimmed); err == nil {
+			return time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC), nil
+		}
+	}
+	return time.Time{}, fmt.Errorf("parse metadata release date %q: unsupported format", value)
+}
+
+type nfoActorKey struct {
+	provider string
+	sourceID string
+}
+
+// normalizeDocumentActors assigns stable fallback identities to NFO actors
+// without a source id and folds duplicate identities within one document.
+func normalizeDocumentActors(actors []nfo.Actor) []nfo.Actor {
+	result := make([]nfo.Actor, 0, len(actors))
+	index := make(map[nfoActorKey]int, len(actors))
+	for _, person := range actors {
+		if person.Name == "" {
+			continue
+		}
+		if person.Provider == "" || person.ID == "" {
+			person.Provider = "nfo"
+			person.ID = domain.NormalizeActorName(person.Name)
+		}
+		if person.ID == "" {
+			continue
+		}
+		key := nfoActorKey{provider: person.Provider, sourceID: person.ID}
+		if existingIndex, ok := index[key]; ok {
+			existing := &result[existingIndex]
+			existing.Name = person.Name
+			gender := actor.Gender(person.Gender)
+			if gender != "" && gender != actor.GenderUnknown {
+				existing.Gender = person.Gender
+			}
+			if person.Thumb != "" {
+				existing.Thumb = person.Thumb
+			}
+			continue
+		}
+		index[key] = len(result)
+		result = append(result, person)
+	}
+	return result
+}
+
 // SaveMovieMetadata updates an ent.Movie record and associates actors and tags from an NFO document.
 func SaveMovieMetadata(ctx context.Context, tx *ent.Tx, id int, doc nfo.Movie) error {
 	update := tx.Movie.UpdateOneID(id).SetMetadata(&doc).SetTitle(doc.Title).SetScrapeStatus(movie.ScrapeStatusPending).
@@ -86,10 +147,10 @@ func SaveMovieMetadata(ctx context.Context, tx *ent.Tx, id int, doc nfo.Movie) e
 	if doc.Code != "" {
 		update.SetCode(doc.Code)
 	}
-	if doc.Premiered != "" {
-		date, err := time.Parse(time.DateOnly, doc.Premiered)
+	if strings.TrimSpace(doc.Premiered) != "" {
+		date, err := parseMetadataReleaseDate(doc.Premiered)
 		if err != nil {
-			return fmt.Errorf("parse metadata release date: %w", err)
+			return err
 		}
 		update.SetReleaseDate(date)
 	}
@@ -117,40 +178,53 @@ func SaveMovieMetadata(ctx context.Context, tx *ent.Tx, id int, doc nfo.Movie) e
 	if doc.Set.Name != "" {
 		update.SetSeriesName(doc.Set.Name)
 	}
-	actorPredicates := make([]predicate.Actor, 0, len(doc.Actors))
-	for index, person := range doc.Actors {
-		if person.Name == "" {
-			continue
-		}
-		if person.Provider == "" || person.ID == "" {
-			person.Provider = "nfo"
-			person.ID = doc.Code + ":" + strconv.Itoa(index)
-		}
-		gender := actor.Gender(person.Gender)
-		if gender == "" {
-			gender = actor.GenderUnknown
-		}
-		// A conflict updates only what this document supplied: an absent avatar or
-		// gender must not wipe the value an earlier scrape stored.
-		err := tx.Actor.Create().SetProvider(person.Provider).SetSourceID(person.ID).SetName(person.Name).
-			SetGender(gender).SetAvatar(person.Thumb).
-			OnConflictColumns(actor.FieldProvider, actor.FieldSourceID).
-			Update(func(u *ent.ActorUpsert) {
-				u.UpdateUpdatedAt()
-				u.UpdateName()
-				if gender != actor.GenderUnknown {
-					u.UpdateGender()
-				}
-				if person.Thumb != "" {
-					u.UpdateAvatar()
-				}
-			}).Exec(ctx)
+	actors := normalizeDocumentActors(doc.Actors)
+	actorPredicates := make([]predicate.Actor, 0, len(actors))
+	for _, person := range actors {
+		actorPredicates = append(actorPredicates, actor.And(actor.ProviderEQ(person.Provider), actor.SourceIDEQ(person.ID)))
+	}
+	if len(actors) > 0 {
+		// Resolve existing values in one query so a batch upsert still preserves
+		// an avatar or gender that this document does not supply.
+		existing, err := tx.Actor.Query().Where(actor.Or(actorPredicates...)).All(ctx)
 		if err != nil {
 			return err
 		}
-		actorPredicates = append(actorPredicates, actor.And(actor.ProviderEQ(person.Provider), actor.SourceIDEQ(person.ID)))
-	}
-	if len(actorPredicates) > 0 {
+		existingByKey := make(map[nfoActorKey]*ent.Actor, len(existing))
+		for _, record := range existing {
+			existingByKey[nfoActorKey{provider: record.Provider, sourceID: record.SourceID}] = record
+		}
+		builders := make([]*ent.ActorCreate, 0, len(actors))
+		for _, person := range actors {
+			gender := actor.Gender(person.Gender)
+			if gender == "" {
+				gender = actor.GenderUnknown
+			}
+			avatar := person.Thumb
+			if record := existingByKey[nfoActorKey{provider: person.Provider, sourceID: person.ID}]; record != nil {
+				if gender == actor.GenderUnknown {
+					gender = record.Gender
+				}
+				if avatar == "" && record.Avatar != nil {
+					avatar = *record.Avatar
+				}
+			}
+			if gender == "" {
+				gender = actor.GenderUnknown
+			}
+			builder := tx.Actor.Create().
+				SetProvider(person.Provider).SetSourceID(person.ID).
+				SetName(person.Name).SetGender(gender)
+			if avatar != "" {
+				builder.SetAvatar(avatar)
+			}
+			builders = append(builders, builder)
+		}
+		if err := tx.Actor.CreateBulk(builders...).
+			OnConflictColumns(actor.FieldProvider, actor.FieldSourceID).
+			UpdateNewValues().Exec(ctx); err != nil {
+			return err
+		}
 		ids, err := tx.Actor.Query().Where(actor.Or(actorPredicates...)).IDs(ctx)
 		if err != nil {
 			return err
