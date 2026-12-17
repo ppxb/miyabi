@@ -14,7 +14,6 @@ import (
 
 type mediaSessionStub struct {
 	authVersion uint64
-	sourceErr   error
 	download    func(context.Context, string, string) (string, error)
 	play        func(context.Context, string, string) ([]pan.PlaySource, error)
 	info        func(context.Context, string) (pan.FileInfo, error)
@@ -35,13 +34,6 @@ func (s mediaSessionStub) DownloadURL(ctx context.Context, pickCode, userAgent s
 
 func (s mediaSessionStub) PlayURL(ctx context.Context, pickCode, userAgent string) ([]pan.PlaySource, error) {
 	return s.play(ctx, pickCode, userAgent)
-}
-
-func (s mediaSessionStub) WithSource(_ context.Context, fn func() error) error {
-	if s.sourceErr != nil {
-		return s.sourceErr
-	}
-	return fn()
 }
 
 func signedMediaURL(id int, expires time.Time) string {
@@ -146,7 +138,7 @@ func TestResolveMediaCachesDirectURL(t *testing.T) {
 // Signed direct URLs are bound to the requesting user agent and authorization,
 // so another browser or a new login must resolve its own URL.
 func TestResolveMediaCacheIsScopedToUserAgentAndAuthorization(t *testing.T) {
-	d := &Drive{}
+	d := &Drive{accountAuthVersions: map[string]uint64{"acct": 1}}
 	downloads := 0
 	download := func(_ context.Context, _ string, userAgent string) (string, error) {
 		downloads++
@@ -165,12 +157,18 @@ func TestResolveMediaCacheIsScopedToUserAgentAndAuthorization(t *testing.T) {
 	first := mediaSessionStub{download: download, play: play, authVersion: 1}
 	resolve(first, "Chrome")
 	resolve(first, "Safari")
+	d.mu.Lock()
+	d.accountAuthVersions["acct"] = 2
+	d.mu.Unlock()
 	relogin := mediaSessionStub{download: download, play: play, authVersion: 2}
 	resolve(relogin, "Chrome")
 	if downloads != 3 {
 		t.Fatalf("DownloadURL called %d times, want 3 (user agent and authorization each miss the cache)", downloads)
 	}
-	resolve(first, "Chrome")
+	if _, err := d.ResolveMedia(context.Background(), first, "acct", "file", "pick", "Chrome"); !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("stale session after relogin: err = %v, want ErrSourceChanged", err)
+	}
+	resolve(relogin, "Chrome")
 	if downloads != 3 {
 		t.Fatalf("same user agent and authorization missed the cache: %d downloads", downloads)
 	}
@@ -189,7 +187,7 @@ func TestResolveMediaCacheIsScopedToUserAgentAndAuthorization(t *testing.T) {
 			t.Fatalf("expired entry %s served: %+v", key, media)
 		}
 	}
-	resolve(first, "Chrome")
+	resolve(relogin, "Chrome")
 	if downloads != 4 {
 		t.Fatalf("expired URL reused: %d downloads", downloads)
 	}
@@ -278,7 +276,7 @@ func TestMediaCacheUsesShortFallbackForDirectURLWithoutExpiry(t *testing.T) {
 }
 
 func TestResolveMediaRevalidatesSourceOnCacheHit(t *testing.T) {
-	d := &Drive{}
+	d := &Drive{accountAuthVersions: map[string]uint64{"acct": 0}}
 	downloads := 0
 	download := func(context.Context, string, string) (string, error) {
 		downloads++
@@ -288,11 +286,78 @@ func TestResolveMediaRevalidatesSourceOnCacheHit(t *testing.T) {
 	if _, err := d.ResolveMedia(context.Background(), mediaSessionStub{download: download, play: play}, "acct", "file", "pick", "ua"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := d.ResolveMedia(context.Background(), mediaSessionStub{
-		download: download, play: play, sourceErr: ErrSourceChanged,
-	}, "acct", "file", "pick", "ua")
+	d.mu.Lock()
+	d.accountAuthVersions["acct"] = 1
+	d.mu.Unlock()
+	_, err := d.ResolveMedia(context.Background(), mediaSessionStub{download: download, play: play}, "acct", "file", "pick", "ua")
 	if !errors.Is(err, ErrSourceChanged) || downloads != 1 {
 		t.Fatalf("cache hit source check: err=%v downloads=%d", err, downloads)
+	}
+}
+
+func TestResolveMediaCacheHitBypassesAccountCommitLock(t *testing.T) {
+	d := &Drive{}
+	downloads := 0
+	sess := mediaSessionStub{
+		download: func(context.Context, string, string) (string, error) {
+			downloads++
+			return "https://cdn.example/video.mp4?t=4102444800", nil
+		},
+		play: func(context.Context, string, string) ([]pan.PlaySource, error) { return nil, nil },
+	}
+	if _, err := d.ResolveMedia(t.Context(), sess, "acct", "file", "pick", "ua"); err != nil {
+		t.Fatal(err)
+	}
+
+	lock := d.accountCommitLock("acct")
+	if err := lock.Lock(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.ResolveMedia(t.Context(), sess, "acct", "file", "pick", "ua")
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("cache hit blocked on account commit lock")
+	}
+	if downloads != 1 {
+		t.Fatalf("DownloadURL called %d times, want 1", downloads)
+	}
+}
+
+func TestResolveMediaRejectsResultWhenSourceChangesInFlight(t *testing.T) {
+	d := &Drive{accountAuthVersions: map[string]uint64{"acct": 0}}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	sess := mediaSessionStub{
+		authVersion: 0,
+		download: func(context.Context, string, string) (string, error) {
+			close(started)
+			<-release
+			return "https://cdn.example/video.mp4?t=4102444800", nil
+		},
+		play: func(context.Context, string, string) ([]pan.PlaySource, error) { return nil, nil },
+	}
+	result := make(chan error, 1)
+	go func() {
+		_, err := d.ResolveMedia(context.Background(), sess, "acct", "file", "pick", "ua")
+		result <- err
+	}()
+	<-started
+	d.mu.Lock()
+	d.accountAuthVersions["acct"] = 1
+	d.mu.Unlock()
+	close(release)
+	if err := <-result; !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("resolve after source change: err = %v, want ErrSourceChanged", err)
 	}
 }
 

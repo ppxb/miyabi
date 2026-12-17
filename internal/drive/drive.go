@@ -22,6 +22,8 @@ const (
 	Provider115     = "115"
 	ProviderGuangya = "guangya"
 	ProviderPikPak  = "pikpak"
+
+	accountCommitShards = 64
 )
 
 // Client abstracts the upstream pan API calls shared by storage providers.
@@ -41,11 +43,12 @@ type Client interface {
 }
 
 type storageProvider struct {
-	client     Client
-	name       string
-	begin      func(context.Context) (loginStart, error)
-	generation uint64
-	session    *loginSession
+	client      Client
+	name        string
+	begin       func(context.Context) (loginStart, error)
+	sessionLock syncx.ContextLock
+	generation  uint64
+	session     *loginSession
 }
 
 type mountRecord struct {
@@ -73,11 +76,12 @@ type Drive struct {
 	database  *ent.Client
 	providers map[string]*storageProvider
 
-	mu        sync.Mutex
-	commit    syncx.ContextLock
-	work      sync.WaitGroup
-	closed    bool
-	closeOnce sync.Once
+	mu             sync.Mutex
+	accountCommits [accountCommitShards]syncx.ContextLock
+	work           sync.WaitGroup
+	closed         bool
+	closeOnce      sync.Once
+	refreshOnce    sync.Once
 
 	mountListener MountListener
 	media         mediaResolver
@@ -128,6 +132,47 @@ func newDrive(db *ent.Client, providers map[string]*storageProvider) *Drive {
 		accountStatusGenerations: make(map[string]uint64),
 		now:                      time.Now,
 	}
+}
+
+func accountCommitShard(accountID string) int {
+	hash := uint32(2166136261)
+	for i := 0; i < len(accountID); i++ {
+		hash ^= uint32(accountID[i])
+		hash *= 16777619
+	}
+	return int(hash & (accountCommitShards - 1))
+}
+
+func (d *Drive) accountCommitLock(accountID string) *syncx.ContextLock {
+	return &d.accountCommits[accountCommitShard(accountID)]
+}
+
+func (d *Drive) withAccountCommit(ctx context.Context, accountID string, fn func() error) error {
+	lock := d.accountCommitLock(accountID)
+	if err := lock.Lock(ctx); err != nil {
+		return err
+	}
+	defer lock.Unlock()
+	return fn()
+}
+
+func (d *Drive) withAllAccountCommits(ctx context.Context, fn func() error) error {
+	locked := 0
+	for i := range d.accountCommits {
+		if err := d.accountCommits[i].Lock(ctx); err != nil {
+			for j := locked - 1; j >= 0; j-- {
+				d.accountCommits[j].Unlock()
+			}
+			return err
+		}
+		locked++
+	}
+	defer func() {
+		for i := locked - 1; i >= 0; i-- {
+			d.accountCommits[i].Unlock()
+		}
+	}()
+	return fn()
 }
 
 func (d *Drive) providerClient(provider string) (Client, bool) {
@@ -185,11 +230,9 @@ func (d *Drive) StartWork() (func(), bool) {
 
 // Commit executes a database transaction under the drive commit lock.
 func (d *Drive) Commit(ctx context.Context, fn func(tx *ent.Tx) error) error {
-	if err := d.commit.Lock(ctx); err != nil {
-		return err
-	}
-	defer d.commit.Unlock()
-	return ent.WithTx(ctx, d.database, fn)
+	return d.withAllAccountCommits(ctx, func() error {
+		return ent.WithTx(ctx, d.database, fn)
+	})
 }
 
 // OpenMediaFor streams media through the client that owns accountID.

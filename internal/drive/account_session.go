@@ -93,6 +93,11 @@ func useToken[T any](ctx context.Context, s *accountSession, tokens pan.Tokens, 
 
 func (d *Drive) refreshAccountTokens(ctx context.Context, accountID string) error {
 	result := d.accountRefresh.DoChan(accountID, func() (any, error) {
+		done, ok := d.StartWork()
+		if !ok {
+			return nil, context.Canceled
+		}
+		defer done()
 		refreshContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), upstreamTimeout)
 		defer cancel()
 		record, err := d.accountRecord(refreshContext, accountID)
@@ -233,26 +238,22 @@ func (s *accountSession) Commit(ctx context.Context, fn func(tx *ent.Tx) error) 
 }
 
 func (s *accountSession) WithSource(ctx context.Context, fn func() error) error {
-	if err := s.drive.commit.Lock(ctx); err != nil {
-		return err
-	}
-	defer s.drive.commit.Unlock()
-	if err := s.checkSource(); err != nil {
-		return err
-	}
-	return fn()
+	return s.drive.withAccountCommit(ctx, s.accountID, func() error {
+		if err := s.checkSource(); err != nil {
+			return err
+		}
+		return fn()
+	})
 }
 
 func (s *accountSession) CommitAccount(ctx context.Context, fn func(tx *ent.Tx) error) error {
-	if err := s.drive.commit.Lock(ctx); err != nil {
-		return err
-	}
-	defer s.drive.commit.Unlock()
-	if err := s.checkCredentials(ctx); err != nil {
-		return err
-	}
-	if s.drive.closedState() {
-		return context.Canceled
-	}
-	return ent.WithTx(ctx, s.drive.database, fn)
+	return s.drive.withAccountCommit(ctx, s.accountID, func() error {
+		if err := s.checkCredentials(ctx); err != nil {
+			return err
+		}
+		if s.drive.closedState() {
+			return context.Canceled
+		}
+		return ent.WithTx(ctx, s.drive.database, fn)
+	})
 }

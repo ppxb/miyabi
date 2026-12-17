@@ -29,7 +29,6 @@ type MediaSession interface {
 	Info(ctx context.Context, fileID string) (pan.FileInfo, error)
 	DownloadURL(ctx context.Context, pickCode, userAgent string) (string, error)
 	PlayURL(ctx context.Context, pickCode, userAgent string) ([]pan.PlaySource, error)
-	WithSource(ctx context.Context, fn func() error) error
 }
 
 // Media is a resolved storage file: a direct download URL or transcoded streams.
@@ -55,7 +54,17 @@ type mediaResolver struct {
 // lookup; results are cached only until their signature expires.
 func (d *Drive) ResolveMedia(ctx context.Context, sess MediaSession, accountID, fileID, pickCode, userAgent string) (Media, error) {
 	ua := strings.TrimSpace(userAgent)
-	key := fmt.Sprintf("%d:%q:%q:%q", sess.AuthorizationVersion(), accountID, fileID, ua)
+	authVersion := sess.AuthorizationVersion()
+	key := fmt.Sprintf("%d:%q:%q:%q", authVersion, accountID, fileID, ua)
+	if err := ctx.Err(); err != nil {
+		return Media{}, err
+	}
+	if d.AuthorizationVersion(accountID) != authVersion {
+		return Media{}, ErrSourceChanged
+	}
+	if media, ok := d.media.cached(key, time.Now()); ok {
+		return media, nil
+	}
 	result := d.media.group.DoChan(key, func() (any, error) {
 		done, ok := d.StartWork()
 		if !ok {
@@ -82,11 +91,13 @@ func (d *Drive) ResolveMedia(ctx context.Context, sess MediaSession, accountID, 
 		if completed.Err != nil {
 			return Media{}, completed.Err
 		}
-		media := completed.Val.(Media)
-		// Re-check after a cache hit or a lookup that outlived a mount change.
-		if err := sess.WithSource(ctx, func() error { return nil }); err != nil {
+		if err := ctx.Err(); err != nil {
 			return Media{}, err
 		}
+		if d.AuthorizationVersion(accountID) != authVersion {
+			return Media{}, ErrSourceChanged
+		}
+		media := completed.Val.(Media)
 		return media, nil
 	}
 }

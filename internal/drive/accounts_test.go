@@ -16,6 +16,13 @@ import (
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
+type closeTrackingClient struct {
+	*stubClient
+	closes atomic.Int32
+}
+
+func (client *closeTrackingClient) Close() { client.closes.Add(1) }
+
 func TestAccountRegistryAndMount(t *testing.T) {
 	ctx := t.Context()
 	d := newTestDrive(t, &stubClient{})
@@ -634,4 +641,402 @@ func TestAccountsLoadConcurrently(t *testing.T) {
 		accounts[1].Account == nil || accounts[1].Account.Name != "B-access" {
 		t.Fatalf("accounts=%+v err=%v", accounts, err)
 	}
+}
+
+func TestAccountMutationsUseAccountCommitLock(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(context.Context, *Drive) error
+	}{
+		{
+			name: "save mount",
+			mutate: func(ctx context.Context, d *Drive) error {
+				return d.saveAccountMount(ctx, "A", mountRecord{
+					AccountID:        "A",
+					LibraryDirectory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"},
+				})
+			},
+		},
+		{
+			name: "remove account",
+			mutate: func(ctx context.Context, d *Drive) error {
+				return d.removeAccount(ctx, "A")
+			},
+		},
+		{
+			name: "mark invalid",
+			mutate: func(ctx context.Context, d *Drive) error {
+				return d.markAccountInvalid(ctx, "A", "old-refresh")
+			},
+		},
+		{
+			name: "update tokens",
+			mutate: func(ctx context.Context, d *Drive) error {
+				return d.updateAccountTokens(ctx, "A", "old-refresh", testTokens("rotated"))
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			d := newTestDrive(t, &stubClient{})
+			if err := d.saveAccountTokens(ctx, "A", pan.Tokens{
+				AccessToken:  "old-access",
+				RefreshToken: "old-refresh",
+				ExpiresAt:    time.Now().Add(time.Hour),
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			lock := d.accountCommitLock("A")
+			if err := lock.Lock(ctx); err != nil {
+				t.Fatal(err)
+			}
+			locked := true
+			defer func() {
+				if locked {
+					lock.Unlock()
+				}
+			}()
+
+			started := make(chan struct{})
+			done := make(chan error, 1)
+			go func() {
+				close(started)
+				done <- tt.mutate(ctx, d)
+			}()
+			await(t, started)
+			select {
+			case err := <-done:
+				t.Fatalf("mutation completed while account lock was held: %v", err)
+			case <-time.After(30 * time.Millisecond):
+			}
+
+			lock.Unlock()
+			locked = false
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("mutation failed after lock release: %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("mutation did not resume after account lock release")
+			}
+		})
+	}
+}
+
+func TestDriveCommitWaitsForAccountCommitLock(t *testing.T) {
+	ctx := t.Context()
+	d := newTestDrive(t, &stubClient{})
+	lock := d.accountCommitLock("A")
+	if err := lock.Lock(ctx); err != nil {
+		t.Fatal(err)
+	}
+	locked := true
+	defer func() {
+		if locked {
+			lock.Unlock()
+		}
+	}()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- d.Commit(ctx, func(*ent.Tx) error { return nil })
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("Drive.Commit completed while account lock was held: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	lock.Unlock()
+	locked = false
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Drive.Commit failed after lock release: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Drive.Commit did not resume after account lock release")
+	}
+}
+
+func TestAccountCommitsUseIndependentShards(t *testing.T) {
+	ctx := t.Context()
+	d := newTestDrive(t, &stubClient{})
+	var ids []string
+	for i := 0; len(ids) < 2; i++ {
+		id := fmt.Sprintf("acct-%d", i)
+		if len(ids) == 0 || accountCommitShard(id) != accountCommitShard(ids[0]) {
+			ids = append(ids, id)
+		}
+	}
+	for i, id := range ids {
+		if err := d.saveAccountTokens(ctx, id, testTokens(id)); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.saveAccountMount(ctx, id, mountRecord{
+			AccountID:        id,
+			LibraryDirectory: domain.LibraryDirectory{ID: fmt.Sprintf("%d", 10+i), Name: "Movies", Path: "/Movies"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	source, ok, err := d.Mount(ctx, ids[1])
+	if err != nil || !ok {
+		t.Fatalf("mount: ok = %t, err = %v", ok, err)
+	}
+	session, err := d.OpenSource(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lock := d.accountCommitLock(ids[0])
+	if err := lock.Lock(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Unlock()
+
+	done := make(chan error, 1)
+	go func() {
+		done <- session.Commit(ctx, func(*ent.Tx) error { return nil })
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("commit for a different account blocked on the first account's shard")
+	}
+}
+
+func TestSessionCommitsUseAccountCommitLock(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		call func(context.Context, *accountSession, func(*ent.Tx) error) error
+	}{
+		{
+			name: "commit",
+			call: func(ctx context.Context, session *accountSession, fn func(*ent.Tx) error) error {
+				return session.Commit(ctx, fn)
+			},
+		},
+		{
+			name: "commit account",
+			call: func(ctx context.Context, session *accountSession, fn func(*ent.Tx) error) error {
+				return session.CommitAccount(ctx, fn)
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := t.Context()
+			d := newTestDrive(t, &stubClient{})
+			if err := d.saveAccountTokens(ctx, "A", testTokens("account")); err != nil {
+				t.Fatal(err)
+			}
+			if err := d.saveAccountMount(ctx, "A", mountRecord{
+				AccountID:        "A",
+				LibraryDirectory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			source, ok, err := d.Mount(ctx, "A")
+			if err != nil || !ok {
+				t.Fatalf("mount: ok = %t, err = %v", ok, err)
+			}
+			opened, err := d.OpenSource(ctx, source)
+			if err != nil {
+				t.Fatal(err)
+			}
+			session, ok := opened.(*accountSession)
+			if !ok {
+				t.Fatalf("opened session type = %T, want *accountSession", opened)
+			}
+
+			lock := d.accountCommitLock("A")
+			if err := lock.Lock(ctx); err != nil {
+				t.Fatal(err)
+			}
+			locked := true
+			defer func() {
+				if locked {
+					lock.Unlock()
+				}
+			}()
+
+			started := make(chan struct{})
+			done := make(chan error, 1)
+			go func() {
+				close(started)
+				done <- tt.call(ctx, session, func(*ent.Tx) error { return nil })
+			}()
+			await(t, started)
+			select {
+			case err := <-done:
+				t.Fatalf("session commit completed while account lock was held: %v", err)
+			case <-time.After(30 * time.Millisecond):
+			}
+
+			lock.Unlock()
+			locked = false
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Fatalf("session commit failed after lock release: %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("session commit did not resume after account lock release")
+			}
+		})
+	}
+}
+
+func TestMountChangeWaitsForSessionCommit(t *testing.T) {
+	ctx := t.Context()
+	d := newTestDrive(t, &stubClient{})
+	if err := d.saveAccountTokens(ctx, "A", testTokens("account")); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.saveAccountMount(ctx, "A", mountRecord{
+		AccountID:        "A",
+		LibraryDirectory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	source, ok, err := d.Mount(ctx, "A")
+	if err != nil || !ok {
+		t.Fatalf("mount: ok = %t, err = %v", ok, err)
+	}
+	session, err := d.OpenSource(ctx, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	commitDone := make(chan error, 1)
+	go func() {
+		commitDone <- session.Commit(ctx, func(*ent.Tx) error {
+			close(entered)
+			<-release
+			return nil
+		})
+	}()
+	await(t, entered)
+
+	mountDone := make(chan error, 1)
+	go func() {
+		mountDone <- d.saveAccountMount(ctx, "A", mountRecord{
+			AccountID:        "A",
+			LibraryDirectory: domain.LibraryDirectory{ID: "20", Name: "Shows", Path: "/Shows"},
+		})
+	}()
+	select {
+	case err := <-mountDone:
+		t.Fatalf("mount changed while session commit was active: %v", err)
+	case <-time.After(30 * time.Millisecond):
+	}
+
+	close(release)
+	if err := <-commitDone; err != nil {
+		t.Fatalf("session commit: %v", err)
+	}
+	if err := <-mountDone; err != nil {
+		t.Fatalf("mount change: %v", err)
+	}
+	if err := session.Commit(ctx, func(*ent.Tx) error { return nil }); !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("old session commit after mount change: err = %v, want ErrSourceChanged", err)
+	}
+}
+
+func TestCloseWaitsForDetachedRefresh(t *testing.T) {
+	ctx := t.Context()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	base := &stubClient{
+		refreshToken: func(context.Context, string) (pan.Tokens, error) {
+			close(started)
+			<-release
+			return testTokens("rotated"), nil
+		},
+	}
+	client := &closeTrackingClient{stubClient: base}
+	d := newTestDrive(t, base)
+	d.providers[Provider115] = newQRProvider(client)
+	if err := d.saveAccountTokens(ctx, "A", pan.Tokens{
+		AccessToken:  "old-access",
+		RefreshToken: "old-refresh",
+		ExpiresAt:    time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	callerCtx, cancel := context.WithCancel(ctx)
+	result := make(chan error, 1)
+	go func() { result <- d.refreshAccountTokens(callerCtx, "A") }()
+	await(t, started)
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("refresh caller error = %v, want context.Canceled", err)
+	}
+
+	closed := make(chan struct{})
+	go func() {
+		d.Close()
+		close(closed)
+	}()
+	select {
+	case <-closed:
+		t.Fatal("Close returned before detached refresh finished")
+	case <-time.After(30 * time.Millisecond):
+	}
+	if client.closes.Load() != 0 {
+		t.Fatal("client closed while detached refresh was still running")
+	}
+
+	close(release)
+	await(t, closed)
+	if client.closes.Load() != 1 {
+		t.Fatalf("client closed %d times, want 1", client.closes.Load())
+	}
+	if got := testToken(t, d, "A"); got.AccessToken != "rotated-access" {
+		t.Fatalf("refreshed token = %+v", got)
+	}
+}
+
+func TestStartAccountRefreshSweepsImmediately(t *testing.T) {
+	ctx := t.Context()
+	started := make(chan struct{})
+	var once sync.Once
+	client := &stubClient{
+		refreshToken: func(context.Context, string) (pan.Tokens, error) {
+			once.Do(func() { close(started) })
+			return testTokens("rotated"), nil
+		},
+	}
+	d := newTestDrive(t, client)
+	if err := d.saveAccountTokens(ctx, "A", pan.Tokens{
+		AccessToken:  "old-access",
+		RefreshToken: "old-refresh",
+		ExpiresAt:    time.Now().Add(-time.Minute),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	d.StartAccountRefresh(runCtx)
+	d.StartAccountRefresh(runCtx)
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("initial account refresh did not run immediately")
+	}
+	awaitCondition(t, func() bool {
+		tokens, err := d.accountToken(ctx, "A")
+		return err == nil && tokens.AccessToken == "rotated-access"
+	})
 }

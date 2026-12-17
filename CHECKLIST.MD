@@ -24,7 +24,7 @@
 
 ### 优先修复路线（P0 速览）
 
-1. **安全与数据完整性** ~~`FLOW-001`（`/api/image` SSRF）~~（已完成）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（部分完成，登录查询已移出提交锁，断连与改挂载漏锁等问题仍待处理）。
+1. **安全与数据完整性** ~~`FLOW-001`（`/api/image` SSRF）~~（已完成）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、~~`FLOW-002`（`Drive.commit` 全局锁契约失效，且 `refreshAccountTokens` 脱离 `Close()` 生命周期）~~（已完成）。
 2. **线上定时炸弹与核心可用性**：~~`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）~~（已完成）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、~~`FALL-002`（离线提交无限重试）~~（已完成）、~~`FALL-003`（`FileID==""` 阻塞换源）~~（已完成）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
@@ -701,9 +701,16 @@
 - **回归测试** `go test ./internal/api ./internal/app ./internal/javdb ./internal/netx ./internal/catalogue ./internal/library`、`go build ./...` 与 `cd web && npm test && npm run typecheck && npm run lint` 全部通过（新增签名往返/篡改/持久化、响应图片字段签名与验签、非法 URL 拒绝、前端签名地址宽度与不再包装原始 URL 用例；golden 响应已更新为签名 URL）。
 - **遗留风险** 旧的无签名 `/api/image?url=` 请求不再兼容；若删除或重建 `image-signing.key`，已缓存或收藏的签名图片地址会失效，前端重新请求 API 即可获取新签名；后续新增返回远端图片的 API 字段必须纳入 `ImageSigner.signResponse`（或继续使用本地图片端点），否则前端将按原样直接加载外部 URL 而不走后端代理。
 
-### `[FLOW-002]` [P0] [部分完成] `Drive.commit` 全局锁契约失效，且 `refreshAccountTokens` 脱离 `Close()` 生命周期
+### `[FLOW-002]` [P0] [已完成] `Drive.commit` 全局锁契约失效，且 `refreshAccountTokens` 脱离 `Close()` 生命周期
 - **定位** `internal/drive/accounts.go:119-137, 183-248, 362-403`、`internal/drive/login.go`（`pollLogin`）、`internal/drive/account.go`（`acceptLogin`）、`internal/drive/account_session.go:94-130, 233-260`、`internal/drive/media.go:56-92`
-- **已完成** 随 `OVER-002` 将登录时的 `client.Account` 查询移出 `d.commit`。回归测试覆盖了查询阻塞期间启动新登录，以及阻止旧会话写入账号。
+- **已完成**
+  - 随 `OVER-002` 将登录时的 `client.Account` 查询移出提交锁，保留查询阻塞期间启动新登录与阻止旧会话写入账号的行为。
+  - `Drive.accountCommits` 以 64 个 `syncx.ContextLock` 按 `accountID` 分片，统一覆盖 token/挂载/账号删除写入与 `accountSession.Commit`/`CommitAccount`；`Drive.Commit` 按固定顺序锁全部分片。登录会话发布与落地改用 `storageProvider.sessionLock`，锁顺序固定为 provider 会话锁 -> 账号分片锁。
+  - `ResolveMedia` 在进入 `singleflight` 前直接核对 Drive 当前 `AuthorizationVersion(accountID)` 与会话版本并查询内存缓存，命中不再进入 `singleflight` 或获取提交锁；未命中结果在返回前再次核对当前版本，并移除 `MediaSession.WithSource` 依赖。
+  - `refreshAccountTokens` 在 `DoChan` 回调入口调用 `d.StartWork()` 并由 `defer done()` 覆盖上游刷新和写库；`StartAccountRefresh` 用 `sync.Once` 防重并在启动时立即巡检一次临期 token。
+- **回归测试**
+  - `go test ./internal/drive ./internal/app ./internal/library ./internal/offline` 与 `go vet ./internal/drive` 通过。
+  - 新增账号写路径锁覆盖、`Drive.Commit` 全分片协调、不同账号并行提交、`Commit`/`CommitAccount` 同账号互斥、挂载变更等待在途事务并拒绝旧会话、取消调用方后 `Close()` 等待后台刷新、启动立即巡检、媒体缓存命中绕过提交锁、在途解析遇切源拒绝等用例；并发定向用例连续 20 轮通过。
 - **问题**：
   - `removeAccount`/`saveAccountMount`/`markAccountInvalid` 修改账号与挂载状态时**未获取 `d.commit.Lock`**，无法阻止并发 `sess.Commit` 在断连后写入无主孤儿 `File`/`Movie`。
   - `ResolveMedia:59-91` 命中内存缓存后仍进 `singleflight` 并在 L87 调 `sess.WithSource(noop)` 抢占全局写锁。

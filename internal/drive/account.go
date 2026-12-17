@@ -23,12 +23,13 @@ type AccountStatus struct {
 }
 
 func (d *Drive) acceptLogin(ctx context.Context, providerID string, session *loginSession, accountID string) (LoginStatus, error) {
-	if err := d.commit.Lock(ctx); err != nil {
+	provider := d.providers[providerID]
+	if err := provider.sessionLock.Lock(ctx); err != nil {
 		return LoginStatus{}, err
 	}
-	defer d.commit.Unlock()
+	defer provider.sessionLock.Unlock()
 	d.mu.Lock()
-	closed, current := d.closed, d.providers[providerID].session == session
+	closed, current := d.closed, provider.session == session
 	d.mu.Unlock()
 	if closed {
 		return LoginStatus{}, context.Canceled
@@ -36,10 +37,15 @@ func (d *Drive) acceptLogin(ctx context.Context, providerID string, session *log
 	if !current {
 		return LoginStatus{State: pan.LoginCanceled}, nil
 	}
-	if err := d.saveAccountTokens(ctx, accountID, *session.tokens, providerID); err != nil {
+	if err := d.withAccountCommit(ctx, accountID, func() error {
+		if err := d.saveAccountTokensLocked(ctx, accountID, *session.tokens, providerID); err != nil {
+			return err
+		}
+		d.bumpAccountCredential(accountID)
+		d.bumpAccountAuthorization(accountID)
+		return nil
+	}); err != nil {
 		return LoginStatus{}, err
 	}
-	d.bumpAccountCredential(accountID)
-	d.bumpAccountAuthorization(accountID)
 	return session.finish(pan.LoginAuthorized, accountID), nil
 }

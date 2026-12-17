@@ -135,10 +135,10 @@ func (d *Drive) beginLogin(ctx context.Context, providerID string) (LoginSession
 		status:    LoginStatus{State: pan.LoginWaiting},
 		poll:      start.poll,
 	}
-	if err := d.commit.Lock(ctx); err != nil {
+	if err := provider.sessionLock.Lock(ctx); err != nil {
 		return LoginSession{}, err
 	}
-	defer d.commit.Unlock()
+	defer provider.sessionLock.Unlock()
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if err := ctx.Err(); err != nil {
