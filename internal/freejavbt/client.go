@@ -43,6 +43,7 @@ type Options struct {
 type Client struct {
 	http    *http.Client
 	limiter *rate.Limiter
+	timeout time.Duration
 	base    string
 
 	cache *ttlcache.Cache[string, detail]
@@ -74,6 +75,7 @@ func New(options Options) (*Client, error) {
 	return &Client{
 		http:    httpClient,
 		limiter: rate.NewLimiter(2, 2),
+		timeout: timeout,
 		base:    base,
 		cache:   ttlcache.New[string, detail](cacheTTL, cacheSize),
 	}, nil
@@ -143,17 +145,19 @@ func (c *Client) get(ctx context.Context, target string) ([]byte, error) {
 }
 
 func (c *Client) detail(ctx context.Context, code string) (detail, error) {
+	if err := ctx.Err(); err != nil {
+		return detail{}, err
+	}
 	if cached, ok := c.cache.Get(code); ok {
 		return cached, nil
 	}
-	value, err, _ := c.group.Do(code, func() (any, error) {
+	result := c.group.DoChan(code, func() (any, error) {
 		if cached, ok := c.cache.Get(code); ok {
 			return cached, nil
 		}
-		// The flight is shared by every caller for this code, so it must not be
-		// cancelled by whichever caller happened to start it. The HTTP client's
-		// timeout still bounds the request.
-		body, err := c.get(context.WithoutCancel(ctx), c.base+"/"+url.PathEscape(code))
+		shared, cancel := context.WithTimeout(context.WithoutCancel(ctx), c.timeout)
+		defer cancel()
+		body, err := c.get(shared, c.base+"/"+url.PathEscape(code))
 		if err != nil {
 			return detail{}, err
 		}
@@ -164,10 +168,15 @@ func (c *Client) detail(ctx context.Context, code string) (detail, error) {
 		c.cache.Set(code, parsed)
 		return parsed, nil
 	})
-	if err != nil {
-		return detail{}, err
+	select {
+	case <-ctx.Done():
+		return detail{}, ctx.Err()
+	case res := <-result:
+		if res.Err != nil {
+			return detail{}, res.Err
+		}
+		return res.Val.(detail), nil
 	}
-	return value.(detail), nil
 }
 
 // Fetch resolves one movie's metadata.

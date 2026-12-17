@@ -598,14 +598,19 @@
   - HEYZO 适配新版 Next.js 站点：请求 `/movie/<id>` 并携带 `Accept: text/html`，以 canonical 校验影片身份，解析新版影片信息、日文配信日、`download.whole` 时长（为 0 时回退 `attribute_id=19` 的 `full` 时长）、评分、剧情、演员/标签/系列，并将公开图库缩略图还原为原图（跳过锁定图与异源图片）。
 - **回归测试** `go test -mod=readonly ./...` 全部通过；新增官方源冲突/前缀消歧、HEYZO 新版解析与时长回退用例。另经本地代理实测：Caribbeancom/OnePondo 真实样本 32 个番号中 15 个同号双命中均返回 `KindConflict`、17 个单命中正确、47 个前缀查询全部正确且缓存命中；HEYZO 新版真实样本 19 个番号元数据、缓存与图库解析全部通过。
 
-### `[FALL-006]` [P1] 磁力聚合吞掉全源封禁并缓存 5 分钟空结果，`freejavbt` 绕过超时，`hasHanziWithoutKana` 系统性误标字幕
-- **定位**：`internal/magnet/aggregator.go:105-118, 134-164`、`internal/catalogue/magnets.go:55-64`、`internal/freejavbt/client.go:145-171`、`internal/magnet/quality.go:67-70, 109-121`
+### `[FALL-006]` [P1] [已完成] 磁力聚合吞掉全源封禁并缓存 5 分钟空结果，`freejavbt` 绕过超时，`hasHanziWithoutKana` 系统性误标字幕
+- **定位（修复前）**：`internal/magnet/aggregator.go:105-118, 134-164`、`internal/catalogue/magnets.go:52-60`、`internal/freejavbt/client.go:145-171`、`internal/magnet/quality.go:67-70, 109-121`、`internal/magnet/picker.go:104-125, 149-158`
 - **问题**：
-  - `ErrBlocked`（CF/403）不计入熔断器，且 `activeSources = len(sources) - skipped - blocked` 在全源被封时等于 0，静默返回空切片和 `err = nil`，并被 `catalogue/magnets.go:56` 缓存 5 分钟。
-  - `freejavbt/client.go:149-156` 用同步 `group.Do` + `context.WithoutCancel(ctx)` 无视聚合器 8s 超时，拖长聚合至 15s+。
-  - `hasHanziWithoutKana:109-121` 只要标题无假名且含 ≥ 2 个汉字就判定 `HasSubtitle = true`，纯汉字日文片名/演员名均被误判中文字幕（在 `Picker` 中直接加 10000 分并决定强制筛选）。
+  - 聚合器将 `ErrBlocked` 排除在熔断和失败统计之外。所有参与查询的来源均被封禁时，返回的空结果会被缓存 5 分钟，后台刷新时还会覆盖已有资源。
+  - `freejavbt` 使用同步 `group.Do` 等待已脱离调用方上下文的共享请求，超过聚合器默认的 8 秒期限后仍可能阻塞。
+  - `hasHanziWithoutKana` 将去除版本词后无假名且含至少两个汉字的片名或演员名误判为字幕证据。推断只添加字幕标签，不改变站点的 `HasSubtitle` 字段，但可通过 `Picker` 的字幕必选筛选。偏好字幕时，推断加 5000 分，站点确认加 10000 分。
 - **解决方案**：
-  - `ErrBlocked` 触发冷却，且全部非跳过源均失败或被封时返回 `KindUpstream`；`freejavbt` 改 `DoChan + select ctx.Done()`；移除或收窄 `hasHanziWithoutKana` 仅匹配明确中文标记或简体特有字。
+  - 统一来源失败的处理逻辑，分离调用方等待期限与共享请求超时，移除仅凭汉字推断字幕的规则。
+- **已完成**
+  - `ErrBlocked` 计入连续失败，沿用连续失败 3 次后冷却 5 分钟的规则。至少一个来源参与且全部不可用时返回 `KindUpstream`，保留封禁错误链。首次查询失败不写入空缓存，刷新失败保留旧值。全部跳过仍返回正常空结果，部分成功沿用原缓存策略。
+  - `freejavbt` 改用 `DoChan` 和 `select` 监听 `ctx.Done()`。单个调用方可按自己的期限退出，其他调用方仍能复用请求。共享请求独立超时，默认 15 秒，涵盖限流等待和 HTTP 请求。
+  - 移除 `hasHanziWithoutKana`，保留站点标志、字幕关键词及 `FHDC`、`-C`、`-CH`、`-UC` 等标记，保持 `Picker` 计分和筛选规则不变。
+- **回归测试** 修复前 6 项定向测试均复现问题。修复后 `internal/magnet`、`internal/catalogue`、`internal/freejavbt` 共 40 项定向测试及 `git diff --check` 通过。超时测试使用虚拟时钟和模拟 HTTP 请求，验证了调用方第 8 秒退出后，另一调用方第 10 秒仍能取得同一次请求的结果。因 `CGO_ENABLED=0`，未运行 `-race`。
 
 ### `[FALL-007]` [P1] 演员跨语言归并误合未知性别演员、共享 ID 混入姓名索引且 `RebuildIdentities` 吞错
 - **定位**：`internal/actors/reconcile.go:35-96, 367-379, 530-565, 607-617, 724-726`

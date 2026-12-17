@@ -4,7 +4,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/ppxb/miyabi/internal/domain"
 )
@@ -28,8 +27,6 @@ var (
 	ltxRegex        = regexp.MustCompile(`(?i)(?:[-_. ]|[0-9])LTX(?:[^A-Za-z]|$)`)
 	uncensoredWords = []string{"无码", "無碼"}
 	crackedWords    = []string{"破解", "破坏", "破壞", "流出"}
-
-	versionModifierRegex = regexp.MustCompile(`(?i)(破解|破坏|破壞|无码|無碼|流出|高清|版本|原盘|壓制|压制|自制|精修|字幕)`)
 
 	subtitleKeywords = []string{
 		"中字", "中文", "字幕", "繁中", "简中", "汉化", "内嵌", "内封", "双语",
@@ -63,9 +60,6 @@ func Infer(name string) QualityInference {
 				res.HasSubtitle = true
 				break
 			}
-		}
-		if !res.HasSubtitle && hasHanziWithoutKana(cleaned) {
-			res.HasSubtitle = true
 		}
 	}
 
@@ -101,23 +95,6 @@ func Infer(name string) QualityInference {
 	}
 
 	return res
-}
-
-// hasHanziWithoutKana checks if the text contains Chinese Hanzi characters
-// (excluding generic version/release modifiers) and zero Japanese kana,
-// which strongly indicates Chinese release translated naming.
-func hasHanziWithoutKana(s string) bool {
-	stripped := versionModifierRegex.ReplaceAllString(s, "")
-	hanCount := 0
-	for _, r := range stripped {
-		if unicode.Is(unicode.Hiragana, r) || unicode.Is(unicode.Katakana, r) {
-			return false
-		}
-		if unicode.Is(unicode.Han, r) {
-			hanCount++
-		}
-	}
-	return hanCount >= 2
 }
 
 // ApplyInference adds tags read from the resource name. The site's own

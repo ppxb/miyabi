@@ -38,7 +38,11 @@ func TestInfer(t *testing.T) {
 		{"SSIS-001-LTX", false, false, false, true},
 		{"ssis001-ltx.mp4", false, false, false, true},
 		{"SSIS-001LTX", false, false, false, true},
-		{"SSIS-001 禁欲生活 葵司 乙白", true, false, false, false}, // hanzi title without kana
+		{"SSIS-001 禁欲生活 葵司 乙白", false, false, false, false},
+		{"SSIS-001 葵司", false, false, false, false},
+		{"SSIS-001 東京物語", false, false, false, false},
+		{"SSIS-001 東京物語 中文字幕", true, false, false, false},
+		{"SSIS-001 FHDC", true, false, false, false},
 	}
 	for _, c := range cases {
 		inf := Infer(c.name)

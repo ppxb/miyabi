@@ -232,14 +232,16 @@ func TestAggregatorAllSourcesSkipped(t *testing.T) {
 	}
 }
 
-func TestAggregatorAllSourcesBlockedReturnsEmpty(t *testing.T) {
-	sources := []Source{
-		&stubSource{name: domain.MagnetSourceJavBus, err: domain.Blocked("challenge")},
-		&stubSource{name: domain.MagnetSourceSukebei, err: domain.Blocked("challenge")},
-	}
-	results, partial, err := NewAggregator(sources, time.Second).FindDetailed(t.Context(), domain.MovieRef{Code: "SSIS-001"})
-	if err != nil || len(results) != 0 || !partial {
-		t.Fatalf("expected 0 results, partial=true, nil err; got results=%d partial=%v err=%v", len(results), partial, err)
+func TestAggregatorBlockedWithoutSuccessfulSource(t *testing.T) {
+	for _, other := range []error{domain.Blocked("challenge"), ErrSkipped, errors.New("down")} {
+		sources := []Source{
+			&stubSource{name: domain.MagnetSourceJavBus, err: domain.Blocked("challenge")},
+			&stubSource{name: domain.MagnetSourceSukebei, err: other},
+		}
+		results, partial, err := NewAggregator(sources, time.Second).FindDetailed(t.Context(), domain.MovieRef{Code: "SSIS-001"})
+		if len(results) != 0 || partial || !domain.IsKind(err, domain.KindUpstream) || !errors.Is(err, domain.ErrBlocked) {
+			t.Errorf("blocked + %v: results=%d partial=%v err=%v", other, len(results), partial, err)
+		}
 	}
 }
 
@@ -264,7 +266,7 @@ func (s *countingSource) Find(context.Context, domain.MovieRef) ([]domain.Magnet
 func TestAggregatorBreakerCoolsDownFailingSource(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		healthy := &countingSource{name: "javdb"}
-		broken := &countingSource{name: domain.MagnetSourceJavBus, err: errors.New("connection refused")}
+		broken := &countingSource{name: domain.MagnetSourceJavBus, err: domain.Blocked("challenge")}
 		agg := NewAggregator([]Source{healthy, broken}, time.Second)
 		ref := domain.MovieRef{Code: "SSIS-001"}
 		find := func() bool {
@@ -277,7 +279,9 @@ func TestAggregatorBreakerCoolsDownFailingSource(t *testing.T) {
 		}
 
 		for range breakerThreshold {
-			find()
+			if !find() {
+				t.Fatal("a blocked source must make the healthy result partial")
+			}
 		}
 		if !find() || broken.calls != breakerThreshold {
 			t.Fatalf("open breaker still queried the source: %d calls", broken.calls)
