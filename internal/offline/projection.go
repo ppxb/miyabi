@@ -1,10 +1,9 @@
 package offline
 
 import (
-	"cmp"
 	"context"
 	"fmt"
-	"slices"
+	"log/slog"
 
 	"entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/codeid"
@@ -13,8 +12,10 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
+	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/task"
 	"github.com/ppxb/miyabi/internal/pan"
+	"github.com/ppxb/miyabi/internal/tasks"
 )
 
 // Activity summarizes current offline download tasks alongside the active library source.
@@ -38,15 +39,13 @@ func (service *Service) Activity(ctx context.Context) (Activity, error) {
 	if len(sources) == 1 {
 		return service.activityFor(ctx, sources[0])
 	}
-	result := Activity{Tasks: []domain.OfflineSubmission{}}
-	for _, source := range sources {
-		activity, err := service.activityFor(ctx, source)
-		if err != nil {
-			return Activity{}, err
-		}
-		result.Tasks = append(result.Tasks, activity.Tasks...)
+	records, err := latestOfflineTasks(ctx, service.database, mountedScope(sources), activityHistoryLimit)
+	if err != nil {
+		return Activity{}, fmt.Errorf("load offline activity: %w", err)
 	}
-	return result, nil
+	result := Activity{Tasks: []domain.OfflineSubmission{}}
+	result.Tasks, err = service.submissions(ctx, records, sources...)
+	return result, err
 }
 
 // ActivityForAccount summarizes one account's offline tasks (or every account
@@ -78,75 +77,78 @@ func (service *Service) ActivityForCode(ctx context.Context, code string) (Activ
 		return Activity{}, err
 	}
 	result := Activity{Tasks: []domain.OfflineSubmission{}}
-	code = codeid.Normalize(code)
-	for _, source := range sources {
-		records, err := latestOfflineTasks(ctx, service.database.OfflineDownload.Query().Where(
-			offlinedownload.AccountIDEQ(source.AccountID),
-			offlinedownload.DirectoryIDEQ(source.Directory.ID),
-			offlinedownload.CodeEQ(code)), 0)
-		if err != nil {
-			return Activity{}, fmt.Errorf("load offline activity: %w", err)
-		}
-		items, err := service.submissions(ctx, records, &source)
-		if err != nil {
-			return Activity{}, err
-		}
-		result.Tasks = append(result.Tasks, items...)
+	if len(sources) == 0 {
+		return result, nil
 	}
-	return result, nil
+	records, err := latestOfflineTasks(ctx, service.database,
+		offlinedownload.And(offlinedownload.CodeEQ(codeid.Normalize(code)), mountedScope(sources)), 0)
+	if err != nil {
+		return Activity{}, fmt.Errorf("load offline activity: %w", err)
+	}
+	result.Tasks, err = service.submissions(ctx, records, sources...)
+	return result, err
 }
 
 func (service *Service) activityFor(ctx context.Context, source domain.LibrarySource) (Activity, error) {
 	result := Activity{Source: &source, Tasks: []domain.OfflineSubmission{}}
-	scope := func() *ent.OfflineDownloadQuery {
-		return service.database.OfflineDownload.Query().Where(
-			offlinedownload.AccountIDEQ(source.AccountID), offlinedownload.DirectoryIDEQ(source.Directory.ID))
-	}
-	active, err := latestOfflineTasks(ctx, scope().Where(offlinedownload.Or(
-		offlinedownload.StatusEQ(offlinedownload.StatusRunning),
-		offlinedownload.And(offlinedownload.StatusEQ(offlinedownload.StatusDone),
-			offlinedownload.AwaitingLocationEQ(true)))), 0)
+	records, err := latestOfflineTasks(ctx, service.database, mountedScope([]domain.LibrarySource{source}), activityHistoryLimit)
 	if err != nil {
 		return result, fmt.Errorf("load offline activity: %w", err)
 	}
-	finished, err := latestOfflineTasks(ctx, scope().Where(
-		offlinedownload.StatusNEQ(offlinedownload.StatusRunning)), activityHistoryLimit)
-	if err != nil {
-		return result, fmt.Errorf("load offline activity: %w", err)
-	}
-	records := append(active, finished...)
-	slices.SortFunc(records, func(a, b *ent.OfflineDownload) int { return cmp.Compare(b.ID, a.ID) })
-	// The buckets are deduplicated per hash on their own; keep only the newest
-	// record per magnet when its states landed in both buckets.
-	seen := make(map[string]struct{}, len(records))
-	unique := records[:0]
-	for _, record := range records {
-		if _, ok := seen[record.Hash]; ok {
-			continue
-		}
-		seen[record.Hash] = struct{}{}
-		unique = append(unique, record)
-	}
-	result.Tasks, err = service.submissions(ctx, unique, &source)
+	result.Tasks, err = service.submissions(ctx, records, source)
 	return result, err
 }
 
+func mountedScope(sources []domain.LibrarySource) predicate.OfflineDownload {
+	scopes := make([]predicate.OfflineDownload, 0, len(sources))
+	for _, source := range sources {
+		scopes = append(scopes, offlinedownload.And(
+			offlinedownload.AccountIDEQ(source.AccountID),
+			offlinedownload.DirectoryIDEQ(source.Directory.ID)))
+	}
+	return offlinedownload.Or(scopes...)
+}
+
 func (service *Service) submission(ctx context.Context, record *ent.OfflineDownload, source *domain.LibrarySource) (domain.OfflineSubmission, error) {
-	items, err := service.submissions(ctx, []*ent.OfflineDownload{record}, source)
+	var sources []domain.LibrarySource
+	if source != nil {
+		sources = []domain.LibrarySource{*source}
+	}
+	items, err := service.submissions(ctx, []*ent.OfflineDownload{record}, sources...)
 	if err != nil {
 		return domain.OfflineSubmission{}, err
 	}
 	return items[0], nil
 }
 
+type sourceScope struct {
+	accountID   string
+	directoryID string
+}
+
+type indexedFile struct {
+	accountID   string
+	directoryID string
+	fileID      string
+}
+
 // Project task workflows and file presence in batches. The global observer and
 // movie buttons share this view without a database query for every download.
-func (service *Service) submissions(ctx context.Context, records []*ent.OfflineDownload, source *domain.LibrarySource) ([]domain.OfflineSubmission, error) {
+func (service *Service) submissions(ctx context.Context, records []*ent.OfflineDownload, sources ...domain.LibrarySource) ([]domain.OfflineSubmission, error) {
+	scopes := make(map[sourceScope]struct{}, len(sources))
+	fileScopes := make([]predicate.File, 0, len(sources))
+	for _, source := range sources {
+		scopes[sourceScope{source.AccountID, source.Directory.ID}] = struct{}{}
+		fileScopes = append(fileScopes, file.And(file.AccountIDEQ(source.AccountID), file.RootIDEQ(source.Directory.ID)))
+	}
+	inScope := func(record *ent.OfflineDownload) bool {
+		_, ok := scopes[sourceScope{record.AccountID, record.DirectoryID}]
+		return ok
+	}
 	var scanIDs []int
 	var fileIDs []string
 	for _, record := range records {
-		if source == nil || source.AccountID != record.AccountID || source.Directory.ID != record.DirectoryID ||
-			record.Status == offlinedownload.StatusRunning {
+		if !inScope(record) || record.Status == offlinedownload.StatusRunning {
 			continue
 		}
 		if record.ScanTaskID != 0 {
@@ -168,13 +170,12 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 			scans[info.ID] = info
 		}
 	}
-	indexed := make(map[string]*ent.Movie)
+	indexed := make(map[indexedFile]*ent.Movie)
 	for start := 0; start < len(fileIDs); start += 500 {
 		files, err := service.database.File.Query().Where(
-			file.AccountIDEQ(source.AccountID),
-			file.RootIDEQ(source.Directory.ID),
-			file.FileIDIn(fileIDs[start:min(start+500, len(fileIDs))]...)).
-			Select(file.FieldFileID, file.FieldMovieID).
+			file.FileIDIn(fileIDs[start:min(start+500, len(fileIDs))]...),
+			file.Or(fileScopes...)).
+			Select(file.FieldFileID, file.FieldAccountID, file.FieldRootID, file.FieldMovieID).
 			WithMovie(func(query *ent.MovieQuery) {
 				query.Select(movie.FieldID, movie.FieldCode, movie.FieldScrapeStatus)
 			}).All(ctx)
@@ -182,10 +183,11 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 			return nil, fmt.Errorf("read downloaded file index: %w", err)
 		}
 		for _, entry := range files {
-			indexed[entry.FileID] = entry.Edges.Movie
+			indexed[indexedFile{entry.AccountID, entry.RootID, entry.FileID}] = entry.Edges.Movie
 		}
 	}
 	result := make([]domain.OfflineSubmission, len(records))
+	var missingScans []int
 	for index, record := range records {
 		item := &result[index]
 		*item = domain.OfflineSubmission{
@@ -200,7 +202,7 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 			Error:       record.Error,
 			Phase:       "available",
 		}
-		if source == nil || source.AccountID != record.AccountID || source.Directory.ID != record.DirectoryID {
+		if !inScope(record) {
 			continue
 		}
 		item.CanCancel = record.Status == offlinedownload.StatusRunning || record.Status == offlinedownload.StatusFailed
@@ -239,6 +241,9 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 		if record.ScanTaskID != 0 {
 			// A missing historical workflow leaves the phase to the file index below.
 			scan, found := scans[record.ScanTaskID]
+			if !found {
+				missingScans = append(missingScans, record.ScanTaskID)
+			}
 			item.Processing = found && (scan.Status == string(task.StatusQueued) || scan.Status == string(task.StatusRunning))
 		} else if record.Status == offlinedownload.StatusDone && (record.FileID != "" || record.AwaitingLocation) {
 			// Remote completion may arrive before its file location. Keep the
@@ -249,7 +254,7 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 			item.Phase = "processing"
 		}
 		for _, id := range record.FileIds {
-			matched, present := indexed[id]
+			matched, present := indexed[indexedFile{record.AccountID, record.DirectoryID, id}]
 			if !present {
 				continue
 			}
@@ -266,21 +271,50 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 			}
 		}
 	}
+	if len(missingScans) > 0 {
+		slog.WarnContext(ctx, "offline download scan tasks are missing", "scan_tasks", missingScans)
+	}
 	return result, nil
 }
 
-func latestOfflineTasks(ctx context.Context, query *ent.OfflineDownloadQuery, limit int) ([]*ent.OfflineDownload, error) {
-	// Scope first, then keep each magnet's newest record. The limit applies to
-	// the deduplicated set, not to raw history rows.
-	if limit > 0 {
-		// Window by last change, not submission ID: a slow download that only
-		// just finished must stay in the notification history.
-		query = query.Order(ent.Desc(offlinedownload.FieldUpdatedAt), ent.Desc(offlinedownload.FieldID)).Limit(limit)
-	} else {
-		query = query.Order(ent.Desc(offlinedownload.FieldID))
-	}
-	return query.Where(func(s *sql.Selector) {
-		latest := s.Clone().Select(sql.Max(s.C(offlinedownload.FieldID))).GroupBy(s.C(offlinedownload.FieldHash))
-		s.Where(sql.In(s.C(offlinedownload.FieldID), latest))
+// latestOfflineTasks keeps each magnet's newest workflow per mounted scope.
+// Active downloads (running or awaiting a location) are always kept; when
+// limit > 0, finished history is limited per scope by its last update.
+func latestOfflineTasks(ctx context.Context, database *ent.Client, scope predicate.OfflineDownload, limit int) ([]*ent.OfflineDownload, error) {
+	table := sql.Table(offlinedownload.Table)
+	latest := sql.Select(append(table.Columns(offlinedownload.Columns...),
+		sql.As("ROW_NUMBER() OVER (PARTITION BY "+table.C(offlinedownload.FieldAccountID)+", "+
+			table.C(offlinedownload.FieldDirectoryID)+", "+table.C(offlinedownload.FieldHash)+
+			" ORDER BY "+table.C(offlinedownload.FieldID)+" DESC)", "magnet_rank"),
+	)...).From(table)
+	scope(latest)
+	latest.As("latest")
+	status := latest.C(offlinedownload.FieldStatus)
+	active := "(" + status + " = '" + string(offlinedownload.StatusRunning) + "' OR (" + status + " = '" +
+		string(offlinedownload.StatusDone) + "' AND " + latest.C(offlinedownload.FieldAwaitingLocation) + " = 1))"
+	effective := "COALESCE(NULLIF(" + tasks.JSONExtract(latest.C(offlinedownload.FieldRecovery), "current_hash") + ", ''), " + latest.C(offlinedownload.FieldHash) + ")"
+	current := sql.Select(append(latest.Columns(offlinedownload.Columns...),
+		sql.As(active, "active"),
+		sql.As("ROW_NUMBER() OVER (PARTITION BY "+latest.C(offlinedownload.FieldAccountID)+", "+
+			latest.C(offlinedownload.FieldDirectoryID)+", "+effective+" ORDER BY "+active+" DESC, "+
+			latest.C(offlinedownload.FieldID)+" DESC)", "candidate_rank"),
+	)...).From(latest).Where(sql.EQ("magnet_rank", 1))
+	current.As("current")
+	history := "ROW_NUMBER() OVER (PARTITION BY " + current.C(offlinedownload.FieldAccountID) + ", " +
+		current.C(offlinedownload.FieldDirectoryID) + ", " + current.C("active") +
+		" ORDER BY " + current.C(offlinedownload.FieldUpdatedAt) + " DESC, " + current.C(offlinedownload.FieldID) + " DESC)"
+	ranked := sql.Select(append(current.Columns(offlinedownload.Columns...),
+		current.C("active"),
+		sql.As(history, "history_rank"),
+	)...).From(current).Where(sql.EQ("candidate_rank", 1))
+	ranked.As("ranked")
+	records, err := database.OfflineDownload.Query().Where(func(s *sql.Selector) {
+		s.From(ranked)
+		if limit > 0 {
+			s.Where(sql.Or(sql.EQ(ranked.C("active"), 1), sql.LTE(ranked.C("history_rank"), limit)))
+		}
+		s.Select(ranked.Columns(offlinedownload.Columns...)...)
+		s.OrderExpr(sql.Expr(ranked.C(offlinedownload.FieldID) + " DESC"))
 	}).All(ctx)
+	return records, err
 }

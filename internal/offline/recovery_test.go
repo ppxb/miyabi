@@ -380,6 +380,8 @@ func TestSwitchWithoutOutputLocation(t *testing.T) {
 		task pan.OfflineTask
 	}{
 		{"stalled at zero", pan.OfflineTask{Status: pan.OfflineStatusRunning}},
+		{"queued at zero", pan.OfflineTask{Status: pan.OfflineStatusWaiting}},
+		{"queued with unknown progress", pan.OfflineTask{Status: pan.OfflineStatusWaiting, ProgressUnknown: true}},
 		{"failed after partial progress", pan.OfflineTask{Status: pan.OfflineStatusFailed, Progress: 21, RawProgress: 21.05}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

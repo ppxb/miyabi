@@ -94,14 +94,19 @@ func checkRemovalTarget(remote pan.OfflineTask, directoryID string) error {
 	if remote.DirectoryID != "" && remote.DirectoryID != directoryID {
 		return domain.E(domain.KindConflict, "网盘任务位于其他目录", nil)
 	}
-	if remote.FileID != "" || remote.Status == pan.OfflineStatusFailed ||
-		remote.Status == pan.OfflineStatusRunning && !remote.ProgressUnknown && rawProgress(remote) == 0 {
+	switch {
+	case remote.FileID != "" || remote.Status == pan.OfflineStatusFailed:
 		return nil
-	}
-	if remote.Status == pan.OfflineStatusDone {
+	case remote.Status == pan.OfflineStatusWaiting:
+		// A queued task has not produced a location yet.
+		return nil
+	case remote.Status == pan.OfflineStatusRunning && !remote.ProgressUnknown && rawProgress(remote) == 0:
+		return nil
+	case remote.Status == pan.OfflineStatusDone:
 		return domain.E(domain.KindConflict, "网盘的历史任务未提供资源位置，请先在网盘客户端清理该任务记录", nil)
+	default:
+		return domain.E(domain.KindConflict, "网盘任务未提供资源位置，请先在网盘客户端确认下载结果", nil)
 	}
-	return domain.E(domain.KindConflict, "网盘任务未提供资源位置，请先在网盘客户端确认下载结果", nil)
 }
 
 // submit reuses active downloads and removes only stale terminal history, never files.

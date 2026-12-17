@@ -25,7 +25,7 @@
 ### 优先修复路线（P0 速览）
 
 1. **安全与数据完整性** `FLOW-001`（`/api/image` SSRF）、`CONS-004`（部分完成，MPV 的 UA 截断已修复，参数注入风险待复核）、~~`CONS-001`（`File.file_id` 跨账号全局唯一碰撞）~~（已完成）、`FALL-001`（存储源加载失败保存清空全量源）、`FLOW-002`（部分完成，登录查询已移出提交锁，断连与改挂载漏锁等问题仍待处理）。
-2. **线上定时炸弹与核心可用性**：`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、~~`FALL-002`（离线提交无限重试）~~（已完成）、`FALL-003`（`FileID==""` 阻塞换源）。
+2. **线上定时炸弹与核心可用性**：~~`FALL-004`（30 天 `PruneTasks` 击穿离线投影 500）~~（已完成）、`FLOW-003`（`panKeys.account` 孤儿键致掉线刷新断链）、~~`CONS-002`（PikPak 404/200/403 错分）~~（已完成）、~~`FALL-002`（离线提交无限重试）~~（已完成）、~~`FALL-003`（`FileID==""` 阻塞换源）~~（已完成）。
 3. **重度并发与性能卡顿**：~~`PERF-001`（`metadata.Service` 8 槽饿死与假取消）~~（已完成）、~~`PERF-002`（`image.Cache.artwork` 独占锁串联全库）~~（已完成）、~~`PERF-003`（云盘目录模式逐文件夹写事务）~~（已完成）、~~`PERF-004`（`publishMovie` 令 `dirCache` 失效并双倍拉目录）~~（已完成）、~~`PERF-005`（PikPak 单例污染与缓存无界泄漏）~~（已完成）、~~`PERF-006`（`offline.updateTask` 事务内独立查库与 `advance` 锁后竞态）~~（已完成）。
 4. **阻断性界面交互**：~~`UI-002`（播放器小屏竖排侧栏压扁视频区）~~（已完成）。
 
@@ -559,15 +559,19 @@
   - 超时后优先核对远端，已取得回执但写入失败时按回执补记。结果仍未知时保留同账号磁力去重与取消保护，只有用户在首次请求取消满 10 分钟后再次取消才能强制结束未确认的本地记录。
 - **回归测试** `go test -mod=readonly ./internal/offline ./internal/pan` 通过，覆盖明确拒绝、限流、重启、重试耗尽、迟到任务、跨目录取消、回执写入失败和自动下载状态。
 
-### `[FALL-003]` [P0] `offline` 强制要求 `remote.FileID != ""`，导致 0% 卡死/失败任务的自动换源与清理大面积失效
+### `[FALL-003]` [P0] [已完成] `offline` 强制要求 `remote.FileID != ""`，导致 0% 卡死/失败任务的自动换源与清理大面积失效
 - **定位**：`internal/offline/control.go:224-235`、`internal/offline/submit.go:76-78`、`internal/offline/service.go:73`
 - **问题**：
   - 0% 停滞（`zeroProgressTimeout = 15m`）或直接失败的离线任务在网盘侧尚未生成目录/文件，`remote.FileID` 天然为 `""`。
   - 但 `control.go:225-227` 与 `submit.go:76-78` 均硬性判定 `if remote.FileID == "" { return KindConflict }`，导致自动换源、手动「尝试下一条」及重复磁力清理几乎 100% 触发冲突并进入无限重试。
 - **解决方案**：
   - 仅在 `remote.FileID != ""` 时检查 `remoteHasVideo`；当远端状态为失败或 0% 进度且 `remote.FileID == ""` 时，直接跳过视频检查执行 `RemoveOffline`。
+- **已完成**
+  - `checkRemovalTarget`（`internal/offline/submit.go`）仅在 `remote.FileID != ""` 时要求 `remoteHasVideo`；失败任务、排队任务（`OfflineStatusWaiting`）与已知 0% 进度的进行中任务直接跳过视频检查执行 `RemoveOffline`，并校验任务目录归属防止误删其他目录历史。
+  - 换源（`control.go`）与重复磁力清理（`submit.go`）共用同一判定；对「失败 + 进度未知 + 无位置」的历史任务绕过缓存重查一次（`confirmFailedTask`），失败任务重新进入运行时重置观察窗口。
+- **回归测试** `go test -mod=readonly ./internal/offline` 通过；覆盖 0% 停滞、排队（含进度未知）、失败部分进度、未知进度失败重查、删除失败重试、历史任务复用/保护与跨目录校验。
 
-### `[FALL-004]` [P0] `offline/projection.go` 查不到 `ScanTaskID` 即 500，与 30 天自动清理任务冲突构成定时瘫痪
+### `[FALL-004]` [P0] [已完成] `offline/projection.go` 查不到 `ScanTaskID` 即 500，与 30 天自动清理任务冲突构成定时瘫痪
 - **定位**：`internal/offline/projection.go:239-243`、`internal/app/app.go:54-55, 394-403`
 - **问题**：
   - `app.go:54, 395` 每日运行 `maintenance.PruneTasks` 删除超过 30 天的已完成 `Task` 记录；而 `projection.go:239-243` 遇到 `record.ScanTaskID != 0` 却在 `tasks` 表中查不到该任务时直接 `return nil, fmt.Errorf(...)`。
@@ -575,6 +579,11 @@
   - 另：`latestOfflineTasks:287` 按初始 `Hash` 分组而投影输出换源后的 `currentHash`，换源后活动列表会出现重复项，且 `activityFor` 同账号跑两遍全表 `GROUP BY`。
 - **解决方案**：
   - `scans[record.ScanTaskID]` 未命中时视为扫描已结束（记录 warn 不再报错）；合并 `activityFor` 冗余查询并对 `ActivityForCode` 批量查询消除多账号 N+1。
+- **已完成**
+  - `projection.go` 查不到 `ScanTaskID` 时视为历史扫描已结束，不再返回 500，并将同批次缺失引用汇总记录一条 `slog.WarnContext` 告警。
+  - `latestOfflineTasks` 合并 `activityFor` 的进行中/历史两轮查询为单条 SQL：按挂载范围与初始磁力保留最新工作流，按换源后的 `currentHash` 去重（活动任务优先），按 `UpdatedAt` 保留每个挂载最近 50 条历史。
+  - `submissions` 跨挂载批量索引扫描与文件记录（文件键含账号、根目录与文件 ID）；`Activity` 与 `ActivityForCode` 均一次查询全部挂载，消除多账号 N+1。
+- **回归测试** `go test -mod=readonly ./internal/offline` 通过；覆盖缺失扫描阶段回退、重新提交判定、缺失扫描告警、换源后 `currentHash` 去重，以及多挂载 `Activity`/`ActivityForCode` 的单次批量查询与文件索引隔离。
 
 ### `[FALL-005]` [P1] [已完成] `metadata.Service.resolve` 全局判定 `authoritative`，将非 FANZA 官方源网络故障伪装为 `NotFound`
 - **定位**：`internal/metadata/service.go:125-131, 194-198, 218-235, 265-277`、`internal/metadata/providers/policies.go:12-54`

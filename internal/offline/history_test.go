@@ -1,11 +1,17 @@
 package offline
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/domain/download"
+	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 )
@@ -243,5 +249,110 @@ func TestOfflineDownloadRejectsEmptyHash(t *testing.T) {
 	input.Hash = ""
 	if err := createDownload(service.database, input).Exec(t.Context()); err == nil {
 		t.Fatal("empty download identity accepted")
+	}
+}
+
+func TestOfflineActivityDeduplicatesSwitchedCandidate(t *testing.T) {
+	service, active, input, _ := offlineFixture(t)
+	ctx := t.Context()
+	service.database.OfflineDownload.UpdateOneID(active.ID).
+		SetInfoHash(offlineHashB).
+		SetRecovery(&download.Recovery{CurrentHash: offlineHashB}).ExecX(ctx)
+	payload := input
+	payload.Hash, payload.InfoHash = offlineHashB, offlineHashB
+	history := createDownload(service.database, payload).SetStatus(offlinedownload.StatusDone).
+		SetProgress(100).SaveX(ctx)
+	if history.ID <= active.ID {
+		t.Fatalf("fixture history row must be newer: %d <= %d", history.ID, active.ID)
+	}
+
+	for name, load := range map[string]func() (Activity, error){
+		"activity":    func() (Activity, error) { return service.Activity(ctx) },
+		"code lookup": func() (Activity, error) { return service.ActivityForCode(ctx, input.Code) },
+	} {
+		activity, err := load()
+		if err != nil || len(activity.Tasks) != 1 {
+			t.Fatalf("%s duplicated the switched candidate: %+v, %v", name, activity, err)
+		}
+		task := activity.Tasks[0]
+		if task.TaskID != active.ID || task.Hash != offlineHashB || !task.CanCancel || task.Phase != "downloading" {
+			t.Fatalf("%s shadowed the active switched task: %+v", name, task)
+		}
+	}
+}
+
+func TestOfflineActivityWarnsWhenScanTaskIsMissing(t *testing.T) {
+	service, _, input, _ := offlineFixture(t)
+	ctx := t.Context()
+	payload := input
+	payload.Hash, payload.InfoHash = "orphan-scan", "orphan-scan"
+	createDownload(service.database, payload).SetStatus(offlinedownload.StatusDone).
+		SetScanTaskID(999).SaveX(ctx)
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+	if _, err := service.Activity(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), "offline download scan tasks are missing") || !strings.Contains(logs.String(), "999") {
+		t.Fatalf("missing scan task was not reported: %q", logs.String())
+	}
+}
+
+func TestOfflineActivityBatchesMountedSources(t *testing.T) {
+	service, first, input, source := offlineFixture(t)
+	ctx := t.Context()
+	second := domain.LibrarySource{
+		AccountID: "200", Provider: drive.Provider115,
+		Directory: domain.LibraryDirectory{ID: "20", Name: "Other", Path: "/Other"},
+	}
+	mountSource(t, service.drive, stubOf(t, service.drive), second)
+	film := service.database.Movie.Create().SetCode(input.Code).SaveX(ctx)
+	service.database.OfflineDownload.UpdateOneID(first.ID).SetStatus(offlinedownload.StatusDone).
+		SetFileIds([]string{"shared-video"}).ExecX(ctx)
+	service.database.File.Create().SetFileID("shared-video").SetName("shared.mp4").SetSize(1).
+		SetAccountID(source.AccountID).SetRootID(source.Directory.ID).SaveX(ctx)
+	payload := input
+	payload.AccountID, payload.DirectoryID = second.AccountID, second.Directory.ID
+	payload.Hash, payload.InfoHash = "second-hash", "second-hash"
+	secondRecord := createDownload(service.database, payload).SetStatus(offlinedownload.StatusDone).
+		SetFileIds([]string{"shared-video"}).SaveX(ctx)
+	service.database.File.Create().SetFileID("shared-video").SetName("shared.mp4").SetSize(1).
+		SetAccountID(second.AccountID).SetRootID(second.Directory.ID).SetMovieID(film.ID).SaveX(ctx)
+
+	offlineQueries, fileQueries := 0, 0
+	service.database.OfflineDownload.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, query ent.Query) (ent.Value, error) {
+			offlineQueries++
+			return next.Query(ctx, query)
+		})
+	}))
+	service.database.File.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+		return ent.QuerierFunc(func(ctx context.Context, query ent.Query) (ent.Value, error) {
+			fileQueries++
+			return next.Query(ctx, query)
+		})
+	}))
+
+	byCode, err := service.ActivityForCode(ctx, input.Code)
+	if err != nil || len(byCode.Tasks) != 2 || offlineQueries != 1 || fileQueries != 1 {
+		t.Fatalf("code activity queried per mount: %+v, offline=%d files=%d, %v", byCode, offlineQueries, fileQueries, err)
+	}
+	phases := make(map[int]domain.OfflineSubmission, len(byCode.Tasks))
+	for _, task := range byCode.Tasks {
+		phases[task.TaskID] = task
+	}
+	if got := phases[first.ID]; got.Phase != "downloaded" {
+		t.Fatalf("first mount used another account's file index: %+v", got)
+	}
+	if got := phases[secondRecord.ID]; got.Phase != "in_library" || got.LibraryID != film.ID {
+		t.Fatalf("second mount file index lost: %+v", got)
+	}
+
+	offlineQueries, fileQueries = 0, 0
+	activity, err := service.Activity(ctx)
+	if err != nil || len(activity.Tasks) != 2 || offlineQueries != 1 || fileQueries != 1 {
+		t.Fatalf("activity queried per mount: %+v, offline=%d files=%d, %v", activity, offlineQueries, fileQueries, err)
 	}
 }
