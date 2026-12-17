@@ -476,3 +476,162 @@ func TestRemovedAccountStaysRemoved(t *testing.T) {
 		t.Fatalf("mount for removed account: err = %v", err)
 	}
 }
+
+func TestAccountsRetriesUnauthorizedThroughRefresh(t *testing.T) {
+	ctx := t.Context()
+	client := &stubClient{}
+	d := newTestDrive(t, client)
+	mountTestSource(t, d, client, testSource)
+	var refreshed atomic.Int32
+	client.refreshToken = func(context.Context, string) (pan.Tokens, error) {
+		refreshed.Add(1)
+		return testTokens("rotated"), nil
+	}
+	client.account = func(_ context.Context, token string) (pan.Account, error) {
+		if token != "rotated-access" {
+			return pan.Account{}, pan.ErrUnauthorized
+		}
+		return pan.Account{ID: testSource.AccountID, Name: "retried"}, nil
+	}
+	accounts, err := d.Accounts(ctx)
+	if err != nil || len(accounts) != 1 || !accounts[0].Connected || accounts[0].Account == nil ||
+		accounts[0].Account.Name != "retried" || refreshed.Load() != 1 {
+		t.Fatalf("accounts=%+v refreshed=%d err=%v", accounts, refreshed.Load(), err)
+	}
+}
+
+func TestAccountsPropagatesTransientFailure(t *testing.T) {
+	ctx := t.Context()
+	d, client := mountedTestDrive(t)
+	sentinel := errors.New("temporary network failure")
+	client.account = func(context.Context, string) (pan.Account, error) { return pan.Account{}, sentinel }
+	accounts, err := d.Accounts(ctx)
+	if accounts != nil || !errors.Is(err, sentinel) {
+		t.Fatalf("accounts=%+v err=%v, want propagated error", accounts, err)
+	}
+}
+
+func TestSaveAccountTokensInvalidatesCachedStatus(t *testing.T) {
+	ctx := t.Context()
+	d, client := mountedTestDrive(t)
+	name := "first"
+	client.account = func(context.Context, string) (pan.Account, error) {
+		return pan.Account{ID: testSource.AccountID, Name: name}, nil
+	}
+	base := time.Now()
+	d.now = func() time.Time { return base }
+	if _, err := d.Accounts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	name = "relogin"
+	if err := d.saveAccountTokens(ctx, testSource.AccountID, testTokens("relogin")); err != nil {
+		t.Fatal(err)
+	}
+	status, err := d.AccountStatusFor(ctx, testSource.AccountID)
+	if err != nil || status.Account == nil || status.Account.Name != "relogin" {
+		t.Fatalf("status after relogin = %+v err=%v", status, err)
+	}
+}
+
+func TestFailedStatusRefreshDropsStaleCache(t *testing.T) {
+	ctx := t.Context()
+	d, client := mountedTestDrive(t)
+	sentinel := errors.New("temporary network failure")
+	var fail atomic.Bool
+	client.account = func(context.Context, string) (pan.Account, error) {
+		if fail.Load() {
+			return pan.Account{}, sentinel
+		}
+		return pan.Account{ID: testSource.AccountID, Name: "cached"}, nil
+	}
+	base := time.Now()
+	d.now = func() time.Time { return base }
+	if _, err := d.Accounts(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fail.Store(true)
+	d.now = func() time.Time { return base.Add(accountStatusTTL + time.Second) }
+	accounts, err := d.Accounts(ctx)
+	if err != nil || len(accounts) != 1 || accounts[0].Account == nil || accounts[0].Account.Name != "cached" {
+		t.Fatalf("stale accounts = %+v err=%v", accounts, err)
+	}
+	awaitCondition(t, func() bool {
+		_, _, cached := d.accountStatusSnapshot(testSource.AccountID)
+		return !cached
+	})
+	if accounts, err := d.Accounts(ctx); accounts != nil || !errors.Is(err, sentinel) {
+		t.Fatalf("accounts after failed refresh = %+v err=%v", accounts, err)
+	}
+}
+
+func TestAccountStatusForCoalescesConcurrentLoads(t *testing.T) {
+	ctx := t.Context()
+	client := &stubClient{}
+	d := newTestDrive(t, client)
+	mountTestSource(t, d, client, testSource)
+	var calls atomic.Int32
+	started := make(chan struct{})
+	release := make(chan struct{})
+	client.account = func(context.Context, string) (pan.Account, error) {
+		if calls.Add(1) == 1 {
+			close(started)
+		}
+		<-release
+		return pan.Account{ID: testSource.AccountID, Name: "shared"}, nil
+	}
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			status, err := d.AccountStatusFor(ctx, testSource.AccountID)
+			if err != nil {
+				results <- err
+				return
+			}
+			if status.Account == nil || status.Account.Name != "shared" {
+				results <- fmt.Errorf("status=%+v", status)
+				return
+			}
+			results <- nil
+		}()
+	}
+	await(t, started)
+	close(release)
+	for range 2 {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("account calls = %d, want 1", calls.Load())
+	}
+}
+
+func TestAccountsLoadConcurrently(t *testing.T) {
+	ctx := t.Context()
+	client := &stubClient{}
+	d := newTestDrive(t, client)
+	for _, id := range []string{"A", "B"} {
+		if err := d.saveAccountTokens(ctx, id, testTokens(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var started atomic.Int32
+	release := make(chan struct{})
+	client.account = func(ctx context.Context, token string) (pan.Account, error) {
+		if started.Add(1) == 2 {
+			close(release)
+		}
+		select {
+		case <-release:
+		case <-time.After(2 * time.Second):
+			return pan.Account{}, context.DeadlineExceeded
+		}
+		return pan.Account{ID: "user-" + token, Name: token}, nil
+	}
+	accounts, err := d.Accounts(ctx)
+	if err != nil || len(accounts) != 2 || !accounts[0].Connected || !accounts[1].Connected ||
+		accounts[0].Account == nil || accounts[0].Account.Name != "A-access" ||
+		accounts[1].Account == nil || accounts[1].Account.Name != "B-access" {
+		t.Fatalf("accounts=%+v err=%v", accounts, err)
+	}
+}

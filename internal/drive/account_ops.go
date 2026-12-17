@@ -33,23 +33,57 @@ func (d *Drive) accountSessionFor(ctx context.Context, accountID string) (*accou
 }
 
 // AccountStatusFor reports one stored account's profile and mounted directory.
+// Concurrent callers for the same account and generation share one upstream call.
 func (d *Drive) AccountStatusFor(ctx context.Context, accountID string) (AccountStatus, error) {
 	if status, ok := d.cachedAccountStatus(accountID); ok {
 		return status, nil
 	}
-	generation := d.accountStatusCacheGeneration()
-	session, err := d.accountSessionFor(ctx, accountID)
-	if err != nil {
+	if err := ctx.Err(); err != nil {
 		return AccountStatus{}, err
 	}
-	account, err := accountWithToken(ctx, session, func(token string) (pan.Account, error) {
-		return session.client.Account(ctx, token)
+	generation := d.accountStatusGeneration(accountID)
+	result := d.statusRefresh.DoChan(accountStatusKey(accountID, generation), func() (any, error) {
+		status, err := d.loadCachedAccountStatus(ctx, accountID, generation)
+		if err != nil {
+			return nil, err
+		}
+		return status, nil
+	})
+	select {
+	case <-ctx.Done():
+		return AccountStatus{}, ctx.Err()
+	case completed := <-result:
+		if completed.Err != nil {
+			return AccountStatus{}, completed.Err
+		}
+		return completed.Val.(AccountStatus), nil
+	}
+}
+
+func accountStatusKey(accountID string, generation uint64) string {
+	return fmt.Sprintf("%d:%s", generation, accountID)
+}
+
+func (d *Drive) loadCachedAccountStatus(ctx context.Context, accountID string, generation uint64) (AccountStatus, error) {
+	if status, ok := d.cachedAccountStatus(accountID); ok {
+		return status, nil
+	}
+	lookupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), upstreamTimeout)
+	defer cancel()
+	session, err := d.accountSessionFor(lookupCtx, accountID)
+	if err != nil {
+		d.dropAccountStatus(accountID, generation)
+		return AccountStatus{}, err
+	}
+	account, err := accountWithToken(lookupCtx, session, func(token string) (pan.Account, error) {
+		return session.client.Account(lookupCtx, token)
 	})
 	if err != nil {
+		d.dropAccountStatus(accountID, generation)
 		return AccountStatus{}, fmt.Errorf("get pan account: %w", err)
 	}
 	status := AccountStatus{AccountID: account.ID, Provider: session.provider, Connected: true, Account: &account}
-	if record, err := d.accountRecord(ctx, accountID); err == nil && record.Directory.ID != "" && record.Directory.AccountID == account.ID {
+	if record, err := d.accountRecord(lookupCtx, accountID); err == nil && record.Directory.ID != "" && record.Directory.AccountID == account.ID {
 		directory := record.Directory.LibraryDirectory
 		status.Directory = &directory
 	}
@@ -75,44 +109,52 @@ func (d *Drive) accountStatusSnapshot(accountID string) (AccountStatus, bool, bo
 }
 
 // refreshAccountStatus reloads an expired cached profile without blocking the
-// list request that served the stale copy. Concurrent refreshes share one call.
+// list request that served the stale copy. Concurrent refreshes share one call;
+// a failed refresh drops the stale copy so later lists cannot report a
+// unreachable account as still connected.
 func (d *Drive) refreshAccountStatus(accountID string) {
-	done, ok := d.StartWork()
-	if !ok {
-		return
-	}
-	go func() {
+	generation := d.accountStatusGeneration(accountID)
+	d.statusRefresh.DoChan(accountStatusKey(accountID, generation), func() (any, error) {
+		done, ok := d.StartWork()
+		if !ok {
+			return nil, context.Canceled
+		}
 		defer done()
-		_, err, _ := d.accountRefresh.Do("status:"+accountID, func() (any, error) {
-			ctx, cancel := context.WithTimeout(context.Background(), upstreamTimeout)
-			defer cancel()
-			_, err := d.AccountStatusFor(ctx, accountID)
-			return nil, err
-		})
+		status, err := d.loadCachedAccountStatus(context.Background(), accountID, generation)
 		if err != nil {
 			slog.Warn("refresh pan account status", "account", accountID, "error", err)
+			return nil, err
 		}
-	}()
+		return status, nil
+	})
 }
 
-func (d *Drive) accountStatusCacheGeneration() uint64 {
+func (d *Drive) accountStatusGeneration(accountID string) uint64 {
 	d.statusMu.Lock()
 	defer d.statusMu.Unlock()
-	return d.statusGeneration
+	return d.accountStatusGenerations[accountID]
 }
 
 func (d *Drive) storeAccountStatus(accountID string, status AccountStatus, generation uint64) {
 	d.statusMu.Lock()
 	// Do not restore a profile read before a concurrent mount or account change.
-	if d.statusGeneration == generation {
+	if d.accountStatusGenerations[accountID] == generation {
 		d.accountStatuses[accountID] = accountStatusCacheEntry{status: status, cachedAt: d.now()}
+	}
+	d.statusMu.Unlock()
+}
+
+func (d *Drive) dropAccountStatus(accountID string, generation uint64) {
+	d.statusMu.Lock()
+	if d.accountStatusGenerations[accountID] == generation {
+		delete(d.accountStatuses, accountID)
 	}
 	d.statusMu.Unlock()
 }
 
 func (d *Drive) invalidateAccountStatus(accountID string) {
 	d.statusMu.Lock()
-	d.statusGeneration++
+	d.accountStatusGenerations[accountID]++
 	delete(d.accountStatuses, accountID)
 	d.statusMu.Unlock()
 }

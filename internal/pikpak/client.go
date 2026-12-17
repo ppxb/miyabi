@@ -531,10 +531,15 @@ func (c *Client) space(ctx context.Context, accessToken string) (pan.AccountSpac
 	quota, err := c.readQuota(ctx, accessToken, c.apiBase+"/drive/v1/about?with_quotas=true")
 	if err != nil || quota.empty() {
 		fallback, fallbackErr := c.readQuota(ctx, accessToken, c.apiBase+"/drive/v1/about")
-		if fallbackErr == nil && !fallback.empty() {
+		switch {
+		case fallbackErr == nil && !fallback.empty():
 			quota, err = fallback, nil
-		} else if err != nil {
-			err = fallbackErr
+		case err != nil && fallbackErr != nil:
+			return pan.AccountSpace{}, errors.Join(err, fallbackErr)
+		case err != nil:
+			return pan.AccountSpace{}, err
+		case fallbackErr != nil:
+			return pan.AccountSpace{}, fallbackErr
 		}
 	}
 	if err != nil {

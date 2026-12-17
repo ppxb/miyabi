@@ -2,8 +2,11 @@ package drive
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -75,7 +78,7 @@ func (d *Drive) saveAccountTokens(ctx context.Context, accountID string, tokens 
 	if len(providers) > 0 && providers[0] != "" {
 		provider = providers[0]
 	}
-	return d.database.PanAccount.Create().
+	if err := d.database.PanAccount.Create().
 		SetAccountID(accountID).
 		SetProvider(provider).
 		SetAccessToken(tokens.AccessToken).
@@ -88,7 +91,11 @@ func (d *Drive) saveAccountTokens(ctx context.Context, accountID string, tokens 
 			u.UpdateExpiresAt()
 			u.UpdateUpdatedAt()
 		}).
-		Exec(ctx)
+		Exec(ctx); err != nil {
+		return err
+	}
+	d.invalidateAccountStatus(accountID)
+	return nil
 }
 
 // updateAccountTokens stores refreshed tokens of an existing account. It never
@@ -307,59 +314,50 @@ func (d *Drive) Mounts(ctx context.Context) ([]domain.LibrarySource, error) {
 	return result, nil
 }
 
-// Accounts lists every stored account and its mounted directory.
+// Accounts lists every stored account and its mounted directory. Accounts load
+// concurrently through AccountStatusFor so duplicate requests share one
+// upstream call and transient failures are returned instead of reported as
+// disconnected accounts.
 func (d *Drive) Accounts(ctx context.Context) ([]AccountStatus, error) {
-	// Capture before reading rows, like AccountStatusFor: a mount or account
-	// change during the fetch must keep the stale row snapshot out of the cache.
-	generation := d.accountStatusCacheGeneration()
 	rows, err := d.listAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result := make([]AccountStatus, 0, len(rows))
-	for _, row := range rows {
-		id := row.AccountID
-		if status, fresh, cached := d.accountStatusSnapshot(id); cached {
-			result = append(result, status)
-			if !fresh {
-				d.refreshAccountStatus(id)
+	result := make([]AccountStatus, len(rows))
+	errs := make([]error, len(rows))
+	var wg sync.WaitGroup
+	for i, row := range rows {
+		wg.Go(func() {
+			id := row.AccountID
+			record := recordOf(row)
+			if record.Tokens.AccessToken == "" {
+				// A rejected refresh clears the credentials but keeps the account so
+				// the user can sign in again; do not call upstream with an empty token.
+				result[i] = AccountStatus{AccountID: id, Provider: record.Provider, Connected: false}
+				return
 			}
-			continue
-		}
-		record := recordOf(row)
-		if record.Tokens.AccessToken == "" {
-			// A rejected refresh clears the credentials but keeps the account so
-			// the user can sign in again; do not call upstream with an empty token.
-			result = append(result, AccountStatus{AccountID: id, Provider: record.Provider, Connected: false})
-			continue
-		}
-		if tokensNeedRefresh(record.Tokens) {
-			if err := d.refreshAccountTokens(ctx, id); err != nil {
-				slog.Warn("refresh pan account tokens", "account", id, "provider", record.Provider, "error", err)
-				result = append(result, AccountStatus{AccountID: id, Provider: record.Provider, Connected: false})
-				continue
+			if status, fresh, cached := d.accountStatusSnapshot(id); cached {
+				result[i] = status
+				if !fresh {
+					d.refreshAccountStatus(id)
+				}
+				return
 			}
-			if record.Tokens, err = d.accountToken(ctx, id); err != nil {
-				return nil, err
+			status, err := d.AccountStatusFor(ctx, id)
+			if err == nil {
+				result[i] = status
+				return
 			}
-		}
-		client, ok := d.providerClient(record.Provider)
-		if !ok {
-			result = append(result, AccountStatus{AccountID: id, Provider: record.Provider, Connected: false})
-			continue
-		}
-		account, err := client.Account(ctx, record.Tokens.AccessToken)
-		if err != nil {
-			result = append(result, AccountStatus{AccountID: id, Provider: record.Provider, Connected: false})
-			continue
-		}
-		status := AccountStatus{AccountID: id, Provider: record.Provider, Connected: true, Account: &account}
-		if record.Directory.ID != "" && record.Directory.AccountID == account.ID {
-			directory := record.Directory.LibraryDirectory
-			status.Directory = &directory
-		}
-		d.storeAccountStatus(id, status, generation)
-		result = append(result, status)
+			if errors.Is(err, pan.ErrUnauthorized) {
+				result[i] = AccountStatus{AccountID: id, Provider: record.Provider, Connected: false}
+				return
+			}
+			errs[i] = fmt.Errorf("load account %s: %w", id, err)
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return nil, err
 	}
 	return result, nil
 }

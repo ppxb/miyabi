@@ -654,7 +654,7 @@
   - `finishFiles` 通知失败、`api/strm.go` HEAD 探测失败、`strm/relay.go` `MPVTargets` 直链解析失败均补记 `slog.WarnContext`，保留原有降级行为；`localStreamHandler` 对 `os.Open` 的 `os.ErrNotExist` 显式映射为 `domain.KindNotFound` 并返回明确提示（此前 `domain.KindOf` 已能将裸缺文件错误映射为 404）。
 - **回归测试** `go test -mod=readonly ./internal/subtitle ./internal/api ./internal/strm` 通过；覆盖全源失败返回错误、部分失败保留结果、健康空结果继续尝试宽松番号、取消不调用 provider、Service 上游错误映射、SubtitleCat 全败报错/部分失败日志、字幕通知失败日志、HEAD Probe 失败日志与降级重定向、MPV 直链失败日志与 relay 兜底、本地缺文件 404 提示。
 
-### `[FALL-010]` [P1] `Drive.Accounts` 吞错并永留 6 小时假连接缓存；光鸭路径与 PikPak 配额降级吞错
+### `[FALL-010]` [P1] [已完成] `Drive.Accounts` 吞错并永留 6 小时假连接缓存；光鸭路径与 PikPak 配额降级吞错
 - **定位**：`internal/drive/accounts.go:298-352`、`internal/drive/account_ops.go:36-118`、`internal/guangya/client.go:757-760, 978-980, 997-1005`、`internal/pikpak/client.go:478-487`
 - **问题**：
   - `Accounts:338-342` 串行直调 `client.Account`（无 401 刷新重试、无 `singleflight`），把临时网络/限流错一律吞成 `Connected: false` 且丢弃 `Directory`；缓存超 6 小时后异步刷新若非 401 失败，陈旧的 `Connected: true` 永不失效，每次请求继续返回假在线并反复起后台 goroutine；且重登漏调 `invalidateAccountStatus`，`statusGeneration` 为全局计数器互相误伤。
@@ -662,6 +662,12 @@
 - **解决方案**：
   - `Accounts` 并发复用 `AccountStatusFor`（按 `accountID` `singleflight` 与独立 generation），重登立即失效状态缓存，后台刷新失败记录退避或清陈旧态；
   - `nameOf`/`pathFor`/`vodURL` 透传鉴权/限流/取消错误；修复 `pikpak.space` 空结果覆写原错 Bug。
+- **已完成**
+  - `Drive` 状态缓存改为按账号 generation 并新增独立 `statusRefresh` singleflight：`AccountStatusFor` 按 `accountID+generation` 合并并发上游调用并处理 401 刷新重试；`saveAccountTokens` 成功后立即 `invalidateAccountStatus`；刷新失败会删除陈旧缓存并记录 warn，不再永久返回假在线或反复启动后台刷新。
+  - `Accounts` 按账号并发复用了 `AccountStatusFor`：凭据为空或明确 unauthorized 的账号保持 `Connected:false`，临时网络/限流错误聚合返回 error 而不再伪装断开；账号间 generation 互不影响。
+  - 光鸭 `directory`/`pathFor`/`pathFromIDs` 改为返回 error 并由 `List`/`Info` 透传：鉴权（401/403/业务 unauthorized）、限流（`KindRateLimited` 与 HTTP 429）及取消/超时向上返回，普通 detail 查找失败保持 best-effort 空名称；`vodURL` 仅对非致命首路径失败尝试旧命名空间兜底，鉴权/限流/取消时不再盲发旧路径，兜底失败合并双方错误。
+  - `pikpak.space` 改为显式分支：fallback 空成功时保留首请求原错，首请求空成功而 fallback 报错时返回 fallback 错，双方均错用 `errors.Join` 保留，fallback 成功仍使用其结果。
+- **回归测试** `go test -mod=readonly ./internal/drive ./internal/guangya ./internal/pikpak` 通过；覆盖 `Accounts` 401 刷新重试、临时错误透传、重登缓存失效、后台刷新失败清陈旧态、并发单飞与多账号并发、按账号 generation 隔离、光鸭目录鉴权/限流/取消透传与 VOD 兜底分类、PikPak 配额错误保留与 fallback 成功。
 
 ### `[FALL-011]` [P1] [已完成] 前端 `movie-detail-cache.ts` 键碰撞将磁力数组伪装成影片详情致渲染崩溃
 - **定位**：`web/src/api/keys.ts:28-29`、`web/src/api/movie-detail-cache.ts:8-21, 38-49`、`web/src/api/discover.ts:216-229`、`web/src/api/play.ts:63-70`、`web/index.html:16-22`

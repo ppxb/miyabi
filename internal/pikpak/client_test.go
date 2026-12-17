@@ -675,3 +675,51 @@ func TestListSingleEntryFastPathDoesNotCrawlAllPages(t *testing.T) {
 		t.Fatalf("full = %+v, calls=%d limits=%v", full, listCalls, limits)
 	}
 }
+
+func TestSpacePreservesQuotaErrors(t *testing.T) {
+	t.Run("primary error with empty fallback", func(t *testing.T) {
+		fallbackCalls := 0
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/drive/v1/about" && r.URL.RawQuery == "with_quotas=true" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			fallbackCalls++
+			fmt.Fprint(w, `{}`)
+		})
+		if space, err := client.space(t.Context(), "token"); err == nil || space != (pan.AccountSpace{}) || fallbackCalls != 1 {
+			t.Fatalf("space=%+v fallback=%d err=%v", space, fallbackCalls, err)
+		}
+	})
+
+	t.Run("empty primary with failed fallback", func(t *testing.T) {
+		fallbackCalls := 0
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/drive/v1/about" && r.URL.RawQuery == "with_quotas=true" {
+				fmt.Fprint(w, `{}`)
+				return
+			}
+			fallbackCalls++
+			w.WriteHeader(http.StatusInternalServerError)
+		})
+		if space, err := client.space(t.Context(), "token"); err == nil || space != (pan.AccountSpace{}) || fallbackCalls != 1 {
+			t.Fatalf("space=%+v fallback=%d err=%v", space, fallbackCalls, err)
+		}
+	})
+
+	t.Run("fallback success", func(t *testing.T) {
+		fallbackCalls := 0
+		client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/drive/v1/about" && r.URL.RawQuery == "with_quotas=true" {
+				w.WriteHeader(http.StatusInternalServerError)
+				return
+			}
+			fallbackCalls++
+			fmt.Fprint(w, `{"data":{"value":{"quota":{"limit":"2048","usage":"512"}}}}`)
+		})
+		space, err := client.space(t.Context(), "token")
+		if err != nil || space.Total.Bytes != 2048 || space.Used.Bytes != 512 || fallbackCalls != 1 {
+			t.Fatalf("space=%+v fallback=%d err=%v", space, fallbackCalls, err)
+		}
+	})
+}

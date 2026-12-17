@@ -85,10 +85,11 @@ type Drive struct {
 
 	// Account profiles come from the provider; reuse them and invalidate when
 	// the stored account or mount changes.
-	statusMu         sync.Mutex
-	accountStatuses  map[string]accountStatusCacheEntry
-	statusGeneration uint64
-	now              func() time.Time
+	statusMu                 sync.Mutex
+	accountStatuses          map[string]accountStatusCacheEntry
+	accountStatusGenerations map[string]uint64
+	statusRefresh            singleflight.Group
+	now                      func() time.Time
 
 	// Credential/authorization versions are runtime invalidation counters for
 	// in-flight sessions; account data itself lives in PanAccount rows.
@@ -117,14 +118,15 @@ func NewWithClient(_ context.Context, db *ent.Client, client Client) (*Drive, er
 
 func newDrive(db *ent.Client, providers map[string]*storageProvider) *Drive {
 	return &Drive{
-		database:            db,
-		providers:           providers,
-		refreshStop:         make(chan struct{}),
-		emptyFolders:        ttlcache.New[string, bool](30*time.Second, 256),
-		accountCredVersions: make(map[string]uint64),
-		accountAuthVersions: make(map[string]uint64),
-		accountStatuses:     make(map[string]accountStatusCacheEntry),
-		now:                 time.Now,
+		database:                 db,
+		providers:                providers,
+		refreshStop:              make(chan struct{}),
+		emptyFolders:             ttlcache.New[string, bool](30*time.Second, 256),
+		accountCredVersions:      make(map[string]uint64),
+		accountAuthVersions:      make(map[string]uint64),
+		accountStatuses:          make(map[string]accountStatusCacheEntry),
+		accountStatusGenerations: make(map[string]uint64),
+		now:                      time.Now,
 	}
 }
 

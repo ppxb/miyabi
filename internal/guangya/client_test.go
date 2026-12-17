@@ -524,7 +524,8 @@ func TestConcurrentAncestorLookupsShareOneRequest(t *testing.T) {
 	results := make(chan string, readers)
 	for range readers {
 		go func() {
-			results <- c.directory(t.Context(), "", scope, "10", false).name
+			entry, _ := c.directory(t.Context(), "", scope, "10", false)
+			results <- entry.name
 		}()
 	}
 	close(release)
@@ -868,5 +869,136 @@ func TestReadMetadataKeepsRetryHint(t *testing.T) {
 	}
 	if time.Since(start) > 5*time.Second {
 		t.Fatalf("long Retry-After waited inline: %v", time.Since(start))
+	}
+}
+
+func TestListPropagatesDirectoryFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		detail func(http.ResponseWriter)
+		check  func(error) bool
+	}{
+		{
+			name:   "unauthorized",
+			detail: func(w http.ResponseWriter) { w.WriteHeader(http.StatusUnauthorized) },
+			check:  func(err error) bool { return errors.Is(err, pan.ErrUnauthorized) },
+		},
+		{
+			name:   "rate limited status",
+			detail: func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) },
+			check: func(err error) bool {
+				var status *statusError
+				return errors.As(err, &status) && status.status == http.StatusTooManyRequests
+			},
+		},
+		{
+			name:   "rate limited message",
+			detail: func(w http.ResponseWriter) { writeJSON(w, `{"code":1,"msg":"请求过于频繁"}`) },
+			check:  func(err error) bool { return domain.IsKind(err, domain.KindRateLimited) },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/userres/v1/file/get_file_list":
+					writeJSON(w, `{"msg":"success","data":{"list":[]}}`)
+				case "/nd.bizuserres.s/v1/file/get_file_detail":
+					tc.detail(w)
+				default:
+					t.Errorf("unexpected path %s", r.URL.Path)
+				}
+			})
+			page, err := client.List(t.Context(), "token", "2", 0, 50)
+			if err == nil || !tc.check(err) {
+				t.Fatalf("page=%+v err=%v", page, err)
+			}
+		})
+	}
+}
+
+func TestDirectoryPropagatesCanceledContext(t *testing.T) {
+	client := testClient(t, func(http.ResponseWriter, *http.Request) {
+		t.Error("canceled lookup reached upstream")
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	entry, err := client.directory(ctx, "token", directoryScope("token"), "10", false)
+	if !errors.Is(err, context.Canceled) || entry.name != "" {
+		t.Fatalf("entry=%+v err=%v", entry, err)
+	}
+}
+
+func TestVODURLDoesNotFallbackForFatalErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		cancel bool
+		check  func(error) bool
+	}{
+		{
+			name:   "unauthorized",
+			status: http.StatusUnauthorized,
+			check:  func(err error) bool { return errors.Is(err, pan.ErrUnauthorized) },
+		},
+		{
+			name:   "rate limited",
+			status: http.StatusTooManyRequests,
+			check: func(err error) bool {
+				var status *statusError
+				return errors.As(err, &status) && status.status == http.StatusTooManyRequests
+			},
+		},
+		{
+			name:   "canceled",
+			status: http.StatusOK,
+			cancel: true,
+			check:  func(err error) bool { return errors.Is(err, context.Canceled) },
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fallbackCalls := 0
+			client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/nd.bizuserres.s/v1/file/get_vod_download_url" {
+					fallbackCalls++
+				}
+				if tc.cancel {
+					w.WriteHeader(http.StatusOK)
+					return
+				}
+				w.WriteHeader(tc.status)
+			})
+			ctx := t.Context()
+			if tc.cancel {
+				canceled, cancel := context.WithCancel(ctx)
+				cancel()
+				ctx = canceled
+			}
+			if _, err := client.vodURL(ctx, "token", "file", "gcid"); err == nil || !tc.check(err) {
+				t.Fatalf("err=%v", err)
+			}
+			if fallbackCalls != 0 {
+				t.Fatalf("fallback called %d times after fatal error", fallbackCalls)
+			}
+		})
+	}
+}
+
+func TestVODURLFallsBackForGenericFailure(t *testing.T) {
+	var primary, fallback int
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/userres/v1/file/get_vod_download_url":
+			primary++
+			w.WriteHeader(http.StatusInternalServerError)
+		case "/nd.bizuserres.s/v1/file/get_vod_download_url":
+			fallback++
+			writeJSON(w, `{"msg":"success","data":{"signedURL":"https://cdn.example/vod.mp4"}}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	address, err := client.vodURL(t.Context(), "token", "file", "gcid")
+	if err != nil || address != "https://cdn.example/vod.mp4" || primary != 1 || fallback != 1 {
+		t.Fatalf("address=%q primary=%d fallback=%d err=%v", address, primary, fallback, err)
 	}
 }

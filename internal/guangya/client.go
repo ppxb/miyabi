@@ -494,7 +494,10 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 		}
 		result.Files[i] = item.file()
 	}
-	result.Path = c.pathFor(ctx, accessToken, scope, directoryID, data.List)
+	result.Path, err = c.pathFor(ctx, accessToken, scope, directoryID, data.List)
+	if err != nil {
+		return pan.FilePage{}, err
+	}
 	return result, nil
 }
 
@@ -509,9 +512,13 @@ func (c *Client) Info(ctx context.Context, accessToken, fileID string) (pan.File
 	}
 	file := item.file()
 	file.PickCode = fileID
+	path, err := c.pathFromIDs(ctx, accessToken, scope, splitIDs(item.FullParentID))
+	if err != nil {
+		return pan.FileInfo{}, err
+	}
 	return pan.FileInfo{
 		File: file,
-		Path: c.pathFromIDs(ctx, accessToken, scope, splitIDs(item.FullParentID)),
+		Path: path,
 	}, nil
 }
 
@@ -663,10 +670,12 @@ func (c *Client) vodURL(ctx context.Context, accessToken, fileID, gcid string) (
 	// namespace as a fallback for accounts or deployments where it differs.
 	err := c.callAPI(ctx, accessToken, "/userres/v1/file/get_vod_download_url", body, &data)
 	if err != nil {
-		err = c.callAPI(ctx, accessToken, "/nd.bizuserres.s/v1/file/get_vod_download_url", body, &data)
-	}
-	if err != nil {
-		return "", err
+		if fatalPathError(ctx, err) != nil {
+			return "", err
+		}
+		if fallbackErr := c.callAPI(ctx, accessToken, "/nd.bizuserres.s/v1/file/get_vod_download_url", body, &data); fallbackErr != nil {
+			return "", errors.Join(err, fallbackErr)
+		}
 	}
 	if data.SignedURL == "" {
 		return "", pan.ErrDownloadUnavailable
@@ -884,13 +893,39 @@ func (c *Client) cachedDirectory(key string) nameCacheEntry {
 	return entry
 }
 
-// Directory names are best effort. A failed lookup leaves the ID visible and
-// can be retried by a later listing.
-func (c *Client) directory(ctx context.Context, accessToken, scope, id string, needParents bool) nameCacheEntry {
+// fatalPathError reports session, rate-limit and cancellation failures that
+// path lookups must pass through instead of treating as best-effort misses.
+func fatalPathError(ctx context.Context, err error) error {
+	if err == nil {
+		return nil
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
+		errors.Is(err, pan.ErrUnauthorized) ||
+		domain.IsKind(err, domain.KindUnauthorized) ||
+		domain.IsKind(err, domain.KindRateLimited) {
+		return err
+	}
+	var status *statusError
+	if errors.As(err, &status) && status.status == http.StatusTooManyRequests {
+		return err
+	}
+	return nil
+}
+
+// Directory names are best effort, except session, rate-limit and cancellation
+// failures which reach the caller. A failed ordinary lookup leaves the ID
+// visible and can be retried by a later listing.
+func (c *Client) directory(ctx context.Context, accessToken, scope, id string, needParents bool) (nameCacheEntry, error) {
 	key := scope + id
 	entry := c.cachedDirectory(key)
-	if ctx.Err() != nil || entry.name != "" && (!needParents || entry.parentsKnown) {
-		return entry
+	if err := ctx.Err(); err != nil {
+		return entry, err
+	}
+	if entry.name != "" && (!needParents || entry.parentsKnown) {
+		return entry, nil
 	}
 	result := c.lookups.DoChan(key, func() (any, error) {
 		if cached := c.cachedDirectory(key); cached.parentsKnown {
@@ -907,18 +942,21 @@ func (c *Client) directory(ctx context.Context, accessToken, scope, id string, n
 	})
 	select {
 	case <-ctx.Done():
-		return entry
+		return entry, ctx.Err()
 	case lookup := <-result:
 		if lookup.Err != nil {
-			return entry
+			if fatal := fatalPathError(ctx, lookup.Err); fatal != nil {
+				return entry, fatal
+			}
+			return entry, nil
 		}
-		return lookup.Val.(nameCacheEntry)
+		return lookup.Val.(nameCacheEntry), nil
 	}
 }
 
-func (c *Client) pathFor(ctx context.Context, accessToken, scope, directoryID string, entries []fileItem) []pan.Directory {
+func (c *Client) pathFor(ctx context.Context, accessToken, scope, directoryID string, entries []fileItem) ([]pan.Directory, error) {
 	if directoryID == "" || directoryID == "0" {
-		return []pan.Directory{{ID: "0", Name: "光鸭根目录"}}
+		return []pan.Directory{{ID: "0", Name: "光鸭根目录"}}, nil
 	}
 	var ids []string
 	for _, entry := range entries {
@@ -928,9 +966,15 @@ func (c *Client) pathFor(ctx context.Context, accessToken, scope, directoryID st
 		}
 	}
 	if len(ids) == 0 {
-		entry := c.directory(ctx, accessToken, scope, directoryID, true)
-		parents := c.pathFromIDs(ctx, accessToken, scope, splitIDs(entry.parents))
-		return append(parents, pan.Directory{ID: directoryID, Name: entry.name})
+		entry, err := c.directory(ctx, accessToken, scope, directoryID, true)
+		if err != nil {
+			return nil, err
+		}
+		parents, err := c.pathFromIDs(ctx, accessToken, scope, splitIDs(entry.parents))
+		if err != nil {
+			return nil, err
+		}
+		return append(parents, pan.Directory{ID: directoryID, Name: entry.name}), nil
 	}
 	if ids[len(ids)-1] != directoryID {
 		ids = append(ids, directoryID)
@@ -938,16 +982,19 @@ func (c *Client) pathFor(ctx context.Context, accessToken, scope, directoryID st
 	return c.pathFromIDs(ctx, accessToken, scope, ids)
 }
 
-func (c *Client) pathFromIDs(ctx context.Context, accessToken, scope string, ids []string) []pan.Directory {
+func (c *Client) pathFromIDs(ctx context.Context, accessToken, scope string, ids []string) ([]pan.Directory, error) {
 	result := make([]pan.Directory, 0, len(ids))
 	for _, id := range ids {
 		if id == "" {
 			continue
 		}
-		entry := c.directory(ctx, accessToken, scope, id, false)
+		entry, err := c.directory(ctx, accessToken, scope, id, false)
+		if err != nil {
+			return nil, err
+		}
 		result = append(result, pan.Directory{ID: id, Name: entry.name})
 	}
-	return result
+	return result, nil
 }
 
 func splitIDs(value string) []string {

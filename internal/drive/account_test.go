@@ -64,12 +64,17 @@ func TestAccountStatusForCachesProfile(t *testing.T) {
 	}
 }
 
-func TestStoreAccountStatusDropsStaleGeneration(t *testing.T) {
+func TestStoreAccountStatusUsesPerAccountGeneration(t *testing.T) {
 	d := newTestDrive(t, &stubClient{})
-	generation := d.accountStatusCacheGeneration()
+	generation := d.accountStatusGeneration("B")
 	d.invalidateAccountStatus("A")
-	d.storeAccountStatus("A", AccountStatus{AccountID: "A", Connected: true}, generation)
-	if _, ok := d.cachedAccountStatus("A"); ok {
+	d.storeAccountStatus("B", AccountStatus{AccountID: "B", Connected: true}, generation)
+	if status, ok := d.cachedAccountStatus("B"); !ok || !status.Connected {
+		t.Fatal("invalidating account A dropped account B's status")
+	}
+	d.invalidateAccountStatus("B")
+	d.storeAccountStatus("B", AccountStatus{AccountID: "B", Connected: true}, generation)
+	if _, ok := d.cachedAccountStatus("B"); ok {
 		t.Fatal("status from before an invalidation was cached")
 	}
 }
