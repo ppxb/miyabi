@@ -81,6 +81,10 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
    A timed-out request may have reached the drive. Miyabi checks the drive's task list before trying again. If retries stop while the outcome is still unknown, check the task in the drive's app before selecting **Cancel**. If the task still doesn't appear, select **Cancel** again at least 10 minutes after your first cancellation request to close the local record.
 
+3. **Playing a Guangya movie fails, or SenPlayer reports it cannot get the playback stream?**
+
+   Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and downloads by source IP. On a server, proxy the URL-generation API and Emby's media fetching, or use a 302 redirect proxy (e.g. fntv-proxy / MediaWarp) so the client downloads the direct link.
+
 ## NSFW Warning
 
 This software may contain nudity, violence, sexual content, or other offensive material. Do not use it in public places to avoid unnecessary conflict.
