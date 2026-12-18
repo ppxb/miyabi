@@ -2,7 +2,7 @@
 
 A one-stop Jav management platform supporting 115, Guangya, PikPak, and Emby.
 
-Miyabi also supports local media scraping and subscriptions, and can serve as an underlying service for Emby.
+Miyabi also supports local media scraping and subscriptions, and can serve as an underlying service for Emby and Jellyfin.
 
 [Telegram Channel](https://t.me/miyabi_cn) | [中文](README_CN.md)
 
@@ -62,12 +62,12 @@ All settings are configured through environment variables. Defaults are used whe
 | `MIYABI_LOG_LEVEL`       | Log level: `debug`, `info`, `warn`, or `error`                          | `info`                                                |
 | `MIYABI_LISTEN`          | HTTP listen address                                                     | `:8080`                                               |
 | `MIYABI_DATA_DIR`        | SQLite and image cache directory                                        | `/app/data` in the container, `./data` for the binary |
-| `MIYABI_EMBY_DIR`        | STRM and media export directory                                         | `$MIYABI_DATA_DIR/emby`                               |
+| `MIYABI_EMBY_DIR`        | STRM and media export directory shared by Emby and Jellyfin            | `$MIYABI_DATA_DIR/emby`                               |
 
 If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` to the IP used by the proxy to connect to Miyabi so client IPs are identified correctly.
 
 > [!NOTE]
-> Emby settings (STRM/metadata output directory, server address, API key, library path, etc.) and the Miyabi external service address are configured in the Web UI under Settings → Output Targets after startup; when the external address is left empty it is inferred from the listen port and LAN IP. The default output directory is `/app/data/emby` (host: `/path/to/data/emby`); mount it into the Emby container as a media library.
+> Emby and Jellyfin settings (STRM/metadata output directory, server address, API key, library path, etc.) and the Miyabi external service address are configured in the Web UI under Settings → Output Targets after startup; when the external address is left empty it is inferred from the listen port and LAN IP. The default output directory is `/app/data/emby` (host: `/path/to/data/emby`); mount it into the Emby and Jellyfin containers as a media library.
 
 ## FAQ
 
@@ -83,7 +83,7 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
 3. **Playing a Guangya movie fails, or SenPlayer reports it cannot get the playback stream?**
 
-   Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and downloads by source IP. On a server, proxy the URL-generation API and Emby's media fetching, or use a 302 redirect proxy (e.g. fntv-proxy) so the client downloads the direct link.
+   Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and downloads by source IP. On a server, proxy the URL-generation API and Emby/Jellyfin media fetching, or use a 302 redirect proxy (e.g. fntv-proxy) so the client downloads the direct link.
 
 ## NSFW Warning
 

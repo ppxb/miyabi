@@ -77,6 +77,13 @@ const (
 	avatarSyncInterval = 200 * time.Millisecond
 )
 
+func (s *actorSync) label() string {
+	if s.client == nil {
+		return serverLabel(TypeEmby)
+	}
+	return serverLabel(s.client.kind)
+}
+
 func (s *actorSync) schedule(delay time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -93,7 +100,7 @@ func (s *actorSync) schedule(delay time.Duration) {
 		if errors.Is(err, errActorSyncBusy) {
 			s.schedule(10 * time.Second)
 		} else if err != nil && !errors.Is(err, context.Canceled) {
-			slog.WarnContext(ctx, "emby actor avatar sync finished with error", "error", err)
+			slog.WarnContext(ctx, s.label()+" actor avatar sync finished with error", "error", err)
 		}
 	})
 }
@@ -211,7 +218,7 @@ func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 		return 0, fmt.Errorf("load actors for avatar sync: %w", err)
 	}
 
-	slog.InfoContext(ctx, "emby actor avatar sync started", "pending", len(people))
+	slog.InfoContext(ctx, s.label()+" actor avatar sync started", "pending", len(people))
 	var uploaded atomic.Int64
 	probes := rate.NewLimiter(rate.Every(avatarProbeInterval), 1)
 	limiter := rate.NewLimiter(rate.Every(avatarSyncInterval), 1)
@@ -259,7 +266,7 @@ func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 					slog.WarnContext(groupCtx, "failed to upload avatar for actor", "name", person.Name, "error", err)
 				} else {
 					uploaded.Add(1)
-					slog.DebugContext(groupCtx, "uploaded actor avatar to emby", "name", person.Name)
+					slog.DebugContext(groupCtx, "uploaded actor avatar to "+strings.ToLower(s.label()), "name", person.Name)
 				}
 			} else if lookupErr != nil {
 				slog.WarnContext(groupCtx, "failed to resolve actor avatar", "name", person.Name, "error", lookupErr)
@@ -277,7 +284,7 @@ func (s *actorSync) syncAvatars(ctx context.Context, cfg Config) (int, error) {
 	}
 
 	total := int(uploaded.Load())
-	slog.InfoContext(ctx, "emby actor avatar sync completed", "uploaded", total, "checked", len(people))
+	slog.InfoContext(ctx, s.label()+" actor avatar sync completed", "uploaded", total, "checked", len(people))
 	return total, ctx.Err()
 }
 

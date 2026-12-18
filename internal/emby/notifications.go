@@ -48,14 +48,14 @@ func (s *Service) enqueueNotification(ctx context.Context, db *ent.Client, path 
 	}
 	path, err := filepath.Abs(path)
 	if err != nil {
-		return false, fmt.Errorf("resolve Emby notification path: %w", err)
+		return false, fmt.Errorf("resolve %s notification path: %w", s.serverLabel(), err)
 	}
 	if !inLocalDir(path, cfg.LocalDir) {
 		return false, nil
 	}
 	now := time.Now()
-	if err := db.EmbyNotification.Create().SetPath(path).SetNextAttemptAt(now).
-		OnConflictColumns(embynotification.FieldPath).
+	if err := db.EmbyNotification.Create().SetTarget(s.serverKind()).SetPath(path).SetNextAttemptAt(now).
+		OnConflictColumns(embynotification.FieldTarget, embynotification.FieldPath).
 		Update(func(update *ent.EmbyNotificationUpsert) {
 			update.AddRevision(1).SetAttempts(0).SetLastError("").SetNextAttemptAt(now).SetUpdatedAt(now)
 		}).Exec(ctx); err != nil {
@@ -76,7 +76,7 @@ func (s *Service) wake() {
 // while a request is in flight, and bumping it here lets a completed request
 // miss its own row.
 func (s *Service) RetryPending(ctx context.Context) error {
-	if err := s.db.EmbyNotification.Update().SetNextAttemptAt(time.Now()).Exec(ctx); err != nil {
+	if err := s.db.EmbyNotification.Update().Where(embynotification.TargetEQ(s.serverKind())).SetNextAttemptAt(time.Now()).Exec(ctx); err != nil {
 		return err
 	}
 	s.wake()
@@ -148,11 +148,14 @@ func (s *Service) flushNotifications(ctx context.Context) {
 	if !cfg.ready() {
 		return
 	}
-	rows, err := s.db.EmbyNotification.Query().Where(embynotification.NextAttemptAtLTE(time.Now())).
+	rows, err := s.db.EmbyNotification.Query().Where(
+		embynotification.TargetEQ(s.serverKind()),
+		embynotification.NextAttemptAtLTE(time.Now()),
+	).
 		Order(ent.Asc(embynotification.FieldNextAttemptAt), ent.Asc(embynotification.FieldID)).
 		Limit(notificationPageSize).All(ctx)
 	if err != nil {
-		slog.ErrorContext(ctx, "load Emby notifications", "error", err)
+		slog.ErrorContext(ctx, fmt.Sprintf("load %s notifications", s.serverLabel()), "error", err)
 		return
 	}
 	if len(rows) == 0 {
@@ -172,7 +175,7 @@ func (s *Service) flushNotifications(ctx context.Context) {
 	// Queued under an older Emby directory: no retry can ever deliver them.
 	if len(stale) > 0 {
 		if err := s.finishNotifications(ctx, stale, nil); err != nil {
-			slog.ErrorContext(ctx, "drop stale Emby notifications", "error", err)
+			slog.ErrorContext(ctx, fmt.Sprintf("drop stale %s notifications", s.serverLabel()), "error", err)
 			fullPage = false
 		}
 	}
@@ -184,11 +187,11 @@ func (s *Service) flushNotifications(ctx context.Context) {
 	}
 	err = s.sendBatch(ctx, cfg, paths)
 	if saveErr := s.finishNotifications(ctx, valid, err); saveErr != nil {
-		slog.ErrorContext(ctx, "save Emby notification result", "error", saveErr)
+		slog.ErrorContext(ctx, fmt.Sprintf("save %s notification result", s.serverLabel()), "error", saveErr)
 		fullPage = false
 	}
 	if err != nil {
-		slog.WarnContext(ctx, "Emby notification failed; retained for retry", "count", len(valid), "error", err)
+		slog.WarnContext(ctx, fmt.Sprintf("%s notification failed; retained for retry", s.serverLabel()), "count", len(valid), "error", err)
 		return
 	}
 	s.actors.schedule(25 * time.Second)

@@ -50,6 +50,20 @@ func (_c *EmbyNotificationCreate) SetNillableUpdatedAt(v *time.Time) *EmbyNotifi
 	return _c
 }
 
+// SetTarget sets the "target" field.
+func (_c *EmbyNotificationCreate) SetTarget(v string) *EmbyNotificationCreate {
+	_c.mutation.SetTarget(v)
+	return _c
+}
+
+// SetNillableTarget sets the "target" field if the given value is not nil.
+func (_c *EmbyNotificationCreate) SetNillableTarget(v *string) *EmbyNotificationCreate {
+	if v != nil {
+		_c.SetTarget(*v)
+	}
+	return _c
+}
+
 // SetPath sets the "path" field.
 func (_c *EmbyNotificationCreate) SetPath(v string) *EmbyNotificationCreate {
 	_c.mutation.SetPath(v)
@@ -155,6 +169,10 @@ func (_c *EmbyNotificationCreate) defaults() {
 		v := embynotification.DefaultUpdatedAt()
 		_c.mutation.SetUpdatedAt(v)
 	}
+	if _, ok := _c.mutation.Target(); !ok {
+		v := embynotification.DefaultTarget
+		_c.mutation.SetTarget(v)
+	}
 	if _, ok := _c.mutation.Revision(); !ok {
 		v := embynotification.DefaultRevision
 		_c.mutation.SetRevision(v)
@@ -180,6 +198,9 @@ func (_c *EmbyNotificationCreate) check() error {
 	}
 	if _, ok := _c.mutation.UpdatedAt(); !ok {
 		return &ValidationError{Name: "updated_at", err: errors.New(`ent: missing required field "EmbyNotification.updated_at"`)}
+	}
+	if _, ok := _c.mutation.Target(); !ok {
+		return &ValidationError{Name: "target", err: errors.New(`ent: missing required field "EmbyNotification.target"`)}
 	}
 	if _, ok := _c.mutation.Path(); !ok {
 		return &ValidationError{Name: "path", err: errors.New(`ent: missing required field "EmbyNotification.path"`)}
@@ -235,6 +256,10 @@ func (_c *EmbyNotificationCreate) createSpec() (*EmbyNotification, *sqlgraph.Cre
 	if value, ok := _c.mutation.UpdatedAt(); ok {
 		_spec.SetField(embynotification.FieldUpdatedAt, field.TypeTime, value)
 		_node.UpdatedAt = value
+	}
+	if value, ok := _c.mutation.Target(); ok {
+		_spec.SetField(embynotification.FieldTarget, field.TypeString, value)
+		_node.Target = value
 	}
 	if value, ok := _c.mutation.Path(); ok {
 		_spec.SetField(embynotification.FieldPath, field.TypeString, value)
@@ -317,6 +342,18 @@ func (u *EmbyNotificationUpsert) SetUpdatedAt(v time.Time) *EmbyNotificationUpse
 // UpdateUpdatedAt sets the "updated_at" field to the value that was provided on create.
 func (u *EmbyNotificationUpsert) UpdateUpdatedAt() *EmbyNotificationUpsert {
 	u.SetExcluded(embynotification.FieldUpdatedAt)
+	return u
+}
+
+// SetTarget sets the "target" field.
+func (u *EmbyNotificationUpsert) SetTarget(v string) *EmbyNotificationUpsert {
+	u.Set(embynotification.FieldTarget, v)
+	return u
+}
+
+// UpdateTarget sets the "target" field to the value that was provided on create.
+func (u *EmbyNotificationUpsert) UpdateTarget() *EmbyNotificationUpsert {
+	u.SetExcluded(embynotification.FieldTarget)
 	return u
 }
 
@@ -448,6 +485,20 @@ func (u *EmbyNotificationUpsertOne) SetUpdatedAt(v time.Time) *EmbyNotificationU
 func (u *EmbyNotificationUpsertOne) UpdateUpdatedAt() *EmbyNotificationUpsertOne {
 	return u.Update(func(s *EmbyNotificationUpsert) {
 		s.UpdateUpdatedAt()
+	})
+}
+
+// SetTarget sets the "target" field.
+func (u *EmbyNotificationUpsertOne) SetTarget(v string) *EmbyNotificationUpsertOne {
+	return u.Update(func(s *EmbyNotificationUpsert) {
+		s.SetTarget(v)
+	})
+}
+
+// UpdateTarget sets the "target" field to the value that was provided on create.
+func (u *EmbyNotificationUpsertOne) UpdateTarget() *EmbyNotificationUpsertOne {
+	return u.Update(func(s *EmbyNotificationUpsert) {
+		s.UpdateTarget()
 	})
 }
 
@@ -757,6 +808,20 @@ func (u *EmbyNotificationUpsertBulk) SetUpdatedAt(v time.Time) *EmbyNotification
 func (u *EmbyNotificationUpsertBulk) UpdateUpdatedAt() *EmbyNotificationUpsertBulk {
 	return u.Update(func(s *EmbyNotificationUpsert) {
 		s.UpdateUpdatedAt()
+	})
+}
+
+// SetTarget sets the "target" field.
+func (u *EmbyNotificationUpsertBulk) SetTarget(v string) *EmbyNotificationUpsertBulk {
+	return u.Update(func(s *EmbyNotificationUpsert) {
+		s.SetTarget(v)
+	})
+}
+
+// UpdateTarget sets the "target" field to the value that was provided on create.
+func (u *EmbyNotificationUpsertBulk) UpdateTarget() *EmbyNotificationUpsertBulk {
+	return u.Update(func(s *EmbyNotificationUpsert) {
+		s.UpdateTarget()
 	})
 }
 

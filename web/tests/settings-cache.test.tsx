@@ -4,7 +4,7 @@ import { QueryClient, QueryObserver, useQuery } from '@tanstack/react-query'
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 
 import { useDataInfo } from '@/api/data'
-import { useEmbyConfig } from '@/api/emby'
+import { useEmbyConfig, useJellyfinConfig } from '@/api/emby'
 import { useNetworkConfig } from '@/api/network'
 import { useServerConfig } from '@/api/server-settings'
 import { useSubscriptionSettings } from '@/api/subscription-settings'
@@ -127,6 +127,7 @@ test('releasing the enable switch preserves other edits through a failed disable
 test.each([
   { name: 'network', useConfig: useNetworkConfig, path: '/api/settings/network' },
   { name: 'Emby', useConfig: useEmbyConfig, path: '/api/settings/emby' },
+  { name: 'Jellyfin', useConfig: useJellyfinConfig, path: '/api/settings/jellyfin' },
   { name: 'server address', useConfig: useServerConfig, path: '/api/settings/server' },
   { name: 'subscriptions', useConfig: useSubscriptionSettings, path: '/api/settings/subscription' },
   { name: 'cache statistics', useConfig: useDataInfo, path: '/api/settings/system' }

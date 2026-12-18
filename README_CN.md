@@ -2,7 +2,7 @@
 
 一站式 Jav 管理平台。
 
-Miyabi 支持直接对接 115、光鸭、PikPak 和本地影片进行刮削、订阅，也可作为底层服务为 Emby 提供支持。
+Miyabi 支持直接对接 115、光鸭、PikPak 和本地影片进行刮削、订阅，也可作为底层服务为 Emby / Jellyfin 提供支持。
 
 [Telegram Channel](https://t.me/miyabi_cn) | [English](README.md)
 
@@ -62,12 +62,12 @@ docker compose pull && docker compose up -d
 | `MIYABI_LOG_LEVEL`       | 日志级别，可选 `debug`、`info`、`warn`、`error`        | `info`                                  |
 | `MIYABI_LISTEN`          | HTTP 监听地址                                          | `:8080`                                 |
 | `MIYABI_DATA_DIR`        | SQLite 与图片缓存目录                                  | 容器内为 `/app/data`，二进制为 `./data` |
-| `MIYABI_EMBY_DIR`        | STRM 与媒体导出目录                                    | `$MIYABI_DATA_DIR/emby`                 |
+| `MIYABI_EMBY_DIR`        | STRM 与媒体导出目录（Emby / Jellyfin 共用）            | `$MIYABI_DATA_DIR/emby`                 |
 
 部署在 nginx 等反向代理后面时，需将反向代理连接 Miyabi 时使用的 IP 填入 `MIYABI_TRUSTED_PROXIES`，以便正确识别客户端 IP。
 
 > [!NOTE]
-> Emby 相关配置（STRM/元数据输出目录、服务器地址、API Key、媒体库路径等）及「Miyabi 对外服务地址」均在服务启动后通过 Web 界面「设置」→「输出目标」配置；对外服务地址留空时默认根据监听端口和局域网 IP 自动推导。默认输出目录为 `/app/data/emby`（宿主机 `/path/to/data/emby`），可挂载至 Emby 容器作为媒体库。
+> Emby 与 Jellyfin 相关配置（STRM/元数据输出目录、服务器地址、API Key、媒体库路径等）及「Miyabi 对外服务地址」均在服务启动后通过 Web 界面「设置」→「输出目标」配置；对外服务地址留空时默认根据监听端口和局域网 IP 自动推导。默认输出目录为 `/app/data/emby`（宿主机 `/path/to/data/emby`），可同时挂载至 Emby 与 Jellyfin 容器作为媒体库。
 
 ## 常见问题
 
@@ -83,7 +83,7 @@ docker compose pull && docker compose up -d
 
 3. **播放光鸭影片失败，或 SenPlayer 提示「获取播放流失败」？**
 
-   光鸭不支持转码（`/api/play/qualities` 返回 502 属正常），且会按来源 IP 对取链和下载限速：服务器场景需为取链配置代理并让 Emby 等拉流流量走代理，或通过 302 反代（如 fntv-proxy）让客户端直接下载直链。
+   光鸭不支持转码（`/api/play/qualities` 返回 502 属正常），且会按来源 IP 对取链和下载限速：服务器场景需为取链配置代理并让 Emby / Jellyfin 等拉流流量走代理，或通过 302 反代（如 fntv-proxy）让客户端直接下载直链。
 
 ## NSFW 警告
 

@@ -42,8 +42,8 @@ const CATEGORY_META: Record<string, CategoryMeta> = {
   subtitles: { label: '字幕缓存', description: '下载与预览的字幕文件', icon: CaptionsIcon },
   actors: { label: '演员头像', description: '演员头像缓存与头像索引', icon: UsersIcon },
   emby: {
-    label: 'Emby 导出',
-    description: '导出目录中的海报、NFO 与 STRM',
+    label: '媒体导出',
+    description: '导出目录中的海报、NFO 与 STRM（Emby / Jellyfin 共用）',
     icon: ClapperboardIcon
   },
   other: { label: '其他文件', description: '签名密钥及其他未分类文件', icon: FolderIcon }

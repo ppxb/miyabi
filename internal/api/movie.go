@@ -241,10 +241,10 @@ func libraryArtworkHandler(artwork ArtworkReader) gin.HandlerFunc {
 	}
 }
 
-func libraryScanHandler(library LibraryManager, emby EmbyManager) gin.HandlerFunc {
+func libraryScanHandler(library LibraryManager, servers MediaServerManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if err := emby.RetryPending(c.Request.Context()); err != nil {
-			slog.WarnContext(c.Request.Context(), "retry pending Emby notifications failed", "error", err)
+		if err := servers.RetryPending(c.Request.Context()); err != nil {
+			slog.WarnContext(c.Request.Context(), "retry pending media server notifications failed", "error", err)
 		}
 		task, err := library.StartScan(c.Request.Context())
 		accepted(c, task, err)

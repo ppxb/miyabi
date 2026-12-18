@@ -97,7 +97,14 @@ func initializeSchema(ctx context.Context, db *sql.DB, client *ent.Client) error
 		return fmt.Errorf("initialize database schema: %w", err)
 	}
 	if version < legacyMigrationVersion {
-		return runLegacyStep(ctx, db, finishLegacyMigration)
+		if err := runLegacyStep(ctx, db, finishLegacyMigration); err != nil {
+			return err
+		}
+	}
+	// The old path-only unique index blocks the same path queued for a second
+	// media server; the composite (target, path) index replaces it.
+	if _, err := db.ExecContext(ctx, `DROP INDEX IF EXISTS emby_notifications_path_key`); err != nil {
+		return fmt.Errorf("drop legacy notification path index: %w", err)
 	}
 	return nil
 }

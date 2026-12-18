@@ -170,24 +170,28 @@ func init() {
 	embynotification.DefaultUpdatedAt = embynotificationDescUpdatedAt.Default.(func() time.Time)
 	// embynotification.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
 	embynotification.UpdateDefaultUpdatedAt = embynotificationDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// embynotificationDescTarget is the schema descriptor for target field.
+	embynotificationDescTarget := embynotificationFields[0].Descriptor()
+	// embynotification.DefaultTarget holds the default value on creation for the target field.
+	embynotification.DefaultTarget = embynotificationDescTarget.Default.(string)
 	// embynotificationDescPath is the schema descriptor for path field.
-	embynotificationDescPath := embynotificationFields[0].Descriptor()
+	embynotificationDescPath := embynotificationFields[1].Descriptor()
 	// embynotification.PathValidator is a validator for the "path" field. It is called by the builders before save.
 	embynotification.PathValidator = embynotificationDescPath.Validators[0].(func(string) error)
 	// embynotificationDescRevision is the schema descriptor for revision field.
-	embynotificationDescRevision := embynotificationFields[1].Descriptor()
+	embynotificationDescRevision := embynotificationFields[2].Descriptor()
 	// embynotification.DefaultRevision holds the default value on creation for the revision field.
 	embynotification.DefaultRevision = embynotificationDescRevision.Default.(int)
 	// embynotificationDescAttempts is the schema descriptor for attempts field.
-	embynotificationDescAttempts := embynotificationFields[2].Descriptor()
+	embynotificationDescAttempts := embynotificationFields[3].Descriptor()
 	// embynotification.DefaultAttempts holds the default value on creation for the attempts field.
 	embynotification.DefaultAttempts = embynotificationDescAttempts.Default.(int)
 	// embynotificationDescNextAttemptAt is the schema descriptor for next_attempt_at field.
-	embynotificationDescNextAttemptAt := embynotificationFields[3].Descriptor()
+	embynotificationDescNextAttemptAt := embynotificationFields[4].Descriptor()
 	// embynotification.DefaultNextAttemptAt holds the default value on creation for the next_attempt_at field.
 	embynotification.DefaultNextAttemptAt = embynotificationDescNextAttemptAt.Default.(func() time.Time)
 	// embynotificationDescLastError is the schema descriptor for last_error field.
-	embynotificationDescLastError := embynotificationFields[4].Descriptor()
+	embynotificationDescLastError := embynotificationFields[5].Descriptor()
 	// embynotification.DefaultLastError holds the default value on creation for the last_error field.
 	embynotification.DefaultLastError = embynotificationDescLastError.Default.(string)
 	fileMixin := schema.File{}.Mixin()

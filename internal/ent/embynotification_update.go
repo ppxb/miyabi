@@ -34,6 +34,20 @@ func (_u *EmbyNotificationUpdate) SetUpdatedAt(v time.Time) *EmbyNotificationUpd
 	return _u
 }
 
+// SetTarget sets the "target" field.
+func (_u *EmbyNotificationUpdate) SetTarget(v string) *EmbyNotificationUpdate {
+	_u.mutation.SetTarget(v)
+	return _u
+}
+
+// SetNillableTarget sets the "target" field if the given value is not nil.
+func (_u *EmbyNotificationUpdate) SetNillableTarget(v *string) *EmbyNotificationUpdate {
+	if v != nil {
+		_u.SetTarget(*v)
+	}
+	return _u
+}
+
 // SetPath sets the "path" field.
 func (_u *EmbyNotificationUpdate) SetPath(v string) *EmbyNotificationUpdate {
 	_u.mutation.SetPath(v)
@@ -184,6 +198,9 @@ func (_u *EmbyNotificationUpdate) sqlSave(ctx context.Context) (_node int, err e
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(embynotification.FieldUpdatedAt, field.TypeTime, value)
 	}
+	if value, ok := _u.mutation.Target(); ok {
+		_spec.SetField(embynotification.FieldTarget, field.TypeString, value)
+	}
 	if value, ok := _u.mutation.Path(); ok {
 		_spec.SetField(embynotification.FieldPath, field.TypeString, value)
 	}
@@ -228,6 +245,20 @@ type EmbyNotificationUpdateOne struct {
 // SetUpdatedAt sets the "updated_at" field.
 func (_u *EmbyNotificationUpdateOne) SetUpdatedAt(v time.Time) *EmbyNotificationUpdateOne {
 	_u.mutation.SetUpdatedAt(v)
+	return _u
+}
+
+// SetTarget sets the "target" field.
+func (_u *EmbyNotificationUpdateOne) SetTarget(v string) *EmbyNotificationUpdateOne {
+	_u.mutation.SetTarget(v)
+	return _u
+}
+
+// SetNillableTarget sets the "target" field if the given value is not nil.
+func (_u *EmbyNotificationUpdateOne) SetNillableTarget(v *string) *EmbyNotificationUpdateOne {
+	if v != nil {
+		_u.SetTarget(*v)
+	}
 	return _u
 }
 
@@ -410,6 +441,9 @@ func (_u *EmbyNotificationUpdateOne) sqlSave(ctx context.Context) (_node *EmbyNo
 	}
 	if value, ok := _u.mutation.UpdatedAt(); ok {
 		_spec.SetField(embynotification.FieldUpdatedAt, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.Target(); ok {
+		_spec.SetField(embynotification.FieldTarget, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.Path(); ok {
 		_spec.SetField(embynotification.FieldPath, field.TypeString, value)

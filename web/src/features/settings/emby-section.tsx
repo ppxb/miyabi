@@ -2,7 +2,16 @@ import { useState } from 'react'
 import { RefreshCwIcon, SaveIcon, TvMinimalIcon } from 'lucide-react'
 import { toast } from 'sonner'
 
-import { type EmbyConfig, useEmbyConfig, useTestEmbyConfig, useUpdateEmbyConfig } from '@/api/emby'
+import {
+  type EmbyConfig,
+  type EmbyServerInfo,
+  useEmbyConfig,
+  useJellyfinConfig,
+  useTestEmbyConfig,
+  useTestJellyfinConfig,
+  useUpdateEmbyConfig,
+  useUpdateJellyfinConfig
+} from '@/api/emby'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,6 +19,45 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingsActions, SettingsLoading, SettingsSection } from './shared'
 import { useSettingsForm } from './use-settings-form'
+
+interface MediaServerSpec {
+  kind: 'emby' | 'jellyfin'
+  label: string
+  apiKeyHint: string
+}
+
+const EMBY_SPEC: MediaServerSpec = {
+  kind: 'emby',
+  label: 'Emby',
+  apiKeyHint: '在 Emby 管理后台「高级」→「API 密钥」中生成'
+}
+
+const JELLYFIN_SPEC: MediaServerSpec = {
+  kind: 'jellyfin',
+  label: 'Jellyfin',
+  apiKeyHint: '在 Jellyfin 管理后台「控制台」→「高级」→「API 密钥」中生成'
+}
+
+interface ConfigQuery {
+  isError: boolean
+  isPending: boolean
+  isFetching: boolean
+  data?: EmbyConfig
+  refetch: () => unknown
+}
+
+interface UpdateMutation {
+  isPending: boolean
+  mutate: (config: EmbyConfig, options: { onSuccess: () => void }) => void
+}
+
+interface TestMutation {
+  isPending: boolean
+  mutate: (
+    config: Partial<EmbyConfig>,
+    options: { onSuccess: (data: EmbyServerInfo) => void }
+  ) => void
+}
 
 interface EmbyFormData {
   enabled: boolean
@@ -30,25 +78,75 @@ function configToFormData(config: EmbyConfig): EmbyFormData {
 }
 
 export function EmbySection() {
-  const emby = useEmbyConfig()
-
+  const config = useEmbyConfig()
+  const updateConfig = useUpdateEmbyConfig()
+  const testConfig = useTestEmbyConfig()
   return (
-    <SettingsSection icon={<TvMinimalIcon />} title="Emby">
-      {emby.isError ? (
-        <InlineError onRetry={() => void emby.refetch()} retrying={emby.isFetching}>
-          后端服务暂不可用，无法读取 Emby 配置。
+    <MediaServerSection
+      spec={EMBY_SPEC}
+      config={config}
+      updateConfig={updateConfig}
+      testConfig={testConfig}
+    />
+  )
+}
+
+export function JellyfinSection() {
+  const config = useJellyfinConfig()
+  const updateConfig = useUpdateJellyfinConfig()
+  const testConfig = useTestJellyfinConfig()
+  return (
+    <MediaServerSection
+      spec={JELLYFIN_SPEC}
+      config={config}
+      updateConfig={updateConfig}
+      testConfig={testConfig}
+    />
+  )
+}
+
+function MediaServerSection({
+  spec,
+  config,
+  updateConfig,
+  testConfig
+}: {
+  spec: MediaServerSpec
+  config: ConfigQuery
+  updateConfig: UpdateMutation
+  testConfig: TestMutation
+}) {
+  return (
+    <SettingsSection icon={<TvMinimalIcon />} title={spec.label}>
+      {config.isError ? (
+        <InlineError onRetry={() => void config.refetch()} retrying={config.isFetching}>
+          后端服务暂不可用，无法读取 {spec.label} 配置。
         </InlineError>
       ) : null}
-      {emby.isPending ? <SettingsLoading rows={5} /> : null}
-      {emby.data ? <EmbyForm config={emby.data} /> : null}
+      {config.isPending ? <SettingsLoading rows={5} /> : null}
+      {config.data ? (
+        <MediaServerForm
+          spec={spec}
+          config={config.data}
+          updateConfig={updateConfig}
+          testConfig={testConfig}
+        />
+      ) : null}
     </SettingsSection>
   )
 }
 
-function EmbyForm({ config }: { config: EmbyConfig }) {
-  const updateConfig = useUpdateEmbyConfig()
-  const testConfig = useTestEmbyConfig()
-
+function MediaServerForm({
+  spec,
+  config,
+  updateConfig,
+  testConfig
+}: {
+  spec: MediaServerSpec
+  config: EmbyConfig
+  updateConfig: UpdateMutation
+  testConfig: TestMutation
+}) {
   const { initial, form, isDirty, updateFields, resetFields, reset } = useSettingsForm(
     config,
     configToFormData
@@ -88,7 +186,7 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
 
     testConfig.mutate(values, {
       onSuccess: data => {
-        toast.success('Emby 连接成功', {
+        toast.success(`${spec.label} 连接成功`, {
           description: `${data.server_name} (v${data.version})`
         })
       }
@@ -109,7 +207,7 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
 
     updateConfig.mutate(payload, {
       onSuccess: () => {
-        toast.success(config.enabled ? 'Emby 设置已保存' : '已开启 Emby')
+        toast.success(config.enabled ? `${spec.label} 设置已保存` : `已开启 ${spec.label}`)
         reset()
       }
     })
@@ -117,11 +215,11 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
 
   return (
     <>
-      <SettingRow title="启用 Emby" description="连接和管理 Emby" inline>
+      <SettingRow title={`启用 ${spec.label}`} description={`连接和管理 ${spec.label}`} inline>
         <Switch
           checked={form.enabled}
           disabled={disabled}
-          aria-label="启用 Emby"
+          aria-label={`启用 ${spec.label}`}
           onCheckedChange={handleToggle}
         />
       </SettingRow>
@@ -136,7 +234,7 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
         >
           <SettingRow
             title="同步演员头像"
-            description="自动匹配 GFriends 高清女优头像并同步至 Emby"
+            description={`自动匹配 GFriends 高清女优头像并同步至 ${spec.label}`}
             inline
           >
             <Switch
@@ -149,7 +247,7 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
 
           <SettingRow
             title="服务器地址"
-            description="Emby 服务的完整地址，含协议与端口"
+            description={`${spec.label} 服务的完整地址，含协议与端口`}
             error={errors.server_url}
           >
             <Input
@@ -165,15 +263,11 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
             />
           </SettingRow>
 
-          <SettingRow
-            title="API Key"
-            description="在 Emby 管理后台「高级」→「API 密钥」中生成"
-            error={errors.api_key}
-          >
+          <SettingRow title="API Key" description={spec.apiKeyHint} error={errors.api_key}>
             <Input
               type="password"
               value={form.api_key}
-              placeholder="填入 Emby API Key"
+              placeholder={`填入 ${spec.label} API Key`}
               disabled={disabled}
               aria-invalid={Boolean(errors.api_key)}
               onChange={e => {
@@ -184,8 +278,8 @@ function EmbyForm({ config }: { config: EmbyConfig }) {
           </SettingRow>
 
           <SettingRow
-            title="Emby 媒体库路径"
-            description="Emby 容器内挂载的对应目录。留空则默认使用本地导出路径"
+            title={`${spec.label} 媒体库路径`}
+            description={`${spec.label} 容器内挂载的对应目录。留空则默认使用本地导出路径`}
           >
             <Input
               value={form.media_path}

@@ -68,6 +68,39 @@ func TestClientUsesHeaderAuthAndPreservesRequestFormats(t *testing.T) {
 	}
 }
 
+func TestJellyfinClientUsesAuthorizationHeader(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("Authorization"); got != `MediaBrowser Token="jelly secret"` {
+			t.Errorf("Authorization = %q", got)
+		}
+		if r.Header.Get("X-Emby-Token") != "" || r.URL.RawQuery != "" {
+			t.Errorf("unexpected legacy auth: token=%q query=%q", r.Header.Get("X-Emby-Token"), r.URL.RawQuery)
+		}
+		switch r.URL.Path {
+		case "/System/Info":
+			io.WriteString(w, `{"ServerName":"Jellyfin","Version":"12.4.0","Id":"server"}`)
+		case "/Items/one/Images/Primary":
+			body, _ := io.ReadAll(r.Body)
+			if string(body) != base64.StdEncoding.EncodeToString([]byte("image")) {
+				t.Errorf("avatar format changed: body=%q", body)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	client := newClientFor(TypeJellyfin)
+	cfg := Config{ServerURL: server.URL, APIKey: "jelly secret"}
+	info, err := client.ping(t.Context(), cfg)
+	if err != nil || info.Version != "12.4.0" {
+		t.Fatalf("info=%+v err=%v", info, err)
+	}
+	if err := client.uploadAvatar(t.Context(), cfg, "one", domain.Media{Body: []byte("image"), ContentType: "image/jpeg"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestClientClassifiesFailuresAndPreservesCancellation(t *testing.T) {
 	for _, status := range []int{401, 403, 500} {
 		t.Run(http.StatusText(status), func(t *testing.T) {

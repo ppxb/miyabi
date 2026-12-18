@@ -3,7 +3,7 @@ import { setImmediate } from 'node:timers/promises'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { onTestFinished, test, vi } from 'vitest'
 
-import { updateEmbyConfigOptions, type EmbyConfig } from '@/api/emby'
+import { updateEmbyConfigOptions, updateJellyfinConfigOptions, type EmbyConfig } from '@/api/emby'
 import { settingsKeys } from '@/api/keys'
 
 const previous: EmbyConfig = {
@@ -110,4 +110,24 @@ test('an older settings read cannot overwrite an optimistic Emby save', async ()
   response.resolve(Response.json(next))
   await pending
   assert.deepEqual(client.getQueryData(settingsKeys.emby), next)
+})
+
+test('Jellyfin saves use the jellyfin settings endpoint and cache key', async () => {
+  const client = new QueryClient()
+  client.setQueryData(settingsKeys.jellyfin, previous)
+  onTestFinished(() => client.clear())
+  const mutation = client
+    .getMutationCache()
+    .build(client, updateJellyfinConfigOptions(client))
+  const response = Promise.withResolvers<Response>()
+  const fetch = vi.fn<typeof globalThis.fetch>(() => response.promise)
+  vi.stubGlobal('fetch', fetch)
+  const next = { ...previous, media_path: '/jellyfin-media' }
+  const pending = mutation.execute(next)
+  await setImmediate()
+  assert.match(String(vi.mocked(fetch).mock.calls[0]?.[0] ?? ''), /\/api\/settings\/jellyfin$/)
+  assert.deepEqual(client.getQueryData(settingsKeys.jellyfin), next)
+  response.resolve(Response.json(next))
+  await pending
+  assert.deepEqual(client.getQueryData(settingsKeys.jellyfin), next)
 })

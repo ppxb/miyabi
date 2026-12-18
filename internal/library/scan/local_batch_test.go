@@ -357,7 +357,7 @@ func TestLocalBatchCommitRollbackAndCancellation(t *testing.T) {
 			calls := 0
 			scanner.SetMediaNotifier(localNotifier(func(ctx context.Context, tx *ent.Tx, path string) error {
 				calls++
-				if err := tx.EmbyNotification.Create().SetPath(path).OnConflictColumns(embynotification.FieldPath).UpdateNewValues().Exec(ctx); err != nil {
+				if err := tx.EmbyNotification.Create().SetTarget("emby").SetPath(path).OnConflictColumns(embynotification.FieldTarget, embynotification.FieldPath).UpdateNewValues().Exec(ctx); err != nil {
 					return err
 				}
 				// Readers on another connection must see only previously committed batches.

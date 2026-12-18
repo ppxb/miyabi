@@ -4615,6 +4615,7 @@ type EmbyNotificationMutation struct {
 	id              *int
 	created_at      *time.Time
 	updated_at      *time.Time
+	target          *string
 	_path           *string
 	revision        *int
 	addrevision     *int
@@ -4796,6 +4797,42 @@ func (m *EmbyNotificationMutation) OldUpdatedAt(ctx context.Context) (v time.Tim
 // ResetUpdatedAt resets all changes to the "updated_at" field.
 func (m *EmbyNotificationMutation) ResetUpdatedAt() {
 	m.updated_at = nil
+}
+
+// SetTarget sets the "target" field.
+func (m *EmbyNotificationMutation) SetTarget(s string) {
+	m.target = &s
+}
+
+// Target returns the value of the "target" field in the mutation.
+func (m *EmbyNotificationMutation) Target() (r string, exists bool) {
+	v := m.target
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTarget returns the old "target" field's value of the EmbyNotification entity.
+// If the EmbyNotification object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *EmbyNotificationMutation) OldTarget(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTarget is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTarget requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTarget: %w", err)
+	}
+	return oldValue.Target, nil
+}
+
+// ResetTarget resets all changes to the "target" field.
+func (m *EmbyNotificationMutation) ResetTarget() {
+	m.target = nil
 }
 
 // SetPath sets the "path" field.
@@ -5052,12 +5089,15 @@ func (m *EmbyNotificationMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *EmbyNotificationMutation) Fields() []string {
-	fields := make([]string, 0, 7)
+	fields := make([]string, 0, 8)
 	if m.created_at != nil {
 		fields = append(fields, embynotification.FieldCreatedAt)
 	}
 	if m.updated_at != nil {
 		fields = append(fields, embynotification.FieldUpdatedAt)
+	}
+	if m.target != nil {
+		fields = append(fields, embynotification.FieldTarget)
 	}
 	if m._path != nil {
 		fields = append(fields, embynotification.FieldPath)
@@ -5086,6 +5126,8 @@ func (m *EmbyNotificationMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case embynotification.FieldUpdatedAt:
 		return m.UpdatedAt()
+	case embynotification.FieldTarget:
+		return m.Target()
 	case embynotification.FieldPath:
 		return m.Path()
 	case embynotification.FieldRevision:
@@ -5109,6 +5151,8 @@ func (m *EmbyNotificationMutation) OldField(ctx context.Context, name string) (e
 		return m.OldCreatedAt(ctx)
 	case embynotification.FieldUpdatedAt:
 		return m.OldUpdatedAt(ctx)
+	case embynotification.FieldTarget:
+		return m.OldTarget(ctx)
 	case embynotification.FieldPath:
 		return m.OldPath(ctx)
 	case embynotification.FieldRevision:
@@ -5141,6 +5185,13 @@ func (m *EmbyNotificationMutation) SetField(name string, value ent.Value) error 
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetUpdatedAt(v)
+		return nil
+	case embynotification.FieldTarget:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTarget(v)
 		return nil
 	case embynotification.FieldPath:
 		v, ok := value.(string)
@@ -5258,6 +5309,9 @@ func (m *EmbyNotificationMutation) ResetField(name string) error {
 		return nil
 	case embynotification.FieldUpdatedAt:
 		m.ResetUpdatedAt()
+		return nil
+	case embynotification.FieldTarget:
+		m.ResetTarget()
 		return nil
 	case embynotification.FieldPath:
 		m.ResetPath()

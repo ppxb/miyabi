@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/emby"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
 	"github.com/ppxb/miyabi/internal/mediapath"
 )
@@ -36,7 +37,7 @@ type Dependencies struct {
 	Maintenance    MaintenanceManager
 	Logs           LogReader
 	Network        NetworkManager
-	Emby           EmbyManager
+	MediaServers   MediaServerManager
 	Server         ServerSettings
 	JavDB          JavDBManager
 	Sources        SourceManager
@@ -124,9 +125,12 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.PUT("/network", networkUpdateHandler(deps.Network))
 	settingsAPI.GET("/server", serverSettingsGetHandler(deps.Server))
 	settingsAPI.PUT("/server", serverSettingsUpdateHandler(deps.Server))
-	settingsAPI.GET("/emby", embyConfigHandler(deps.Emby))
-	settingsAPI.PUT("/emby", embyUpdateHandler(deps.Emby))
-	settingsAPI.POST("/emby/test", embyTestHandler(deps.Emby))
+	settingsAPI.GET("/emby", mediaServerConfigHandler(deps.MediaServers, emby.TypeEmby))
+	settingsAPI.PUT("/emby", mediaServerUpdateHandler(deps.MediaServers, emby.TypeEmby))
+	settingsAPI.POST("/emby/test", mediaServerTestHandler(deps.MediaServers, emby.TypeEmby))
+	settingsAPI.GET("/jellyfin", mediaServerConfigHandler(deps.MediaServers, emby.TypeJellyfin))
+	settingsAPI.PUT("/jellyfin", mediaServerUpdateHandler(deps.MediaServers, emby.TypeJellyfin))
+	settingsAPI.POST("/jellyfin/test", mediaServerTestHandler(deps.MediaServers, emby.TypeJellyfin))
 	settingsAPI.GET("/javdb", javdbConfigHandler(deps.JavDB))
 	settingsAPI.GET("/javdb/status", javdbStatusHandler(deps.JavDB))
 	settingsAPI.PUT("/javdb", javdbUpdateHandler(deps.JavDB))
@@ -156,7 +160,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	subtitlesAPI.POST("", subtitleSaveHandler(deps.Subtitles))
 	subtitlesAPI.DELETE("/:subtitleID", subtitleDeleteHandler(deps.Subtitles))
 	subtitlesAPI.GET("/:subtitleID/cues", subtitleCuesHandler(deps.Subtitles))
-	protected.POST("/library/scan", libraryScanHandler(deps.Library, deps.Emby))
+	protected.POST("/library/scan", libraryScanHandler(deps.Library, deps.MediaServers))
 	protected.GET("/library/scrape-failed", libraryScrapeFailedCountHandler(deps.Library))
 	protected.POST("/library/scrape-failed", libraryScrapeFailedHandler(deps.Library))
 	protected.GET("/library/pending", libraryPendingHandler(deps.Library))

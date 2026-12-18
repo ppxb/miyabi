@@ -75,7 +75,7 @@ type App struct {
 	play        *playback.Service
 	catalogue   *catalogue.Service
 	metadata    *metadata.Service
-	embySvc     *emby.Service
+	servers     *emby.Targets
 	library     *library.Service
 	export      *export.Manager
 	actorsSvc   *actors.Service
@@ -246,27 +246,36 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	if err := monitorSvc.MigrateWorkKeys(ctx); err != nil {
 		return nil, fmt.Errorf("migrate subscription work keys: %w", err)
 	}
-	embySvc, err := emby.NewService(ctx, store.Client, emby.Config{
-		LocalDir: cfg.EmbyDir,
-	}, emby.Dependencies{
+	embyDeps := emby.Dependencies{
 		GFriends:          gfriendsClient,
 		Media:             metadataSvc,
 		Avatars:           actorsSvc,
 		ExportManager:     exportMgr,
 		ScheduleLocalScan: libSvc.ScheduleLocalScan,
 		DefaultPublicURL:  cfg.PublicURL,
-	})
+	}
+	embySvc, err := emby.NewService(ctx, store.Client, emby.Config{
+		LocalDir: cfg.EmbyDir,
+	}, embyDeps)
 	if err != nil {
 		return nil, fmt.Errorf("initialize emby service: %w", err)
 	}
 	cleanup = append(cleanup, embySvc.Close)
-	// This is the only cycle: library -> Emby -> catalogue -> library.
+	jellyfinSvc, err := emby.NewServerService(ctx, emby.TypeJellyfin, store.Client, emby.Config{
+		LocalDir: exportMgr.Config().EmbyDir,
+	}, embyDeps)
+	if err != nil {
+		return nil, fmt.Errorf("initialize jellyfin service: %w", err)
+	}
+	cleanup = append(cleanup, jellyfinSvc.Close)
+	servers := emby.NewTargets(embySvc, jellyfinSvc)
+	// This is the only cycle: library -> media servers -> catalogue -> library.
 	// Bind it before starting task pools or accepting requests.
-	libSvc.SetMediaNotifier(embySvc)
+	libSvc.SetMediaNotifier(servers)
 	subtitleSvc := subtitle.NewService(store.Client, subtitle.NewFinder(networkSvc.ProxyManager()),
-		filepath.Join(cfg.DataDir, "subtitles"), func() string { return exportMgr.Config().EmbyDir }, embySvc)
+		filepath.Join(cfg.DataDir, "subtitles"), func() string { return exportMgr.Config().EmbyDir }, servers)
 	scrapeSvc := scrape.New(store.Client, driveSvc, metadataSvc, images, taskSvc, scrape.Dependencies{
-		ExportManager: exportMgr, MediaNotifier: embySvc, Subtitles: subtitleSvc, Merger: actorsSvc,
+		ExportManager: exportMgr, MediaNotifier: servers, Subtitles: subtitleSvc, Merger: actorsSvc,
 	})
 	maintenanceSvc, err := maintenance.New(cfg.DataDir, store.Client, images, scrapeSvc)
 	if err != nil {
@@ -297,7 +306,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		Maintenance:    maintenanceSvc,
 		Logs:           maintenanceSvc,
 		Network:        networkSvc,
-		Emby:           embySvc,
+		MediaServers:   servers,
 		Server:         embySvc,
 		JavDB:          catalogueSvc,
 		Sources:        sourceSvc,
@@ -327,7 +336,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		play:        playSvc,
 		catalogue:   catalogueSvc,
 		metadata:    metadataSvc,
-		embySvc:     embySvc,
+		servers:     servers,
 		library:     libSvc,
 		export:      exportMgr,
 		actorsSvc:   actorsSvc,
@@ -348,7 +357,7 @@ func (a *App) start(ctx context.Context) {
 		a.logger.ErrorContext(ctx, "failed to queue startup source sync", "error", err)
 	}
 	if exportCfg := a.export.Config(); exportCfg.PublicURL != "" && exportCfg.EmbyDir != "" {
-		a.embySvc.StartStartupSTRMRewrite()
+		a.servers.StartStartupSTRMRewrite()
 	}
 }
 
@@ -491,7 +500,7 @@ func (a *App) Run(ctx context.Context) error {
 // Close releases resources held by the application.
 func (a *App) Close() error {
 	a.offline.Close()
-	a.embySvc.Close()
+	a.servers.Close()
 	a.metadata.Close()
 	a.catalogue.Close()
 	a.play.Close()

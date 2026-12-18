@@ -16,35 +16,46 @@ import (
 )
 
 // embyClient owns HTTP details, while callers supply a configuration snapshot.
-type embyClient struct{ http *http.Client }
+type embyClient struct {
+	http *http.Client
+	kind string
+}
 
-func newEmbyClient() *embyClient { return &embyClient{http: &http.Client{Timeout: 10 * time.Second}} }
+func newEmbyClient() *embyClient { return newClientFor(TypeEmby) }
+
+func newClientFor(kind string) *embyClient {
+	return &embyClient{http: &http.Client{Timeout: 10 * time.Second}, kind: normalizeKind(kind)}
+}
 
 func (c *embyClient) request(ctx context.Context, cfg Config, method, endpoint string, body io.Reader, contentType string, result any) error {
 	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(cfg.ServerURL, "/")+endpoint, body)
 	if err != nil {
-		return domain.E(domain.KindInvalid, "创建 Emby 请求失败", err)
+		return domain.E(domain.KindInvalid, fmt.Sprintf("创建 %s 请求失败", serverLabel(c.kind)), err)
 	}
-	req.Header.Set("X-Emby-Token", cfg.APIKey)
+	if normalizeKind(c.kind) == TypeJellyfin {
+		req.Header.Set("Authorization", `MediaBrowser Token="`+cfg.APIKey+`"`)
+	} else {
+		req.Header.Set("X-Emby-Token", cfg.APIKey)
+	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return domain.E(domain.KindUpstream, "无法连接到 Emby 服务器", err)
+		return domain.E(domain.KindUpstream, fmt.Sprintf("无法连接到 %s 服务器", serverLabel(c.kind)), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return domain.E(domain.KindUnauthorized, "Emby API Key 无效或权限不足", nil)
+		return domain.E(domain.KindUnauthorized, fmt.Sprintf("%s API Key 无效或权限不足", serverLabel(c.kind)), nil)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		message, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		cause := fmt.Errorf("Emby 返回了异常状态（HTTP %d）: %s", resp.StatusCode, strings.TrimSpace(string(message)))
-		return domain.E(domain.KindUpstream, fmt.Sprintf("Emby 服务器返回错误（HTTP %d）", resp.StatusCode), cause)
+		cause := fmt.Errorf("%s 返回了异常状态（HTTP %d）: %s", serverLabel(c.kind), resp.StatusCode, strings.TrimSpace(string(message)))
+		return domain.E(domain.KindUpstream, fmt.Sprintf("%s 服务器返回错误（HTTP %d）", serverLabel(c.kind), resp.StatusCode), cause)
 	}
 	if result != nil {
 		if err := json.NewDecoder(resp.Body).Decode(result); err != nil {
-			return domain.E(domain.KindUpstream, "解析 Emby 响应失败", err)
+			return domain.E(domain.KindUpstream, fmt.Sprintf("解析 %s 响应失败", serverLabel(c.kind)), err)
 		}
 	}
 	return nil

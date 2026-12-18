@@ -897,3 +897,16 @@
   - **详情生命周期与契约**：一份目标栈派生当前影片，推荐点击入栈、同目标不重复入栈、返回按钮出栈；关闭退场完成后清空，实时打开状态保护快速重开，并保留播放器打开时的关闭拦截。媒体库磁力等待详情解析出的非空 code，发现详情沿用 JavDB ID 解析提示；查询、离线状态和提交共享同一 code。浏览记录独立检查非空 id。
 - **升级兼容**：新字段由现有 `Schema.Create` 启动迁移补充，默认空代次/零序号；原进度和偏好不变。无版本请求可继续写尚未版本化的记录；记录开始使用版本后，无版本旧请求按过期请求忽略，已打开的旧前端需刷新以使用新协议。无需新增依赖。
 - **回归覆盖**：`web/tests/{play-progress,playback-progress-queue}.test.ts`、`web/tests/{player-progress-lifecycle,subtitle-preview,movie-magnets-actions,movie-detail-content,movie-detail-dialog}.test.tsx`、`internal/playback/history_test.go`、`internal/api/playback_test.go`、`internal/subtitle/service_test.go`。覆盖保存等待与合并、延迟恢复及媒体卸载、关窗实际写入后刷新徽章、卸载绕行、晚到/重复/旧代次拒写、向后拖动、预览取消、列表同步互斥与失败解锁、切换通知、无 catalogue ID 的磁力契约、返回栈及关闭重开竞态。
+
+## 八、功能扩展记录
+
+### `[FEAT-001]` [P1] [已完成] 同时支持 Emby 与 Jellyfin 媒体服务器
+- **定位**：`internal/emby/{config,client,service,notifications,targets}.go`、`internal/api/{emby,router,movie}.go`、`internal/app/app.go`、`internal/ent/schema/embynotification.go`、`internal/database/sqlite.go`、`web/src/api/{emby,keys}.ts`、`web/src/features/settings/{emby-section,storage-section}.tsx`、`web/src/routes/settings.outputs.tsx`、`README.md`、`README_CN.md`。
+- **实现**：
+  - Jellyfin 使用独立配置键 `jellyfin.config`，新增 `/api/settings/jellyfin`、`/api/settings/jellyfin/test` 路由与前端 Jellyfin 设置卡片；Emby 原 `emby.config`、`/api/settings/emby`、输出目标页原有交互保持兼容。
+  - 客户端按服务器类型选择认证头：Emby 继续使用 `X-Emby-Token`，Jellyfin 使用 `Authorization: MediaBrowser Token="..."`（本地 Jellyfin 12.4.0 实测原 `X-Emby-Token` 返回 401）；`/System/Info`、`/Library/Media/Updated`、`/Persons`、`/Items/{id}/Images` 与 Base64 头像上传请求体两边兼容复用。
+  - 通知表 `emby_notifications` 新增 `target` 列（默认 `emby`），唯一约束改为 `(target, path)`；启动时在 ent schema 迁移后删除旧索引 `emby_notifications_path_key`，旧待发记录自动归属 Emby。双目标由 `emby.Targets` 在同一事务内分别入队、各自 worker 独立投递与退避，`RetryPending` 与队列查询按目标过滤，一个服务器失败不阻塞另一个。
+  - App 装配两个 Service 并共用导出目录与 PublicURL；目标更新时同步另一方 `LocalDir`；演员头像同步按目标独立实例/缓存，错误与日志文案按服务器类型输出。前端将 Emby 表单泛化为媒体服务器卡片并新增 Jellyfin 卡片，导出目录分类文案调整为 Emby / Jellyfin 共用。
+  - **真实实例核验**：Jellyfin 12.4.0 `/Persons` 返回 66 名演员、`/Items/{id}/Images` 结构与现有解析一致（无 `PrimaryImageTag` 时使用 `ImageTags`）；OpenAPI 头像上传写二进制但运行期仍要求 Base64 请求体（二进制返回 500），现有 Base64 实现返回 204；`RequiresElevation` 由管理员 API Key 满足；NFO 中相对 `poster.jpg` / `fanart.jpg` 触发 `MovieNfoProvider` 报错但本地图片扫描仍接管（27/27 部影片有 Primary 与 Backdrop），保持导出格式不变。
+- **回归测试**：`go build ./...`、`go vet ./internal/emby ./internal/api ./internal/app ./internal/database`、`go test -count=1 ./internal/...`（全部通过）、`npm run typecheck`、`npm run lint`、`npm test`（59 个测试文件 / 327 项通过）。新增 `TestJellyfinClientUsesAuthorizationHeader`、`TestTargetsFanOutNotificationsPerServer`、`TestTargetsNotificationFailureIsIsolated`、`TestTargetsKeepLocalDirInSyncAndSettingsSeparate`、`TestJellyfinEndpointsUseJellyfinTarget`、`TestOpenMigratesLegacyNotificationTarget`，并补充前端 Jellyfin 配置缓存/表单渲染测试。
+- **遗留风险**：未在本机真实 Jellyfin 上执行完整 Miyabi 进程的扫描通知与演员头像同步端到端联调（已完成 HTTP 接口与头像上传/删除探测及单元模拟）；Jellyfin 头像上传需要管理员权限的 API Key；NFO 相对图片路径报错为已知无害日志噪音；旧 SQLite 库启动时自动补列并移除旧索引，升级前建议备份 `data/miyabi.db`。

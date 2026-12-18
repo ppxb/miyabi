@@ -15,7 +15,8 @@ func (EmbyNotification) Mixin() []ent.Mixin { return []ent.Mixin{TimeMixin{}} }
 
 func (EmbyNotification) Fields() []ent.Field {
 	return []ent.Field{
-		field.String("path").NotEmpty().Unique(),
+		field.String("target").Default("emby"),
+		field.String("path").NotEmpty(),
 		field.Int("revision").Default(1),
 		field.Int("attempts").Default(0),
 		field.Time("next_attempt_at").Default(time.Now),
@@ -24,5 +25,8 @@ func (EmbyNotification) Fields() []ent.Field {
 }
 
 func (EmbyNotification) Indexes() []ent.Index {
-	return []ent.Index{index.Fields("next_attempt_at")}
+	return []ent.Index{
+		index.Fields("target", "path").Unique(),
+		index.Fields("next_attempt_at"),
+	}
 }

@@ -19,6 +19,9 @@ type stubEmbyManager struct {
 	retryCalls  int
 	configCalls int
 	testCalls   int
+	configKind  string
+	updateKind  string
+	testKind    string
 	cfg         emby.Config
 	tested      emby.Config
 	info        emby.ServerInfo
@@ -26,24 +29,27 @@ type stubEmbyManager struct {
 	err         error
 }
 
-func (s *stubEmbyManager) Config(context.Context) (emby.Config, error) {
+func (s *stubEmbyManager) Config(_ context.Context, kind string) (emby.Config, error) {
 	s.configCalls++
+	s.configKind = kind
 	if s.configErr != nil {
 		return emby.Config{}, s.configErr
 	}
 	return s.cfg, s.err
 }
 
-func (s *stubEmbyManager) UpdateConfig(_ context.Context, cfg emby.Config) error {
+func (s *stubEmbyManager) UpdateConfig(_ context.Context, kind string, cfg emby.Config) error {
 	if s.err != nil {
 		return s.err
 	}
+	s.updateKind = kind
 	s.cfg = cfg
 	return nil
 }
 
-func (s *stubEmbyManager) Test(_ context.Context, cfg emby.Config) (emby.ServerInfo, error) {
+func (s *stubEmbyManager) Test(_ context.Context, kind string, cfg emby.Config) (emby.ServerInfo, error) {
 	s.testCalls++
+	s.testKind = kind
 	s.tested = cfg
 	return s.info, s.err
 }
@@ -62,7 +68,7 @@ func TestEmbyEndpoints(t *testing.T) {
 			ID:         "test-id",
 		},
 	}
-	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Emby: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), MediaServers: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 
 	// GET /api/settings/emby
 	rec := httptest.NewRecorder()
@@ -70,6 +76,9 @@ func TestEmbyEndpoints(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+	if stub.configKind != emby.TypeEmby {
+		t.Fatalf("config kind = %q", stub.configKind)
 	}
 
 	var gotCfg emby.Config
@@ -90,8 +99,8 @@ func TestEmbyEndpoints(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on update, got %d", rec.Code)
 	}
-	if stub.cfg.ServerURL != "http://192.168.1.200:8096" {
-		t.Errorf("expected updated URL, got %s", stub.cfg.ServerURL)
+	if stub.updateKind != emby.TypeEmby || stub.cfg.ServerURL != "http://192.168.1.200:8096" {
+		t.Errorf("expected updated URL, got kind=%q url=%s", stub.updateKind, stub.cfg.ServerURL)
 	}
 
 	// POST /api/settings/emby/test
@@ -100,6 +109,9 @@ func TestEmbyEndpoints(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 on test, got %d", rec.Code)
+	}
+	if stub.testKind != emby.TypeEmby {
+		t.Fatalf("test kind = %q", stub.testKind)
 	}
 	var gotInfo emby.ServerInfo
 	_ = json.Unmarshal(rec.Body.Bytes(), &gotInfo)
@@ -114,6 +126,48 @@ func TestEmbyEndpoints(t *testing.T) {
 	router.ServeHTTP(rec, req)
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("expected 502, got %d", rec.Code)
+	}
+}
+
+func TestJellyfinEndpointsUseJellyfinTarget(t *testing.T) {
+	stub := &stubEmbyManager{
+		cfg: emby.Config{
+			Enabled:   true,
+			ServerURL: "http://192.168.1.101:8096",
+			APIKey:    "jellyfin-key",
+			MediaPath: "/media",
+		},
+		info: emby.ServerInfo{
+			ServerName: "MyJellyfin",
+			Version:    "12.4.0",
+			ID:         "jellyfin-id",
+		},
+	}
+	router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), MediaServers: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/settings/jellyfin", nil))
+	if rec.Code != http.StatusOK || stub.configKind != emby.TypeJellyfin {
+		t.Fatalf("GET status=%d kind=%q", rec.Code, stub.configKind)
+	}
+
+	body, _ := json.Marshal(emby.Config{Enabled: true, ServerURL: "http://192.168.1.102:8096", APIKey: "key"})
+	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/settings/jellyfin", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || stub.updateKind != emby.TypeJellyfin || stub.cfg.ServerURL != "http://192.168.1.102:8096" {
+		t.Fatalf("PUT status=%d kind=%q cfg=%+v", rec.Code, stub.updateKind, stub.cfg)
+	}
+
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/settings/jellyfin/test", nil))
+	if rec.Code != http.StatusOK || stub.testKind != emby.TypeJellyfin {
+		t.Fatalf("POST test status=%d kind=%q", rec.Code, stub.testKind)
+	}
+	var info emby.ServerInfo
+	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil || info.ServerName != "MyJellyfin" {
+		t.Fatalf("unexpected info: %s (%v)", rec.Body, err)
 	}
 }
 
@@ -143,7 +197,7 @@ func TestEmbyTestEndpointConfiguration(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stub := &stubEmbyManager{cfg: saved, info: emby.ServerInfo{ServerName: "TestEmby"}, configErr: tc.configErr, err: tc.testErr}
-			router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), Emby: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+			router := NewRouter(Dependencies{Access: NewAccessGateService("", ""), MediaServers: stub, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 			request := httptest.NewRequest(http.MethodPost, "/api/settings/emby/test", strings.NewReader(tc.body))
 			request.Header.Set("Content-Type", "application/json")
 			if tc.streamed {
@@ -156,6 +210,12 @@ func TestEmbyTestEndpointConfiguration(t *testing.T) {
 			}
 			if stub.configCalls != tc.reads || stub.testCalls != tc.probes || stub.tested != tc.want {
 				t.Fatalf("reads=%d probes=%d tested=%+v", stub.configCalls, stub.testCalls, stub.tested)
+			}
+			if stub.configCalls > 0 && stub.configKind != emby.TypeEmby {
+				t.Fatalf("config kind = %q", stub.configKind)
+			}
+			if stub.testCalls > 0 && stub.testKind != emby.TypeEmby {
+				t.Fatalf("test kind = %q", stub.testKind)
 			}
 			if stub.cfg != saved {
 				t.Fatal("test request changed saved configuration")

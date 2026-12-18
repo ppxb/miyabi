@@ -21,6 +21,8 @@ type EmbyNotification struct {
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// UpdatedAt holds the value of the "updated_at" field.
 	UpdatedAt time.Time `json:"updated_at,omitempty"`
+	// Target holds the value of the "target" field.
+	Target string `json:"target,omitempty"`
 	// Path holds the value of the "path" field.
 	Path string `json:"path,omitempty"`
 	// Revision holds the value of the "revision" field.
@@ -41,7 +43,7 @@ func (*EmbyNotification) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case embynotification.FieldID, embynotification.FieldRevision, embynotification.FieldAttempts:
 			values[i] = new(sql.NullInt64)
-		case embynotification.FieldPath, embynotification.FieldLastError:
+		case embynotification.FieldTarget, embynotification.FieldPath, embynotification.FieldLastError:
 			values[i] = new(sql.NullString)
 		case embynotification.FieldCreatedAt, embynotification.FieldUpdatedAt, embynotification.FieldNextAttemptAt:
 			values[i] = new(sql.NullTime)
@@ -77,6 +79,12 @@ func (_m *EmbyNotification) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field updated_at", values[i])
 			} else if value.Valid {
 				_m.UpdatedAt = value.Time
+			}
+		case embynotification.FieldTarget:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field target", values[i])
+			} else if value.Valid {
+				_m.Target = value.String
 			}
 		case embynotification.FieldPath:
 			if value, ok := values[i].(*sql.NullString); !ok {
@@ -149,6 +157,9 @@ func (_m *EmbyNotification) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("updated_at=")
 	builder.WriteString(_m.UpdatedAt.Format(time.ANSIC))
+	builder.WriteString(", ")
+	builder.WriteString("target=")
+	builder.WriteString(_m.Target)
 	builder.WriteString(", ")
 	builder.WriteString("path=")
 	builder.WriteString(_m.Path)

@@ -440,7 +440,7 @@ func TestReconcileRetryNotifiesExportsWrittenBeforeFailedCommit(t *testing.T) {
 	failure := errors.New("notification write failed")
 	fail := true
 	run.scanner.notifier = localNotifier(func(ctx context.Context, tx *ent.Tx, path string) error {
-		if err := tx.EmbyNotification.Create().SetPath(path).OnConflictColumns(embynotification.FieldPath).UpdateNewValues().Exec(ctx); err != nil {
+		if err := tx.EmbyNotification.Create().SetTarget("emby").SetPath(path).OnConflictColumns(embynotification.FieldTarget, embynotification.FieldPath).UpdateNewValues().Exec(ctx); err != nil {
 			return err
 		}
 		if count := run.scanner.db.EmbyNotification.Query().CountX(ctx); count != 0 {
