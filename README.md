@@ -65,7 +65,7 @@ All settings are configured through environment variables. Defaults are used whe
 | `MIYABI_LOG_LEVEL`       | Log level: `debug`, `info`, `warn`, or `error`                          | `info`                                                |
 | `MIYABI_LISTEN`          | HTTP listen address                                                     | `:8080`                                               |
 | `MIYABI_DATA_DIR`        | SQLite and image cache directory                                        | `/app/data` in the container, `./data` for the binary |
-| `MIYABI_EMBY_DIR`        | STRM and media export directory shared by Emby and Jellyfin            | `$MIYABI_DATA_DIR/emby`                               |
+| `MIYABI_EMBY_DIR`        | STRM and media export directory shared by Emby and Jellyfin             | `$MIYABI_DATA_DIR/emby`                               |
 
 If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` to the IP used by the proxy to connect to Miyabi so client IPs are identified correctly.
 
@@ -87,6 +87,10 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 3. **Playing a Guangya movie fails, or SenPlayer reports it cannot get the playback stream?**
 
    Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and downloads by source IP. On a server, proxy the URL-generation API and Emby/Jellyfin media fetching, or use a 302 redirect proxy (e.g. fntv-proxy) so the client downloads the direct link.
+
+4. **Actor gallery images do not load, or logs show `resolved to private/loopback IP 198.18.0.x`?**
+
+   When Clash / mihomo on the server runs TUN with DNS in `fake-ip` mode, source domains (such as `av-league.com` and `minnano-av.com`) resolve to Fake-IP addresses in `198.18.0.0/15`. Miyabi's SSRF protection rejects private/loopback addresses, so the actor gallery endpoint returns 500; avatars, scraping, and actor enrichment may also fail. Change mihomo's `dns.enhanced-mode` to `redir-host` (or exclude the affected domains in `fake-ip-filter`) so domains resolve to real public IPs, then reload mihomo and refresh the page.
 
 ## NSFW Warning
 
