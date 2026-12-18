@@ -251,10 +251,10 @@ func TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending(t *testing.T) {
 	}
 	jobParent := func(id int) (int, bool) {
 		job, ok := payloads[id]
-		return job.ScanTaskID, ok && !job.Rebuild
+		return job.ScanTaskID, ok && job.Rebuild
 	}
 	cloudJob, ok := payloads[failed.ID]
-	if !ok || cloudJob.Rebuild || cloudJob.Source != payload.Source {
+	if !ok || !cloudJob.Rebuild || cloudJob.Source != payload.Source {
 		t.Fatalf("115 failed movie job = %+v", cloudJob)
 	}
 	cloudParent := parents[cloudJob.Source.AccountID+"\x00"+cloudJob.Source.Directory.ID]
@@ -265,7 +265,7 @@ func TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending(t *testing.T) {
 		t.Fatalf("second 115 job parent = %d, want shared %d", parent, cloudParent)
 	}
 	localJob, ok := payloads[local.ID]
-	if !ok || localJob.Rebuild || localJob.Source.AccountID != domain.LocalAccountID {
+	if !ok || !localJob.Rebuild || localJob.Source.AccountID != domain.LocalAccountID {
 		t.Fatalf("local failed movie job = %+v", localJob)
 	}
 	localParent := parents[localJob.Source.AccountID+"\x00"+localJob.Source.Directory.ID]
@@ -273,7 +273,7 @@ func TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending(t *testing.T) {
 		t.Fatalf("local job parent = %d, want %d", localJob.ScanTaskID, localParent)
 	}
 	otherRootJob, ok := payloads[localOtherRoot.ID]
-	if !ok || otherRootJob.Rebuild || otherRootJob.Source.AccountID != domain.LocalAccountID {
+	if !ok || !otherRootJob.Rebuild || otherRootJob.Source.AccountID != domain.LocalAccountID {
 		t.Fatalf("second local root job = %+v", otherRootJob)
 	}
 	otherRootParent := parents[otherRootJob.Source.AccountID+"\x00"+otherRootJob.Source.Directory.ID]

@@ -18,9 +18,9 @@
 | 三、一致性（契约、多源语义、API、交互规范） | `CONS-*` | 4 | 8 | 2 | **14** |
 | 四、无效冗余（死代码、重复实现、未清理脚手架） | `RED-*` | 0 | 4 | 4 | **8** |
 | 五、过度设计（过重抽象、接口污染、微文件碎片） | `OVER-*` | 0 | 4 | 3 | **7** |
-| 六、过度兜底（吞错、宽泛降级、僵尸重试、错配） | `FALL-*` | 4 | 7 | 0 | **11** |
+| 六、过度兜底（吞错、宽泛降级、僵尸重试、错配） | `FALL-*` | 4 | 8 | 0 | **12** |
 | 七、流程统一性（全链路闭环、状态机、基础设施收口） | `FLOW-*` | 3 | 10 | 0 | **13** |
-| **总计（有效待办/已完成）** | — | **18** | **49** | **15** | **82** |
+| **总计（有效待办/已完成）** | — | **18** | **50** | **15** | **83** |
 
 ### 优先修复路线（P0 速览）
 
@@ -681,6 +681,18 @@
   - `apiDelete` 透传 `RequestOptions`，`useReleasePlayback` 通过 `releasePlayback` 发送 `keepalive: true` 请求并在失败时 `console.warn`，不再静默吞错。
   - 首屏主题脚本仅读取自身写入的 Zustand 持久化值，评估后不增加损坏值白名单校验（避免过度防御）。
 - **回归测试** `cd web && npm test && npm run typecheck && npm run lint` 全部通过（新增磁力 key 命名空间、缓存形状守卫、`apiDelete` keepalive 与会话释放失败上报用例）。
+
+### `[FALL-012]` [P1] [已完成] 「重新刮削失败影片」未设 Rebuild，命中 10 分钟负缓存秒失败
+- **定位**：`internal/library/movie_actions.go:190-200`（`rescrapeJobs`）、`internal/library/scrape/scrape.go:528`、`internal/metadata/service.go:463-476, 609-634`
+- **问题**：
+  - 批量重试入口 `RescrapeFailed` 生成的 `ScrapeJob` 未设置 `Rebuild`：`resolveMetadata` 传 `Refresh: false`，`metadata.Service` 直接读取 `metadata_caches` 中 10 分钟内缓存的 `ErrNotFound` 负结果（缓存为 `Result=nil`），用户点「重新刮削失败影片」会把上次失败结果原样秒返、不重新请求来源。
+  - 单影片「重新刮削」（`scan.RescrapeMovie`）本就以 `Rebuild: true` 入队，两个入口行为不一致；实机日志中 66 个「来源未找到」失败任务有 34 个在 10ms 内结束。
+- **解决方案**：
+  - 批量重试同样以 `Rebuild: true` 入队，使 `resolveMetadata` 传 `Refresh: true` 绕过元数据正/负缓存重新查询各来源，与单影片重新刮削语义一致。
+- **已完成**
+  - `rescrapeJobs` 生成的每个 `ScrapeJob` 设置 `Rebuild: true`；`RescrapeFailed` 注释明确重试绕过负缓存。未新增字段或改动 metadata 缓存策略，避免过度设计。
+- **回归测试** `go test -mod=readonly ./internal/library/... ./internal/metadata ./internal/api ./internal/tasks` 通过；`TestRescrapeFailedQueuesOnlyFailedMoviesAndMarksThemPending` 断言批量任务均为 Rebuild，新增 `TestResolveMetadataForwardsRebuildAsRefresh` 锁定 Rebuild→Refresh，负缓存绕过由既有 `TestRefreshBypassesSuccessfulAndMissingSourceCaches` 覆盖。
+- **遗留风险**：`Rebuild: true` 同时绕过正缓存，批量重试会重新请求所有来源；与单影片重新刮削行为一致。
 
 ---
 

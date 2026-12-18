@@ -44,8 +44,10 @@ func (s *Service) RescrapeMovie(ctx context.Context, id int, code string) (domai
 const rescrapeFailedBatchSize = 500
 
 // RescrapeFailed queues a fresh metadata workflow for every failed movie that
-// maps to an enabled source. Queued movies are reported separately and moved to
-// pending; movies whose files no longer belong to a current source are skipped.
+// maps to an enabled source. Retries are rebuild jobs so they bypass cached
+// negative lookups from earlier attempts. Queued movies are reported separately
+// and moved to pending; movies whose files no longer belong to a current source
+// are skipped.
 func (s *Service) RescrapeFailed(ctx context.Context) (created, reused, skipped int, err error) {
 	sources, err := s.enabledSources(ctx)
 	if err != nil {
@@ -193,7 +195,7 @@ func rescrapeJobs(records []*ent.Movie, sources librarySources) ([]scan.ScrapeJo
 			continue
 		}
 		jobs = append(jobs, scan.ScrapeJob{
-			MovieID: record.ID, Code: record.Code, ManualCode: record.ManualCode, Source: source,
+			MovieID: record.ID, Code: record.Code, ManualCode: record.ManualCode, Rebuild: true, Source: source,
 		})
 	}
 	return jobs, skipped
