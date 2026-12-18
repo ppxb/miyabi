@@ -38,16 +38,16 @@ func ReadBody(body io.Reader) ([]byte, error) {
 
 // NewHTTPClients builds the provider API client under the shared throttle
 // policy and the media client that only bounds the wait for response headers.
-// Provider traffic stays direct, like 115, and ignores the upstream proxy:
-// routing domestic cloud APIs and media through it is slower and can trip risk
-// control.
-func NewHTTPClients() (api, media *http.Client) {
-	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(netx.NewTransport(nil)))
-	return &http.Client{Transport: apiTransport}, newMediaClient()
+// A nil proxy keeps traffic direct; overseas providers such as PikPak pass the
+// upstream proxy manager so requests follow the configured proxy and fall back
+// to direct connections when it is disabled.
+func NewHTTPClients(proxy *netx.ProxyManager) (api, media *http.Client) {
+	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(netx.NewTransport(proxy)))
+	return &http.Client{Transport: apiTransport}, newMediaClient(proxy)
 }
 
-func newMediaClient() *http.Client {
-	transport := netx.NewTransport(nil)
+func newMediaClient(proxy *netx.ProxyManager) *http.Client {
+	transport := netx.NewTransport(proxy)
 	transport.ResponseHeaderTimeout = requestTimeout
 	return &http.Client{Transport: transport}
 }

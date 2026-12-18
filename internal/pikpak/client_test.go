@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
@@ -28,6 +29,50 @@ func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
 	}))
 	t.Cleanup(server.Close)
 	return NewWithBases(server.URL, server.URL)
+}
+
+func TestClientTransportsUseConfiguredProxy(t *testing.T) {
+	const proxyURL = "http://127.0.0.1:7890"
+	enabled, err := netx.NewProxyManager(netx.ProxyConfig{Enabled: true, URL: proxyURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := New(enabled)
+	defer client.Close()
+
+	request, err := http.NewRequest(http.MethodGet, "https://api-drive.mypikpak.com/", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, ok := client.http.Transport.(*netx.ThrottleTransport)
+	if !ok {
+		t.Fatalf("API transport = %T", client.http.Transport)
+	}
+	transports := map[string]http.RoundTripper{"api": api.Base, "media": client.media.Transport}
+	for name, transport := range transports {
+		base, ok := transport.(*http.Transport)
+		if !ok || base.Proxy == nil {
+			t.Fatalf("%s transport does not follow the upstream proxy", name)
+		}
+		got, err := base.Proxy(request)
+		if err != nil || got == nil || got.String() != proxyURL {
+			t.Fatalf("%s proxy = %v, %v; want %s", name, got, err, proxyURL)
+		}
+	}
+
+	disabled, err := netx.NewProxyManager(netx.ProxyConfig{Enabled: false, URL: proxyURL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := New(disabled)
+	defer direct.Close()
+	media, ok := direct.media.Transport.(*http.Transport)
+	if !ok || media.Proxy == nil {
+		t.Fatal("media transport must keep resolving the proxy per request")
+	}
+	if got, err := media.Proxy(request); err != nil || got != nil {
+		t.Fatalf("disabled proxy = %v, %v; want direct", got, err)
+	}
 }
 
 func TestPollDeviceLoginMapsStates(t *testing.T) {

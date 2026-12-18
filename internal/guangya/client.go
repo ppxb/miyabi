@@ -74,7 +74,7 @@ func New() *Client { return NewWithBases(accountBase, apiBase) }
 
 // NewWithBases allows tests to point the client at a local server.
 func NewWithBases(accountURL, apiURL string) *Client {
-	api, media := pan.NewHTTPClients()
+	api, media := pan.NewHTTPClients(nil)
 	return &Client{
 		http:        api,
 		media:       media,

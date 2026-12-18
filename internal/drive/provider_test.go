@@ -16,7 +16,7 @@ func TestNewRegistersPikPakClient(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = store.Close() })
-	d, err := New(t.Context(), store.Client)
+	d, err := New(t.Context(), store.Client, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

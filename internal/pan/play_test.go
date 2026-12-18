@@ -206,7 +206,7 @@ func TestMediaClientWithCustomDefaultTransport(t *testing.T) {
 		t.Fatal("unexpected default transport call")
 		return nil, nil
 	})
-	api, media := NewHTTPClients()
+	api, media := NewHTTPClients(nil)
 	defer api.CloseIdleConnections()
 	defer media.CloseIdleConnections()
 	transport, ok := media.Transport.(*http.Transport)

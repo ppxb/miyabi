@@ -38,7 +38,7 @@ func New() *Client {
 
 	return &Client{
 		http:  httpClient,
-		media: newMediaClient(),
+		media: newMediaClient(nil),
 	}
 }
 

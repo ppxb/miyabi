@@ -115,7 +115,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 
 	taskRegistry := tasks.NewRegistry()
 	taskSvc := newTaskService(store.Client, taskRegistry)
-	driveSvc, err := drive.New(ctx, store.Client)
+	driveSvc, err := drive.New(ctx, store.Client, networkSvc.ProxyManager())
 	if err != nil {
 		return nil, fmt.Errorf("initialize drive service: %w", err)
 	}

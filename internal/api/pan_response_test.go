@@ -19,7 +19,7 @@ func TestPanAccountsReturnsEmptyArrayForEmptyStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer store.Close()
-	manager, err := drive.New(t.Context(), store.Client)
+	manager, err := drive.New(t.Context(), store.Client, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

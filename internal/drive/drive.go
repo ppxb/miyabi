@@ -9,6 +9,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/guangya"
+	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
 	"github.com/ppxb/miyabi/internal/pikpak"
 	"github.com/ppxb/miyabi/internal/syncx"
@@ -107,11 +108,11 @@ type Drive struct {
 	refreshStop         chan struct{}
 }
 
-func New(_ context.Context, db *ent.Client) (*Drive, error) {
+func New(_ context.Context, db *ent.Client, proxy *netx.ProxyManager) (*Drive, error) {
 	return newDrive(db, map[string]*storageProvider{
 		Provider115:     newQRProvider(pan.New()),
 		ProviderGuangya: newGuangyaProvider(guangya.New()),
-		ProviderPikPak:  newPikPakProvider(pikpak.New()),
+		ProviderPikPak:  newPikPakProvider(pikpak.New(proxy)),
 	}), nil
 }
 

@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
 	"golang.org/x/sync/singleflight"
 )
@@ -143,11 +144,16 @@ func captchaSign(deviceID string) (timestamp, sign string) {
 	return timestamp, "1." + text
 }
 
-func New() *Client { return NewWithBases(userBase, apiBase) }
+// New creates the production PikPak client. Requests follow the upstream proxy
+// configuration because PikPak's endpoints are overseas; without an active proxy
+// the transports connect directly.
+func New(proxy *netx.ProxyManager) *Client { return newClient(userBase, apiBase, proxy) }
 
 // NewWithBases allows tests to point the client at a local server.
-func NewWithBases(userURL, apiURL string) *Client {
-	api, media := pan.NewHTTPClients()
+func NewWithBases(userURL, apiURL string) *Client { return newClient(userURL, apiURL, nil) }
+
+func newClient(userURL, apiURL string, proxy *netx.ProxyManager) *Client {
+	api, media := pan.NewHTTPClients(proxy)
 	return &Client{
 		http:     api,
 		media:    media,

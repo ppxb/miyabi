@@ -391,7 +391,7 @@ func TestRescrapeUsesConfiguredCloudProviderAndRoot(t *testing.T) {
 			record := lib.database.Movie.Create().SetCode("ABP-001").SetScrapeStatus(movie.ScrapeStatusDone).SaveX(ctx)
 			lib.database.File.Create().SetFileID("original").SetName("ABP-001.mp4").SetSize(1).
 				SetAccountID(source.AccountID).SetRootID(source.Directory.ID).SetMovieID(record.ID).ExecX(ctx)
-			registry, err := drive.New(ctx, lib.database)
+			registry, err := drive.New(ctx, lib.database, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
