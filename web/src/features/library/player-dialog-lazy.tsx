@@ -41,7 +41,11 @@ export function LibraryPlayerDialogProvider({ children }: PropsWithChildren) {
     <PlayMovieContext value={setMovieId}>
       <LibraryPlayerOpenContext value={movieId !== null}>{children}</LibraryPlayerOpenContext>
       {movieId !== null && (
-        <LibraryPlayerDialogShell key={movieId} movieId={movieId} onClose={() => setMovieId(null)} />
+        <LibraryPlayerDialogShell
+          key={movieId}
+          movieId={movieId}
+          onClose={() => setMovieId(null)}
+        />
       )}
     </PlayMovieContext>
   )
@@ -67,6 +71,7 @@ function LibraryPlayerDialogShell({ movieId, onClose }: { movieId: number; onClo
       <DialogContent
         initialFocus={() => surfaceRef.current}
         className="flex h-[min(54rem,calc(100dvh-2rem))] w-[calc(100%-2rem)] max-w-[96rem] flex-col gap-0 overflow-hidden p-0 sm:max-w-[96rem] lg:flex-row"
+        closeClassName="max-lg:top-2.5 max-lg:size-9 max-lg:rounded-full max-lg:bg-black/35 max-lg:text-white max-lg:backdrop-blur-sm max-lg:hover:bg-black/50 max-lg:hover:text-white"
       >
         <DialogTitle className="sr-only">播放器</DialogTitle>
         <Suspense fallback={<PlayerDialogSkeleton />}>

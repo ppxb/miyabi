@@ -195,7 +195,7 @@ export function LibraryPlayerBody({
             <VideoPlayer title={title}>
               <VideoSkin
                 data-player-focus=""
-                className="aspect-video max-h-full w-full [font-family:var(--font-sans)] [--media-font-family:var(--font-sans)]"
+                className="aspect-video max-h-full w-full rounded-none! [font-family:var(--font-sans)] [--media-font-family:var(--font-sans)]"
                 qualityOptions={qualityOptions}
                 qualityValue={qualityValue}
                 onQualityChange={handleQualityChange}

@@ -55,11 +55,13 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  closeClassName,
   variant = 'default',
   ...props
 }: DialogPrimitive.Popup.Props &
   VariantProps<typeof dialogContentVariants> & {
     showCloseButton?: boolean
+    closeClassName?: string
   }) {
   return (
     <DialogPortal>
@@ -73,7 +75,13 @@ function DialogContent({
         {showCloseButton && (
           <DialogPrimitive.Close
             data-slot="dialog-close"
-            render={<Button variant="ghost" className="absolute top-2 right-2" size="icon-sm" />}
+            render={
+              <Button
+                variant="ghost"
+                className={cn('absolute top-2 right-2 z-40', closeClassName)}
+                size="icon-sm"
+              />
+            }
           >
             <XIcon />
             <span className="sr-only">关闭</span>
