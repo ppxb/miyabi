@@ -6,6 +6,9 @@ Miyabi also supports local media scraping and subscriptions, and can serve as an
 
 [Telegram Channel](https://t.me/miyabi_cn) | [中文](README_CN.md)
 
+> [!IMPORTANT]
+> We strongly recommend deploying this project with AI. In mainland China, you can use [https://docker.1ms.run](https://docker.1ms.run) for Docker image acceleration.
+
 ## Project Preview
 
 ![Movies](./screenshots/ScreenShot_2026-09-19_131853_357.png)

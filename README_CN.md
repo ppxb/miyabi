@@ -6,6 +6,9 @@ Miyabi 支持直接对接 115、光鸭、PikPak 和本地影片进行刮削、�
 
 [Telegram Channel](https://t.me/miyabi_cn) | [English](README.md)
 
+> [!IMPORTANT]
+> 强烈建议您使用 AI 部署本项目，国内可使用 [https://docker.1ms.run](https://docker.1ms.run) 进行镜像加速。
+
 ## 项目预览
 
 ![影片](./screenshots/ScreenShot_2026-09-19_131853_357.png)
