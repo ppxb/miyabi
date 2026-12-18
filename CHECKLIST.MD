@@ -726,6 +726,10 @@
   - 路由与返回体割裂：115 走 `/pan/login` 返 `qr_code`，光鸭走 `/pan/guangya/login` 返 `qr_code_url`，PikPak 走 `/pan/pikpak/login` 返 `qr_code_url`；且 `pan.ts` 全部直调 `queryClient.invalidateQueries` 而绕过统一的 `refreshQueries`。
 - **解决方案**：
   - 删除 `panKeys.account`；`refreshPanState` 改为前缀失效 `panKeys.accounts`（`exact: false`），清理 `library.ts:234` 死守卫；统一网盘登录路由为 `/api/pan/:provider/login` 并统一返回 `qr_code_url`，所有失效统一经 `refreshQueries`。
+- **已完成**
+  - `web/src/api/keys.ts` 删除 `panKeys.account`，`panKeys.accounts` 作为前缀覆盖账号列表、`accountStatus` 与 `accountFiles`；`query-client.ts` 的 `refreshPanState` 改为前缀失效 `panKeys.accounts`，跳过失败 query 与在途 query（`cancelRefetch: false`），`library.ts` 的 `panKeys.account` 死守卫已删除。
+  - `web/src/api/pan.ts` 的缓存失效统一经 `refreshQueries`，登录查询按 `provider` 区分并使用 `qr_code_url`；`internal/api/router.go` 将登录接口收口为 `POST /api/pan/:provider/login` 与 `GET /api/pan/:provider/login/:id`，`provider` 仅允许 `115`/`guangya`/`pikpak`。
+- **回归测试** `go test ./internal/api ./internal/drive` 与 `cd web && npx vitest run tests/query-errors.test.ts tests/pan-login-poll.test.ts`（14 项）通过，覆盖三类网盘登录与状态返回 `qr_code_url`、未知 provider 拒绝，以及 `PAN_UNAUTHORIZED`/`PAN_DIRECTORY_REQUIRED`/`PAN_SOURCE_CHANGED` 触发账号缓存前缀失效且不产生刷新循环。
 
 ### `[FLOW-004]` [P1] [已完成] 后端四条外部抓取链路基础设施完全割裂，`MinNano` 挂起可永久死锁 `getMu`
 - **定位**：`internal/actors/minnano.go:28-38, 93-159`、`internal/actors/avleague.go:88-229`、`internal/javdb/{web.go:40-79, account.go:206-247}`、`internal/javbus/client.go:258-302`、`internal/magnetsearch/client.go:113-145`、`internal/metadata/providers/http.go:58-167`、`internal/catalogue/{service.go:103-108, cache.go:157-173}`
@@ -735,6 +739,12 @@
   - Body 限长语义漂移（`PoliteClient`/`javdb` 溢出错，而 `javbus`/`magnetsearch`/`minnano`/`actors/images` 用 `LimitReader` 静默截断，图片会落盘损坏文件）；`catalogue/cache.go` `invalidate`/`reset` 未取消在途加载，`catalogue.New` 后期失败漏关 `javdb.Client`；`app.go:137-152` 失败路径漏关已建磁力客户端。
 - **解决方案**：
   - 统一收口为两套底层抓取客户端（`SafeTransport` 普通版 + `ProxiedFingerprintClient` 指纹版），集中提供代理热更新、统一 UA、`MaxBody+1` 防截断、CF 识别与共享冷却；`MinNano` 加显式超时并改 `syncx.ContextLock`（或迁至统一指纹客户端）；`javdb` 全接口走 `waitRequest`；修复 `cache.go` 取消与 `New()` 失败清理。
+- **已完成**
+  - 抓取层统一到 `internal/netx`：外部客户端改用 `netx.Client`（`NewStd`/`NewFingerprint`/`NewProxiedFingerprintClient`），共享代理热更新、统一 UA、限流与 Cloudflare 挑战识别（`IsCloudflareInterstitial`）；响应读取统一走 `netx.ReadBody`，以 `MaxBody+1` 溢出报错替代 `LimitReader` 静默截断；`javdb` 网页与账号接口全部经过 `waitRequest`。
+  - `MinNano` 会话改用 `syncx.ContextLock`，请求带 20 秒超时、`RequestGate` 限流与挑战页识别；超时或取消时 `abandon` 取消旧会话并放弃等待，下次查找重建 scraper，不再出现子协程永久占用 `getMu` 导致死锁；代理变更时取消并替换旧会话。
+  - `metadata/providers/http.go` 接入 `netx.NewStd` 共享限流、拒绝 200 Cloudflare 挑战页且不再发送空 `Cookie`；`AVLeague` 的 `directOnly` 绑定代理地址并在代理变更后重置，`Retry-After` 改用 `domain.ParseRetryAfter` 并封顶 30 秒。
+  - `catalogue/cache.go` 的 `invalidate`/`reset` 取消在途加载；`catalogue.New` 失败时经 `defer` 关闭 `javdb.Client`；`app.go` 失败路径逐个关闭已创建的磁力客户端。
+- **回归测试** `go test ./internal/actors ./internal/javdb ./internal/javbus ./internal/metadata/... ./internal/catalogue ./internal/netx ./internal/library/...` 通过（`internal/magnetsearch` 无测试文件），覆盖 MinNano 超时会话放弃与代理切换、JavDB 限流冷却、provider 挑战页拒绝与省略空 Cookie、AVLeague 代理切换与 Retry-After、响应体溢出与缓存加载取消。
 
 ### `[FLOW-005]` [P1] [已完成] 本地扫描 vs 云盘扫描流程割裂（重建忽略本地、缺 100MB 阈值、本地海报被重裁、本地演员重复建行）
 - **定位**：`internal/library/library.go:220-275`、`internal/library/scan/local.go:88-125, 290-293, 327-365`、`internal/library/scrape/artwork.go:53-61`、`internal/library/scrape/mapping.go:89-95, 121-152`
@@ -745,6 +755,11 @@
 - **解决方案**：
   - 本地扫描透传 `rebuild`、校验 `MinVideoSize`、仅对媒体文件 `d.Info()` 并周期执行 `Checkpoint`/`ReportScan`、对齐图片扩展名；
   - `RecropPoster` 仅在 `Role == "cover"` 时执行；`SaveMovieMetadata` 宽松解析日期，本地 NFO 演员以规范化姓名作 `source_id` 并批量化写入。
+- **已完成**
+  - `library.go` 的 `enqueueAllScans` 将 `rebuild` 透传给 `startLocalSourceScan`，本地入队参数与任务 payload 均携带 `rebuild`，重建指令对本地源与云盘源一致生效。
+  - `scan/local.go` 仅对 `.strm` 与视频调用 `d.Info()`，普通视频要求 `Size >= domain.MinVideoSize`；遍历与批次均检查 `ctx.Err()`，按 250 文件周期及目录/批次边界回调进度（调用方执行 `ReportScan`/`Checkpoint`）；`findMatchingArtwork` 支持 `.jpg/.jpeg` 与 `.png/.webp`，与 `isImageFile` 对齐。
+  - `scrape/artwork.go` 仅在 `SelectedImage.Role == "cover"` 时调用 `RecropPoster`，本地导入海报不再被重裁为 fanart；`scrape/mapping.go` 的 `parseMetadataReleaseDate` 兼容 `DateOnly`、RFC3339、带时间格式及 `yyyy/mm/dd`、`yyyy.mm.dd`，`normalizeDocumentActors` 为无 ID 的本地 NFO 演员统一生成 `provider=nfo`、`source_id=domain.NormalizeActorName(name)` 并合并同文档重复项，`SaveMovieMetadata` 以单次查询加 `CreateBulk(...).OnConflictColumns(...)` 批量写入演员与标签。
+- **回归测试** `go test ./internal/library/...` 通过，覆盖重建透传本地源、低于 `MinVideoSize` 跳过、`.jpeg/.webp` 侧车匹配、本地导入海报策略变更不重裁、NFO 日期多格式解析及演员去重/批量写入。
 
 ### `[FLOW-006]` [P1] [已完成] 导出、清理与字幕联动闭环断裂（带字幕影片清理残留、删字幕先删文件后删 DB）
 - **定位**：`internal/export/cleanup.go`、`internal/export/media.go`、`internal/domain/subtitle/target.go`、`internal/library/scrape/rename_export.go`、`internal/subtitle/service.go`
@@ -753,6 +768,10 @@
   - `export/media.go:106` 删旧 `.strm` 大小写敏感且不校验 `generatedExportName`/`hasMiyabiMarker`；`rename_export.go` 不删已变空的旧目录也不迁移字幕；`subtitle.Delete:254-265` 先删本地与导出文件最后删 DB，若删 DB 失败会留下 404 且阻断重传（409）的孤儿 DB 行并误发 Emby 通知。
 - **解决方案**：
   - `hasMiyabiMarker` 先按扩展名过滤避免读图片；在 `internal/domain/subtitle` 统一导出字幕命名匹配并由 `export.GeneratedExportName` 收口导出文件识别；`RemoveMovieExport` 与改番号清理仅删除基于已下载字幕记录确认归属的导出字幕，保留用户本地字幕，并联动回收空目录；扫描与账号删除链路持久化归属字幕文件名以支持重试清理；`media.go` 旧 `.strm` 清理复用命名与 Miyabi 标记校验；`subtitle.Delete` 改为先删 DB，再将磁盘文件清理作为 best-effort，删库成功后通知 Emby。
+- **已完成**
+  - `export/cleanup.go`：`hasMiyabiMarker` 先按扩展名过滤（仅 `.nfo`/`.strm` 读文件）；`GeneratedExportName` 统一识别海报、背景图、NFO、STRM、分片 STRM 与 `subtitle.Target.MatchesName` 命名的字幕；`RemoveMovieExport` 接收由已下载字幕记录生成的 `ownedSubtitles`，仅删除确认归属的导出字幕、保留用户本地字幕，混合目录只清理已验证的 Miyabi 文件，并在目录清空后回收影片目录与上级前缀目录。
+  - `internal/domain/subtitle/target.go` 以 `ExportFileName`/`MatchesName` 统一导出字幕命名规则；`library/scan/reconcile.go` 传入 `ObsoleteSubtitles`/`RemovedSubtitles`，`drive/accounts.go` 传入账号删除归集的字幕文件名；`library/scrape/rename_export.go` 按已下载字幕记录删除改番号前的导出文件并回收空目录，重新导出后由 `SyncExport` 恢复字幕副本；`export/media.go` 旧 `.strm` 清理改为大小写不敏感并校验 `GeneratedExportName` 与 `hasMiyabiMarker`；`subtitle/service.go` 的 `Delete` 先删除 DB 记录，再 best-effort 删除本地与导出文件（失败仅记 warn）。
+- **回归测试** `go test ./internal/export ./internal/domain/subtitle ./internal/subtitle ./internal/library/... ./internal/drive` 通过，覆盖导出字幕整目录清理、未归属字幕保留与混合目录清理、改番号字幕归属清理与空目录回收、旧 `.strm` 校验及删字幕先删库后清文件。
 
 ### `[FLOW-007]` [P1] 播放与 STRM 中继链路分裂（缺文件夹/空 `PickCode`/空流校验、`HEAD` 双查库、路径拼装 4 处分散）
 - **定位**：`internal/strm/relay.go:35-72, 92-124`、`internal/api/strm.go:34-55`、`internal/api/mpv_link.go:25-30`、`internal/export/export.go:48-55`、`internal/playback/files.go:53-104, 496`
