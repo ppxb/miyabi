@@ -8,6 +8,7 @@ import (
 	"errors"
 	"log/slog"
 	"path/filepath"
+	"sync"
 
 	"fyne.io/systray"
 	"golang.org/x/sys/windows"
@@ -61,13 +62,30 @@ func Open(target string) {
 // Run shows the tray icon, runs serve in the background, and blocks until the
 // user quits or serve stops. The caller holds the single-instance lock.
 func Run(ctx context.Context, cancel context.CancelFunc, opts Options, serve ServeFunc) error {
-	go func() {
-		<-ctx.Done()
-		systray.Quit()
-	}()
-
+	if ctx.Err() != nil {
+		cancel()
+		return nil
+	}
+	var (
+		mu           sync.Mutex
+		closed       bool
+		serveStarted bool
+	)
 	serveErr := make(chan error, 1)
 	systray.Run(func() {
+		mu.Lock()
+		if closed {
+			mu.Unlock()
+			return
+		}
+		if ctx.Err() != nil {
+			mu.Unlock()
+			systray.Quit()
+			return
+		}
+		serveStarted = true
+		mu.Unlock()
+
 		systray.SetIcon(icon)
 		systray.SetTooltip(opts.Title)
 
@@ -91,6 +109,10 @@ func Run(ctx context.Context, cancel context.CancelFunc, opts Options, serve Ser
 			<-quitItem.ClickedCh
 			systray.Quit()
 		}()
+		go func() {
+			<-ctx.Done()
+			systray.Quit()
+		}()
 
 		go func() {
 			serveErr <- serve(ctx)
@@ -99,6 +121,14 @@ func Run(ctx context.Context, cancel context.CancelFunc, opts Options, serve Ser
 	}, func() {})
 
 	cancel()
+	mu.Lock()
+	closed = true
+	started := serveStarted
+	mu.Unlock()
+	if !started {
+		// The tray quit before onReady started serve.
+		return nil
+	}
 	return <-serveErr
 }
 

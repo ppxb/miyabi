@@ -819,7 +819,7 @@
 - **回归测试** `go build ./...`、`go vet ./internal/monitor`、`go test -count=1 ./internal/monitor ./internal/app ./internal/database` 全部通过；在 `TestActorSubscriptionRetriesFailedWorks` / `TestFirstActorCheckRetriesFailedWorks` 补充部分失败按小时重试、`Checks` 不递增、`Error` 落库、错误带演员标题以及首次失败不触发 Backfill 的断言；`TestBackfillStopsAtJavdbPageLimit` 覆盖第 200 页仍被抓取、超限不请求且页码不越界并清冷却；`TestBackfillFailureCooldownSkipsFailedActor` / `TestBackfillFanzaFailureEntersCooldown` 与 `TestBackfillPageRollsBackAndRetriesWithoutDuplicates` 覆盖 JavDB/FANZA 抓取失败及页事务失败的冷却、时长约 30 分钟、冷却期内跳过与成功清空。
 - **遗留风险** 回填冷却为固定 30 分钟，不区分错误类型也不指数退避；旧库新增列为 NULL，由 `Schema.Create` 自动补列；达到 JavDB 页数上限的演员标记完成后不再自动继续回填剩余页；巡检事务或订阅设置读取失败仍直接返回错误并按调度周期重试，未纳入 1 小时推迟分支。
 
-### `[FLOW-010]` [P1] Emby 通知重试、存储源校验、缓存维护与 Windows 托盘存在耦合阻断与死锁
+### `[FLOW-010]` [P1] [已完成] Emby 通知重试、存储源校验、缓存维护与 Windows 托盘存在耦合阻断与死锁
 - **定位**：`internal/emby/notifications.go:75-81, 158-160, 191-209`、`internal/api/movie.go:253-262`、`internal/source/source.go:87-132, 227-250`、`internal/maintenance/service.go:294-308, 354-376`、`internal/tray/tray_windows.go:63-103`
 - **问题**：
   - `emby.RetryPending:76` 无条件 `AddRevision(1)`，与在途 `flushNotifications` 冲突致 `finishNotifications`（`RevisionEQ`）删不掉记录而重复投递；积压超 50 条失败时 L158 仍 `defer s.wake()` 绕过退避；`api/movie.go:255` 中 `RetryPending` 报错直接阻断 `POST /api/library/scan`。
@@ -829,6 +829,13 @@
 - **解决方案**：
   - `RetryPending` 仅更新 `NextAttemptAt` 不增 `Revision`，`flushNotifications` 仅 `err == nil` 满页才 `wake()`，`libraryScanHandler` 对其失败仅记告警；
   - `source.validate` 仅对启用本地源校验路径并去重云盘 `account_id`；`RefreshInfo` 同步清 `retainedAt`，`ClearCache` 提前解锁；`tray_windows` 用原子标志守卫 `serve` 是否启动。
+- **已完成**
+  - `emby.RetryPending` 仅 `SetNextAttemptAt(now)` 不再 `AddRevision(1)`，在途请求仍能按原 `Revision` 删除成功行或写回失败退避；`flushNotifications` 以 `fullPage` 标记满页，仅在发送成功且过期行清理/结果落库无失败时 `wake()` 继续排空；`libraryScanHandler` 对 `RetryPending` 失败只记 `slog.WarnContext` 并继续 `StartScan`。
+  - `source.Replace` 校验前先 `normalizeSource`（trim `ID`/`Name`/`path`/`account_id` 并克隆 `Config`），`validate` 对停用本地源跳过路径与 `os.Stat` 校验，启用本地源保持原有校验；启用的云盘源按 `kind|account_id` 去重，停用源与跨 provider 同账号继续允许。
+  - `maintenance.RefreshInfo` 在同一把锁内清空 `retained`/`retainedAt`、推进 `retainedGeneration`/`statsGeneration` 并清空 `statsAt`；引用扫描带代际校验（失效期间完成的旧扫描丢弃重试），统计写回同时校验引用与清理代际；`ClearCache` 把引用收集、`Prune` 与快照发布收进 `pruneArtwork`，持锁发布 `storeRetained` 后立即通过 `defer UnlockArtwork` 释放，后续只读统计不再持锁。
+  - `tray.Run` 用互斥锁保护的 `closed`/`serveStarted` 同步 `onReady` 与主线程：`ctx` 已取消时直接返回；取消监听移入 `onReady`，避免初始化前调用 `systray.Quit` panic；`onReady` 在 `closed`/`ctx` 检查通过后才启动 `serve` 并在锁内记录，`Run` 返回后晚到的 `onReady` 不会启动 `serve`，若未启动则直接返回 `nil`。
+- **回归测试** `go build ./...`、`go vet ./internal/emby ./internal/api ./internal/source ./internal/maintenance ./internal/tray`、`go test -count=1 ./internal/emby ./internal/api ./internal/source ./internal/maintenance ./internal/tray` 全部通过；更新 `TestNotificationTransactionsAndConcurrentUpdates` 区分手动重试成功不重复投递与失败保留退避，新增 `TestRetryPendingKeepsRevisionAndBypassesBackoff`、`TestFailedFullPageDefersWithoutWakingWorker`、`TestManualScanProceedsWhenRetryPendingFails`、`TestReplaceAllowsDisabledOfflineLocalSourceAndTrims`、`TestReplaceRejectsDuplicateEnabledCloudAccount`、`TestRefreshInfoRecomputesArtworkReferences`；托盘无自动化测试文件，以 Windows 构建通过验证。
+- **遗留风险** 托盘退出/早退路径依赖 systray `onReady` 原生时序，未做自动化测试；云盘账号去重仅覆盖启用源，停用重复源仍可继续保存；`ClearCache` 引用查询失败时也会使统计缓存失效（仅多一次重算）。
 
 ### `[FLOW-011]` [P1] 前端鉴权门禁与异常页恢复闭环不完整
 - **定位**：`web/src/routes/__root.tsx:11-28`、`web/src/routes/{index,discover,movies,history,actors.index,actors.$key}.tsx`、`web/src/features/access-gate/access-gate.tsx:11-31`、`web/src/api/auth.ts:31-42`、`web/src/api/client.ts:119` vs `web/src/features/tasks/task-events.tsx:112`、`web/src/router.tsx:8-18`、`web/src/lib/search-schema.ts:3-10`

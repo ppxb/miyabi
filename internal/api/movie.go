@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -243,8 +244,7 @@ func libraryArtworkHandler(artwork ArtworkReader) gin.HandlerFunc {
 func libraryScanHandler(library LibraryManager, emby EmbyManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if err := emby.RetryPending(c.Request.Context()); err != nil {
-			c.Error(err)
-			return
+			slog.WarnContext(c.Request.Context(), "retry pending Emby notifications failed", "error", err)
 		}
 		task, err := library.StartScan(c.Request.Context())
 		accepted(c, task, err)

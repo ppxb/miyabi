@@ -35,11 +35,11 @@ func TestReplaceValidates(t *testing.T) {
 		name   string
 		source Source
 	}{
-		{"empty name", Source{ID: "1", Kind: KindLocal, Name: " ", Config: map[string]string{"path": dir}}},
-		{"unknown kind", Source{ID: "1", Kind: "ftp", Name: "x"}},
-		{"local missing path", Source{ID: "1", Kind: KindLocal, Name: "x"}},
-		{"local not directory", Source{ID: "1", Kind: KindLocal, Name: "x", Config: map[string]string{"path": file}}},
-		{"local missing directory", Source{ID: "1", Kind: KindLocal, Name: "x", Config: map[string]string{"path": filepath.Join(dir, "nope")}}},
+		{"empty name", Source{ID: "1", Kind: KindLocal, Name: " ", Enabled: true, Config: map[string]string{"path": dir}}},
+		{"unknown kind", Source{ID: "1", Kind: "ftp", Name: "x", Enabled: true}},
+		{"local missing path", Source{ID: "1", Kind: KindLocal, Name: "x", Enabled: true}},
+		{"local not directory", Source{ID: "1", Kind: KindLocal, Name: "x", Enabled: true, Config: map[string]string{"path": file}}},
+		{"local missing directory", Source{ID: "1", Kind: KindLocal, Name: "x", Enabled: true, Config: map[string]string{"path": filepath.Join(dir, "nope")}}},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -47,6 +47,46 @@ func TestReplaceValidates(t *testing.T) {
 				t.Fatal("expected validation error")
 			}
 		})
+	}
+}
+
+func TestReplaceAllowsDisabledOfflineLocalSourceAndTrims(t *testing.T) {
+	ctx := t.Context()
+	service := newTestService(t, nil)
+	offline := filepath.Join(t.TempDir(), "nas")
+	dir := t.TempDir()
+	saved, err := service.Replace(ctx, []Source{
+		{ID: "  nas  ", Kind: KindLocal, Name: "  NAS  ", Enabled: false, Config: map[string]string{"path": "  " + offline + "  "}},
+		{Kind: KindLocal, Name: "Local", Enabled: true, Config: map[string]string{"path": dir}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved[0].ID != "nas" || saved[0].Name != "NAS" || saved[0].Config["path"] != offline || saved[0].Enabled {
+		t.Fatalf("disabled source was not normalized: %+v", saved[0])
+	}
+}
+
+func TestReplaceRejectsDuplicateEnabledCloudAccount(t *testing.T) {
+	ctx := t.Context()
+	service := newTestService(t, nil)
+	_, err := service.Replace(ctx, []Source{
+		{Kind: Kind115, Name: "one", Enabled: true, Config: map[string]string{"account_id": " A "}},
+		{Kind: Kind115, Name: "two", Enabled: true, Config: map[string]string{"account_id": "A"}},
+	})
+	if !domain.IsKind(err, domain.KindInvalid) {
+		t.Fatalf("duplicate enabled cloud account error = %v", err)
+	}
+	saved, err := service.Replace(ctx, []Source{
+		{Kind: Kind115, Name: "115", Enabled: true, Config: map[string]string{"account_id": " A "}},
+		{Kind: KindPikPak, Name: "pikpak", Enabled: true, Config: map[string]string{"account_id": "A"}},
+		{Kind: Kind115, Name: "disabled", Enabled: false, Config: map[string]string{"account_id": "A"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved[0].Config["account_id"] != "A" {
+		t.Fatalf("cloud account id was not trimmed: %+v", saved[0])
 	}
 }
 

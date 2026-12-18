@@ -89,8 +89,10 @@ func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, erro
 		sources = []Source{}
 	}
 	seen := make(map[string]bool, len(sources))
+	cloudAccounts := make(map[string]bool, len(sources))
 	for i := range sources {
-		if strings.TrimSpace(sources[i].ID) == "" {
+		normalizeSource(&sources[i])
+		if sources[i].ID == "" {
 			sources[i].ID = uuid.NewString()
 		}
 		if seen[sources[i].ID] {
@@ -99,6 +101,12 @@ func (s *Service) Replace(ctx context.Context, sources []Source) ([]Source, erro
 		seen[sources[i].ID] = true
 		if err := validate(sources[i]); err != nil {
 			return nil, err
+		}
+		if key := cloudAccountKey(sources[i]); key != "" {
+			if cloudAccounts[key] {
+				return nil, domain.E(domain.KindInvalid, "同一云盘账号不能重复绑定", nil)
+			}
+			cloudAccounts[key] = true
 		}
 	}
 	var changed bool
@@ -247,12 +255,45 @@ func (s *Service) LocalRoots(ctx context.Context) ([]string, error) {
 	return roots, nil
 }
 
+func normalizeSource(src *Source) {
+	src.ID = strings.TrimSpace(src.ID)
+	src.Name = strings.TrimSpace(src.Name)
+	if src.Config == nil {
+		return
+	}
+	config := maps.Clone(src.Config)
+	for _, key := range []string{"path", "account_id"} {
+		if value, ok := config[key]; ok {
+			config[key] = strings.TrimSpace(value)
+		}
+	}
+	src.Config = config
+}
+
+// cloudAccountKey identifies enabled cloud sources that would attach the same
+// mounted account twice. Disabled rows do not reach the library, and different
+// providers may reuse an account id.
+func cloudAccountKey(src Source) string {
+	if !src.Enabled || (src.Kind != Kind115 && src.Kind != KindGuangya && src.Kind != KindPikPak) {
+		return ""
+	}
+	if accountID := strings.TrimSpace(src.Config["account_id"]); accountID != "" {
+		return string(src.Kind) + "|" + accountID
+	}
+	return ""
+}
+
 func validate(src Source) error {
 	if strings.TrimSpace(src.Name) == "" {
 		return domain.E(domain.KindInvalid, "存储源名称不能为空", nil)
 	}
 	switch src.Kind {
 	case KindLocal:
+		if !src.Enabled {
+			// A disabled source may live on an offline disk; only its name and
+			// kind are kept so it can be saved or disabled again later.
+			return nil
+		}
 		path := strings.TrimSpace(src.Config["path"])
 		if path == "" {
 			return domain.E(domain.KindInvalid, "本地存储源需要目录路径", nil)

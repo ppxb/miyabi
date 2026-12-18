@@ -265,8 +265,11 @@ type Service struct {
 	mu         sync.Mutex
 	retained   map[string]bool
 	retainedAt time.Time
-	stats      mediaimage.CacheStats
-	statsAt    time.Time
+	// retainedGeneration invalidates a reference scan or stats write that was
+	// already running when references were refreshed or cleaned up.
+	retainedGeneration uint64
+	stats              mediaimage.CacheStats
+	statsAt            time.Time
 	// statsGeneration invalidates a Stats scan that was already running when
 	// a cleanup changed the cache contents.
 	statsGeneration uint64
@@ -282,46 +285,67 @@ func New(directory string, db *ent.Client, images *mediaimage.Cache, scrapeSvc A
 }
 
 func (service *Service) Info(ctx context.Context) (Info, error) {
-	retained, err := service.cachedRetainedArtwork(ctx)
+	retained, generation, err := service.cachedRetainedArtwork(ctx)
 	if err != nil {
 		return Info{}, err
 	}
-	return service.info(ctx, retained)
+	return service.info(ctx, retained, generation)
 }
 
-// RefreshInfo recomputes the displayed statistics instead of reusing the short
-// cache kept for repeated Info calls.
+// RefreshInfo recomputes the displayed statistics instead of reusing the
+// short-lived reference and file-stat caches kept for repeated Info calls.
 func (service *Service) RefreshInfo(ctx context.Context) (Info, error) {
-	service.invalidateStats()
+	service.mu.Lock()
+	service.retained = nil
+	service.retainedAt = time.Time{}
+	service.retainedGeneration++
+	service.statsGeneration++
+	service.statsAt = time.Time{}
+	service.mu.Unlock()
 	return service.Info(ctx)
 }
 
 // cachedRetainedArtwork reuses the last reference snapshot for a short window so
 // repeatedly opening the settings page does not rescan the whole movie table.
-func (service *Service) cachedRetainedArtwork(ctx context.Context) (map[string]bool, error) {
-	service.mu.Lock()
-	if service.retained != nil && service.now().Sub(service.retainedAt) < retainedTTL {
-		cached := service.retained
+func (service *Service) cachedRetainedArtwork(ctx context.Context) (map[string]bool, uint64, error) {
+	for {
+		service.mu.Lock()
+		if service.retained != nil && service.now().Sub(service.retainedAt) < retainedTTL {
+			cached, generation := service.retained, service.retainedGeneration
+			service.mu.Unlock()
+			return cached, generation, nil
+		}
+		generation := service.retainedGeneration
 		service.mu.Unlock()
-		return cached, nil
+		retained, err := service.retainedArtwork(ctx)
+		if err != nil {
+			return nil, 0, err
+		}
+		service.mu.Lock()
+		if service.retainedGeneration != generation {
+			service.mu.Unlock()
+			continue
+		}
+		service.retained = retained
+		service.retainedAt = service.now()
+		service.retainedGeneration++
+		stored := service.retainedGeneration
+		service.mu.Unlock()
+		return retained, stored, nil
 	}
-	service.mu.Unlock()
-	retained, err := service.retainedArtwork(ctx)
-	if err != nil {
-		return nil, err
-	}
-	service.storeRetained(retained)
-	return retained, nil
 }
 
-func (service *Service) storeRetained(retained map[string]bool) {
+func (service *Service) storeRetained(retained map[string]bool) uint64 {
 	service.mu.Lock()
 	service.retained = retained
 	service.retainedAt = service.now()
+	service.retainedGeneration++
+	generation := service.retainedGeneration
 	service.mu.Unlock()
+	return generation
 }
 
-func (service *Service) cachedStats(ctx context.Context, retained map[string]bool) (mediaimage.CacheStats, error) {
+func (service *Service) cachedStats(ctx context.Context, retained map[string]bool, retainedGeneration uint64) (mediaimage.CacheStats, error) {
 	service.mu.Lock()
 	if !service.statsAt.IsZero() && service.now().Sub(service.statsAt) < statsTTL {
 		stats := service.stats
@@ -335,8 +359,8 @@ func (service *Service) cachedStats(ctx context.Context, retained map[string]boo
 		return mediaimage.CacheStats{}, err
 	}
 	service.mu.Lock()
-	// A cleanup that finished during the scan must not be overwritten.
-	if service.statsGeneration == generation {
+	// A cleanup or reference refresh that finished during the scan must not be overwritten.
+	if service.statsGeneration == generation && service.retainedGeneration == retainedGeneration {
 		service.stats = stats
 		service.statsAt = service.now()
 	}
@@ -355,24 +379,36 @@ func (service *Service) ClearCache(ctx context.Context) (Info, error) {
 	if err := ctx.Err(); err != nil {
 		return Info{}, err
 	}
-	if !service.scrape.TryLockArtwork() {
-		return Info{}, ErrCacheBusy
+	retained, generation, pruneErr := service.pruneArtwork(ctx)
+	if errors.Is(pruneErr, ErrCacheBusy) {
+		return Info{}, pruneErr
 	}
-	defer service.scrape.UnlockArtwork()
-
-	retained, err := service.retainedArtwork(ctx)
-	if err != nil {
-		return Info{}, err
-	}
-	pruneErr := service.images.Prune(ctx, retained)
 	// Pruning may delete some files before failing; never return the counts
 	// from before the cleanup in either case.
 	service.invalidateStats()
 	if pruneErr != nil {
 		return Info{}, pruneErr
 	}
-	service.storeRetained(retained)
-	return service.info(ctx, retained)
+	return service.info(ctx, retained, generation)
+}
+
+// pruneArtwork holds the artwork lock only for reference collection, pruning
+// and publishing the reference snapshot; the following stats scan runs unlocked.
+func (service *Service) pruneArtwork(ctx context.Context) (map[string]bool, uint64, error) {
+	if !service.scrape.TryLockArtwork() {
+		return nil, 0, ErrCacheBusy
+	}
+	defer service.scrape.UnlockArtwork()
+	retained, err := service.retainedArtwork(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	pruneErr := service.images.Prune(ctx, retained)
+	var generation uint64
+	if pruneErr == nil {
+		generation = service.storeRetained(retained)
+	}
+	return retained, generation, pruneErr
 }
 
 // SweepThumbnails reclaims expired and oversized thumbnail cache entries. The
@@ -381,9 +417,9 @@ func (service *Service) SweepThumbnails(ctx context.Context) error {
 	return service.images.SweepThumbnails(ctx)
 }
 
-func (service *Service) info(ctx context.Context, retained map[string]bool) (Info, error) {
+func (service *Service) info(ctx context.Context, retained map[string]bool, retainedGeneration uint64) (Info, error) {
 	result := Info{DataDirectory: service.directory}
-	cache, err := service.cachedStats(ctx, retained)
+	cache, err := service.cachedStats(ctx, retained, retainedGeneration)
 	if err != nil {
 		return Info{}, err
 	}

@@ -349,8 +349,24 @@ func TestNotificationTransactionsAndConcurrentUpdates(t *testing.T) {
 				}
 				close(release)
 				<-finished
+				if manual && success {
+					if count := store.Client.EmbyNotification.Query().CountX(t.Context()); count != 0 {
+						t.Fatalf("manual retry resurrected a delivered notification: %d", count)
+					}
+					if calls.Load() != 1 {
+						t.Fatalf("manual retry duplicated delivery: requests=%d", calls.Load())
+					}
+					return
+				}
 				row := store.Client.EmbyNotification.Query().OnlyX(t.Context())
-				if row.Revision != 2 || row.Attempts != 0 || row.LastError != "" {
+				if manual {
+					if row.Revision != 1 || row.Attempts != 1 || row.LastError == "" || !row.NextAttemptAt.After(time.Now()) {
+						t.Fatalf("in-flight failure was not recorded: %+v", row)
+					}
+					if err := s.RetryPending(t.Context()); err != nil {
+						t.Fatal(err)
+					}
+				} else if row.Revision != 2 || row.Attempts != 0 || row.LastError != "" {
 					t.Fatalf("old request overwrote newer update: %+v", row)
 				}
 				s.flushNotifications(t.Context())
@@ -359,5 +375,71 @@ func TestNotificationTransactionsAndConcurrentUpdates(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestRetryPendingKeepsRevisionAndBypassesBackoff(t *testing.T) {
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	s := notificationService(t, store.Client, Config{})
+	path := filepath.Join(t.TempDir(), "ABC-123")
+	row := store.Client.EmbyNotification.Create().SetPath(path).SetRevision(3).SetAttempts(2).
+		SetNextAttemptAt(time.Now().Add(time.Hour)).SetLastError("boom").SaveX(t.Context())
+	if err := s.RetryPending(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := store.Client.EmbyNotification.GetX(t.Context(), row.ID)
+	if got.Revision != 3 || got.Attempts != 2 || got.LastError != "boom" ||
+		got.NextAttemptAt.After(time.Now().Add(time.Second)) {
+		t.Fatalf("manual retry changed more than the due time: %+v", got)
+	}
+	select {
+	case <-s.wakeNotifications:
+	default:
+		t.Fatal("manual retry did not wake the worker")
+	}
+}
+
+func TestFailedFullPageDefersWithoutWakingWorker(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/Library/Media/Updated" {
+			calls.Add(1)
+		}
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	localDir := t.TempDir()
+	s := notificationService(t, store.Client, Config{Enabled: true, ServerURL: server.URL, APIKey: "key", LocalDir: localDir})
+	for i := 0; i < notificationPageSize; i++ {
+		store.Client.EmbyNotification.Create().
+			SetPath(filepath.Join(localDir, fmt.Sprintf("ABC-%03d", i))).
+			SetNextAttemptAt(time.Now().Add(-time.Second)).ExecX(t.Context())
+	}
+	s.flushNotifications(t.Context())
+	select {
+	case <-s.wakeNotifications:
+		t.Fatal("a failed full page woke the worker again")
+	default:
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("requests = %d, want one batch", calls.Load())
+	}
+	for _, row := range store.Client.EmbyNotification.Query().AllX(t.Context()) {
+		if row.Attempts != 1 || row.LastError == "" || !row.NextAttemptAt.After(time.Now()) {
+			t.Fatalf("failed page missed backoff: %+v", row)
+		}
+	}
+	s.flushNotifications(t.Context())
+	if calls.Load() != 1 {
+		t.Fatalf("backoff was bypassed: requests=%d", calls.Load())
 	}
 }

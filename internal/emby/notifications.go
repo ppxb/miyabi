@@ -71,9 +71,12 @@ func (s *Service) wake() {
 	}
 }
 
-// RetryPending bypasses backoff once, including when a manual library scan starts.
+// RetryPending bypasses backoff once, including when a manual library scan
+// starts. It must not change Revision: that token only guards rows updated
+// while a request is in flight, and bumping it here lets a completed request
+// miss its own row.
 func (s *Service) RetryPending(ctx context.Context) error {
-	if err := s.db.EmbyNotification.Update().AddRevision(1).SetNextAttemptAt(time.Now()).Exec(ctx); err != nil {
+	if err := s.db.EmbyNotification.Update().SetNextAttemptAt(time.Now()).Exec(ctx); err != nil {
 		return err
 	}
 	s.wake()
@@ -155,9 +158,7 @@ func (s *Service) flushNotifications(ctx context.Context) {
 	if len(rows) == 0 {
 		return
 	}
-	if len(rows) == notificationPageSize {
-		defer s.wake()
-	}
+	fullPage := len(rows) == notificationPageSize
 	var valid, stale []*ent.EmbyNotification
 	var paths []string
 	for _, row := range rows {
@@ -172,19 +173,29 @@ func (s *Service) flushNotifications(ctx context.Context) {
 	if len(stale) > 0 {
 		if err := s.finishNotifications(ctx, stale, nil); err != nil {
 			slog.ErrorContext(ctx, "drop stale Emby notifications", "error", err)
+			fullPage = false
 		}
 	}
 	if len(valid) == 0 {
+		if fullPage {
+			s.wake()
+		}
 		return
 	}
 	err = s.sendBatch(ctx, cfg, paths)
 	if saveErr := s.finishNotifications(ctx, valid, err); saveErr != nil {
 		slog.ErrorContext(ctx, "save Emby notification result", "error", saveErr)
+		fullPage = false
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "Emby notification failed; retained for retry", "count", len(valid), "error", err)
-	} else {
-		s.actors.schedule(25 * time.Second)
+		return
+	}
+	s.actors.schedule(25 * time.Second)
+	// Only a successfully handled full page continues immediately; a failed
+	// page waits for its backoff and the fallback ticker.
+	if fullPage {
+		s.wake()
 	}
 }
 

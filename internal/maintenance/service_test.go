@@ -135,6 +135,34 @@ func TestInfoReusesCacheStatsWithinTTL(t *testing.T) {
 	}
 }
 
+func TestRefreshInfoRecomputesArtworkReferences(t *testing.T) {
+	service := dataFixture(t)
+	ctx := t.Context()
+	service.now = func() time.Time { return time.Unix(1700000000, 0) }
+	artwork := dataArtwork(t, service, 9)
+	before, err := service.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.Cache.EntryCount != 3 || before.Cache.UnusedEntryCount != 3 {
+		t.Fatalf("initial stats = %+v", before.Cache)
+	}
+	service.db.Movie.Create().SetCode("REF-001").SetTitle("Referenced").
+		SetCover(artwork.Thumbnail).SetPoster(artwork.Poster).
+		SetFanarts([]string{artwork.Fanart}).ExecX(ctx)
+	cached, err := service.Info(ctx)
+	if err != nil || cached.Cache.UnusedEntryCount != 3 {
+		t.Fatalf("cached info must reuse the reference snapshot: %+v %v", cached.Cache, err)
+	}
+	forced, err := service.RefreshInfo(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if forced.Cache.EntryCount != 3 || forced.Cache.UnusedEntryCount != 0 {
+		t.Fatalf("refresh reused stale artwork references: %+v", forced.Cache)
+	}
+}
+
 func TestLogMetaAndTail(t *testing.T) {
 	service := dataFixture(t)
 	path := logging.Path(service.directory)
