@@ -322,6 +322,20 @@ func (_c *SubscriptionCreate) SetNillableJavdbBackfillDone(v *bool) *Subscriptio
 	return _c
 }
 
+// SetBackfillRetryAt sets the "backfill_retry_at" field.
+func (_c *SubscriptionCreate) SetBackfillRetryAt(v time.Time) *SubscriptionCreate {
+	_c.mutation.SetBackfillRetryAt(v)
+	return _c
+}
+
+// SetNillableBackfillRetryAt sets the "backfill_retry_at" field if the given value is not nil.
+func (_c *SubscriptionCreate) SetNillableBackfillRetryAt(v *time.Time) *SubscriptionCreate {
+	if v != nil {
+		_c.SetBackfillRetryAt(*v)
+	}
+	return _c
+}
+
 // SetJavdbResolved sets the "javdb_resolved" field.
 func (_c *SubscriptionCreate) SetJavdbResolved(v bool) *SubscriptionCreate {
 	_c.mutation.SetJavdbResolved(v)
@@ -769,6 +783,10 @@ func (_c *SubscriptionCreate) createSpec() (*Subscription, *sqlgraph.CreateSpec)
 		_spec.SetField(subscription.FieldJavdbBackfillDone, field.TypeBool, value)
 		_node.JavdbBackfillDone = value
 	}
+	if value, ok := _c.mutation.BackfillRetryAt(); ok {
+		_spec.SetField(subscription.FieldBackfillRetryAt, field.TypeTime, value)
+		_node.BackfillRetryAt = &value
+	}
 	if value, ok := _c.mutation.JavdbResolved(); ok {
 		_spec.SetField(subscription.FieldJavdbResolved, field.TypeBool, value)
 		_node.JavdbResolved = value
@@ -1146,6 +1164,24 @@ func (u *SubscriptionUpsert) SetJavdbBackfillDone(v bool) *SubscriptionUpsert {
 // UpdateJavdbBackfillDone sets the "javdb_backfill_done" field to the value that was provided on create.
 func (u *SubscriptionUpsert) UpdateJavdbBackfillDone() *SubscriptionUpsert {
 	u.SetExcluded(subscription.FieldJavdbBackfillDone)
+	return u
+}
+
+// SetBackfillRetryAt sets the "backfill_retry_at" field.
+func (u *SubscriptionUpsert) SetBackfillRetryAt(v time.Time) *SubscriptionUpsert {
+	u.Set(subscription.FieldBackfillRetryAt, v)
+	return u
+}
+
+// UpdateBackfillRetryAt sets the "backfill_retry_at" field to the value that was provided on create.
+func (u *SubscriptionUpsert) UpdateBackfillRetryAt() *SubscriptionUpsert {
+	u.SetExcluded(subscription.FieldBackfillRetryAt)
+	return u
+}
+
+// ClearBackfillRetryAt clears the value of the "backfill_retry_at" field.
+func (u *SubscriptionUpsert) ClearBackfillRetryAt() *SubscriptionUpsert {
+	u.SetNull(subscription.FieldBackfillRetryAt)
 	return u
 }
 
@@ -1649,6 +1685,27 @@ func (u *SubscriptionUpsertOne) SetJavdbBackfillDone(v bool) *SubscriptionUpsert
 func (u *SubscriptionUpsertOne) UpdateJavdbBackfillDone() *SubscriptionUpsertOne {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateJavdbBackfillDone()
+	})
+}
+
+// SetBackfillRetryAt sets the "backfill_retry_at" field.
+func (u *SubscriptionUpsertOne) SetBackfillRetryAt(v time.Time) *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetBackfillRetryAt(v)
+	})
+}
+
+// UpdateBackfillRetryAt sets the "backfill_retry_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertOne) UpdateBackfillRetryAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateBackfillRetryAt()
+	})
+}
+
+// ClearBackfillRetryAt clears the value of the "backfill_retry_at" field.
+func (u *SubscriptionUpsertOne) ClearBackfillRetryAt() *SubscriptionUpsertOne {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearBackfillRetryAt()
 	})
 }
 
@@ -2336,6 +2393,27 @@ func (u *SubscriptionUpsertBulk) SetJavdbBackfillDone(v bool) *SubscriptionUpser
 func (u *SubscriptionUpsertBulk) UpdateJavdbBackfillDone() *SubscriptionUpsertBulk {
 	return u.Update(func(s *SubscriptionUpsert) {
 		s.UpdateJavdbBackfillDone()
+	})
+}
+
+// SetBackfillRetryAt sets the "backfill_retry_at" field.
+func (u *SubscriptionUpsertBulk) SetBackfillRetryAt(v time.Time) *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.SetBackfillRetryAt(v)
+	})
+}
+
+// UpdateBackfillRetryAt sets the "backfill_retry_at" field to the value that was provided on create.
+func (u *SubscriptionUpsertBulk) UpdateBackfillRetryAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.UpdateBackfillRetryAt()
+	})
+}
+
+// ClearBackfillRetryAt clears the value of the "backfill_retry_at" field.
+func (u *SubscriptionUpsertBulk) ClearBackfillRetryAt() *SubscriptionUpsertBulk {
+	return u.Update(func(s *SubscriptionUpsert) {
+		s.ClearBackfillRetryAt()
 	})
 }
 

@@ -499,6 +499,7 @@ var (
 		{Name: "backfill_done", Type: field.TypeBool, Default: false},
 		{Name: "javdb_backfill_page", Type: field.TypeInt, Default: 0},
 		{Name: "javdb_backfill_done", Type: field.TypeBool, Default: false},
+		{Name: "backfill_retry_at", Type: field.TypeTime, Nullable: true},
 		{Name: "javdb_resolved", Type: field.TypeBool, Default: false},
 		{Name: "error", Type: field.TypeString, Nullable: true},
 		{Name: "auto_download_state", Type: field.TypeEnum, Enums: []string{"none", "pending", "submitted", "skipped", "failed"}, Default: "none"},
@@ -541,7 +542,7 @@ var (
 			{
 				Name:    "subscription_auto_download_state_auto_download_next_at",
 				Unique:  false,
-				Columns: []*schema.Column{SubscriptionsColumns[25], SubscriptionsColumns[27]},
+				Columns: []*schema.Column{SubscriptionsColumns[26], SubscriptionsColumns[28]},
 			},
 		},
 	}

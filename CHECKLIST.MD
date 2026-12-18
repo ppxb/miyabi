@@ -804,13 +804,20 @@
 - **回归测试** `go build ./...`、`go vet ./internal/tasks ./internal/domain ./internal/library/... ./internal/app`、`go test -count=1 ./internal/api ./internal/playback ./internal/tasks ./internal/domain ./internal/library/... ./internal/offline ./internal/app`、`cd web && npm test && npm run typecheck && npm run lint`（53 个测试文件 / 302 项）全部通过；新增覆盖组合位修订与真实扫描批次路径、离线刮削成功/失败事件归属、本地扫描单次 Library 修订、大批量失败子任务分批重试、失败影片状态重置、限流等待保留、未分类错误公共文案与应用装配注入、畸形/非对象 SSE 重连及父子/对象/嵌套数组 key 刷新互斥。
 - **遗留风险** `OfflineTaskID` 依赖任务创建时透传，旧版本已入队或缺失该字段的刮削按普通任务处理；离线扫描通过 `reused_tasks` 复用其他扫描创建的刮削任务时，被复用任务完成不会单独推 Offline 修订，离线扫描自身完成仍会发布一次。
 
-### `[FLOW-009]` [P1] 订阅巡检与回填状态机异常推进（部分失败推迟 24h 并提前解锁 Backfill）
+### `[FLOW-009]` [P1] [已完成] 订阅巡检与回填状态机异常推进（部分失败推迟 24h 并提前解锁 Backfill）
 - **定位**：`internal/monitor/check.go:217-234, 305-312`、`internal/monitor/backfill.go:68-76, 116`
 - **问题**：
   - `checkActor` 新作品写入发生部分失败时，仍执行 `SetNextCheckAt(nextDaily).AddChecks(1).ClearError()`：重试被推迟 24 小时、前端看不到报错，且首次检查尚未建立 `cursor` 却因 `Checks > 0` 提前解锁了本应延后的 `Backfill`；L231/311 错误日志打印演员订阅为空的 `record.Code`。
   - `backfillJavdb:68-76` 对 `len(movies) == 0 && hasMore` 无页数上限保护；`recordBackfillPage` 失败仅 `touchBackfill` 无退避，单待回填演员或全员失败时每分钟热循环重打同一失败页。
 - **解决方案**：
   - `len(spawnErrors) > 0` 时改走 `deferCheck`（1 小时重试、记录错误、不推进 `Checks` 与 `cursor`），日志改用 `record.Title`/`TargetID`；`backfillJavdb` 补最大页数上限（如 200）与失败冷却时间。
+- **已完成**
+  - `checkActor` 在 `len(spawnErrors) > 0` 时不再执行每日推进，改走 `deferCheck`（1 小时重试、写入公开错误、保留 `Checks` 与 `Cursor`、不 `ClearError`）；首次检查部分失败仍为 `Checks == 0`，`nextBackfill` 的 `ChecksGT(0)` 继续锁住 Backfill。全部成功后才 `AddChecks(1)`、`ClearError` 并写入 `cursor`；已成功写入的作品保留，重试由 `addMovie` 去重。
+  - 新增 `subscriptionLabel`（`Title` → `Code` → `TargetID`），替换 `deferCheck`、部分失败错误以及 Backfill 错误/告警中的空 `record.Code`/`record.Title`，错误与日志统一显示演员名称。
+  - `backfillJavdb` 增加 `maxJavdbBackfillPages = 200` 页数上限，超过后不请求上游，在状态/来源/页码守卫下直接标记 `javdb_backfill_done` 且页码保持在上限内，同时清理冷却；进度继承分支失败同样进入冷却、成功清除残留冷却。
+  - `Subscription` 新增可空字段 `backfill_retry_at`（`go generate ./internal/ent` 重新生成，`Schema.Create` 启动自动迁移）；抓取失败、读取设置失败与事务失败统一走 `deferBackfill`（刷新 `updated_at` 轮换并写入 `now + 30m` 冷却）；`nextBackfill` 过滤 `BackfillRetryAtIsNil || LTE(now)`；`recordBackfillPage` 成功更新时在同一事务内 `ClearBackfillRetryAt`。
+- **回归测试** `go build ./...`、`go vet ./internal/monitor`、`go test -count=1 ./internal/monitor ./internal/app ./internal/database` 全部通过；在 `TestActorSubscriptionRetriesFailedWorks` / `TestFirstActorCheckRetriesFailedWorks` 补充部分失败按小时重试、`Checks` 不递增、`Error` 落库、错误带演员标题以及首次失败不触发 Backfill 的断言；`TestBackfillStopsAtJavdbPageLimit` 覆盖第 200 页仍被抓取、超限不请求且页码不越界并清冷却；`TestBackfillFailureCooldownSkipsFailedActor` / `TestBackfillFanzaFailureEntersCooldown` 与 `TestBackfillPageRollsBackAndRetriesWithoutDuplicates` 覆盖 JavDB/FANZA 抓取失败及页事务失败的冷却、时长约 30 分钟、冷却期内跳过与成功清空。
+- **遗留风险** 回填冷却为固定 30 分钟，不区分错误类型也不指数退避；旧库新增列为 NULL，由 `Schema.Create` 自动补列；达到 JavDB 页数上限的演员标记完成后不再自动继续回填剩余页；巡检事务或订阅设置读取失败仍直接返回错误并按调度周期重试，未纳入 1 小时推迟分支。
 
 ### `[FLOW-010]` [P1] Emby 通知重试、存储源校验、缓存维护与 Windows 托盘存在耦合阻断与死锁
 - **定位**：`internal/emby/notifications.go:75-81, 158-160, 191-209`、`internal/api/movie.go:253-262`、`internal/source/source.go:87-132, 227-250`、`internal/maintenance/service.go:294-308, 354-376`、`internal/tray/tray_windows.go:63-103`

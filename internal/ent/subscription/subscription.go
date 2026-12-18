@@ -58,6 +58,8 @@ const (
 	FieldJavdbBackfillPage = "javdb_backfill_page"
 	// FieldJavdbBackfillDone holds the string denoting the javdb_backfill_done field in the database.
 	FieldJavdbBackfillDone = "javdb_backfill_done"
+	// FieldBackfillRetryAt holds the string denoting the backfill_retry_at field in the database.
+	FieldBackfillRetryAt = "backfill_retry_at"
 	// FieldJavdbResolved holds the string denoting the javdb_resolved field in the database.
 	FieldJavdbResolved = "javdb_resolved"
 	// FieldError holds the string denoting the error field in the database.
@@ -101,6 +103,7 @@ var Columns = []string{
 	FieldBackfillDone,
 	FieldJavdbBackfillPage,
 	FieldJavdbBackfillDone,
+	FieldBackfillRetryAt,
 	FieldJavdbResolved,
 	FieldError,
 	FieldAutoDownloadState,
@@ -396,6 +399,11 @@ func ByJavdbBackfillPage(opts ...sql.OrderTermOption) OrderOption {
 // ByJavdbBackfillDone orders the results by the javdb_backfill_done field.
 func ByJavdbBackfillDone(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldJavdbBackfillDone, opts...).ToFunc()
+}
+
+// ByBackfillRetryAt orders the results by the backfill_retry_at field.
+func ByBackfillRetryAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldBackfillRetryAt, opts...).ToFunc()
 }
 
 // ByJavdbResolved orders the results by the javdb_resolved field.

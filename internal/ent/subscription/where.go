@@ -154,6 +154,11 @@ func JavdbBackfillDone(v bool) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldJavdbBackfillDone, v))
 }
 
+// BackfillRetryAt applies equality check predicate on the "backfill_retry_at" field. It's identical to BackfillRetryAtEQ.
+func BackfillRetryAt(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldBackfillRetryAt, v))
+}
+
 // JavdbResolved applies equality check predicate on the "javdb_resolved" field. It's identical to JavdbResolvedEQ.
 func JavdbResolved(v bool) predicate.Subscription {
 	return predicate.Subscription(sql.FieldEQ(FieldJavdbResolved, v))
@@ -1247,6 +1252,56 @@ func JavdbBackfillDoneEQ(v bool) predicate.Subscription {
 // JavdbBackfillDoneNEQ applies the NEQ predicate on the "javdb_backfill_done" field.
 func JavdbBackfillDoneNEQ(v bool) predicate.Subscription {
 	return predicate.Subscription(sql.FieldNEQ(FieldJavdbBackfillDone, v))
+}
+
+// BackfillRetryAtEQ applies the EQ predicate on the "backfill_retry_at" field.
+func BackfillRetryAtEQ(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldEQ(FieldBackfillRetryAt, v))
+}
+
+// BackfillRetryAtNEQ applies the NEQ predicate on the "backfill_retry_at" field.
+func BackfillRetryAtNEQ(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNEQ(FieldBackfillRetryAt, v))
+}
+
+// BackfillRetryAtIn applies the In predicate on the "backfill_retry_at" field.
+func BackfillRetryAtIn(vs ...time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldIn(FieldBackfillRetryAt, vs...))
+}
+
+// BackfillRetryAtNotIn applies the NotIn predicate on the "backfill_retry_at" field.
+func BackfillRetryAtNotIn(vs ...time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotIn(FieldBackfillRetryAt, vs...))
+}
+
+// BackfillRetryAtGT applies the GT predicate on the "backfill_retry_at" field.
+func BackfillRetryAtGT(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGT(FieldBackfillRetryAt, v))
+}
+
+// BackfillRetryAtGTE applies the GTE predicate on the "backfill_retry_at" field.
+func BackfillRetryAtGTE(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldGTE(FieldBackfillRetryAt, v))
+}
+
+// BackfillRetryAtLT applies the LT predicate on the "backfill_retry_at" field.
+func BackfillRetryAtLT(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLT(FieldBackfillRetryAt, v))
+}
+
+// BackfillRetryAtLTE applies the LTE predicate on the "backfill_retry_at" field.
+func BackfillRetryAtLTE(v time.Time) predicate.Subscription {
+	return predicate.Subscription(sql.FieldLTE(FieldBackfillRetryAt, v))
+}
+
+// BackfillRetryAtIsNil applies the IsNil predicate on the "backfill_retry_at" field.
+func BackfillRetryAtIsNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldIsNull(FieldBackfillRetryAt))
+}
+
+// BackfillRetryAtNotNil applies the NotNil predicate on the "backfill_retry_at" field.
+func BackfillRetryAtNotNil() predicate.Subscription {
+	return predicate.Subscription(sql.FieldNotNull(FieldBackfillRetryAt))
 }
 
 // JavdbResolvedEQ applies the EQ predicate on the "javdb_resolved" field.

@@ -61,6 +61,8 @@ type Subscription struct {
 	JavdbBackfillPage int `json:"javdb_backfill_page,omitempty"`
 	// JavdbBackfillDone holds the value of the "javdb_backfill_done" field.
 	JavdbBackfillDone bool `json:"javdb_backfill_done,omitempty"`
+	// BackfillRetryAt holds the value of the "backfill_retry_at" field.
+	BackfillRetryAt *time.Time `json:"backfill_retry_at,omitempty"`
 	// JavdbResolved holds the value of the "javdb_resolved" field.
 	JavdbResolved bool `json:"javdb_resolved,omitempty"`
 	// Error holds the value of the "error" field.
@@ -89,7 +91,7 @@ func (*Subscription) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case subscription.FieldKind, subscription.FieldTargetID, subscription.FieldSource, subscription.FieldWorkKey, subscription.FieldFanzaID, subscription.FieldJavdbID, subscription.FieldCode, subscription.FieldTitle, subscription.FieldCover, subscription.FieldReleaseDate, subscription.FieldStatus, subscription.FieldCursor, subscription.FieldError, subscription.FieldAutoDownloadState, subscription.FieldAutoDownloadOrigin, subscription.FieldAutoDownloadError:
 			values[i] = new(sql.NullString)
-		case subscription.FieldCreatedAt, subscription.FieldUpdatedAt, subscription.FieldNextCheckAt, subscription.FieldLastCheckedAt, subscription.FieldAutoDownloadNextAt:
+		case subscription.FieldCreatedAt, subscription.FieldUpdatedAt, subscription.FieldNextCheckAt, subscription.FieldLastCheckedAt, subscription.FieldBackfillRetryAt, subscription.FieldAutoDownloadNextAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -248,6 +250,13 @@ func (_m *Subscription) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.JavdbBackfillDone = value.Bool
 			}
+		case subscription.FieldBackfillRetryAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field backfill_retry_at", values[i])
+			} else if value.Valid {
+				_m.BackfillRetryAt = new(time.Time)
+				*_m.BackfillRetryAt = value.Time
+			}
 		case subscription.FieldJavdbResolved:
 			if value, ok := values[i].(*sql.NullBool); !ok {
 				return fmt.Errorf("unexpected type %T for field javdb_resolved", values[i])
@@ -402,6 +411,11 @@ func (_m *Subscription) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("javdb_backfill_done=")
 	builder.WriteString(fmt.Sprintf("%v", _m.JavdbBackfillDone))
+	builder.WriteString(", ")
+	if v := _m.BackfillRetryAt; v != nil {
+		builder.WriteString("backfill_retry_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
 	builder.WriteString(", ")
 	builder.WriteString("javdb_resolved=")
 	builder.WriteString(fmt.Sprintf("%v", _m.JavdbResolved))

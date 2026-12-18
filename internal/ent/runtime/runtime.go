@@ -546,11 +546,11 @@ func init() {
 	// subscription.DefaultJavdbBackfillDone holds the default value on creation for the javdb_backfill_done field.
 	subscription.DefaultJavdbBackfillDone = subscriptionDescJavdbBackfillDone.Default.(bool)
 	// subscriptionDescJavdbResolved is the schema descriptor for javdb_resolved field.
-	subscriptionDescJavdbResolved := subscriptionFields[20].Descriptor()
+	subscriptionDescJavdbResolved := subscriptionFields[21].Descriptor()
 	// subscription.DefaultJavdbResolved holds the default value on creation for the javdb_resolved field.
 	subscription.DefaultJavdbResolved = subscriptionDescJavdbResolved.Default.(bool)
 	// subscriptionDescAutoDownloadAttempts is the schema descriptor for auto_download_attempts field.
-	subscriptionDescAutoDownloadAttempts := subscriptionFields[25].Descriptor()
+	subscriptionDescAutoDownloadAttempts := subscriptionFields[26].Descriptor()
 	// subscription.DefaultAutoDownloadAttempts holds the default value on creation for the auto_download_attempts field.
 	subscription.DefaultAutoDownloadAttempts = subscriptionDescAutoDownloadAttempts.Default.(int)
 	// subscription.AutoDownloadAttemptsValidator is a validator for the "auto_download_attempts" field. It is called by the builders before save.

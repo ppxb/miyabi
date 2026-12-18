@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,11 +112,19 @@ func TestActorSubscriptionRetriesFailedWorks(t *testing.T) {
 	fail := true
 	failMovieSpawn(f.client, "act-bad", &fail, failure)
 	f.forceDue(t, actor.ID)
-	if err := f.service.Check(ctx); !errors.Is(err, failure) {
+	if err = f.service.Check(ctx); !errors.Is(err, failure) {
 		t.Fatalf("spawn failure must surface: %v", err)
 	}
-	if got := f.client.Subscription.GetX(ctx, actor.ID).Cursor; got != baseline {
+	record := f.client.Subscription.GetX(ctx, actor.ID)
+	if got := record.Cursor; got != baseline {
 		t.Fatalf("a failed spawn must leave the cursor untouched, got %s", got)
+	}
+	if record.Checks != 1 || record.Error == nil || record.NextCheckAt == nil ||
+		!record.NextCheckAt.After(time.Now()) || record.NextCheckAt.After(time.Now().Add(retryInterval)) {
+		t.Fatalf("a partial check must defer within the hour without counting: %#v", record)
+	}
+	if !strings.Contains(err.Error(), actor.Title) {
+		t.Fatalf("the deferred error must name the actor %q: %v", actor.Title, err)
 	}
 	feed, _ := f.service.ActorFeed(ctx, actor.ID, 1, 10)
 	if len(feed) != 1 || feed[0].TargetID != "act-new" {
@@ -155,11 +164,26 @@ func TestFirstActorCheckRetriesFailedWorks(t *testing.T) {
 	failure := errors.New("fixture create failure")
 	fail := true
 	failMovieSpawn(f.client, "act-two", &fail, failure)
-	if err := f.service.Check(ctx); !errors.Is(err, failure) {
+	if err = f.service.Check(ctx); !errors.Is(err, failure) {
 		t.Fatalf("first-check spawn failure must surface: %v", err)
 	}
-	if record := f.client.Subscription.GetX(ctx, actor.ID); record.Cursor != "" {
+	record := f.client.Subscription.GetX(ctx, actor.ID)
+	if record.Cursor != "" {
 		t.Fatalf("a failed first check must not persist a baseline: %s", record.Cursor)
+	}
+	if record.Checks != 0 || record.Error == nil || record.NextCheckAt == nil ||
+		!record.NextCheckAt.After(time.Now()) || record.NextCheckAt.After(time.Now().Add(retryInterval)) {
+		t.Fatalf("a failed first check must defer without unlocking backfill: %#v", record)
+	}
+	if !strings.Contains(err.Error(), actor.Title) {
+		t.Fatalf("the deferred error must name the actor %q: %v", actor.Title, err)
+	}
+	requests := f.discover.actorPage
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if after := f.client.Subscription.GetX(ctx, actor.ID); after.JavdbBackfillPage != 0 || after.JavdbBackfillDone || f.discover.actorPage != requests {
+		t.Fatalf("backfill must wait for a completed first check: %#v", after)
 	}
 	if feed, _ := f.service.ActorFeed(ctx, actor.ID, 1, 10); len(feed) != 1 || feed[0].TargetID != "act-one" {
 		t.Fatalf("only the saved work may be tracked: %#v", feed)

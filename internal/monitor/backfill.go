@@ -14,6 +14,14 @@ import (
 	"github.com/ppxb/miyabi/internal/settings"
 )
 
+const (
+	// maxJavdbBackfillPages bounds the JavDB supplementary walk when the source
+	// keeps advertising more pages, such as repeated empty pages.
+	maxJavdbBackfillPages = 200
+	// backfillRetryDelay keeps a failed page out of the one-minute queue.
+	backfillRetryDelay = 30 * time.Minute
+)
+
 // Backfill imports one page of a followed actor's back catalogue per call.
 // FANZA is imported first; once it is complete, the JavDB public actor pages
 // fill works FANZA does not list. The worker runs separately from the daily
@@ -36,8 +44,8 @@ func (service *Service) backfillFanza(ctx context.Context, record *ent.Subscript
 	page := record.BackfillPage
 	movies, hasMore, err := service.fanza.ActressWorksPage(ctx, record.FanzaID, page*actorFeedPageSize)
 	if err != nil {
-		service.touchBackfill(ctx, record)
-		return fmt.Errorf("backfill actor %s page %d: %w", record.Title, page, err)
+		service.deferBackfill(ctx, record)
+		return fmt.Errorf("backfill actor %s page %d: %w", subscriptionLabel(record), page, err)
 	}
 	return service.recordBackfillPage(ctx, record, movies, "fanza", hasMore)
 }
@@ -49,21 +57,33 @@ func (service *Service) backfillJavdb(ctx context.Context, record *ent.Subscript
 	if record.FanzaID == "" && record.BackfillDone {
 		// The old single-source worker already walked this actor's JavDB
 		// catalogue; carry that progress over instead of scraping it again.
-		if err := record.Update().SetJavdbBackfillDone(true).Exec(ctx); err != nil && !ent.IsNotFound(err) {
-			return fmt.Errorf("carry JavDB backfill progress for actor %s: %w", record.Title, err)
+		if err := record.Update().SetJavdbBackfillDone(true).ClearBackfillRetryAt().Exec(ctx); err != nil && !ent.IsNotFound(err) {
+			service.deferBackfill(ctx, record)
+			return fmt.Errorf("carry JavDB backfill progress for actor %s: %w", subscriptionLabel(record), err)
 		}
 		return nil
 	}
 	page := record.JavdbBackfillPage + 1
+	if page > maxJavdbBackfillPages {
+		slog.WarnContext(ctx, "JavDB actor backfill reached the page limit", "actor", subscriptionLabel(record), "target", record.TargetID, "page", record.JavdbBackfillPage)
+		update := record.Update().
+			Where(subscription.StatusEQ(subscription.StatusActive), subscription.JavdbIDEQ(record.JavdbID), subscription.JavdbBackfillPageEQ(record.JavdbBackfillPage)).
+			SetJavdbBackfillDone(true).ClearBackfillRetryAt()
+		if err := update.Exec(ctx); err != nil {
+			service.deferBackfill(ctx, record)
+			return fmt.Errorf("finish JavDB backfill for actor %s: %w", subscriptionLabel(record), err)
+		}
+		return nil
+	}
 	movies, hasMore, err := service.discover.ActorWorksPage(ctx, record.JavdbID, page)
 	if err != nil {
-		service.touchBackfill(ctx, record)
-		return fmt.Errorf("backfill JavDB actor %s page %d: %w", record.Title, page, err)
+		service.deferBackfill(ctx, record)
+		return fmt.Errorf("backfill JavDB actor %s page %d: %w", subscriptionLabel(record), page, err)
 	}
 	if len(movies) == 0 && hasMore {
 		// Do not end the catalogue on a page the parser could not import:
 		// advance to the next page and let the walk finish naturally.
-		slog.WarnContext(ctx, "JavDB actor page had no importable works; continuing", "actor", record.Title, "page", page)
+		slog.WarnContext(ctx, "JavDB actor page had no importable works; continuing", "actor", subscriptionLabel(record), "page", page)
 	}
 	return service.recordBackfillPage(ctx, record, movies, "javdb", hasMore)
 }
@@ -71,7 +91,7 @@ func (service *Service) backfillJavdb(ctx context.Context, record *ent.Subscript
 func (service *Service) recordBackfillPage(ctx context.Context, record *ent.Subscription, movies []domain.Movie, source string, hasMore bool) error {
 	cfg, err := settings.LoadSubscription(ctx, service.database)
 	if err != nil {
-		service.touchBackfill(ctx, record)
+		service.deferBackfill(ctx, record)
 		return fmt.Errorf("load subscription settings: %w", err)
 	}
 	autoOrigin := ""
@@ -81,7 +101,8 @@ func (service *Service) recordBackfillPage(ctx context.Context, record *ent.Subs
 	changed := false
 	err = ent.WithTx(ctx, service.database, func(tx *ent.Tx) error {
 		// A subscription may have been removed or advanced while fetching the page.
-		update := tx.Subscription.UpdateOneID(record.ID).Where(subscription.StatusEQ(subscription.StatusActive))
+		update := tx.Subscription.UpdateOneID(record.ID).Where(subscription.StatusEQ(subscription.StatusActive)).
+			ClearBackfillRetryAt()
 		if source == "fanza" {
 			update.Where(subscription.FanzaIDEQ(record.FanzaID), subscription.BackfillPageEQ(record.BackfillPage)).
 				SetBackfillPage(record.BackfillPage + 1).SetBackfillDone(!hasMore)
@@ -101,8 +122,8 @@ func (service *Service) recordBackfillPage(ctx context.Context, record *ent.Subs
 		return importBackfillWorks(ctx, tx, record.ID, movies, source, autoOrigin)
 	})
 	if err != nil {
-		service.touchBackfill(ctx, record)
-		return fmt.Errorf("backfill actor %s: %w", record.Title, err)
+		service.deferBackfill(ctx, record)
+		return fmt.Errorf("backfill actor %s: %w", subscriptionLabel(record), err)
 	}
 	if changed {
 		service.tasks.NotifyMonitorChanged()
@@ -178,11 +199,13 @@ func (service *Service) nextBackfill(ctx context.Context) (*ent.Subscription, er
 	if service.actorIDResolver != nil && service.actorIDResolver.JavdbAvailable(ctx) {
 		pending = subscription.Or(pending, subscription.And(subscription.JavdbIDNEQ(""), subscription.JavdbBackfillDoneEQ(false)))
 	}
+	now := time.Now()
 	record, err := service.database.Subscription.Query().
 		Where(
 			subscription.KindEQ(subscription.KindActor),
 			subscription.StatusEQ(subscription.StatusActive),
 			subscription.ChecksGT(0),
+			subscription.Or(subscription.BackfillRetryAtIsNil(), subscription.BackfillRetryAtLTE(now)),
 			pending,
 		).
 		Order(ent.Asc(subscription.FieldUpdatedAt), ent.Asc(subscription.FieldID)).
@@ -196,8 +219,10 @@ func (service *Service) nextBackfill(ctx context.Context) (*ent.Subscription, er
 	return record, nil
 }
 
-// touchBackfill refreshes updated_at so the rotation moves past this row.
-// A missing row is fine: it was removed while being handled.
-func (service *Service) touchBackfill(ctx context.Context, record *ent.Subscription) {
-	_ = record.Update().SetUpdatedAt(time.Now()).Exec(ctx)
+// deferBackfill refreshes updated_at so the rotation moves past this row and
+// keeps it out of the queue until the cooldown expires. A missing row is fine:
+// it was removed while being handled.
+func (service *Service) deferBackfill(ctx context.Context, record *ent.Subscription) {
+	now := time.Now()
+	_ = record.Update().SetUpdatedAt(now).SetBackfillRetryAt(now.Add(backfillRetryDelay)).Exec(ctx)
 }

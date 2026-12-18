@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -79,14 +80,16 @@ func TestBackfillPageRollsBackAndRetriesWithoutDuplicates(t *testing.T) {
 	if err := f.service.recordBackfillPage(ctx, actor, movies, "fanza", false); !errors.Is(err, failure) {
 		t.Fatalf("page failure = %v", err)
 	}
-	if f.actorSubscription(t).BackfillPage != 0 || f.client.Subscription.Query().CountX(ctx) != 1 || f.client.ActorWork.Query().CountX(ctx) != 0 {
-		t.Fatal("failed page left partial data or moved the cursor")
+	if record := f.actorSubscription(t); record.BackfillPage != 0 || record.BackfillRetryAt == nil ||
+		f.client.Subscription.Query().CountX(ctx) != 1 || f.client.ActorWork.Query().CountX(ctx) != 0 {
+		t.Fatal("failed page left partial data, moved the cursor or missed the cooldown")
 	}
 	fail = false
 	if err := f.service.recordBackfillPage(ctx, actor, movies, "fanza", false); err != nil {
 		t.Fatal(err)
 	}
-	if f.actorSubscription(t).BackfillPage != 1 || f.client.Subscription.Query().CountX(ctx) != actorFeedPageSize+1 || f.client.ActorWork.Query().CountX(ctx) != actorFeedPageSize {
+	if record := f.actorSubscription(t); record.BackfillPage != 1 || record.BackfillRetryAt != nil ||
+		f.client.Subscription.Query().CountX(ctx) != actorFeedPageSize+1 || f.client.ActorWork.Query().CountX(ctx) != actorFeedPageSize {
 		t.Fatal("page retry did not import each work exactly once")
 	}
 	if !f.client.Subscription.Query().Where(subscription.WorkKeyEQ("PAGE-000")).ExistX(ctx) {
@@ -524,5 +527,90 @@ func TestBackfillContinuesPastEmptyJavDBPage(t *testing.T) {
 	}
 	if feed, err := f.service.ActorFeed(ctx, 0, 1, 100); err != nil || len(feed) != 5 {
 		t.Fatalf("works imported after the empty page = %d, %v; want 5", len(feed), err)
+	}
+}
+
+func TestBackfillStopsAtJavdbPageLimit(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.paginate = true
+	f.discover.actorMovies["javdb-actor"] = backfillMovies("BACK", 5)
+	f.discover.emptyMorePage = maxJavdbBackfillPages
+	actor := f.client.Subscription.Create().SetKind(subscription.KindActor).SetStatus(subscription.StatusActive).
+		SetTargetID("actor").SetJavdbID("javdb-actor").SetChecks(1).
+		SetJavdbBackfillPage(maxJavdbBackfillPages - 1).SaveX(ctx)
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record := f.client.Subscription.GetX(ctx, actor.ID)
+	if record.JavdbBackfillDone || record.JavdbBackfillPage != maxJavdbBackfillPages || f.discover.actorPage != 1 {
+		t.Fatalf("the last page must still be fetched: page=%d done=%v requests=%d", record.JavdbBackfillPage, record.JavdbBackfillDone, f.discover.actorPage)
+	}
+	if err := f.client.Subscription.UpdateOneID(actor.ID).SetBackfillRetryAt(time.Now().Add(-time.Minute)).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	requests := f.discover.actorPage
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record = f.client.Subscription.GetX(ctx, actor.ID)
+	if !record.JavdbBackfillDone || record.JavdbBackfillPage != maxJavdbBackfillPages || f.discover.actorPage != requests || record.BackfillRetryAt != nil {
+		t.Fatalf("page limit must finish without fetching or advancing past the limit: page=%d done=%v requests=%d retry=%v",
+			record.JavdbBackfillPage, record.JavdbBackfillDone, f.discover.actorPage, record.BackfillRetryAt)
+	}
+}
+
+func TestBackfillFailureCooldownSkipsFailedActor(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.paginate = true
+	f.discover.actorMovies["act"] = backfillMovies("BACK", 3)
+	if _, err := f.service.AddActor(ctx, "act"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	actor := f.actorSubscription(t)
+	f.discover.browseErr = errors.New("upstream down")
+	if err := f.service.Backfill(ctx); err == nil {
+		t.Fatal("a failed page must surface an error")
+	}
+	record := f.actorSubscription(t)
+	if record.BackfillRetryAt == nil {
+		t.Fatal("a failed page must enter cooldown")
+	}
+	if until := time.Until(*record.BackfillRetryAt); until < backfillRetryDelay-time.Minute || until > backfillRetryDelay {
+		t.Fatalf("cooldown = %v, want about %v", until, backfillRetryDelay)
+	}
+	requests := f.discover.actorPage
+	f.discover.browseErr = nil
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.discover.actorPage != requests {
+		t.Fatalf("a cooling actor was fetched again: requests %d -> %d", requests, f.discover.actorPage)
+	}
+	if err := f.client.Subscription.UpdateOneID(actor.ID).SetBackfillRetryAt(time.Now().Add(-time.Minute)).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Backfill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	record = f.actorSubscription(t)
+	if record.BackfillRetryAt != nil || record.JavdbBackfillPage != 1 {
+		t.Fatalf("a due retry must resume and clear cooldown: retry=%v page=%d", record.BackfillRetryAt, record.JavdbBackfillPage)
+	}
+}
+
+func TestBackfillFanzaFailureEntersCooldown(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	actor := f.client.Subscription.Create().SetKind(subscription.KindActor).SetStatus(subscription.StatusActive).
+		SetTargetID("actor").SetFanzaID("source").SetChecks(1).SaveX(ctx)
+	f.fanza.worksErr = errors.New("upstream down")
+	if err := f.service.Backfill(ctx); err == nil {
+		t.Fatal("a failed page must surface an error")
+	}
+	record := f.client.Subscription.GetX(ctx, actor.ID)
+	if record.BackfillRetryAt == nil || record.BackfillPage != 0 {
+		t.Fatalf("a failed FANZA page must enter cooldown without moving progress: %#v", record)
 	}
 }

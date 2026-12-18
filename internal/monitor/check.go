@@ -232,22 +232,20 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 	if err := service.promoteSeenFanza(ctx, movies, spawned); err != nil {
 		spawnErrors = append(spawnErrors, err)
 	}
-	update := record.Update().SetLastCheckedAt(now).SetNextCheckAt(nextDaily(now, cfg.CheckTime)).
-		AddChecks(1).ClearError()
-	if len(spawnErrors) == 0 {
+	if len(spawnErrors) > 0 {
 		// Persist the cursor only when every new work was recorded: a failed
 		// spawn must stay new, otherwise the work would never be retried.
-		update = update.SetCursor(cursor.encode())
+		// Retry within the hour instead of consuming the daily slot, and keep
+		// Checks unchanged so a first check that recorded no baseline cannot
+		// unlock backfill.
+		cause := fmt.Errorf("record new works: %w", errors.Join(spawnErrors...))
+		return service.deferCheck(ctx, record, now, cause)
 	}
-	if err := update.Exec(ctx); err != nil && !ent.IsNotFound(err) {
+	if err := record.Update().SetLastCheckedAt(now).SetNextCheckAt(nextDaily(now, cfg.CheckTime)).
+		AddChecks(1).ClearError().SetCursor(cursor.encode()).Exec(ctx); err != nil && !ent.IsNotFound(err) {
 		return fmt.Errorf("update actor subscription %d: %w", record.ID, err)
 	}
 	service.tasks.NotifyMonitorChanged()
-	if len(spawnErrors) > 0 {
-		// The unchanged cursor keeps failed works new; successes are deduplicated
-		// by addMovie, so the next check retries only what is still missing.
-		return fmt.Errorf("subscription %s: %d works could not be tracked: %w", record.Code, len(spawnErrors), errors.Join(spawnErrors...))
-	}
 	return nil
 }
 
@@ -363,5 +361,17 @@ func (service *Service) deferCheck(ctx context.Context, record *ent.Subscription
 		return fmt.Errorf("defer subscription %d: %w", record.ID, err)
 	}
 	service.tasks.NotifyMonitorChanged()
-	return fmt.Errorf("subscription %s: %w", record.Code, cause)
+	return fmt.Errorf("subscription %s: %w", subscriptionLabel(record), cause)
+}
+
+// subscriptionLabel identifies a subscription in logs and error messages.
+// Actor subscriptions have no catalogue code, so prefer the title.
+func subscriptionLabel(record *ent.Subscription) string {
+	if record.Title != "" {
+		return record.Title
+	}
+	if record.Code != "" {
+		return record.Code
+	}
+	return record.TargetID
 }

@@ -366,6 +366,26 @@ func (_u *SubscriptionUpdate) SetNillableJavdbBackfillDone(v *bool) *Subscriptio
 	return _u
 }
 
+// SetBackfillRetryAt sets the "backfill_retry_at" field.
+func (_u *SubscriptionUpdate) SetBackfillRetryAt(v time.Time) *SubscriptionUpdate {
+	_u.mutation.SetBackfillRetryAt(v)
+	return _u
+}
+
+// SetNillableBackfillRetryAt sets the "backfill_retry_at" field if the given value is not nil.
+func (_u *SubscriptionUpdate) SetNillableBackfillRetryAt(v *time.Time) *SubscriptionUpdate {
+	if v != nil {
+		_u.SetBackfillRetryAt(*v)
+	}
+	return _u
+}
+
+// ClearBackfillRetryAt clears the value of the "backfill_retry_at" field.
+func (_u *SubscriptionUpdate) ClearBackfillRetryAt() *SubscriptionUpdate {
+	_u.mutation.ClearBackfillRetryAt()
+	return _u
+}
+
 // SetJavdbResolved sets the "javdb_resolved" field.
 func (_u *SubscriptionUpdate) SetJavdbResolved(v bool) *SubscriptionUpdate {
 	_u.mutation.SetJavdbResolved(v)
@@ -678,6 +698,12 @@ func (_u *SubscriptionUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.JavdbBackfillDone(); ok {
 		_spec.SetField(subscription.FieldJavdbBackfillDone, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.BackfillRetryAt(); ok {
+		_spec.SetField(subscription.FieldBackfillRetryAt, field.TypeTime, value)
+	}
+	if _u.mutation.BackfillRetryAtCleared() {
+		_spec.ClearField(subscription.FieldBackfillRetryAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.JavdbResolved(); ok {
 		_spec.SetField(subscription.FieldJavdbResolved, field.TypeBool, value)
@@ -1070,6 +1096,26 @@ func (_u *SubscriptionUpdateOne) SetNillableJavdbBackfillDone(v *bool) *Subscrip
 	return _u
 }
 
+// SetBackfillRetryAt sets the "backfill_retry_at" field.
+func (_u *SubscriptionUpdateOne) SetBackfillRetryAt(v time.Time) *SubscriptionUpdateOne {
+	_u.mutation.SetBackfillRetryAt(v)
+	return _u
+}
+
+// SetNillableBackfillRetryAt sets the "backfill_retry_at" field if the given value is not nil.
+func (_u *SubscriptionUpdateOne) SetNillableBackfillRetryAt(v *time.Time) *SubscriptionUpdateOne {
+	if v != nil {
+		_u.SetBackfillRetryAt(*v)
+	}
+	return _u
+}
+
+// ClearBackfillRetryAt clears the value of the "backfill_retry_at" field.
+func (_u *SubscriptionUpdateOne) ClearBackfillRetryAt() *SubscriptionUpdateOne {
+	_u.mutation.ClearBackfillRetryAt()
+	return _u
+}
+
 // SetJavdbResolved sets the "javdb_resolved" field.
 func (_u *SubscriptionUpdateOne) SetJavdbResolved(v bool) *SubscriptionUpdateOne {
 	_u.mutation.SetJavdbResolved(v)
@@ -1412,6 +1458,12 @@ func (_u *SubscriptionUpdateOne) sqlSave(ctx context.Context) (_node *Subscripti
 	}
 	if value, ok := _u.mutation.JavdbBackfillDone(); ok {
 		_spec.SetField(subscription.FieldJavdbBackfillDone, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.BackfillRetryAt(); ok {
+		_spec.SetField(subscription.FieldBackfillRetryAt, field.TypeTime, value)
+	}
+	if _u.mutation.BackfillRetryAtCleared() {
+		_spec.ClearField(subscription.FieldBackfillRetryAt, field.TypeTime)
 	}
 	if value, ok := _u.mutation.JavdbResolved(); ok {
 		_spec.SetField(subscription.FieldJavdbResolved, field.TypeBool, value)

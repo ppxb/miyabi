@@ -13077,6 +13077,7 @@ type SubscriptionMutation struct {
 	javdb_backfill_page       *int
 	addjavdb_backfill_page    *int
 	javdb_backfill_done       *bool
+	backfill_retry_at         *time.Time
 	javdb_resolved            *bool
 	error                     *string
 	auto_download_state       *subscription.AutoDownloadState
@@ -14114,6 +14115,55 @@ func (m *SubscriptionMutation) ResetJavdbBackfillDone() {
 	m.javdb_backfill_done = nil
 }
 
+// SetBackfillRetryAt sets the "backfill_retry_at" field.
+func (m *SubscriptionMutation) SetBackfillRetryAt(t time.Time) {
+	m.backfill_retry_at = &t
+}
+
+// BackfillRetryAt returns the value of the "backfill_retry_at" field in the mutation.
+func (m *SubscriptionMutation) BackfillRetryAt() (r time.Time, exists bool) {
+	v := m.backfill_retry_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBackfillRetryAt returns the old "backfill_retry_at" field's value of the Subscription entity.
+// If the Subscription object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *SubscriptionMutation) OldBackfillRetryAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBackfillRetryAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBackfillRetryAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBackfillRetryAt: %w", err)
+	}
+	return oldValue.BackfillRetryAt, nil
+}
+
+// ClearBackfillRetryAt clears the value of the "backfill_retry_at" field.
+func (m *SubscriptionMutation) ClearBackfillRetryAt() {
+	m.backfill_retry_at = nil
+	m.clearedFields[subscription.FieldBackfillRetryAt] = struct{}{}
+}
+
+// BackfillRetryAtCleared returns if the "backfill_retry_at" field was cleared in this mutation.
+func (m *SubscriptionMutation) BackfillRetryAtCleared() bool {
+	_, ok := m.clearedFields[subscription.FieldBackfillRetryAt]
+	return ok
+}
+
+// ResetBackfillRetryAt resets all changes to the "backfill_retry_at" field.
+func (m *SubscriptionMutation) ResetBackfillRetryAt() {
+	m.backfill_retry_at = nil
+	delete(m.clearedFields, subscription.FieldBackfillRetryAt)
+}
+
 // SetJavdbResolved sets the "javdb_resolved" field.
 func (m *SubscriptionMutation) SetJavdbResolved(b bool) {
 	m.javdb_resolved = &b
@@ -14459,7 +14509,7 @@ func (m *SubscriptionMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *SubscriptionMutation) Fields() []string {
-	fields := make([]string, 0, 29)
+	fields := make([]string, 0, 30)
 	if m.created_at != nil {
 		fields = append(fields, subscription.FieldCreatedAt)
 	}
@@ -14525,6 +14575,9 @@ func (m *SubscriptionMutation) Fields() []string {
 	}
 	if m.javdb_backfill_done != nil {
 		fields = append(fields, subscription.FieldJavdbBackfillDone)
+	}
+	if m.backfill_retry_at != nil {
+		fields = append(fields, subscription.FieldBackfillRetryAt)
 	}
 	if m.javdb_resolved != nil {
 		fields = append(fields, subscription.FieldJavdbResolved)
@@ -14599,6 +14652,8 @@ func (m *SubscriptionMutation) Field(name string) (ent.Value, bool) {
 		return m.JavdbBackfillPage()
 	case subscription.FieldJavdbBackfillDone:
 		return m.JavdbBackfillDone()
+	case subscription.FieldBackfillRetryAt:
+		return m.BackfillRetryAt()
 	case subscription.FieldJavdbResolved:
 		return m.JavdbResolved()
 	case subscription.FieldError:
@@ -14666,6 +14721,8 @@ func (m *SubscriptionMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldJavdbBackfillPage(ctx)
 	case subscription.FieldJavdbBackfillDone:
 		return m.OldJavdbBackfillDone(ctx)
+	case subscription.FieldBackfillRetryAt:
+		return m.OldBackfillRetryAt(ctx)
 	case subscription.FieldJavdbResolved:
 		return m.OldJavdbResolved(ctx)
 	case subscription.FieldError:
@@ -14843,6 +14900,13 @@ func (m *SubscriptionMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetJavdbBackfillDone(v)
 		return nil
+	case subscription.FieldBackfillRetryAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBackfillRetryAt(v)
+		return nil
 	case subscription.FieldJavdbResolved:
 		v, ok := value.(bool)
 		if !ok {
@@ -14997,6 +15061,9 @@ func (m *SubscriptionMutation) ClearedFields() []string {
 	if m.FieldCleared(subscription.FieldLastCheckedAt) {
 		fields = append(fields, subscription.FieldLastCheckedAt)
 	}
+	if m.FieldCleared(subscription.FieldBackfillRetryAt) {
+		fields = append(fields, subscription.FieldBackfillRetryAt)
+	}
 	if m.FieldCleared(subscription.FieldError) {
 		fields = append(fields, subscription.FieldError)
 	}
@@ -15031,6 +15098,9 @@ func (m *SubscriptionMutation) ClearField(name string) error {
 		return nil
 	case subscription.FieldLastCheckedAt:
 		m.ClearLastCheckedAt()
+		return nil
+	case subscription.FieldBackfillRetryAt:
+		m.ClearBackfillRetryAt()
 		return nil
 	case subscription.FieldError:
 		m.ClearError()
@@ -15114,6 +15184,9 @@ func (m *SubscriptionMutation) ResetField(name string) error {
 		return nil
 	case subscription.FieldJavdbBackfillDone:
 		m.ResetJavdbBackfillDone()
+		return nil
+	case subscription.FieldBackfillRetryAt:
+		m.ResetBackfillRetryAt()
 		return nil
 	case subscription.FieldJavdbResolved:
 		m.ResetJavdbResolved()

@@ -75,6 +75,10 @@ func (Subscription) Fields() []ent.Field {
 			Default(0),
 		field.Bool("javdb_backfill_done").
 			Default(false),
+		// Earliest time a failed backfill page may be retried; nil means ready.
+		field.Time("backfill_retry_at").
+			Optional().
+			Nillable(),
 		// javdb_resolved records that a non-empty JavDB actor id has been
 		// confirmed. A miss is not cached, so a later check can retry a
 		// delayed or ambiguous lookup.
