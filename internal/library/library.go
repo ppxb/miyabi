@@ -310,10 +310,14 @@ func (s *Service) Scan(ctx context.Context, job tasks.Job) error {
 
 func (s *Service) Finished(_ context.Context, _ *ent.Tx, job tasks.Job, _ error) (tasks.Change, error) {
 	payload, err := tasks.DecodePayload[domain.ScanPayload](job.Payload)
-	if err == nil && payload.Source.AccountID == domain.LocalAccountID {
-		return tasks.ChangeLibrary, nil
+	if err != nil || payload.Source.AccountID == domain.LocalAccountID {
+		// 本地扫描由 scanLocal 的 defer 统一发布一次（包含部分失败或重试路径）。
+		return 0, nil
 	}
-	return tasks.ChangeOffline, nil
+	if payload.OfflineTaskID != 0 {
+		return tasks.ChangeOffline, nil
+	}
+	return 0, nil
 }
 
 // EnqueueTargetedScan creates a targeted scan task inside the caller's transaction.

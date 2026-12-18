@@ -181,6 +181,30 @@ test('an invalid first SSE snapshot falls back to HTTP instead of hanging', asyn
   expect(f.events.readyState).toBe(EventSourceStub.CLOSED)
 })
 
+for (const [name, payload] of [
+  ['malformed JSON', '{invalid'],
+  ['non-object JSON', 'null'],
+  ['invalid revisions shape', '{"library":"x","offline":0,"monitor":0}']
+] as const) {
+  test(`a ${name} revisions event reconnects instead of throwing`, async () => {
+    const f = fixture()
+    await f.events.send('tasks', [running])
+    await vi.advanceTimersByTimeAsync(0)
+    const changes = f.events.listeners.get('changes')!
+    let thrown: unknown
+    try {
+      changes({ data: payload } as MessageEvent<string>)
+    } catch (error) {
+      thrown = error
+    }
+    expect(thrown).toBeUndefined()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(f.events.readyState).toBe(EventSourceStub.CLOSED)
+    expect(f.fetch.mock.calls.some(([path]) => path === '/api/auth/config')).toBe(true)
+    expect(f.taskReads()).toBe(1)
+  })
+}
+
 test('a missing EventSource falls back to the HTTP task query', async () => {
   vi.stubGlobal('EventSource', undefined)
   const f = fixture()

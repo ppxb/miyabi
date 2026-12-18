@@ -179,7 +179,8 @@ func (s *Service) applyLocalMetadataMode(ctx context.Context, scanTaskID int, pa
 	for _, record := range records {
 		jobs = append(jobs, scan.ScrapeJob{
 			Rebuild: payload.Rebuild, Source: payload.Source, ScanTaskID: scanTaskID,
-			MovieID: record.ID, Code: record.Code, ManualCode: record.ManualCode,
+			OfflineTaskID: payload.OfflineTaskID,
+			MovieID:       record.ID, Code: record.Code, ManualCode: record.ManualCode,
 		})
 	}
 	if err := s.tasks.Queue().Lock(ctx); err != nil {

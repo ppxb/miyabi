@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -41,5 +42,37 @@ func TestScrapeTasksStorePublicErrorsForRetriesAndFinalFailures(t *testing.T) {
 		if attempts == MaxRetries && (got.Status != task.StatusFailed || received != failure) {
 			t.Fatal("completion lost original error")
 		}
+	}
+}
+
+func TestUnexpectedErrorsStoreGenericPublicMessage(t *testing.T) {
+	store, err := database.Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	raw := errors.New("dial tcp 10.0.0.1:443: connection refused")
+	registry := NewRegistry()
+	registry.Register(NewHandler(KindScan, nil, func(context.Context, *ent.Tx, Job, error) (Change, error) {
+		return 0, nil
+	}))
+	s := NewService(store.Client, registry)
+
+	job := store.Client.Task.Create().SetType(string(KindScan)).SaveX(t.Context())
+	if err := s.Queue().Finish(t.Context(), job.ID, raw); err != nil {
+		t.Fatal(err)
+	}
+	got := store.Client.Task.GetX(t.Context(), job.ID)
+	if got.Error == nil || *got.Error != domain.PublicMessage(raw) || *got.Error == raw.Error() {
+		t.Fatalf("unexpected Finish error = %v", got.Error)
+	}
+
+	running := store.Client.Task.Create().SetType(string(KindScan)).SetStatus(task.StatusRunning).SaveX(t.Context())
+	if err := s.Queue().Fail(t.Context(), running.ID, raw); err != nil {
+		t.Fatal(err)
+	}
+	got = store.Client.Task.GetX(t.Context(), running.ID)
+	if got.Error == nil || *got.Error != domain.PublicMessage(raw) || *got.Error == raw.Error() {
+		t.Fatalf("unexpected Fail error = %v", got.Error)
 	}
 }

@@ -16,6 +16,24 @@ export { useTaskConnection } from '@/api/task-stream'
 
 type TaskChanges = TaskRevisions & { subscription_targets?: SubscriptionTarget[] | null }
 
+function parseTaskChanges(data: string): TaskChanges {
+  const value: unknown = JSON.parse(data)
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new TypeError('invalid task revisions event')
+  }
+  const candidate = value as Partial<Record<keyof TaskRevisions, unknown>>
+  if (
+    typeof candidate.library !== 'number' ||
+    typeof candidate.offline !== 'number' ||
+    typeof candidate.monitor !== 'number' ||
+    (candidate.subscriptions !== undefined && typeof candidate.subscriptions !== 'number') ||
+    (candidate.instance !== undefined && typeof candidate.instance !== 'string')
+  ) {
+    throw new TypeError('invalid task revisions event')
+  }
+  return value as TaskChanges
+}
+
 // Batch scrapes bump the library revision for every movie. Card lists and
 // activity refresh at most once per interval: the first change refreshes at once,
 // later ones within the interval share one trailing refresh.
@@ -183,7 +201,14 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
 
     events.addEventListener('changes', (event: MessageEvent<string>) => {
       if (disposed) return
-      const next = JSON.parse(event.data) as TaskChanges
+      let next: TaskChanges
+      try {
+        next = parseTaskChanges(event.data)
+      } catch {
+        // A malformed revision event cannot be trusted; reconnect for a fresh snapshot.
+        void restartConnection()
+        return
+      }
       waitForActivity()
       // The stream always opens with a full revision snapshot. With no stored
       // baseline this is the app's first event: seed the baseline instead of

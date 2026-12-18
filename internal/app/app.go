@@ -20,6 +20,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/emby"
+	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/export"
 	"github.com/ppxb/miyabi/internal/freejavbt"
 	"github.com/ppxb/miyabi/internal/gfriends"
@@ -85,6 +86,12 @@ type App struct {
 // cfg must be initialized by config.Load or supplied with explicit configuration.
 // ctx covers startup work such as database migrations, so cancelling it aborts
 // a slow startup instead of blocking process exit.
+func newTaskService(database *ent.Client, registry *tasks.Registry) *tasks.Service {
+	service := tasks.NewService(database, registry)
+	service.SetErrorFormatter(domain.PublicMessage)
+	return service
+}
+
 func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, err error) {
 	var cleanup []func()
 	defer func() {
@@ -107,7 +114,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	}
 
 	taskRegistry := tasks.NewRegistry()
-	taskSvc := tasks.NewService(store.Client, taskRegistry)
+	taskSvc := newTaskService(store.Client, taskRegistry)
 	driveSvc, err := drive.New(ctx, store.Client)
 	if err != nil {
 		return nil, fmt.Errorf("initialize drive service: %w", err)

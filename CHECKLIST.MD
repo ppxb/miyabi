@@ -787,13 +787,22 @@
 - **回归测试** `go build ./...`、`go test ./internal/mediapath ./internal/drive ./internal/strm ./internal/playback ./internal/api ./internal/export ./internal/app` 通过，覆盖 `OpenPlayable` 空 `PickCode` 回源/缺失句柄 404 与源边界/视频校验、文件夹占位符展开、空流拒绝（502 且无 `Location`）与混有空 URL 的流选择、`HEAD` 单次解析（`Probe` 不依赖数据库）、`Resolve` 缓存与授权/挂载变化、MPV 本地/直链/中继/失败回退 URL 与 token 编码。`internal/strm/cache_test.go` 与 `internal/strm/relay_test.go` 适配新 `Resolve` 入口。
 - **遗留风险** 固定 `.strm` URL 若直接指向文件夹占位符 `FileID`，首次解析时 `ResolveFolder` 会替换占位行，后续同一 URL 无法再按原 ID 解析（404）；本次按播放链路对齐复用占位展开，未改动占位持久化模型。
 
-### `[FLOW-008]` [P1] 任务重试、限流退避与全栈缓存刷新闭环失真
+### `[FLOW-008]` [P1] [已完成] 任务重试、限流退避与全栈缓存刷新闭环失真
 - **定位**：`internal/library/retry.go:17, 47, 54-64`、`internal/domain/retry.go:67-84`、`internal/library/scan/persist.go:173-201`、`internal/library/scrape/scrape.go:278-298`、`internal/library/library.go:330-336`、`internal/library/local.go:104`、`internal/tasks/queue.go:129-136, 176-180`、`web/src/features/tasks/task-events.tsx:59-80, 158, 230-240`、`web/src/api/query-refresh.ts:15-40`
 - **问题**：
   - **后端**：`RetryTask:57` 展开 `reused_tasks` 使用事务前陈旧 payload 且漏重置失败子任务对应 `Movie.ScrapeStatus = pending`；`domain.RetryDelay:75-76` 遇 `KindRateLimited` 立即返回 `0, true` 短路丢失 `RetryAfter`；`scan/persist` 用 `if/else if` 处理位掩码吞掉 `ChangeOffline`，而 `scrape/library.Finished` 每次普通刮削又无条件返 `ChangeOffline`（触发前端 2,000 次无效刷新）；本地扫描双次递增 `Library` 版本；`tasks/queue` 未走 `domain.PublicMessage` 落库暴露底层原始错误。
   - **前端**：`task-events.tsx:77` 仅在 2000ms 内发生**第二次** `library` 变更时才置 `actorRefreshPending = true`，**单部影片刮削或单个离线入库永不刷新 `actorKeys.all`**（cleanup 也漏处理）；L158 `JSON.parse` 缺 `try/catch`；`refreshQueries` 按精确 `hashKey` 排队但 `cancelQueries` 按前缀取消，导致 `libraryKeys.all` 与 `libraryKeys.detail(id)` 并发互相取消。
 - **解决方案**：
   - `RetryTask` 改用 `current.Payload` 并重置 `ScrapeStatus`；`RetryDelay` 保留 `RetryWait()`/`RetryAfter`；按位掩码发布事件且仅 `OfflineTaskID != 0` 触发 `ChangeOffline`；`tasks/queue` 统一走 `domain.PublicMessage`；前端首次 `library` 变更即标记 `actorRefreshPending`、补 `JSON.parse` 异常捕获并处理 `refreshQueries` 前缀互斥。
+- **已完成**
+  - `tasks.Bus` 新增 `NotifyChange(Change)` 按位发布；`scan/persist.go` 同时按 `ChangeLibrary|ChangeOffline` 组合位，`notifyAfterCommit` 改为一次发布整组修订。`library.Finished` 对本地扫描返回 0（`scanLocal` 的 `defer` 统一发布一次，消除 Library 双递增），云端扫描仅 `OfflineTaskID != 0` 返回 `ChangeOffline`。
+  - `scrape.MetadataPayload` 与 `scan.ScrapeJob` 增加并透传 `OfflineTaskID`（`reconcile`/`local` 构造与 `NewScrapeTask`），`scrape.Finished` 先解码 payload，成功时仅离线刮削返回 `ChangeOffline`，失败时离线刮削返回 `ChangeLibrary|ChangeOffline`、普通刮削返回 `ChangeLibrary`。
+  - `RetryTask` 事务内基于 `current.Payload` 查询失败子任务，解析并去重 `movie_id`，按 500 条分批把子任务重置为 queued，并仅将 `ScrapeStatus = failed` 的影片改回 `pending`，避免大批量重试触发 SQLite 绑定变量上限。
+  - `domain.RetryDelay` 对 `KindRateLimited` 通过 `errors.As` 提取 `RetryWait()`/`RetryAfter`，无等待提示时保持 `0, true` 回退。
+  - `tasks.Queue` 的 `Finish`/`Fail` 错误摘要改由可注入的 `errorMessage` 生成；`app.newTaskService` 注入 `domain.PublicMessage`（遵守 `tasks` 不依赖 `domain` 的分层约束），默认对无 `PublicMessage` 的错误返回「内部服务错误」，不再落库原始 `Error()`。前端 `actorRefreshPending` 首次变更置位与 cleanup 处理在本次修复基线中已存在（`6d7bc6cd`/`f0cf049f`），问题描述中该子项已不成立，本次核对保留。
+  - 前端 `task-events.tsx` 的 `changes` 事件改为校验后的 `parseTaskChanges`，语法错误、非对象或字段类型不符均触发 `restartConnection()` 重连并以完整快照恢复；`query-refresh.ts` 在 `Refresh` 中保存原始 `queryKey`，按 TanStack partial-match 语义对前缀、嵌套数组前缀及对象约束做兼容性判断（`filterCompatible`/`keysOverlap`）并串行执行可能命中同一缓存的重叠范围，非重叠 key 保持并行，同键合并与取消语义不变。
+- **回归测试** `go build ./...`、`go vet ./internal/tasks ./internal/domain ./internal/library/... ./internal/app`、`go test -count=1 ./internal/api ./internal/playback ./internal/tasks ./internal/domain ./internal/library/... ./internal/offline ./internal/app`、`cd web && npm test && npm run typecheck && npm run lint`（53 个测试文件 / 302 项）全部通过；新增覆盖组合位修订与真实扫描批次路径、离线刮削成功/失败事件归属、本地扫描单次 Library 修订、大批量失败子任务分批重试、失败影片状态重置、限流等待保留、未分类错误公共文案与应用装配注入、畸形/非对象 SSE 重连及父子/对象/嵌套数组 key 刷新互斥。
+- **遗留风险** `OfflineTaskID` 依赖任务创建时透传，旧版本已入队或缺失该字段的刮削按普通任务处理；离线扫描通过 `reused_tasks` 复用其他扫描创建的刮削任务时，被复用任务完成不会单独推 Offline 修订，离线扫描自身完成仍会发布一次。
 
 ### `[FLOW-009]` [P1] 订阅巡检与回填状态机异常推进（部分失败推迟 24h 并提前解锁 Backfill）
 - **定位**：`internal/monitor/check.go:217-234, 305-312`、`internal/monitor/backfill.go:68-76, 116`

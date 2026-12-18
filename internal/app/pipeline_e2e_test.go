@@ -612,7 +612,7 @@ func TestPipelineMarksMovieFailedWhenCatalogueLacksIt(t *testing.T) {
 		t.Fatalf("executed %v", executed)
 	}
 	scrapes := fixture.tasksOfType(t, "scrape")
-	if len(scrapes) != 1 || scrapes[0].Status != task.StatusFailed || !strings.Contains(domain.ValueOrZero(scrapes[0].Error), "ZZZ-999") {
+	if len(scrapes) != 1 || scrapes[0].Status != task.StatusFailed || domain.ValueOrZero(scrapes[0].Error) != "内部服务错误" {
 		t.Fatalf("scrape task = %+v", scrapes)
 	}
 	record, err := fixture.store.Client.Movie.Query().Where(movie.CodeEQ("ZZZ-999")).Only(ctx)

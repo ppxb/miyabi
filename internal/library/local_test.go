@@ -75,6 +75,44 @@ func TestLocalScanRemovesDeletedFilesThroughTheTaskFlow(t *testing.T) {
 	}
 }
 
+func TestLocalScanPublishesOneLibraryRevision(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	registry := tasks.NewRegistry()
+	queue := tasks.NewService(store.Client, registry)
+	root := t.TempDir()
+	mgr := export.NewManager(export.Config{EmbyDir: root})
+	lib := New(store.Client, nil, queue, nil, Options{ExportManager: mgr})
+	registry.Register(tasks.NewHandler(tasks.KindScan, lib.Scan, lib.Finished))
+	if err := os.WriteFile(filepath.Join(root, "ABC-123.strm"), []byte("https://example.com/video"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.startLocalScan(ctx); err != nil {
+		t.Fatal(err)
+	}
+	job, err := queue.Queue().Claim(ctx, []tasks.Kind{tasks.KindScan})
+	if err != nil || job == nil {
+		t.Fatalf("claim: %v %v", job, err)
+	}
+	before := queue.Revisions().Library
+	if err := lib.Scan(ctx, *job); err != nil {
+		t.Fatal(err)
+	}
+	if got := queue.Revisions().Library; got != before+1 {
+		t.Fatalf("library revision after scan = %d, want %d", got, before+1)
+	}
+	if err := queue.Queue().Finish(ctx, job.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := queue.Revisions().Library; got != before+1 {
+		t.Fatalf("library revision after finish = %d, want %d", got, before+1)
+	}
+}
+
 func TestLocalMetadataModeSkipsReferencesToOtherRoots(t *testing.T) {
 	lib, queued, _ := libraryFixture(t)
 	ctx := t.Context()

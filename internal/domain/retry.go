@@ -65,6 +65,11 @@ func ParseRetryAfter(value string, now time.Time) time.Duration {
 	return 0
 }
 
+type retryHint interface {
+	Retryable() bool
+	RetryWait() time.Duration
+}
+
 // RetryDelay only admits known transient failures. Permanent domain errors
 // stop traversal; joined candidate failures may recover if any candidate can.
 func RetryDelay(err error) (time.Duration, bool) {
@@ -76,13 +81,14 @@ func RetryDelay(err error) (time.Duration, bool) {
 		case KindInvalid, KindUnauthorized, KindNotFound, KindConflict, KindCanceled:
 			return 0, false
 		case KindRateLimited:
+			var hint retryHint
+			if errors.As(err, &hint) {
+				return hint.RetryWait(), true
+			}
 			return 0, true
 		}
 	}
-	if hint, ok := err.(interface {
-		Retryable() bool
-		RetryWait() time.Duration
-	}); ok {
+	if hint, ok := err.(retryHint); ok {
 		return hint.RetryWait(), hint.Retryable()
 	}
 	if err == context.DeadlineExceeded || err == io.EOF || err == io.ErrUnexpectedEOF {

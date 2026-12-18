@@ -2,11 +2,13 @@ package library
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/task"
 	"github.com/ppxb/miyabi/internal/library/scan"
 	"github.com/ppxb/miyabi/internal/tasks"
@@ -129,6 +131,62 @@ func TestLargeSharedWorkflowAvoidsSQLiteParameterLimit(t *testing.T) {
 	info, err := lib.RetryTask(ctx, parent.ID)
 	if err != nil || info.Scan.MetadataTotal != 1 || info.Status != "queued" {
 		t.Fatalf("large shared workflow: %+v %v", info, err)
+	}
+}
+
+func TestRetryTaskResetsFailedMovieStatusForRetriedChildren(t *testing.T) {
+	lib, parent, _ := libraryFixture(t)
+	ctx := t.Context()
+	lib.database.Task.UpdateOneID(parent.ID).SetStatus(task.StatusDone).ExecX(ctx)
+	failedFilm := lib.database.Movie.Create().SetCode("ABP-001").SetScrapeStatus(movie.ScrapeStatusFailed).SaveX(ctx)
+	doneFilm := lib.database.Movie.Create().SetCode("ABP-002").SetScrapeStatus(movie.ScrapeStatusDone).SaveX(ctx)
+	for _, movieID := range []int{failedFilm.ID, doneFilm.ID} {
+		body, err := tasks.EncodePayload(map[string]any{"scan_task_id": parent.ID, "movie_id": movieID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		lib.database.Task.Create().SetType("scrape").SetStatus(task.StatusFailed).SetPayload(body).SaveX(ctx)
+	}
+	if _, err := lib.RetryTask(ctx, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := lib.database.Movie.GetX(ctx, failedFilm.ID).ScrapeStatus; got != movie.ScrapeStatusPending {
+		t.Fatalf("failed movie status = %s, want pending", got)
+	}
+	if got := lib.database.Movie.GetX(ctx, doneFilm.ID).ScrapeStatus; got != movie.ScrapeStatusDone {
+		t.Fatalf("completed movie status = %s, want done", got)
+	}
+}
+
+func TestRetryTaskBatchesManyFailedChildren(t *testing.T) {
+	lib, parent, _ := libraryFixture(t)
+	ctx := t.Context()
+	lib.database.Task.UpdateOneID(parent.ID).SetStatus(task.StatusDone).ExecX(ctx)
+	const total = retryUpdateBatch + 50
+	builders := make([]*ent.TaskCreate, 0, total)
+	for i := range total {
+		film := lib.database.Movie.Create().
+			SetCode(fmt.Sprintf("BATCH-%04d", i)).
+			SetScrapeStatus(movie.ScrapeStatusFailed).
+			SaveX(ctx)
+		body, err := tasks.EncodePayload(map[string]any{"scan_task_id": parent.ID, "movie_id": film.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		builders = append(builders, lib.database.Task.Create().
+			SetType("scrape").SetStatus(task.StatusFailed).SetPayload(body))
+	}
+	if err := lib.database.Task.CreateBulk(builders...).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lib.RetryTask(ctx, parent.ID); err != nil {
+		t.Fatal(err)
+	}
+	if queued := lib.database.Task.Query().Where(task.TypeEQ("scrape"), task.StatusEQ(task.StatusQueued)).CountX(ctx); queued != total {
+		t.Fatalf("queued children = %d, want %d", queued, total)
+	}
+	if pending := lib.database.Movie.Query().Where(movie.ScrapeStatusEQ(movie.ScrapeStatusPending)).CountX(ctx); pending != total {
+		t.Fatalf("pending movies = %d, want %d", pending, total)
 	}
 }
 

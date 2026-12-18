@@ -248,7 +248,8 @@ func (r *scanRun) reconcileEnqueueTx(ctx context.Context, tx *ent.Tx, reusable m
 	for _, record := range records {
 		job := ScrapeJob{
 			Rebuild: r.payload.Rebuild, Source: r.payload.Source, ScanTaskID: r.taskID,
-			MovieID: record.ID, Code: record.Code, ManualCode: record.ManualCode,
+			OfflineTaskID: r.payload.OfflineTaskID,
+			MovieID:       record.ID, Code: record.Code, ManualCode: record.ManualCode,
 		}
 		jobs = append(jobs, job)
 		byID[record.ID] = job

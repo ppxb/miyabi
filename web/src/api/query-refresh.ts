@@ -1,10 +1,39 @@
 import { hashKey, type QueryClient, type QueryKey } from '@tanstack/react-query'
 
-type Refresh = { started: boolean; cancelled: boolean; promise: Promise<void> }
+type Refresh = { queryKey: QueryKey; started: boolean; cancelled: boolean; promise: Promise<void> }
 const refreshes = new WeakMap<QueryClient, Map<string, Refresh>>()
+
+// filterCompatible reports whether two query-key fragments can match the same
+// cache entry under TanStack's partial matching: arrays match as prefixes and
+// objects constrain only their own keys.
+function filterCompatible(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== typeof b) return false
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  if (Array.isArray(a) && Array.isArray(b)) {
+    const shared = Math.min(a.length, b.length)
+    for (let index = 0; index < shared; index++) {
+      if (!filterCompatible(a[index], b[index])) return false
+    }
+    return true
+  }
+  const left = a as Record<string, unknown>
+  const right = b as Record<string, unknown>
+  return Object.keys(left).every(key => !(key in right) || filterCompatible(left[key], right[key]))
+}
+
+function keysOverlap(a: QueryKey, b: QueryKey): boolean {
+  const shared = Math.min(a.length, b.length)
+  for (let index = 0; index < shared; index++) {
+    if (!filterCompatible(a[index], b[index])) return false
+  }
+  return true
+}
 
 // Share queued invalidations across mutations and SSE. A change during a read
 // queues one following read, so it cannot be lost by merely joining an older one.
+// Overlapping key scopes run in order because cancel/invalidate match by prefix.
 export function refreshQueries(client: QueryClient, ...keys: QueryKey[]): Promise<void> {
   let pending = refreshes.get(client)
   if (!pending) {
@@ -18,10 +47,16 @@ export function refreshQueries(client: QueryClient, ...keys: QueryKey[]): Promis
       const previous = queue.get(key)
       if (previous && !previous.started && !previous.cancelled) return previous.promise
 
+      const predecessor = Promise.all(
+        [...queue.values()]
+          .filter(entry => entry === previous || keysOverlap(entry.queryKey, queryKey))
+          .map(entry => entry.promise.catch(() => {}))
+      )
       const refresh: Refresh = {
+        queryKey,
         started: false,
         cancelled: false,
-        promise: (previous?.promise.catch(() => {}) ?? Promise.resolve()).then(async () => {
+        promise: predecessor.then(async () => {
           try {
             if (refresh.cancelled) return
             // Discard reads started before this change, including initial reads

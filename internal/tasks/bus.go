@@ -118,14 +118,17 @@ func (s *workerSubscription) matches(kinds []Kind) bool {
 	return false
 }
 
-// NotifyUI refreshes task views without bumping business revisions or waking workers.
-func (b *Bus) NotifyUI() { b.publish(0) }
+// NotifyChange publishes every revision bit in change; zero only refreshes task views.
+func (b *Bus) NotifyChange(change Change) { b.publish(change) }
 
-func (b *Bus) NotifyLibraryChanged() { b.publish(ChangeLibrary) }
-func (b *Bus) NotifyOfflineChanged() { b.publish(ChangeOffline) }
-func (b *Bus) NotifyMonitorChanged() { b.publish(ChangeMonitor) }
+// NotifyUI refreshes task views without bumping business revisions or waking workers.
+func (b *Bus) NotifyUI() { b.NotifyChange(0) }
+
+func (b *Bus) NotifyLibraryChanged() { b.NotifyChange(ChangeLibrary) }
+func (b *Bus) NotifyOfflineChanged() { b.NotifyChange(ChangeOffline) }
+func (b *Bus) NotifyMonitorChanged() { b.NotifyChange(ChangeMonitor) }
 func (b *Bus) NotifySubscriptionsChanged() {
-	b.publish(ChangeSubscriptions)
+	b.NotifyChange(ChangeSubscriptions)
 }
 
 func (b *Bus) Revisions() TaskRevisions {

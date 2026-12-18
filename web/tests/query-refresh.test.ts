@@ -97,6 +97,58 @@ test('an SSE snapshot cancels queued work but a later change still refreshes', a
   expect(f.client.getQueryData(f.key)).toBe(3)
 })
 
+async function assertSerializedOverlap(keyA: QueryKey, keyB: QueryKey, queryKey: QueryKey) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  client.setQueryData(queryKey, 0)
+  const reads: Array<PromiseWithResolvers<number> & { signal: AbortSignal }> = []
+  const observer = new QueryObserver(client, {
+    queryKey,
+    staleTime: Infinity,
+    queryFn: ({ signal }) => {
+      const read = { ...Promise.withResolvers<number>(), signal }
+      reads.push(read)
+      return read.promise
+    }
+  })
+  const stop = observer.subscribe(() => {})
+  onTestFinished(stop)
+  onTestFinished(() => client.clear())
+
+  const firstRefresh = refreshQueries(client, keyA)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reads).toHaveLength(1)
+
+  const secondRefresh = refreshQueries(client, keyB)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reads).toHaveLength(1)
+  expect(reads[0]!.signal.aborted).toBe(false)
+
+  reads[0]!.resolve(1)
+  await firstRefresh
+  await vi.advanceTimersByTimeAsync(0)
+  expect(reads).toHaveLength(2)
+  expect(reads[1]!.signal.aborted).toBe(false)
+  reads[1]!.resolve(2)
+  await secondRefresh
+  expect(client.getQueryData(queryKey)).toBe(2)
+}
+
+test('overlapping query keys serialize refreshes without cancelling the parent read', async () => {
+  await assertSerializedOverlap(['library'], ['library', 'detail', 1], ['library', 'detail', 1])
+})
+
+test('overlapping object filters serialize refreshes', async () => {
+  await assertSerializedOverlap(
+    ['library', 'browse', { sort: 'recent' }],
+    ['library', 'browse', { status: 'done' }],
+    ['library', 'browse', { sort: 'recent', status: 'done' }]
+  )
+})
+
+test('overlapping nested array prefixes serialize refreshes', async () => {
+  await assertSerializedOverlap(['x', ['a']], ['x', ['a', 'b']], ['x', ['a', 'b']])
+})
+
 test('a failed refresh releases the queue and later changes can recover', async () => {
   const f = fixture()
   const first = refreshQueries(f.client, f.key)

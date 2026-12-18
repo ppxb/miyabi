@@ -180,9 +180,10 @@ func (r *scanRun) processPageTx(ctx context.Context, tx *ent.Tx, directoryPath s
 	}
 	var change tasks.Change
 	if indexChanged {
-		change = tasks.ChangeLibrary
-	} else if offlineChanged {
-		change = tasks.ChangeOffline
+		change |= tasks.ChangeLibrary
+	}
+	if offlineChanged {
+		change |= tasks.ChangeOffline
 	}
 	r.notifyAfterCommit(tx, change, false)
 	return nil
@@ -216,14 +217,7 @@ func (r *scanRun) notifyAfterCommit(tx *ent.Tx, change tasks.Change, queued bool
 			if err := next.Commit(ctx, tx); err != nil {
 				return err
 			}
-			switch change {
-			case tasks.ChangeLibrary:
-				svc.NotifyLibraryChanged()
-			case tasks.ChangeOffline:
-				svc.NotifyOfflineChanged()
-			default:
-				svc.NotifyUI()
-			}
+			svc.NotifyChange(change)
 			if queued {
 				svc.WakePool(tasks.KindScrape)
 			}

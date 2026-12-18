@@ -18,14 +18,38 @@ import (
 // Queue owns task claiming and completion. It knows nothing about what a
 // task does; handlers report their side effects through their Finished callback.
 type Queue struct {
-	database *ent.Client
-	registry *Registry
-	bus      *Bus
-	lock     syncx.ContextLock
+	database     *ent.Client
+	registry     *Registry
+	bus          *Bus
+	lock         syncx.ContextLock
+	errorMessage func(error) string
 
 	pauseMu     sync.RWMutex
 	pauseValue  bool
 	pauseLoaded bool
+}
+
+func defaultErrorMessage(err error) string {
+	if err == nil {
+		return ""
+	}
+	var public interface{ PublicMessage() string }
+	if errors.As(err, &public) {
+		if message := public.PublicMessage(); message != "" {
+			return message
+		}
+	}
+	return "内部服务错误"
+}
+
+func (q *Queue) errorSummary(err error) string {
+	if err == nil {
+		return ""
+	}
+	if q.errorMessage != nil {
+		return q.errorMessage(err)
+	}
+	return defaultErrorMessage(err)
 }
 
 const MaxRetries = 3
@@ -125,15 +149,8 @@ func (q *Queue) Finish(ctx context.Context, id int, runError error) error {
 			return update.SetStatus(task.StatusQueued).ClearError().Exec(ctx)
 		}
 		handler, registered := q.registry.Get(Kind(record.Type))
-		message := ""
-		if runError != nil {
-			message = runError.Error()
-			var public interface{ PublicMessage() string }
-			if errors.As(runError, &public) {
-				// The worker logs the full cause; task views only need the public message.
-				message = public.PublicMessage()
-			}
-		}
+		// The worker logs the full cause; task views only need the public message.
+		message := q.errorSummary(runError)
 		if registered && handler.Retry != nil {
 			// The HTTP transport already retried transient I/O and 429 briefly.
 			// This layer only defers work the upstream asked us to reschedule,
@@ -173,11 +190,7 @@ func (q *Queue) Finish(ctx context.Context, id int, runError error) error {
 // Finish. The completion hook is skipped: it is what failed, and repeating it
 // would keep the task running forever. The task stays retryable by the user.
 func (q *Queue) Fail(ctx context.Context, id int, cause error) error {
-	message := cause.Error()
-	var public interface{ PublicMessage() string }
-	if errors.As(cause, &public) {
-		message = public.PublicMessage()
-	}
+	message := q.errorSummary(cause)
 	changed, err := q.database.Task.Update().
 		Where(task.IDEQ(id), task.StatusEQ(task.StatusRunning)).
 		SetStatus(task.StatusFailed).SetError(message).ClearRetryAt().Save(ctx)

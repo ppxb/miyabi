@@ -41,6 +41,37 @@ func TestParseRetryAfterFormats(t *testing.T) {
 	}
 }
 
+type rateLimitHintError struct {
+	wait time.Duration
+}
+
+func (e rateLimitHintError) Error() string            { return "rate limited" }
+func (e rateLimitHintError) DomainKind() Kind         { return KindRateLimited }
+func (e rateLimitHintError) Retryable() bool          { return true }
+func (e rateLimitHintError) RetryWait() time.Duration { return e.wait }
+
+func TestRetryDelayPreservesRateLimitWait(t *testing.T) {
+	wait := 37 * time.Second
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{"direct hint", rateLimitHintError{wait: wait}},
+		{"wrapped hint", E(KindRateLimited, "rate limited", rateLimitHintError{wait: wait})},
+		{"retry error", &RetryError{Cause: E(KindRateLimited, "rate limited", nil), After: wait}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			delay, retry := RetryDelay(tc.err)
+			if retry != true || delay != wait {
+				t.Fatalf("RetryDelay = %v, %v; want %v, true", delay, retry, wait)
+			}
+		})
+	}
+	if delay, retry := RetryDelay(E(KindRateLimited, "rate limited", nil)); retry != true || delay != 0 {
+		t.Fatalf("plain rate limit = %v, %v; want 0, true", delay, retry)
+	}
+}
+
 func TestRetryDelayClassifiesCauses(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

@@ -26,13 +26,14 @@ import (
 
 // MetadataPayload describes the input for a movie scrape job.
 type MetadataPayload struct {
-	Rebuild    bool                 `json:"rebuild,omitempty"`
-	Source     domain.LibrarySource `json:"source"`
-	ScanTaskID int                  `json:"scan_task_id"`
-	MovieID    int                  `json:"movie_id"`
-	Code       string               `json:"code"`
-	ManualCode string               `json:"manual_code,omitempty"`
-	FemaleCast []string             `json:"female_cast,omitempty"`
+	Rebuild       bool                 `json:"rebuild,omitempty"`
+	Source        domain.LibrarySource `json:"source"`
+	ScanTaskID    int                  `json:"scan_task_id"`
+	OfflineTaskID int                  `json:"offline_task_id,omitempty"`
+	MovieID       int                  `json:"movie_id"`
+	Code          string               `json:"code"`
+	ManualCode    string               `json:"manual_code,omitempty"`
+	FemaleCast    []string             `json:"female_cast,omitempty"`
 }
 
 // Payload holds the checkpoints of one movie scraping workflow.
@@ -277,12 +278,15 @@ func (service *Service) prepareMetadata(ctx context.Context, commit func(func(*e
 // when a scrape job fails. Failures change the library view; successes
 // only advance the download workflow projection.
 func (service *Service) Finished(ctx context.Context, tx *ent.Tx, job tasks.Job, result error) (tasks.Change, error) {
-	if result == nil {
-		return tasks.ChangeOffline, nil
-	}
 	input, err := tasks.DecodePayload[MetadataPayload](job.Payload)
 	if err != nil {
 		return 0, err
+	}
+	if result == nil {
+		if input.OfflineTaskID != 0 {
+			return tasks.ChangeOffline, nil
+		}
+		return 0, nil
 	}
 	update := tx.Movie.Update().Where(
 		movie.IDEQ(input.MovieID),
@@ -294,6 +298,9 @@ func (service *Service) Finished(ctx context.Context, tx *ent.Tx, job tasks.Job,
 	}
 	if err := update.SetScrapeStatus(movie.ScrapeStatusFailed).Exec(ctx); err != nil {
 		return 0, err
+	}
+	if input.OfflineTaskID != 0 {
+		return tasks.ChangeLibrary | tasks.ChangeOffline, nil
 	}
 	return tasks.ChangeLibrary, nil
 }
