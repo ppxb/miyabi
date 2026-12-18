@@ -88,10 +88,16 @@ func (service *Service) confirmFailedTask(ctx context.Context, sess drive.Sessio
 	return fresh, found, err
 }
 
+// directoryMatches treats a missing remote directory as unknown rather than a
+// different directory; only a reported mismatch rejects the task.
+func directoryMatches(remoteDirectoryID, expectedDirectoryID string) bool {
+	return remoteDirectoryID == "" || remoteDirectoryID == expectedDirectoryID
+}
+
 // Check task ownership independently of the output: even a missing file
 // doesn't make another directory's history ours to remove.
 func checkRemovalTarget(remote pan.OfflineTask, directoryID string) error {
-	if remote.DirectoryID != "" && remote.DirectoryID != directoryID {
+	if !directoryMatches(remote.DirectoryID, directoryID) {
 		return domain.E(domain.KindConflict, "网盘任务位于其他目录", nil)
 	}
 	switch {
@@ -129,7 +135,7 @@ func (service *Service) submit(ctx context.Context, sess drive.Session, hash str
 	}
 	source := sess.Source()
 	if remote.Status == pan.OfflineStatusWaiting || remote.Status == pan.OfflineStatusRunning {
-		if remote.DirectoryID != source.Directory.ID {
+		if !directoryMatches(remote.DirectoryID, source.Directory.ID) {
 			return pan.OfflineTask{}, submissionRejection{domain.E(domain.KindConflict, "网盘已有该磁力的下载任务，目标目录与当前媒体目录不一致", nil)}
 		}
 		return remote, nil

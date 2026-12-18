@@ -854,7 +854,7 @@
 - **回归测试** `npm run typecheck`、`npm run lint`、`npm test`（55 个测试文件 / 313 项）全部通过；新增 `web/tests/auth-routing.test.tsx` 覆盖锁定导航仅请求 `/api/auth/config` 并重定向、登录回跳与外部 redirect 拒绝、点段规范化安全校验；新增 `web/tests/route-fallbacks.test.tsx` 覆盖中文 404/错误页文案与操作按钮；`access-gate.test.tsx` 增加失效立即锁屏并清理业务查询、登录清理残留、旧配置响应不能重新解锁；`task-events.test.tsx` 更新缺失 `code` 的 401 不登出；`client.test.ts` 增加 `/api/auth/` 401 不广播。
 - **遗留风险** 运行中会话失效由 `AccessGate` 原地切到锁屏且保留当前 URL（刷新后才进入 `/login?redirect=`，重登后可直接留在原页面）；`LoginRoute` 登录成功后的 effect 导航与兜底页按钮点击未在 node 测试环境中做真实点击覆盖。
 
-### `[FLOW-012]` [P1] 网盘扫码登录 -> 选目录 -> 挂载 -> 扫库全链路反馈与状态断裂
+### `[FLOW-012]` [P1] [已完成] 网盘扫码登录 -> 选目录 -> 挂载 -> 扫库全链路反馈与状态断裂
 - **定位**：`web/src/features/settings/qr-login-dialog.tsx:33, 71-99, 119, 161-175`、`web/src/features/settings/pan-directory-dialog.tsx:40-45, 118`、`web/src/features/sources/sources-section.tsx:294-346`、`internal/pikpak/client.go:927-975`、`internal/drive/account_session.go:221-229`
 - **问题**：
   - `qr-login-dialog.tsx:33` 115 设 `deferAuthorized: false` 导致登录瞬间切走组件截断退场动画，且 L79/84 重复失效缓存；后端若返回 `authorized` 但缺 `account_id`，弹窗静默关闭无任何报错；L119 传内联 `onRetry` 进入 `useEffect` 依赖引起反复触发。
@@ -862,6 +862,14 @@
   - 后端层面：`PikPak` 挂载根目录 `"0"` 时离线任务 `ParentID` 为 `""`/My Pack，而 `account_session.go:221-229` 只给 `ProviderGuangya` 做了空 `DirectoryID` 补填，导致 PikPak 根目录挂载后离线校验误报目录冲突。
 - **解决方案**：
   - 统一三网盘 `deferAuthorized: true`、去除重复失效、对空 `account_id` 显式报错、稳定 `onRetry` 引用；补齐卡片 Tooltip、退登确认框、状态错误重试与挂载成功（带扫库快捷入口）提示；后端统一 PikPak 根目录 `"" <-> "0"` 映射并仅在远端 `DirectoryID` 非空且不符时报错。
+- **已完成**
+  - 三个网盘统一延迟消费授权结果：移除 `deferAuthorized` 分支，`Dialog` 始终监听 `onOpenChangeComplete`，只在退场动画结束后调用 `onAuthorized`；登录完成仅调用一次 `refreshPanAccounts`，去掉登录时多余的 library/offline/movie-state 刷新与关闭弹窗时的无条件失效；`onRetry` 通过稳定的 `beginLogin` 引用生成 `useCallback`，过期自动刷新 effect 改用 `useEffectEvent` 并移除 `onRetry` 依赖。
+  - 授权缺失或空白 `account_id` 时不再关闭弹窗：展示错误文案与「重新获取二维码」，不触发 `onAuthorized`；后端 `acceptLogin` 对 `account_id` 做 trim，空值时不落库、不写入空账号并以空 `AccountID` 的 `authorized` 状态结束会话，后端返回错误或缺失 ID 时前端均有明确反馈。
+  - `PanSourceCard` 为编辑、登录、退出、修改目录图标补齐 `Tooltip`/aria-label；退登改为 `ConfirmDialog` 二次确认并展示 pending Spinner；`status.isError` 单独展示可重试的 `InlineError`，不再清空绑定，只有查询成功但缺少 profile 才提供「重新绑定」。
+  - 目录挂载成功弹出 toast（展示挂载路径并提供「查看扫描」action，跳转 `/settings/data`），与后端挂载事件自动 `EnqueueFreshScan` 的扫描流程衔接。
+  - PikPak 客户端 `AddOffline` 通过 `normalizeParentID` 将 `""`/`"0"`/`"root"` 统一为 My Pack 根，`OfflineTasks` 通过 `offlineDirectoryID` 将根任务父目录归一为挂载根 `"0"`；离线归属校验统一使用 `directoryMatches`，远端 `DirectoryID` 为空时视为未知、仅非空且不一致时拒绝。
+- **回归测试** `go build ./...`、`go vet ./internal/drive ./internal/offline ./internal/pikpak`、`go test -count=1 ./internal/drive ./internal/offline ./internal/pikpak`、`npm run typecheck`、`npm run lint`、`npm test`（58 个测试文件 / 320 项）全部通过；新增 `internal/pikpak/client_test.go` 根目录请求/响应归一测试、`internal/drive/login_test.go` 空/带空白 `account_id` 用例、`internal/offline/recovery_test.go` 远端空目录复用与 `directoryMatches` 测试、`web/tests/qr-login-dialog.test.tsx` 缺账号错误提示测试、`web/tests/sources-pan-card.test.tsx` 重试/重绑/工具提示测试、`web/tests/pan-directory-dialog.test.tsx` 挂载成功 toast 与跳转测试。
+- **遗留风险** 前端 effect 驱动的行为（退场后 `onAuthorized`、过期自动刷新、退登确认框的点击与 pending 状态）未在无 DOM 的 node 测试环境中做真实交互覆盖；Base UI 嵌套 `TooltipTrigger`/`DialogTrigger` 已由类型与结构测试覆盖但真实浏览器交互仍需人工确认。
 
 ### `[FLOW-013]` [P1] [已完成] 播放器进度保存、字幕预览、磁力离线与详情弹窗的并发与生命周期收口
 - **定位**：`web/src/features/library/{player-dialog,subtitle-dialog}.tsx`、`web/src/features/library/playback-progress.ts`、`web/src/features/movie-detail/{magnets,dialog,content}.tsx`、`web/src/api/{play,subtitles,keys}.ts`、`internal/playback/{files,history,service}.go`、`internal/api/playback.go`、`internal/domain/playback.go`、`internal/ent/schema/watch_history.go`、`internal/subtitle/service.go`。

@@ -83,7 +83,7 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
 3. **Playing a Guangya movie fails, or SenPlayer reports it cannot get the playback stream?**
 
-   Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and downloads by source IP. On a server, proxy the URL-generation API and Emby's media fetching, or use a 302 redirect proxy (e.g. fntv-proxy / MediaWarp) so the client downloads the direct link.
+   Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and downloads by source IP. On a server, proxy the URL-generation API and Emby's media fetching, or use a 302 redirect proxy (e.g. fntv-proxy) so the client downloads the direct link.
 
 ## NSFW Warning
 

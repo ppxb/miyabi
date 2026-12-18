@@ -737,6 +737,15 @@ func normalizeParentID(directoryID string) string {
 	return directoryID
 }
 
+// offlineDirectoryID maps PikPak's blank My Pack parent to the mount root ID,
+// so root tasks compare equal to a root-mounted library source.
+func offlineDirectoryID(parentID string) string {
+	if parentID == "" || parentID == "root" {
+		return "0"
+	}
+	return parentID
+}
+
 func buildListParams(parentID string, limit int, pageToken string) url.Values {
 	params := url.Values{}
 	if parentID != "" {
@@ -937,9 +946,7 @@ func (c *Client) AddOffline(ctx context.Context, accessToken, uri, directoryID s
 	if !ok {
 		return "", domain.E(domain.KindInvalid, "不是有效的磁力链", nil)
 	}
-	if directoryID == "0" {
-		directoryID = ""
-	}
+	directoryID = normalizeParentID(directoryID)
 	body := map[string]any{
 		"kind":        "drive#file",
 		"name":        "",
@@ -1058,7 +1065,7 @@ func (c *Client) offlineTasks(ctx context.Context, accessToken string) ([]pikpak
 			all = append(all, pikpakOfflineTask{
 				ID: item.ID, Hash: hash, Status: offlineStatus(item.Phase),
 				Progress: pan.ClampProgress(item.Progress), FileID: item.FileID,
-				DirectoryID: item.ReferenceResource.ParentID,
+				DirectoryID: offlineDirectoryID(item.ReferenceResource.ParentID),
 			})
 		}
 		if result.NextPageToken == "" {

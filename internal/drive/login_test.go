@@ -28,6 +28,48 @@ func TestLoginStoresAccountAndReturnsID(t *testing.T) {
 	}
 }
 
+func TestLoginFinishesWithoutStoringEmptyAccountID(t *testing.T) {
+	lookups := 0
+	client := &stubClient{account: func(context.Context, string) (pan.Account, error) {
+		lookups++
+		return pan.Account{ID: "  "}, nil
+	}}
+	d := newTestDrive(t, client)
+	login, err := d.BeginLogin(t.Context(), Provider115)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := d.LoginStatus(t.Context(), Provider115, login.ID)
+	if err != nil || status.State != pan.LoginAuthorized || status.AccountID != "" {
+		t.Fatalf("empty account status = %+v err=%v", status, err)
+	}
+	if count, err := d.database.PanAccount.Query().Count(t.Context()); err != nil || count != 0 {
+		t.Fatalf("empty account id was stored: count=%d err=%v", count, err)
+	}
+	if again, err := d.LoginStatus(t.Context(), Provider115, login.ID); err != nil || again != status || lookups != 1 {
+		t.Fatalf("empty account session was polled again: status=%+v err=%v lookups=%d", again, err, lookups)
+	}
+}
+
+func TestLoginTrimsAccountID(t *testing.T) {
+	client := &stubClient{account: func(context.Context, string) (pan.Account, error) {
+		return pan.Account{ID: " 100 "}, nil
+	}}
+	d := newTestDrive(t, client)
+	login, err := d.BeginLogin(t.Context(), Provider115)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := d.LoginStatus(t.Context(), Provider115, login.ID)
+	if err != nil || status.State != pan.LoginAuthorized || status.AccountID != testSource.AccountID {
+		t.Fatalf("trimmed login status = %+v err=%v", status, err)
+	}
+	records, err := d.database.PanAccount.Query().All(t.Context())
+	if err != nil || len(records) != 1 || records[0].AccountID != testSource.AccountID {
+		t.Fatalf("stored accounts = %+v err=%v", records, err)
+	}
+}
+
 type observedLoginClient struct {
 	*stubClient
 	status    func() pan.LoginState

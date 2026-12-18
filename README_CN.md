@@ -83,7 +83,7 @@ docker compose pull && docker compose up -d
 
 3. **播放光鸭影片失败，或 SenPlayer 提示「获取播放流失败」？**
 
-   光鸭不支持转码（`/api/play/qualities` 返回 502 属正常），且会按来源 IP 对取链和下载限速：服务器场景需为取链配置代理并让 Emby 等拉流流量走代理，或通过 302 反代（如 fntv-proxy / MediaWarp）让客户端直接下载直链。
+   光鸭不支持转码（`/api/play/qualities` 返回 502 属正常），且会按来源 IP 对取链和下载限速：服务器场景需为取链配置代理并让 Emby 等拉流流量走代理，或通过 302 反代（如 fntv-proxy）让客户端直接下载直链。
 
 ## NSFW 警告
 

@@ -2,6 +2,7 @@ package drive
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -24,6 +25,7 @@ type AccountStatus struct {
 
 func (d *Drive) acceptLogin(ctx context.Context, providerID string, session *loginSession, accountID string) (LoginStatus, error) {
 	provider := d.providers[providerID]
+	accountID = strings.TrimSpace(accountID)
 	if err := provider.sessionLock.Lock(ctx); err != nil {
 		return LoginStatus{}, err
 	}
@@ -36,6 +38,11 @@ func (d *Drive) acceptLogin(ctx context.Context, providerID string, session *log
 	}
 	if !current {
 		return LoginStatus{State: pan.LoginCanceled}, nil
+	}
+	if accountID == "" {
+		// Never store an account without an id; finish the session so the
+		// frontend reports the missing identity instead of polling again.
+		return session.finish(pan.LoginAuthorized, ""), nil
 	}
 	if err := d.withAccountCommit(ctx, accountID, func() error {
 		if err := d.saveAccountTokensLocked(ctx, accountID, *session.tokens, providerID); err != nil {

@@ -1,4 +1,4 @@
-import { useState, type ReactElement } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   FolderOpenIcon,
   HardDriveIcon,
@@ -44,6 +44,7 @@ import {
 import { Progress } from '@/components/ui/progress'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SOURCE_KINDS, isPanProvider, providerName, type PanProvider } from '@/lib/source'
 import { PanDirectoryDialog } from '@/features/settings/pan-directory-dialog'
 import { QrLoginDialog } from '@/features/settings/qr-login-dialog'
@@ -84,10 +85,7 @@ export function SourcesSection() {
   const list = sources.data
   const ready = list !== undefined && !sources.isError
 
-  function persist(
-    update: (current: StorageSource[]) => StorageSource[],
-    onSuccess?: () => void
-  ) {
+  function persist(update: (current: StorageSource[]) => StorageSource[], onSuccess?: () => void) {
     if (!ready || !list) return
     save.mutate(update(list), { onSuccess })
   }
@@ -216,11 +214,42 @@ function SourceCard({
   )
 }
 
+function CardIconAction({
+  label,
+  disabled,
+  onClick,
+  children
+}: {
+  label: string
+  disabled?: boolean
+  onClick: () => void
+  children: ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={label}
+            disabled={disabled}
+            onClick={onClick}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function EditAction({ onEdit }: { onEdit: () => void }) {
   return (
-    <Button variant="ghost" size="icon" aria-label="编辑存储源" onClick={onEdit}>
+    <CardIconAction label="编辑存储源" onClick={onEdit}>
       <PencilIcon />
-    </Button>
+    </CardIconAction>
   )
 }
 
@@ -260,83 +289,113 @@ function PanSourceCard({
   const accountID = source.config?.account_id ?? ''
   const status = usePanAccountStatus(accountID)
   const disconnect = useDisconnectPanAccount(accountID)
+  const [logoutOpen, setLogoutOpen] = useState(false)
   const profile = status.data?.account
   const providerLabel = KIND_LABELS[provider]
-  const login = (trigger: ReactElement) => (
-    <QrLoginDialog provider={provider} onAuthorized={onBind}>
-      {trigger}
-    </QrLoginDialog>
-  )
 
   return (
-    <SpotlightCard>
-      <div className="relative z-10 flex h-full flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-base font-semibold">{source.name}</span>
-            <Badge variant="secondary">{providerLabel}</Badge>
+    <>
+      <SpotlightCard>
+        <div className="relative z-10 flex h-full flex-col gap-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate text-base font-semibold">{source.name}</span>
+              <Badge variant="secondary">{providerLabel}</Badge>
+            </div>
+            <div className="shrink-0">
+              <EditAction onEdit={onEdit} />
+            </div>
           </div>
-          <div className="shrink-0">
-            <EditAction onEdit={onEdit} />
-          </div>
-        </div>
-        {!accountID ? (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">未绑定账号</span>
-            {login(
-              <Button size="icon" aria-label={`登录${providerLabel}`}>
-                <QrCodeIcon />
-              </Button>
-            )}
-          </div>
-        ) : status.isPending ? (
-          <Spinner className="text-muted-foreground" />
-        ) : status.isError || !profile ? (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs text-muted-foreground">账号不可用</span>
-            <Button variant="outline" onClick={() => onBind('')}>
-              重新绑定
-            </Button>
-          </div>
-        ) : (
-          <div className="space-y-3">
+          {!accountID ? (
             <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <Avatar key={profile.avatar} className="size-6">
-                  {profile.avatar ? <AvatarImage src={profile.avatar} /> : null}
-                  <AvatarFallback>
-                    <UserRoundIcon className="size-3.5" />
-                  </AvatarFallback>
-                </Avatar>
-                <span className="truncate text-sm font-medium">{profile.name}</span>
+              <span className="text-xs text-muted-foreground">未绑定账号</span>
+              <Tooltip>
+                <QrLoginDialog provider={provider} onAuthorized={onBind}>
+                  <TooltipTrigger
+                    render={
+                      <Button size="icon" aria-label={`登录${providerLabel}`}>
+                        <QrCodeIcon />
+                      </Button>
+                    }
+                  />
+                </QrLoginDialog>
+                <TooltipContent>登录{providerLabel}</TooltipContent>
+              </Tooltip>
+            </div>
+          ) : status.isPending ? (
+            <Spinner className="text-muted-foreground" />
+          ) : status.isError ? (
+            <InlineError onRetry={() => void status.refetch()} retrying={status.isFetching}>
+              账号状态读取失败
+            </InlineError>
+          ) : !profile ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs text-muted-foreground">账号不可用</span>
+              <Button variant="outline" size="sm" onClick={() => onBind('')}>
+                重新绑定
+              </Button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Avatar key={profile.avatar} className="size-6">
+                    {profile.avatar ? <AvatarImage src={profile.avatar} /> : null}
+                    <AvatarFallback>
+                      <UserRoundIcon className="size-3.5" />
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="truncate text-sm font-medium">{profile.name}</span>
+                </div>
+                <CardIconAction
+                  label="退出登录"
+                  disabled={disconnect.isPending}
+                  onClick={() => setLogoutOpen(true)}
+                >
+                  {disconnect.isPending ? <Spinner /> : <LogOutIcon />}
+                </CardIconAction>
               </div>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="退出登录"
-                disabled={disconnect.isPending}
-                onClick={() => disconnect.mutate(undefined, { onSuccess: () => onBind('') })}
-              >
-                <LogOutIcon />
-              </Button>
-            </div>
 
-            <PanSpaceBlocks space={profile.space} />
+              <PanSpaceBlocks space={profile.space} />
 
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-xs text-muted-foreground">
-                {status.data?.directory?.path ?? '未绑定目录'}
-              </span>
-              <PanDirectoryDialog accountID={profile.id} directory={status.data?.directory}>
-                <Button variant="ghost" size="icon" aria-label="修改目录">
-                  <FolderOpenIcon />
-                </Button>
-              </PanDirectoryDialog>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-xs text-muted-foreground">
+                  {status.data?.directory?.path ?? '未绑定目录'}
+                </span>
+                <Tooltip>
+                  <PanDirectoryDialog accountID={profile.id} directory={status.data?.directory}>
+                    <TooltipTrigger
+                      render={
+                        <Button variant="ghost" size="icon" aria-label="修改目录">
+                          <FolderOpenIcon />
+                        </Button>
+                      }
+                    />
+                  </PanDirectoryDialog>
+                  <TooltipContent>修改媒体目录</TooltipContent>
+                </Tooltip>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
-    </SpotlightCard>
+          )}
+        </div>
+      </SpotlightCard>
+      {accountID && profile ? (
+        <ConfirmDialog
+          open={logoutOpen}
+          onOpenChange={setLogoutOpen}
+          title={`退出${providerLabel}账号？`}
+          description={`将退出账号「${profile.name}」并清除本机保存的登录授权。`}
+          confirmLabel="退出登录"
+          pending={disconnect.isPending}
+          onConfirm={() =>
+            disconnect.mutate(undefined, {
+              onSuccess: () => onBind(''),
+              onSettled: () => setLogoutOpen(false)
+            })
+          }
+        />
+      ) : null}
+    </>
   )
 }
 

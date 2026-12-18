@@ -1,5 +1,7 @@
+import { useNavigate } from '@tanstack/react-router'
 import { ChevronLeftIcon, ChevronRightIcon, FolderIcon } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
+import { toast } from 'sonner'
 
 import { usePanAccountFiles, useSelectPanAccountDirectory, type PanDirectory } from '@/api/pan'
 import { InlineError } from '@/components/error-state'
@@ -26,6 +28,18 @@ export function PanDirectoryDialog({
   children: ReactElement
 }) {
   const [open, setOpen] = useState(false)
+  const navigate = useNavigate()
+
+  function handleSelected(selected: PanDirectory) {
+    setOpen(false)
+    toast.success('媒体目录已挂载', {
+      description: `${selected.path} · 已开始扫描媒体库`,
+      action: {
+        label: '查看扫描',
+        onClick: () => void navigate({ to: '/settings/data' })
+      }
+    })
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -40,7 +54,7 @@ export function PanDirectoryDialog({
           accountID={accountID}
           initialID={directory?.id ?? '0'}
           mountedID={directory?.id}
-          onSelected={() => setOpen(false)}
+          onSelected={handleSelected}
         />
       </DialogContent>
     </Dialog>
@@ -56,7 +70,7 @@ function DirectoryPicker({
   accountID: string
   initialID: string
   mountedID?: string
-  onSelected: () => void
+  onSelected: (directory: PanDirectory) => void
 }) {
   const [location, setLocation] = useState({ id: initialID, offsets: [0] })
   const page = location.offsets.length

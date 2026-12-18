@@ -406,16 +406,61 @@ func TestOfflineTasksMapsPikPakPhases(t *testing.T) {
 		}
 		fmt.Fprint(w, `{"tasks":[`+
 			`{"id":"task-1","phase":"PHASE_TYPE_RUNNING","progress":42,"file_id":"file-1","params":{"url":"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311"},"reference_resource":{"parent_id":"folder-1"}},`+
-			`{"id":"task-2","phase":"PHASE_TYPE_COMPLETE","progress":100,"file_id":"file-2","params":{"url":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},"reference_resource":{"parent_id":"folder-2"}}]}`)
+			`{"id":"task-2","phase":"PHASE_TYPE_COMPLETE","progress":100,"file_id":"file-2","params":{"url":"magnet:?xt=urn:btih:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"},"reference_resource":{"parent_id":"folder-2"}},`+
+			`{"id":"task-3","phase":"PHASE_TYPE_PENDING","progress":0,"file_id":"","params":{"url":"magnet:?xt=urn:btih:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB"},"reference_resource":{"parent_id":""}}]}`)
 	})
 	page, err := client.OfflineTasks(context.Background(), "token", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Tasks) != 2 || page.Tasks[0].Hash != "62cb85b6c39d7038b330ef922fe7bb830394e311" ||
+	if len(page.Tasks) != 3 || page.Tasks[0].Hash != "62cb85b6c39d7038b330ef922fe7bb830394e311" ||
 		page.Tasks[0].Status != pan.OfflineStatusRunning || page.Tasks[1].Status != pan.OfflineStatusDone ||
-		page.Tasks[0].DirectoryID != "folder-1" || page.Tasks[1].DirectoryID != "folder-2" {
+		page.Tasks[0].DirectoryID != "folder-1" || page.Tasks[1].DirectoryID != "folder-2" ||
+		page.Tasks[2].DirectoryID != "0" {
 		t.Fatalf("offline page = %+v", page)
+	}
+}
+
+func TestAddOfflineNormalizesRootDirectory(t *testing.T) {
+	type payload struct {
+		ParentID   string `json:"parent_id"`
+		FolderType string `json:"folder_type"`
+	}
+	var payloads []payload
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/drive/v1/files" || r.Method != http.MethodPost {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+			return
+		}
+		var body payload
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		payloads = append(payloads, body)
+		fmt.Fprint(w, `{"task":{"id":"task-1"}}`)
+	})
+	cases := []struct {
+		directory, parent, folderType string
+	}{
+		{"", "", "DOWNLOAD"},
+		{"0", "", "DOWNLOAD"},
+		{"root", "", "DOWNLOAD"},
+		{"folder-1", "folder-1", ""},
+	}
+	for _, tc := range cases {
+		if _, err := client.AddOffline(context.Background(), "token",
+			"magnet:?xt=urn:btih:62CB85B6C39D7038B330EF922FE7BB830394E311", tc.directory); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(payloads) != len(cases) {
+		t.Fatalf("payloads = %+v", payloads)
+	}
+	for i, tc := range cases {
+		if payloads[i].ParentID != tc.parent || payloads[i].FolderType != tc.folderType {
+			t.Fatalf("directory %q payload = %+v, want parent=%q folder_type=%q",
+				tc.directory, payloads[i], tc.parent, tc.folderType)
+		}
 	}
 }
 

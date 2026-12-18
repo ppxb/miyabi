@@ -237,7 +237,7 @@ func (s *Service) removeCurrent(ctx context.Context, sess drive.Session, record 
 			return err
 		}
 	}
-	if found && state.SubmissionStarted && remote.DirectoryID != record.DirectoryID {
+	if found && state.SubmissionStarted && !directoryMatches(remote.DirectoryID, record.DirectoryID) {
 		// A late listing of somebody else's task cannot confirm this submission.
 		found = false
 	}
@@ -368,7 +368,7 @@ func (s *Service) resumeSubmission(ctx context.Context, sess drive.Session, reco
 		}
 		if found && (remote.Status == pan.OfflineStatusWaiting || remote.Status == pan.OfflineStatusRunning ||
 			remote.Status == pan.OfflineStatusDone || receipt != "" && remote.Status == pan.OfflineStatusFailed) {
-			if remote.DirectoryID != record.DirectoryID {
+			if !directoryMatches(remote.DirectoryID, record.DirectoryID) {
 				return submissionRejection{domain.E(domain.KindConflict, "网盘任务位于其他目录", nil)}
 			}
 			return s.recordSubmission(ctx, record, state, remote)
