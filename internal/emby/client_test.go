@@ -2,6 +2,7 @@ package emby
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -37,8 +38,8 @@ func TestClientUsesHeaderAuthAndPreservesRequestFormats(t *testing.T) {
 			w.WriteHeader(http.StatusNoContent)
 		case "/emby/Items/one/Images/Primary":
 			body, _ := io.ReadAll(r.Body)
-			if string(body) != "image" || r.Header.Get("Content-Type") != "image/jpeg" {
-				t.Errorf("avatar format changed")
+			if string(body) != base64.StdEncoding.EncodeToString([]byte("image")) || r.Header.Get("Content-Type") != "image/jpeg" {
+				t.Errorf("avatar format changed: body=%q", body)
 			}
 			w.WriteHeader(http.StatusNoContent)
 		default:
