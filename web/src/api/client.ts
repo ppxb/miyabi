@@ -9,6 +9,10 @@ export class ApiError extends Error {
   }
 }
 
+export function isUnauthorizedResponse(status: number, code?: string): boolean {
+  return status === 401 && code === 'UNAUTHORIZED'
+}
+
 export function isPanUnauthorized(error: unknown): boolean {
   return error instanceof ApiError && error.code === 'PAN_UNAUTHORIZED'
 }
@@ -113,7 +117,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       }
     }
 
-    if (response.status === 401 && code === 'UNAUTHORIZED' && !path.startsWith('/api/auth/')) {
+    if (isUnauthorizedResponse(response.status, code) && !path.startsWith('/api/auth/')) {
       notifyUnauthorized()
     }
 

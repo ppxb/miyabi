@@ -634,7 +634,7 @@ for (const code of ['UNAUTHORIZED', 'PAN_UNAUTHORIZED', undefined]) {
     const f = probeFixture()
     f.headers.resolve(Response.json({ code }, { status: 401 }))
     await vi.advanceTimersByTimeAsync(0)
-    const expired = code !== 'PAN_UNAUTHORIZED'
+    const expired = code === 'UNAUTHORIZED'
     expect(f.unauthorized).toHaveBeenCalledTimes(expired ? 1 : 0)
     expect(f.signal.aborted).toBe(true)
     expect(f.timers.mock.calls.filter(([, delay]) => delay === 3000)).toHaveLength(expired ? 0 : 1)

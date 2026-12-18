@@ -4,7 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { onTestFinished, test, vi } from 'vitest'
 
-import { accessGateLoginOptions, authKeys, type AccessGateConfig } from '@/api/auth'
+import {
+  accessGateLoginOptions,
+  authKeys,
+  expireAccessSession,
+  type AccessGateConfig
+} from '@/api/auth'
 import { ApiError } from '@/api/client'
 import { AccessGate } from '@/features/access-gate/access-gate'
 
@@ -85,4 +90,47 @@ test('a disabled gate allows access without an authenticated session', () => {
   const { client } = fixture()
   client.setQueryData(authKeys.config, { enabled: false, authenticated: false })
   assert.equal(renderGate(client), '<p>Protected content</p>')
+})
+
+test('session expiry locks immediately and clears business queries', () => {
+  const { client } = fixture()
+  client.setQueryData(authKeys.config, { enabled: true, authenticated: true })
+  client.setQueryData(['library', 'browse'], { items: [1] })
+  client.setQueryData(['tasks'], [{ id: 1 }])
+  expireAccessSession(client)
+  assert.deepEqual(client.getQueryData(authKeys.config), locked)
+  assert.equal(client.getQueryData(['library', 'browse']), undefined)
+  assert.equal(client.getQueryData(['tasks']), undefined)
+})
+
+test('a successful login clears leftover business queries before unlocking', async () => {
+  const { client, login } = fixture()
+  client.setQueryData(['library', 'browse'], { items: [1] })
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ success: true }))
+  await login.execute('password')
+  assert.deepEqual(client.getQueryData(authKeys.config), { enabled: true, authenticated: true })
+  assert.equal(client.getQueryData(['library', 'browse']), undefined)
+})
+
+test('a stale config response cannot re-authenticate an expired session', async () => {
+  const { client } = fixture()
+  client.setQueryData(authKeys.config, { enabled: true, authenticated: true })
+  assert.equal(renderGate(client), '<p>Protected content</p>')
+  const oldResponse = Promise.withResolvers<Response>()
+  let readSignal: AbortSignal | null | undefined
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    assert.equal(path, '/api/auth/config')
+    readSignal = init?.signal
+    return oldResponse.promise
+  })
+  const refresh = client.refetchQueries({ queryKey: authKeys.config })
+  await setImmediate()
+  assert.ok(readSignal)
+  expireAccessSession(client)
+  assert.equal(readSignal.aborted, true)
+  assert.deepEqual(client.getQueryData(authKeys.config), locked)
+  oldResponse.resolve(Response.json({ enabled: true, authenticated: true }))
+  await refresh
+  await setImmediate()
+  assert.deepEqual(client.getQueryData(authKeys.config), locked)
 })

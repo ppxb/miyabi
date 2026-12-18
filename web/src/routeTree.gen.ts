@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as DiscoverRouteImport } from './routes/discover'
 import { Route as HistoryRouteImport } from './routes/history'
+import { Route as LoginRouteImport } from './routes/login'
 import { Route as MoviesRouteImport } from './routes/movies'
 import { Route as SearchRouteImport } from './routes/search'
 import { Route as SettingsRouteImport } from './routes/settings'
@@ -40,6 +41,11 @@ const DiscoverRoute = DiscoverRouteImport.update({
 const HistoryRoute = HistoryRouteImport.update({
   id: '/history',
   path: '/history',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const LoginRoute = LoginRouteImport.update({
+  id: '/login',
+  path: '/login',
   getParentRoute: () => rootRouteImport,
 } as any)
 const MoviesRoute = MoviesRouteImport.update({
@@ -117,6 +123,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/discover': typeof DiscoverRoute
   '/history': typeof HistoryRoute
+  '/login': typeof LoginRoute
   '/movies': typeof MoviesRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -136,6 +143,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/discover': typeof DiscoverRoute
   '/history': typeof HistoryRoute
+  '/login': typeof LoginRoute
   '/movies': typeof MoviesRoute
   '/search': typeof SearchRoute
   '/subscriptions': typeof SubscriptionsRoute
@@ -155,6 +163,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/discover': typeof DiscoverRoute
   '/history': typeof HistoryRoute
+  '/login': typeof LoginRoute
   '/movies': typeof MoviesRoute
   '/search': typeof SearchRoute
   '/settings': typeof SettingsRouteWithChildren
@@ -176,6 +185,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/history'
+    | '/login'
     | '/movies'
     | '/search'
     | '/settings'
@@ -195,6 +205,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/history'
+    | '/login'
     | '/movies'
     | '/search'
     | '/subscriptions'
@@ -213,6 +224,7 @@ export interface FileRouteTypes {
     | '/'
     | '/discover'
     | '/history'
+    | '/login'
     | '/movies'
     | '/search'
     | '/settings'
@@ -233,6 +245,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   DiscoverRoute: typeof DiscoverRoute
   HistoryRoute: typeof HistoryRoute
+  LoginRoute: typeof LoginRoute
   MoviesRoute: typeof MoviesRoute
   SearchRoute: typeof SearchRoute
   SettingsRoute: typeof SettingsRouteWithChildren
@@ -262,6 +275,13 @@ declare module '@tanstack/react-router' {
       path: '/history'
       fullPath: '/history'
       preLoaderRoute: typeof HistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/login': {
+      id: '/login'
+      path: '/login'
+      fullPath: '/login'
+      preLoaderRoute: typeof LoginRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/movies': {
@@ -395,6 +415,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   DiscoverRoute: DiscoverRoute,
   HistoryRoute: HistoryRoute,
+  LoginRoute: LoginRoute,
   MoviesRoute: MoviesRoute,
   SearchRoute: SearchRoute,
   SettingsRoute: SettingsRouteWithChildren,

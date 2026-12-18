@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildr
 
 import { actorKeys } from '@/api/actors'
 import type { AccessGateConfig } from '@/api/auth'
-import { notifyUnauthorized } from '@/api/client'
+import { isUnauthorizedResponse, notifyUnauthorized } from '@/api/client'
 import { movieStateKeys } from '@/api/movie-states'
 import { cancelQueryRefresh, refreshQueries } from '@/api/query-refresh'
 import { libraryKeys } from '@/api/library'
@@ -138,7 +138,7 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
           controller.signal.throwIfAborted()
           const expired = response.ok
             ? payload?.enabled === true && payload.authenticated === false
-            : !payload?.code || payload.code === 'UNAUTHORIZED'
+            : isUnauthorizedResponse(response.status, payload?.code)
           if (expired) {
             notifyUnauthorized()
             return

@@ -1,32 +1,38 @@
-import { Spinner } from '@/components/ui/spinner'
+import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type FormEvent, type PropsWithChildren } from 'react'
 
-import { useAccessGateConfig, useAccessGateLogin } from '@/api/auth'
+import {
+  expireAccessSession,
+  isAccessGateGranted,
+  useAccessGateConfig,
+  useAccessGateLogin
+} from '@/api/auth'
 import { describeApiError } from '@/api/client'
 import { InlineError } from '@/components/error-state'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Spinner } from '@/components/ui/spinner'
 
 export function AccessGate({ children }: PropsWithChildren) {
+  const queryClient = useQueryClient()
   const config = useAccessGateConfig()
-  const { refetch } = config
   const login = useAccessGateLogin()
   const [password, setPassword] = useState('')
 
   useEffect(() => {
     function handleUnauthorized() {
-      void refetch()
+      expireAccessSession(queryClient)
     }
 
     window.addEventListener('miyabi:unauthorized', handleUnauthorized)
     return () => {
       window.removeEventListener('miyabi:unauthorized', handleUnauthorized)
     }
-  }, [refetch])
+  }, [queryClient])
 
-  const isGranted = config.data?.enabled === false || config.data?.authenticated === true
+  const isGranted = isAccessGateGranted(config.data)
 
   if (isGranted) return children
 

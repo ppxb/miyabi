@@ -837,7 +837,7 @@
 - **回归测试** `go build ./...`、`go vet ./internal/emby ./internal/api ./internal/source ./internal/maintenance ./internal/tray`、`go test -count=1 ./internal/emby ./internal/api ./internal/source ./internal/maintenance ./internal/tray` 全部通过；更新 `TestNotificationTransactionsAndConcurrentUpdates` 区分手动重试成功不重复投递与失败保留退避，新增 `TestRetryPendingKeepsRevisionAndBypassesBackoff`、`TestFailedFullPageDefersWithoutWakingWorker`、`TestManualScanProceedsWhenRetryPendingFails`、`TestReplaceAllowsDisabledOfflineLocalSourceAndTrims`、`TestReplaceRejectsDuplicateEnabledCloudAccount`、`TestRefreshInfoRecomputesArtworkReferences`；托盘无自动化测试文件，以 Windows 构建通过验证。
 - **遗留风险** 托盘退出/早退路径依赖 systray `onReady` 原生时序，未做自动化测试；云盘账号去重仅覆盖启用源，停用重复源仍可继续保存；`ClearCache` 引用查询失败时也会使统计缓存失效（仅多一次重算）。
 
-### `[FLOW-011]` [P1] 前端鉴权门禁与异常页恢复闭环不完整
+### `[FLOW-011]` [P1] [已完成] 前端鉴权门禁与异常页恢复闭环不完整
 - **定位**：`web/src/routes/__root.tsx:11-28`、`web/src/routes/{index,discover,movies,history,actors.index,actors.$key}.tsx`、`web/src/features/access-gate/access-gate.tsx:11-31`、`web/src/api/auth.ts:31-42`、`web/src/api/client.ts:119` vs `web/src/features/tasks/task-events.tsx:112`、`web/src/router.tsx:8-18`、`web/src/lib/search-schema.ts:3-10`
 - **问题**：
   - `AccessGate` 位于组件层而非路由 `beforeLoad`，未登录访问时子路由 `loader`（`/history` 甚至 `await ensureQueryData`）提前触发受保护 API 批量 401，连环触发 `miyabi:unauthorized` 重复请求 `/api/auth/config`。
@@ -845,6 +845,14 @@
   - `router.tsx` 缺失 `defaultNotFoundComponent`（未知路径露出英文 `"Not Found"`），`defaultErrorComponent` 无重试/返回首页按钮；叠加 `parseSearchPage` 对非法 `?page=` 抛错，用户陷入无法恢复页面。
 - **解决方案**：
   - 将鉴权拦截提升至 `__root.tsx` `beforeLoad`；失效时即刻置 `authenticated: false` 并清理业务缓存；统一 401 判定条件；补全中文 404 组件与可恢复错误页，`parseSearchPage` 对非法页码优雅回退 `undefined`。
+- **已完成**
+  - `api/auth.ts` 抽出 `accessGateConfigOptions` 与 `isAccessGateGranted`；`__root.tsx` 在 `beforeLoad` 中先 `ensureQueryData` 鉴权配置，未授权访问非登录路径时在子路由 loader 之前重定向到 `/login?redirect=...`；新增 `/login` 路由与 `lib/redirect.ts` 的 `safeRedirectTarget`/`isLoginPath`，拒绝协议相对、反斜杠、登录页自循环及经点段规范化产生的 `//` 路径，已授权访问登录页回跳安全站内目标，并重新生成 `routeTree.gen.ts`。
+  - `api/client.ts` 导出 `isUnauthorizedResponse(status, code)` 统一严格 401 判定，`request()` 与 `task-events.tsx` 探测共用；缺失 `code` 的 401 不再触发登出。
+  - `expireAccessSession` 监听 `miyabi:unauthorized` 时立即把 auth 配置写为未认证，取消在途 auth 查询并取消、移除全部非 auth 查询；登录成功同样取消旧配置请求、清理残留业务查询后再写入已认证，旧响应无法覆盖会话状态。
+  - 新增 `components/route-fallbacks.tsx` 并接入 `router.tsx`：中文 404 页与带「重试」（`reset()` + `router.invalidate()`）和「返回首页」的错误页。
+  - 核对 `parseSearchPage` 当前实现已对非法页码返回 `undefined` 且 `search-schema.test.ts` 已覆盖，无需额外修改。
+- **回归测试** `npm run typecheck`、`npm run lint`、`npm test`（55 个测试文件 / 313 项）全部通过；新增 `web/tests/auth-routing.test.tsx` 覆盖锁定导航仅请求 `/api/auth/config` 并重定向、登录回跳与外部 redirect 拒绝、点段规范化安全校验；新增 `web/tests/route-fallbacks.test.tsx` 覆盖中文 404/错误页文案与操作按钮；`access-gate.test.tsx` 增加失效立即锁屏并清理业务查询、登录清理残留、旧配置响应不能重新解锁；`task-events.test.tsx` 更新缺失 `code` 的 401 不登出；`client.test.ts` 增加 `/api/auth/` 401 不广播。
+- **遗留风险** 运行中会话失效由 `AccessGate` 原地切到锁屏且保留当前 URL（刷新后才进入 `/login?redirect=`，重登后可直接留在原页面）；`LoginRoute` 登录成功后的 effect 导航与兜底页按钮点击未在 node 测试环境中做真实点击覆盖。
 
 ### `[FLOW-012]` [P1] 网盘扫码登录 -> 选目录 -> 挂载 -> 扫库全链路反馈与状态断裂
 - **定位**：`web/src/features/settings/qr-login-dialog.tsx:33, 71-99, 119, 161-175`、`web/src/features/settings/pan-directory-dialog.tsx:40-45, 118`、`web/src/features/sources/sources-section.tsx:294-346`、`internal/pikpak/client.go:927-975`、`internal/drive/account_session.go:221-229`

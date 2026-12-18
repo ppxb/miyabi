@@ -145,6 +145,33 @@ test('401 with code UNAUTHORIZED dispatches miyabi:unauthorized', async () => {
   assert.deepEqual(events, ['miyabi:unauthorized'])
 })
 
+test('401 on auth endpoints does not dispatch miyabi:unauthorized', async () => {
+  const events: string[] = []
+  const originalWindow = globalThis.window
+
+  vi.stubGlobal('window', {
+    dispatchEvent: (event: Event) => {
+      events.push(event.type)
+      return true
+    }
+  })
+
+  onTestFinished(() => {
+    globalThis.window = originalWindow
+  })
+
+  vi.spyOn(globalThis, 'fetch').mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ error: '密码错误', code: 'UNAUTHORIZED' }), {
+        status: 401,
+        statusText: 'Unauthorized'
+      })
+  )
+
+  await assert.rejects(apiPost('/api/auth/login', { password: 'wrong' }), ApiError)
+  assert.deepEqual(events, [])
+})
+
 test('401 without code UNAUTHORIZED does not dispatch miyabi:unauthorized', async () => {
   const events: string[] = []
   const originalWindow = globalThis.window
