@@ -3,8 +3,10 @@ package emby
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/embynotification"
+	"github.com/ppxb/miyabi/internal/export"
 )
 
 func TestTargetsFanOutNotificationsPerServer(t *testing.T) {
@@ -224,5 +227,215 @@ func TestTargetsKeepLocalDirInSyncAndSettingsSeparate(t *testing.T) {
 	}
 	if got := jellyfinSvc.currentConfig().LocalDir; got != newDir {
 		t.Fatalf("jellyfin local dir = %q, want %q", got, newDir)
+	}
+	if err := targets.UpdateConfig(ctx, TypeJellyfin, Config{
+		Enabled: true, ServerURL: "http://jellyfin.example", APIKey: "jellyfin-key", LocalDir: t.TempDir(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := jellyfinSvc.currentConfig().LocalDir; got != newDir {
+		t.Fatalf("jellyfin accepted its own local dir: %q", got)
+	}
+	if got := embySvc.currentConfig().LocalDir; got != newDir {
+		t.Fatalf("emby local dir changed by jellyfin update: %q", got)
+	}
+}
+
+func TestTargetsSyncsLocalDirAfterPostSaveFailure(t *testing.T) {
+	ctx := context.Background()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	oldDir, newDir := t.TempDir(), t.TempDir()
+	embySvc, err := NewService(ctx, store.Client, Config{LocalDir: oldDir}, Dependencies{
+		ScheduleLocalScan: func(context.Context) error { return errors.New("scan busy") },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(embySvc.Close)
+	jellyfinSvc, err := NewServerService(ctx, TypeJellyfin, store.Client, Config{LocalDir: oldDir}, Dependencies{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(jellyfinSvc.Close)
+	targets := NewTargets(embySvc, jellyfinSvc)
+	err = targets.UpdateConfig(ctx, TypeEmby, Config{
+		Enabled: true, ServerURL: "http://emby.example", APIKey: "emby-key", LocalDir: newDir,
+	})
+	if err == nil {
+		t.Fatal("expected scan enqueue failure after saving config")
+	}
+	if got := embySvc.currentConfig().LocalDir; got != newDir {
+		t.Fatalf("emby local dir = %q, want %q", got, newDir)
+	}
+	if got := jellyfinSvc.currentConfig().LocalDir; got != newDir {
+		t.Fatalf("jellyfin local dir = %q, want %q", got, newDir)
+	}
+}
+
+func TestTargetsRewriteNotifiesEveryConfiguredServer(t *testing.T) {
+	ctx := context.Background()
+	updates := make(chan string, 2)
+	jellyfinServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/Library/Media/Updated" || r.Method != http.MethodPost {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		var body mediaUpdateRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode: %v", err)
+		}
+		for _, update := range body.Updates {
+			updates <- update.Path
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer jellyfinServer.Close()
+
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	root := t.TempDir()
+	mgr := export.NewManager(export.Config{EmbyDir: root, PublicURL: "http://old.example", STRMToken: "current"})
+	// Emby is disabled: the rewrite runs on the primary service and must still
+	// notify the other configured target.
+	embySvc, err := NewService(ctx, store.Client, Config{LocalDir: root}, Dependencies{ExportManager: mgr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(embySvc.Close)
+	jellyfinSvc, err := NewServerService(ctx, TypeJellyfin, store.Client, Config{
+		Enabled: true, ServerURL: jellyfinServer.URL, APIKey: "jellyfin-key", LocalDir: root,
+	}, Dependencies{ExportManager: mgr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(jellyfinSvc.Close)
+	targets := NewTargets(embySvc, jellyfinSvc)
+
+	stale := export.STRMContent("http://older.example", "123", "old")
+	strmFile := filepath.Join(root, "ABC-123.strm")
+	if err := os.WriteFile(strmFile, stale, 0600); err != nil {
+		t.Fatal(err)
+	}
+	effective, err := targets.UpdatePublicURL(ctx, "http://new.example")
+	if err != nil || effective != "http://new.example" {
+		t.Fatalf("public url = %q, err = %v", effective, err)
+	}
+	if targets.PublicURL() != "http://new.example" || jellyfinSvc.PublicURL() != "http://new.example" {
+		t.Fatalf("public urls: targets=%q jellyfin=%q", targets.PublicURL(), jellyfinSvc.PublicURL())
+	}
+	select {
+	case path := <-updates:
+		if path != filepath.Clean(root) {
+			t.Fatalf("notified path = %q, want %q", path, filepath.Clean(root))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("jellyfin was not notified after STRM rewrite")
+	}
+	got, err := os.ReadFile(strmFile)
+	if want := export.STRMContent("http://new.example", "123", "current"); err != nil || string(got) != string(want) {
+		t.Fatalf("rewritten STRM = %q, err = %v", got, err)
+	}
+}
+
+func TestTargetsSyncsLocalDirBeforeRewriteNotification(t *testing.T) {
+	ctx := context.Background()
+	updates := make(chan string, 2)
+	embyNotified := make(chan struct{}, 1)
+	newServer := func(paths chan string, signal chan struct{}) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/Library/Media/Updated" || r.Method != http.MethodPost {
+				t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+				http.NotFound(w, r)
+				return
+			}
+			var body mediaUpdateRequest
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode: %v", err)
+			}
+			for _, update := range body.Updates {
+				if paths != nil {
+					paths <- update.Path
+				}
+				if signal != nil {
+					select {
+					case signal <- struct{}{}:
+					default:
+					}
+				}
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+	}
+	jellyfinServer := newServer(updates, nil)
+	defer jellyfinServer.Close()
+	embyServer := newServer(nil, embyNotified)
+	defer embyServer.Close()
+
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	oldDir, newDir := t.TempDir(), t.TempDir()
+	mgr := export.NewManager(export.Config{EmbyDir: oldDir, PublicURL: "http://current.example", STRMToken: "current"})
+	// Block the post-save scan hook until the rewrite notification finishes:
+	// before the fix the peer LocalDir was only synced after UpdateConfig
+	// returned, so Jellyfin deterministically missed the notification.
+	embySvc, err := NewService(ctx, store.Client, Config{LocalDir: oldDir}, Dependencies{
+		ExportManager: mgr,
+		ScheduleLocalScan: func(ctx context.Context) error {
+			select {
+			case <-embyNotified:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(5 * time.Second):
+				return errors.New("rewrite notification was not delivered")
+			}
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(embySvc.Close)
+	jellyfinSvc, err := NewServerService(ctx, TypeJellyfin, store.Client, Config{
+		Enabled: true, ServerURL: jellyfinServer.URL, APIKey: "jellyfin-key", LocalDir: oldDir,
+	}, Dependencies{ExportManager: mgr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(jellyfinSvc.Close)
+	targets := NewTargets(embySvc, jellyfinSvc)
+
+	stale := export.STRMContent("http://older.example", "123", "old")
+	strmFile := filepath.Join(newDir, "ABC-123.strm")
+	if err := os.WriteFile(strmFile, stale, 0600); err != nil {
+		t.Fatal(err)
+	}
+	syncActors := false
+	if err := targets.UpdateConfig(ctx, TypeEmby, Config{
+		Enabled: true, ServerURL: embyServer.URL, APIKey: "emby-key", LocalDir: newDir, SyncActors: &syncActors,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case path := <-updates:
+		if path != filepath.Clean(newDir) {
+			t.Fatalf("notified path = %q, want %q", path, filepath.Clean(newDir))
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("jellyfin missed the rewrite notification after local_dir changed")
+	}
+	got, err := os.ReadFile(strmFile)
+	if want := export.STRMContent("http://current.example", "123", "current"); err != nil || string(got) != string(want) {
+		t.Fatalf("rewritten STRM = %q, err = %v", got, err)
 	}
 }

@@ -38,6 +38,7 @@ type Service struct {
 	updateMu          sync.Mutex
 	rewriteCancel     context.CancelFunc // guarded by updateMu
 	scheduleLocalScan func(context.Context) error
+	rewriteNotifier   func(context.Context, string) error // guarded by mu
 }
 
 type Dependencies struct {
@@ -123,6 +124,29 @@ func (s *Service) setLocalDir(dir string) {
 	s.mu.Unlock()
 }
 
+func (s *Service) setPublicURL(url string) {
+	s.mu.Lock()
+	s.publicURL = url
+	s.mu.Unlock()
+}
+
+// setRewriteNotifier routes rewrite notifications through the owning Targets.
+func (s *Service) setRewriteNotifier(notify func(context.Context, string) error) {
+	s.mu.Lock()
+	s.rewriteNotifier = notify
+	s.mu.Unlock()
+}
+
+func (s *Service) notifyRewrite(ctx context.Context, path string) error {
+	s.mu.RLock()
+	notify := s.rewriteNotifier
+	s.mu.RUnlock()
+	if notify == nil {
+		return s.NotifyUpdated(ctx, path)
+	}
+	return notify(ctx, path)
+}
+
 // Close makes a final delivery attempt; outstanding updates remain in the database.
 func (s *Service) Close() {
 	s.cancel()
@@ -180,10 +204,17 @@ func (s *Service) UpdatePublicURL(ctx context.Context, raw string) (string, erro
 
 // UpdateConfig validates and persists the new configuration to the database.
 func (s *Service) UpdateConfig(ctx context.Context, cfg Config) error {
+	return s.updateConfig(ctx, cfg, nil)
+}
+
+// updateConfig applies the configuration and invokes afterApply as soon as it
+// is live, before any rewrite or scan notification can observe it.
+func (s *Service) updateConfig(ctx context.Context, cfg Config, afterApply func(Config)) error {
 	s.updateMu.Lock()
 	defer s.updateMu.Unlock()
 	s.mu.Lock()
-	if cfg.LocalDir == "" {
+	// Jellyfin shares Emby's export directory; local_dir is not its own setting.
+	if cfg.LocalDir == "" || s.serverKind() == TypeJellyfin {
 		cfg.LocalDir = s.cfg.LocalDir
 	}
 	oldServerURL := s.cfg.ServerURL
@@ -202,6 +233,9 @@ func (s *Service) UpdateConfig(ctx context.Context, cfg Config) error {
 	s.cfg = cfg
 	exportMgr := s.exportMgr
 	s.mu.Unlock()
+	if afterApply != nil {
+		afterApply(cfg)
+	}
 	s.actors.reconfigure(oldServerURL != cfg.ServerURL)
 
 	if exportMgr != nil && cfg.LocalDir != "" {
@@ -292,8 +326,8 @@ func (s *Service) startSTRMRewrite(mgr *export.Manager, cfg export.Config) {
 			slog.Error("failed to rewrite STRM files", "error", err)
 		} else if count > 0 {
 			slog.Info("rewrote STRM files", "count", count)
-			if err := s.NotifyUpdated(ctx, cfg.EmbyDir); err != nil && !errors.Is(err, context.Canceled) {
-				slog.Error(fmt.Sprintf("persist %s notification", s.serverLabel()), "error", err)
+			if err := s.notifyRewrite(ctx, cfg.EmbyDir); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("persist media server notification", "error", err)
 			}
 		}
 	}()
