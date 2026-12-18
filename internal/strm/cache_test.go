@@ -35,7 +35,7 @@ func TestStreamURLCachesByFileAndUserAgent(t *testing.T) {
 		{"101", "Infuse/7.5", 2}, {"101", " Infuse/7.5 ", 2},
 		{"101", "VidHub/1.0", 3}, {"102", "Infuse/7.5", 4},
 	} {
-		address, err := relay.StreamURL(t.Context(), tc.file, tc.ua)
+		address, err := streamURL(relay, t.Context(), tc.file, tc.ua)
 		if err != nil || address != signedURL(tc.wantCall, expires) {
 			t.Fatalf("file=%s ua=%q address=%q err=%v", tc.file, tc.ua, address, err)
 		}
@@ -63,7 +63,7 @@ func TestStreamURLCachesFallbackOnlyWithKnownExpiry(t *testing.T) {
 				return []pan.PlaySource{{URL: address, Height: 1080}}, nil
 			}
 			for range 2 {
-				if got, err := relay.StreamURL(t.Context(), "101", ""); err != nil || got != address {
+				if got, err := streamURL(relay, t.Context(), "101", ""); err != nil || got != address {
 					t.Fatalf("fallback address=%q err=%v", got, err)
 				}
 			}
@@ -95,7 +95,7 @@ func TestConcurrentStreamRequestsShareSuccessAndFailure(t *testing.T) {
 				finished := make(chan error, waiters)
 				for range waiters {
 					go func() {
-						got, err := relay.StreamURL(t.Context(), "101", "")
+						got, err := streamURL(relay, t.Context(), "101", "")
 						if err == nil && got != address {
 							t.Errorf("unexpected shared address %q", got)
 						}
@@ -112,7 +112,7 @@ func TestConcurrentStreamRequestsShareSuccessAndFailure(t *testing.T) {
 				if calls.Load() != 1 {
 					t.Fatalf("concurrent requests made %d upstream calls", calls.Load())
 				}
-				if _, err := relay.StreamURL(t.Context(), "101", ""); !errors.Is(err, failure) {
+				if _, err := streamURL(relay, t.Context(), "101", ""); !errors.Is(err, failure) {
 					t.Fatal(err)
 				}
 				want := int32(1)
@@ -142,9 +142,9 @@ func TestStreamWaiterCancellationDoesNotCancelSharedLookup(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		first, second := make(chan error, 1), make(chan error, 1)
-		go func() { _, err := relay.StreamURL(ctx, "101", ""); first <- err }()
+		go func() { _, err := streamURL(relay, ctx, "101", ""); first <- err }()
 		synctest.Wait()
-		go func() { _, err := relay.StreamURL(t.Context(), "101", ""); second <- err }()
+		go func() { _, err := streamURL(relay, t.Context(), "101", ""); second <- err }()
 		synctest.Wait()
 		cancel()
 		if err := <-first; !errors.Is(err, context.Canceled) {
@@ -168,7 +168,7 @@ func TestSharedStreamLookupHasBoundedLifetime(t *testing.T) {
 			return "", ctx.Err()
 		}
 		start := time.Now()
-		if _, err := relay.StreamURL(t.Context(), "101", ""); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 45*time.Second {
+		if _, err := streamURL(relay, t.Context(), "101", ""); !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != 45*time.Second {
 			t.Fatalf("elapsed=%v error=%v", time.Since(start), err)
 		}
 	})
@@ -185,7 +185,7 @@ func TestCloseWaitsForStreamLookupAfterCallerLeaves(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		finished := make(chan error, 1)
-		go func() { _, err := relay.StreamURL(ctx, "101", ""); finished <- err }()
+		go func() { _, err := streamURL(relay, ctx, "101", ""); finished <- err }()
 		synctest.Wait()
 		cancel()
 		if err := <-finished; !errors.Is(err, context.Canceled) {
@@ -199,7 +199,7 @@ func TestCloseWaitsForStreamLookupAfterCallerLeaves(t *testing.T) {
 			t.Error("drive closed while the shared lookup still used it")
 		default:
 		}
-		if _, err := relay.StreamURL(t.Context(), "101", ""); !errors.Is(err, context.Canceled) {
+		if _, err := streamURL(relay, t.Context(), "101", ""); !errors.Is(err, context.Canceled) {
 			t.Errorf("closing drive accepted a new lookup: %v", err)
 		}
 		close(hold)
@@ -218,7 +218,7 @@ func TestStreamCacheFollowsAuthorizationAndMountChanges(t *testing.T) {
 	check := func(want int) {
 		t.Helper()
 		for range 2 {
-			address, err := relay.StreamURL(t.Context(), "101", "")
+			address, err := streamURL(relay, t.Context(), "101", "")
 			if err != nil || calls != want || address != signedURL(want, expires) {
 				t.Fatalf("calls=%d want=%d address=%q err=%v", calls, want, address, err)
 			}
@@ -241,7 +241,7 @@ func TestStreamCacheFollowsAuthorizationAndMountChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	// File 101 lives under directory 10, which is no longer the account's mount.
-	if _, err := relay.StreamURL(t.Context(), "101", ""); err == nil || calls != 2 {
+	if _, err := streamURL(relay, t.Context(), "101", ""); err == nil || calls != 2 {
 		t.Fatalf("moved mount streamed: calls=%d err=%v", calls, err)
 	}
 	if _, err := relay.drive.SelectDirectoryForAccount(t.Context(), "100", "10"); err != nil {
@@ -251,7 +251,7 @@ func TestStreamCacheFollowsAuthorizationAndMountChanges(t *testing.T) {
 	if err := relay.drive.DisconnectAccount(t.Context(), "100"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := relay.StreamURL(t.Context(), "101", ""); err == nil || calls != 3 {
+	if _, err := streamURL(relay, t.Context(), "101", ""); err == nil || calls != 3 {
 		t.Fatalf("disconnected account streamed: calls=%d err=%v", calls, err)
 	}
 }
@@ -269,7 +269,7 @@ func TestStreamLookupRejectsSourceChangeDuringRequest(t *testing.T) {
 			return signedURL(int(call), time.Now().Add(time.Hour)), nil
 		}
 		finished := make(chan error, 1)
-		go func() { _, err := relay.StreamURL(t.Context(), "101", ""); finished <- err }()
+		go func() { _, err := streamURL(relay, t.Context(), "101", ""); finished <- err }()
 		synctest.Wait()
 		pending, err := relay.drive.BeginLogin(t.Context(), drive.Provider115)
 		if err != nil {
@@ -278,14 +278,14 @@ func TestStreamLookupRejectsSourceChangeDuringRequest(t *testing.T) {
 		if status, err := relay.drive.LoginStatus(t.Context(), drive.Provider115, pending.ID); err != nil || status.State != pan.LoginAuthorized {
 			t.Fatalf("login status=%v error=%v", status, err)
 		}
-		if _, err := relay.StreamURL(t.Context(), "101", ""); err != nil || calls.Load() != 2 {
+		if _, err := streamURL(relay, t.Context(), "101", ""); err != nil || calls.Load() != 2 {
 			t.Fatalf("new source joined old lookup: calls=%d err=%v", calls.Load(), err)
 		}
 		close(hold)
 		if err := <-finished; !errors.Is(err, drive.ErrSourceChanged) {
 			t.Fatalf("old source returned a URL: %v", err)
 		}
-		address, err := relay.StreamURL(t.Context(), "101", "")
+		address, err := streamURL(relay, t.Context(), "101", "")
 		if err != nil || address != signedURL(2, time.Now().Add(time.Hour)) || calls.Load() != 2 {
 			t.Fatalf("old lookup poisoned the new cache: calls=%d address=%q err=%v", calls.Load(), address, err)
 		}

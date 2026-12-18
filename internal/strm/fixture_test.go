@@ -17,6 +17,7 @@ type panStub struct {
 	drive.Client
 	account      func(context.Context, string) (pan.Account, error)
 	info         func(context.Context, string, string) (pan.FileInfo, error)
+	list         func(context.Context, string, string, int, int) (pan.FilePage, error)
 	downloadURL  func(context.Context, string, string, string) (string, error)
 	playURL      func(context.Context, string, string, string) ([]pan.PlaySource, error)
 	openMedia    func(context.Context, string, string, http.Header) (*http.Response, error)
@@ -51,7 +52,10 @@ func (client *panStub) RefreshToken(ctx context.Context, token string) (pan.Toke
 	return pan.Tokens{AccessToken: "refreshed-access", RefreshToken: "refreshed-refresh", ExpiresAt: time.Now().Add(time.Hour)}, nil
 }
 
-func (*panStub) List(_ context.Context, _, directoryID string, _, _ int) (pan.FilePage, error) {
+func (client *panStub) List(ctx context.Context, token, directoryID string, offset, limit int) (pan.FilePage, error) {
+	if client.list != nil {
+		return client.list(ctx, token, directoryID, offset, limit)
+	}
 	return pan.FilePage{Path: []pan.Directory{{ID: "0", Name: "Root"}, {ID: directoryID, Name: "Movies"}}}, nil
 }
 

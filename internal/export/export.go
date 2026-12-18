@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,18 +12,19 @@ import (
 	"github.com/ppxb/miyabi/internal/atomicfile"
 	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/mediapath"
 	"github.com/ppxb/miyabi/internal/nfo"
 )
 
 // STRMPlayPath is the API route prefix for media streaming playback in .strm files.
-const STRMPlayPath = "/api/strm/play/"
+const STRMPlayPath = mediapath.STRMPlay
 
 // The catalogue of the file id may span multiple path segments (for example
 // /api/strm/play/115/1001). Capture the whole remainder so two distinct local
 // .strm files never collapse onto the same id, which would clobber one movie's
 // file record during import. Query, fragment, whitespace and quotes are not part
 // of the id.
-var strmPlayRegex = regexp.MustCompile(`/api/strm/play/([^?\s#"'<>]+)`)
+var strmPlayRegex = regexp.MustCompile(regexp.QuoteMeta(STRMPlayPath) + `([^?\s#"'<>]+)`)
 
 // ParseSTRMFileID extracts the 115 file ID from a .strm file's content or URL.
 func ParseSTRMFileID(content string) string {
@@ -47,10 +47,7 @@ func EmbyMovieDir(embyDir, code string) string {
 // publicURL must come from the resolved export configuration.
 func STRMContent(publicURL, fileID, strmToken string) []byte {
 	publicURL = strings.TrimRight(strings.TrimSpace(publicURL), "/")
-	content := publicURL + STRMPlayPath + fileID
-	if strmToken != "" {
-		content += "?token=" + url.QueryEscape(strmToken)
-	}
+	content := mediapath.WithToken(publicURL+STRMPlayPath+fileID, strmToken)
 	return []byte(content + "\n")
 }
 

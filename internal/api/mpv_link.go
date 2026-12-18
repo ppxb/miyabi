@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -10,6 +12,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/drive"
+	"github.com/ppxb/miyabi/internal/mediapath"
 )
 
 // requestBase reconstructs the externally reachable base URL of this Miyabi
@@ -66,11 +70,24 @@ func isLoopbackHost(hostport string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-func withToken(base, token string) string {
-	if token == "" {
-		return base
+// mpvTargets returns the video URL and the stable relay URL an external player
+// should use. URL shapes stay in the API layer; strm only resolves media.
+func mpvTargets(ctx context.Context, relay STRMRelay, fileID, provider string, local bool, base, token, userAgent string) (videoURL, relayURL string) {
+	if local {
+		return mediapath.WithToken(base+mediapath.LocalPlay+fileID, token), ""
 	}
-	return base + "?token=" + url.QueryEscape(token)
+	relayURL = mediapath.WithToken(base+mediapath.STRMPlay+fileID, token)
+	if provider == drive.ProviderGuangya || provider == drive.ProviderPikPak {
+		stream, err := relay.Resolve(ctx, fileID, userAgent)
+		if err == nil && stream.URL() != "" {
+			return stream.URL(), relayURL
+		}
+		if err != nil {
+			slog.WarnContext(ctx, "resolve direct playback url failed",
+				"file_id", fileID, "provider", provider, "error", err)
+		}
+	}
+	return relayURL, relayURL
 }
 
 // mpvLinkHandler builds a miyabi-mpv:// deep link for a movie: the video stream
@@ -102,7 +119,7 @@ func mpvLinkHandler(play PlayManager, relay STRMRelay, subtitles SubtitleManager
 			publicURL = server.PublicURL()
 		}
 		base := requestBase(c, query.Origin, publicURL)
-		videoURL, relayURL := relay.MPVTargets(c.Request.Context(), file.FileID, file.Provider, file.Local, base, token, mpvUserAgent)
+		videoURL, relayURL := mpvTargets(c.Request.Context(), relay, file.FileID, file.Provider, file.Local, base, token, mpvUserAgent)
 		link := "miyabi-mpv://play?u=" + url.QueryEscape(videoURL)
 		result := gin.H{"url": link, "video_url": videoURL, "relay_url": relayURL}
 
@@ -112,7 +129,7 @@ func mpvLinkHandler(play PlayManager, relay STRMRelay, subtitles SubtitleManager
 			return
 		}
 		if len(tracks) > 0 {
-			subURL := withToken(base+"/api/subtitle-file/"+strconv.Itoa(tracks[0].ID), token)
+			subURL := mediapath.WithToken(base+mediapath.SubtitleFile+strconv.Itoa(tracks[0].ID), token)
 			link += "&s=" + url.QueryEscape(subURL)
 			result["url"] = link
 			result["subtitle_url"] = subURL

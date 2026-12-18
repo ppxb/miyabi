@@ -19,6 +19,7 @@ import (
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/file"
+	"github.com/ppxb/miyabi/internal/mediapath"
 	"github.com/ppxb/miyabi/internal/pan"
 	"golang.org/x/sync/errgroup"
 )
@@ -63,7 +64,6 @@ func (service *Service) openFile(ctx context.Context, fileID string) (openedFile
 }
 
 func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (openedFile, error) {
-	fileID := record.FileID
 	sess, source, err := service.drive.OpenFileSource(ctx, record.AccountID, record.RootID)
 	if err != nil {
 		if errors.Is(err, drive.ErrSourceChanged) {
@@ -71,39 +71,17 @@ func (service *Service) openFileRecord(ctx context.Context, record *ent.File) (o
 		}
 		return openedFile{}, err
 	}
-	if record.IsFolder {
-		if record.MovieID == nil {
-			return openedFile{}, domain.E(domain.KindNotFound, "影片文件夹未关联影片", nil)
-		}
-		resolved, err := drive.ResolveFolder(ctx, sess, source, *record.MovieID, record)
-		if err != nil {
-			return openedFile{}, err
-		}
-		if len(resolved) == 0 {
-			return openedFile{}, domain.E(domain.KindNotFound, "影片文件夹中没有可播放的视频", nil)
-		}
-		record = resolved[0]
-		fileID = record.FileID
+	playable, err := drive.OpenPlayable(ctx, sess, source, record)
+	if err != nil {
+		return openedFile{}, err
 	}
-	pickCode, name := record.PickCode, record.Name
-	// Only ask the provider for file info when the index predates pick-code storage.
-	if pickCode == "" {
-		info, err := sess.Info(ctx, fileID)
-		if err != nil {
-			return openedFile{}, fmt.Errorf("read video: %w", err)
-		}
-		if info.IsDirectory || !domain.IsVideo(info.Name) || !drive.WithinSource(info, source) {
-			return openedFile{}, domain.E(domain.KindNotFound, "视频已不在当前媒体目录中，请重新扫描", fs.ErrNotExist)
-		}
-		pickCode, name = info.PickCode, info.Name
-	}
-	if !domain.IsVideo(name) {
-		return openedFile{}, domain.E(domain.KindNotFound, "视频已不在当前媒体目录中，请重新扫描", fs.ErrNotExist)
-	}
-	if pickCode == "" {
-		return openedFile{}, fmt.Errorf("provider returned no pick code for video")
-	}
-	return openedFile{source: source, sess: sess, fileID: fileID, pickCode: pickCode, name: name}, nil
+	return openedFile{
+		source:   source,
+		sess:     sess,
+		fileID:   playable.FileID,
+		pickCode: playable.PickCode,
+		name:     playable.Name,
+	}, nil
 }
 
 // folderResolveWorkers bounds concurrent remote listings for one movie.
@@ -511,7 +489,7 @@ func startLocalPlayback(record *ent.File, localPath string, resume *domain.Watch
 	}
 	return Playback{
 		FileID:  domain.FileReference(record.AccountID, record.FileID),
-		Sources: []MediaSource{{Src: "/api/play-local/" + record.FileID, Type: localMediaType(record.Name, localPath), Label: "原画"}},
+		Sources: []MediaSource{{Src: mediapath.LocalPlay + record.FileID, Type: localMediaType(record.Name, localPath), Label: "原画"}},
 		Source: domain.LibrarySource{
 			AccountID: domain.LocalAccountID,
 			Directory: domain.LibraryDirectory{ID: domain.LocalAccountID, Name: "本地目录"},

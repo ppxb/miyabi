@@ -773,13 +773,19 @@
   - `internal/domain/subtitle/target.go` 以 `ExportFileName`/`MatchesName` 统一导出字幕命名规则；`library/scan/reconcile.go` 传入 `ObsoleteSubtitles`/`RemovedSubtitles`，`drive/accounts.go` 传入账号删除归集的字幕文件名；`library/scrape/rename_export.go` 按已下载字幕记录删除改番号前的导出文件并回收空目录，重新导出后由 `SyncExport` 恢复字幕副本；`export/media.go` 旧 `.strm` 清理改为大小写不敏感并校验 `GeneratedExportName` 与 `hasMiyabiMarker`；`subtitle/service.go` 的 `Delete` 先删除 DB 记录，再 best-effort 删除本地与导出文件（失败仅记 warn）。
 - **回归测试** `go test ./internal/export ./internal/domain/subtitle ./internal/subtitle ./internal/library/... ./internal/drive` 通过，覆盖导出字幕整目录清理、未归属字幕保留与混合目录清理、改番号字幕归属清理与空目录回收、旧 `.strm` 校验及删字幕先删库后清文件。
 
-### `[FLOW-007]` [P1] 播放与 STRM 中继链路分裂（缺文件夹/空 `PickCode`/空流校验、`HEAD` 双查库、路径拼装 4 处分散）
+### `[FLOW-007]` [P1] [已完成] 播放与 STRM 中继链路分裂（缺文件夹/空 `PickCode`/空流校验、`HEAD` 双查库、路径拼装 4 处分散）
 - **定位**：`internal/strm/relay.go:35-72, 92-124`、`internal/api/strm.go:34-55`、`internal/api/mpv_link.go:25-30`、`internal/export/export.go:48-55`、`internal/playback/files.go:53-104, 496`
 - **问题**：
   - `playback.openFileRecord` 支持 `IsFolder` 展开、空 `PickCode` 回源 `sess.Info` 与视频校验，而 `strm.Relay` 完全缺失；且 `relay.go:44-47` 当 `DownloadURL` 与 `Streams` 均为空时返回空串无错误，`strmStreamHandler` 发出非法 `302 Location: ""`。
   - `HEAD /api/strm/play/:fileID` 先 `StreamURL` 后 `Probe` 查两次 `File` 表；`/api/strm/play/`、`/api/play-local/`、`?token=` 拼装散落在 `export`、`strm`（服务层越界硬编码 HTTP 路径）、`api`、`playback` 四处。
 - **解决方案**：
   - `strm.Relay` 复用/对齐媒体记录解析并对空流返明确错误；合并 `HEAD` 解析消除二次查库；将 HTTP URL 拼装统一收口回 `api`/`export.STRMPlayPath`。
+- **已完成**
+  - `internal/drive/playable.go` 新增 `OpenPlayable`：展开影片文件夹占位符（`ResolveFolder`）、空 `PickCode` 回源 `sess.Info` 并校验非目录/视频类型/`WithinSource` 源边界，缺失播放句柄与 `ResolveMedia` 一致返回 `KindNotFound`；`playback.openFileRecord` 改为复用它，`strm.Relay.Resolve` 也走同一解析，`OpenFileSource` 的 `ErrSourceChanged` 与播放一致映射为 404 提示。
+  - `internal/strm/relay.go` 改为 `Resolve(ctx, fileID, userAgent) (Stream, error)` 一次查询解析索引记录并返回绑定账号的 `Stream`（`URL()` 与 `Probe`），`HEAD` 不再二次查 `File` 表；`streamAddress` 优先直链、其次跳过空 URL 后选最佳转码流，均为空时返回 `KindUpstream`「未能获取到可播放的视频流」，`api` 不再发出空 `Location` 302。
+  - 新增 `internal/mediapath` 统一 `/api/strm/play/`、`/api/play-local/`、`/api/subtitle-file/` 路径、gin 路由模式与 `WithToken`；`export.STRMPlayPath` 复用其常量，`STRMContent`、`playback` 本地源、`api` 路由与 MPV 链接统一引用；`MPVTargets` 的 URL 拼装移回 `api/mpv_link.go`，`strm` 不再感知 HTTP 路径，移除重复的 `tokenURL`/`withToken`。
+- **回归测试** `go build ./...`、`go test ./internal/mediapath ./internal/drive ./internal/strm ./internal/playback ./internal/api ./internal/export ./internal/app` 通过，覆盖 `OpenPlayable` 空 `PickCode` 回源/缺失句柄 404 与源边界/视频校验、文件夹占位符展开、空流拒绝（502 且无 `Location`）与混有空 URL 的流选择、`HEAD` 单次解析（`Probe` 不依赖数据库）、`Resolve` 缓存与授权/挂载变化、MPV 本地/直链/中继/失败回退 URL 与 token 编码。`internal/strm/cache_test.go` 与 `internal/strm/relay_test.go` 适配新 `Resolve` 入口。
+- **遗留风险** 固定 `.strm` URL 若直接指向文件夹占位符 `FileID`，首次解析时 `ResolveFolder` 会替换占位行，后续同一 URL 无法再按原 ID 解析（404）；本次按播放链路对齐复用占位展开，未改动占位持久化模型。
 
 ### `[FLOW-008]` [P1] 任务重试、限流退避与全栈缓存刷新闭环失真
 - **定位**：`internal/library/retry.go:17, 47, 54-64`、`internal/domain/retry.go:67-84`、`internal/library/scan/persist.go:173-201`、`internal/library/scrape/scrape.go:278-298`、`internal/library/library.go:330-336`、`internal/library/local.go:104`、`internal/tasks/queue.go:129-136, 176-180`、`web/src/features/tasks/task-events.tsx:59-80, 158, 230-240`、`web/src/api/query-refresh.ts:15-40`

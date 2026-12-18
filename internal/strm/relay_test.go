@@ -1,33 +1,43 @@
 package strm
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
-	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
+	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/pan"
 )
+
+func streamURL(relay *Relay, ctx context.Context, fileID, userAgent string) (string, error) {
+	stream, err := relay.Resolve(ctx, fileID, userAgent)
+	if err != nil {
+		return "", err
+	}
+	return stream.URL(), nil
+}
 
 func TestStreamURLScopesDuplicateFileIDsAndUsesRawProviderID(t *testing.T) {
 	relay, client := relayFixture(t, "")
 	ctx := t.Context()
 	relay.database.File.Create().SetAccountID("other").SetRootID("10").SetFileID("101").
 		SetName("other.mp4").SetSize(1024).ExecX(ctx)
-	if _, err := relay.StreamURL(ctx, "101", ""); domain.KindOf(err) != domain.KindConflict {
+	if _, err := streamURL(relay, ctx, "101", ""); domain.KindOf(err) != domain.KindConflict {
 		t.Fatalf("ambiguous legacy link: %v", err)
 	}
 	client.info = func(_ context.Context, _, id string) (pan.FileInfo, error) {
 		if id != "101" {
 			t.Errorf("provider received a qualified reference instead of its file ID")
 		}
-		return pan.FileInfo{File: pan.File{ID: id, Name: "ABC-001.mp4", PickCode: "first"}}, nil
+		return pan.FileInfo{
+			File: pan.File{ID: id, Name: "ABC-001.mp4", PickCode: "first"},
+			Path: []pan.Directory{{ID: "10"}},
+		}, nil
 	}
 	client.playURL = func(_ context.Context, _, pickCode, _ string) ([]pan.PlaySource, error) {
 		if pickCode != "first" {
@@ -35,7 +45,7 @@ func TestStreamURLScopesDuplicateFileIDsAndUsesRawProviderID(t *testing.T) {
 		}
 		return []pan.PlaySource{{URL: "https://cdn.example/a.mp4"}}, nil
 	}
-	if got, err := relay.StreamURL(ctx, domain.FileReference("100", "101"), ""); err != nil || got != "https://cdn.example/a.mp4" {
+	if got, err := streamURL(relay, ctx, domain.FileReference("100", "101"), ""); err != nil || got != "https://cdn.example/a.mp4" {
 		t.Fatalf("scoped relay: %v", err)
 	}
 }
@@ -55,7 +65,7 @@ func TestStreamURLPrefersOriginalQuality(t *testing.T) {
 			{URL: "https://cdn.example/480p.m3u8", Height: 480, Definition: 2},
 		}, nil
 	}
-	got, err := relay.StreamURL(t.Context(), "101", "")
+	got, err := streamURL(relay, t.Context(), "101", "")
 	if err != nil || got != "https://cdn.example/original.mp4" {
 		t.Fatalf("StreamURL = %q, %v; want the original stream", got, err)
 	}
@@ -64,7 +74,10 @@ func TestStreamURLPrefersOriginalQuality(t *testing.T) {
 func TestStreamURLAsks115WhenThePickCodeWasNotIndexed(t *testing.T) {
 	relay, client := relayFixture(t, "")
 	client.info = func(_ context.Context, _, id string) (pan.FileInfo, error) {
-		return pan.FileInfo{File: pan.File{ID: id, Name: "ABP-001.mp4", PickCode: "info-pick"}}, nil
+		return pan.FileInfo{
+			File: pan.File{ID: id, Name: "ABP-001.mp4", PickCode: "info-pick"},
+			Path: []pan.Directory{{ID: "10"}},
+		}, nil
 	}
 	client.playURL = func(_ context.Context, _, pickCode, userAgent string) ([]pan.PlaySource, error) {
 		if pickCode != "info-pick" {
@@ -72,7 +85,7 @@ func TestStreamURLAsks115WhenThePickCodeWasNotIndexed(t *testing.T) {
 		}
 		return []pan.PlaySource{{URL: "https://cdn.example/video.m3u8", Height: 1080, Definition: 3}}, nil
 	}
-	got, err := relay.StreamURL(t.Context(), "101", "")
+	got, err := streamURL(relay, t.Context(), "101", "")
 	if err != nil || got != "https://cdn.example/video.m3u8" {
 		t.Fatalf("StreamURL = %q, %v", got, err)
 	}
@@ -84,13 +97,13 @@ func TestStreamURLReportsPlaybackErrors(t *testing.T) {
 	client.playURL = func(context.Context, string, string, string) ([]pan.PlaySource, error) {
 		return nil, upstreamErr
 	}
-	if _, err := relay.StreamURL(t.Context(), "101", ""); !errors.Is(err, upstreamErr) {
+	if _, err := streamURL(relay, t.Context(), "101", ""); !errors.Is(err, upstreamErr) {
 		t.Fatalf("playback error = %v, want %v", err, upstreamErr)
 	}
 	client.playURL = func(context.Context, string, string, string) ([]pan.PlaySource, error) {
 		return nil, pan.ErrTranscodeUnavailable
 	}
-	if _, err := relay.StreamURL(t.Context(), "101", ""); !errors.Is(err, drive.ErrTranscodeUnavailable) {
+	if _, err := streamURL(relay, t.Context(), "101", ""); !errors.Is(err, drive.ErrTranscodeUnavailable) {
 		t.Fatalf("missing transcodes = %v, want drive.ErrTranscodeUnavailable", err)
 	}
 }
@@ -104,57 +117,17 @@ func TestStreamURLPrefersHighestResolutionWithoutOriginal(t *testing.T) {
 			{URL: "https://cdn.example/720p.m3u8", Height: 720, Definition: 3},
 		}, nil
 	}
-	got, err := relay.StreamURL(t.Context(), "101", "")
+	got, err := streamURL(relay, t.Context(), "101", "")
 	if err != nil || got != "https://cdn.example/1080p.m3u8" {
 		t.Fatalf("StreamURL = %q, %v; want the highest resolution", got, err)
 	}
 }
 
-func TestMPVTargets(t *testing.T) {
-	ctx := t.Context()
-	const base = "https://miyabi.example"
-	if video, relayURL := (&Relay{}).MPVTargets(ctx, "local-1", "", true, base, "a b&c", "UA"); video != base+"/api/play-local/local-1?token=a+b%26c" || relayURL != "" {
-		t.Fatalf("local targets = %q, %q", video, relayURL)
-	}
-
-	relay, client := relayFixture(t, "pick-101")
-	wantRelay := base + "/api/strm/play/101?token=tok"
-	video, relayURL := relay.MPVTargets(ctx, "101", "115", false, base, "tok", "UA")
-	if video != wantRelay || relayURL != wantRelay {
-		t.Fatalf("115 targets = %q, %q", video, relayURL)
-	}
-	if video, _ := relay.MPVTargets(ctx, "101", "115", false, base, "", ""); video != base+"/api/strm/play/101" {
-		t.Fatalf("untokened relay URL = %q", video)
-	}
-
-	client.downloadURL = func(context.Context, string, string, string) (string, error) {
-		return "https://cdn.example/direct.mp4", nil
-	}
-	video, relayURL = relay.MPVTargets(ctx, "101", "guangya", false, base, "tok", "UA")
-	if video != "https://cdn.example/direct.mp4" || relayURL != wantRelay {
-		t.Fatalf("guangya targets = %q, %q", video, relayURL)
-	}
-
-	client.downloadURL = func(context.Context, string, string, string) (string, error) {
-		return "", nil
-	}
-	client.playURL = func(context.Context, string, string, string) ([]pan.PlaySource, error) {
-		return nil, nil
-	}
-	video, relayURL = relay.MPVTargets(ctx, "101", "guangya", false, base, "tok", "empty-UA")
-	if video != wantRelay || relayURL != wantRelay {
-		t.Fatalf("empty direct URL fallback = %q, %q", video, relayURL)
-	}
-
-	wantMissing := base + "/api/strm/play/missing?token=tok"
-	video, relayURL = relay.MPVTargets(ctx, "missing", "guangya", false, base, "tok", "UA")
-	if video != wantMissing || relayURL != wantMissing {
-		t.Fatalf("guangya fallback = %q, %q", video, relayURL)
-	}
-}
-
 func TestProbeSendsHEADToTheCDN(t *testing.T) {
 	relay, client := relayFixture(t, "pick-101")
+	client.downloadURL = func(context.Context, string, string, string) (string, error) {
+		return "https://cdn.example/video.mp4", nil
+	}
 	client.openMedia = func(_ context.Context, method, address string, headers http.Header) (*http.Response, error) {
 		if method != http.MethodHead || address != "https://cdn.example/video.mp4" || headers.Get("Range") != "bytes=0-1" {
 			t.Fatalf("unexpected probe: %s %s %v", method, address, headers)
@@ -162,7 +135,13 @@ func TestProbeSendsHEADToTheCDN(t *testing.T) {
 		header := http.Header{"Content-Type": {"video/mp4"}}
 		return &http.Response{StatusCode: http.StatusOK, Header: header, Body: io.NopCloser(strings.NewReader(""))}, nil
 	}
-	response, err := relay.Probe(t.Context(), "101", "https://cdn.example/video.mp4", http.Header{"Range": {"bytes=0-1"}})
+	stream, err := relay.Resolve(t.Context(), "101", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Probing reuses the resolved account and URL without querying the index again.
+	relay.database = nil
+	response, err := stream.Probe(t.Context(), http.Header{"Range": {"bytes=0-1"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +157,7 @@ func TestProbeRequiresIndexedFile(t *testing.T) {
 		t.Fatal("probed without an indexed file")
 		return nil, nil
 	}
-	_, err := relay.Probe(t.Context(), "missing", "https://cdn.example/video.mp4", http.Header{})
+	_, err := relay.Resolve(t.Context(), "missing", "")
 	if !domain.IsKind(err, domain.KindNotFound) {
 		t.Fatalf("probe missing file = %v, want NotFound", err)
 	}
@@ -199,14 +178,14 @@ func TestStreamURLPrefersDownloadURL(t *testing.T) {
 		t.Fatal("PlayURL should not be called when DownloadURL succeeds")
 		return nil, nil
 	}
-	got, err := relay.StreamURL(t.Context(), "101", "VidHub/1.0")
+	got, err := streamURL(relay, t.Context(), "101", "VidHub/1.0")
 	if err != nil || got != "https://cdn.example/raw-download.mp4" {
 		t.Fatalf("StreamURL = %q, %v; want raw download URL", got, err)
 	}
 }
 
 func TestStreamURLAndProbeConsistentUserAgent(t *testing.T) {
-	// Case 1: Empty UA in StreamURL and Probe both preserve the empty user agent
+	// Case 1: Empty UA in Resolve and Probe both preserve the empty user agent
 	relay, client := relayFixture(t, "pick-101")
 	var capturedDownloadUA string
 	client.downloadURL = func(_ context.Context, _, _, userAgent string) (string, error) {
@@ -219,15 +198,15 @@ func TestStreamURLAndProbeConsistentUserAgent(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 	}
 
-	url, err := relay.StreamURL(t.Context(), "101", "")
-	if err != nil || url != "https://cdn.example/video.mp4" {
-		t.Fatalf("StreamURL failed: %v", err)
+	stream, err := relay.Resolve(t.Context(), "101", "")
+	if err != nil || stream.URL() != "https://cdn.example/video.mp4" {
+		t.Fatalf("Resolve failed: %v", err)
 	}
 	if capturedDownloadUA != "" {
-		t.Fatalf("StreamURL with empty UA must preserve %q, got %q", "", capturedDownloadUA)
+		t.Fatalf("Resolve with empty UA must preserve %q, got %q", "", capturedDownloadUA)
 	}
 
-	resp, err := relay.Probe(t.Context(), "101", url, http.Header{})
+	resp, err := stream.Probe(t.Context(), http.Header{})
 	if err != nil {
 		t.Fatalf("Probe failed: %v", err)
 	}
@@ -236,7 +215,7 @@ func TestStreamURLAndProbeConsistentUserAgent(t *testing.T) {
 		t.Fatalf("Probe with empty UA must preserve %q, got %q", "", capturedProbeUA)
 	}
 
-	// Case 2: Custom UA in StreamURL when DownloadURL fails is passed to PlayURL
+	// Case 2: Custom UA when DownloadURL fails is passed to PlayURL
 	var capturedPlayUA string
 	client.downloadURL = func(_ context.Context, _, _, _ string) (string, error) {
 		return "", pan.ErrDownloadUnavailable
@@ -245,9 +224,9 @@ func TestStreamURLAndProbeConsistentUserAgent(t *testing.T) {
 		capturedPlayUA = userAgent
 		return []pan.PlaySource{{URL: "https://cdn.example/fallback.m3u8", Height: 1080}}, nil
 	}
-	playURL, err := relay.StreamURL(t.Context(), "101", "Infuse/7.5")
+	playURL, err := streamURL(relay, t.Context(), "101", "Infuse/7.5")
 	if err != nil || playURL != "https://cdn.example/fallback.m3u8" {
-		t.Fatalf("StreamURL fallback failed: %v", err)
+		t.Fatalf("Resolve fallback failed: %v", err)
 	}
 	if capturedPlayUA != "Infuse/7.5" {
 		t.Fatalf("PlayURL must receive custom UA %q, got %q", "Infuse/7.5", capturedPlayUA)
@@ -276,7 +255,7 @@ func TestStreamURLDoesNotFallbackOnFatalErrors(t *testing.T) {
 				return nil, nil
 			}
 
-			_, err := relay.StreamURL(t.Context(), "101", "")
+			_, err := streamURL(relay, t.Context(), "101", "")
 			if !errors.Is(err, tc.err) {
 				t.Fatalf("StreamURL error = %v, want %v", err, tc.err)
 			}
@@ -284,20 +263,75 @@ func TestStreamURLDoesNotFallbackOnFatalErrors(t *testing.T) {
 	}
 }
 
-func TestMPVTargetsLogsDirectResolutionFailure(t *testing.T) {
-	relay, _ := relayFixture(t, "pick-101")
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-
-	const base = "https://miyabi.example"
-	video, relayURL := relay.MPVTargets(t.Context(), "missing", "guangya", false, base, "tok", "UA")
-	want := base + "/api/strm/play/missing?token=tok"
-	if video != want || relayURL != want {
-		t.Fatalf("guangya fallback = %q, %q", video, relayURL)
+func TestStreamAddressPrefersDirectURLThenOriginalStream(t *testing.T) {
+	address, err := streamAddress(drive.Media{
+		DownloadURL: "https://cdn.example/direct.mp4",
+		Streams:     []pan.PlaySource{{URL: "https://cdn.example/stream.mp4", Height: 1080}},
+	})
+	if err != nil || address != "https://cdn.example/direct.mp4" {
+		t.Fatalf("direct address = %q, %v", address, err)
 	}
-	if !strings.Contains(logs.String(), "resolve direct playback url failed") || !strings.Contains(logs.String(), "missing") {
-		t.Fatalf("direct resolution failure not logged: %q", logs.String())
+
+	address, err = streamAddress(drive.Media{Streams: []pan.PlaySource{
+		{URL: "https://cdn.example/720.mp4", Height: 720},
+		{URL: "https://cdn.example/original.mp4", Height: 480, Definition: originalDefinition},
+	}})
+	if err != nil || address != "https://cdn.example/original.mp4" {
+		t.Fatalf("stream address = %q, %v", address, err)
+	}
+
+	address, err = streamAddress(drive.Media{Streams: []pan.PlaySource{
+		{URL: "", Height: 1080},
+		{URL: "https://cdn.example/720.mp4", Height: 720},
+	}})
+	if err != nil || address != "https://cdn.example/720.mp4" {
+		t.Fatalf("stream address skipping empty URL = %q, %v", address, err)
+	}
+}
+
+func TestResolveExpandsFolderPlaceholder(t *testing.T) {
+	relay, client := relayFixture(t, "pick-101")
+	ctx := t.Context()
+	film := relay.database.Movie.Query().OnlyX(ctx)
+	relay.database.File.Create().SetFileID("folder-1").SetName("ABP-002").SetIsFolder(true).
+		SetAccountID("100").SetRootID("10").SetPath("/Movies/ABP-002").SetScanID("scan-1").
+		SetSize(0).SetMovie(film).ExecX(ctx)
+	client.list = func(_ context.Context, _, directoryID string, _, _ int) (pan.FilePage, error) {
+		if directoryID != "folder-1" {
+			t.Fatalf("unexpected directory %q", directoryID)
+		}
+		return pan.FilePage{
+			Files: []pan.File{{
+				ID: "video-1", ParentID: "folder-1", Name: "ABP-002.mp4",
+				Size: domain.MinVideoSize, PickCode: "pick-folder",
+			}},
+			Path:  []pan.Directory{{ID: "0", Name: "Root"}, {ID: "10", Name: "Movies"}},
+			Total: 1,
+		}, nil
+	}
+	client.downloadURL = func(_ context.Context, _, pickCode, _ string) (string, error) {
+		if pickCode != "pick-folder" {
+			t.Fatalf("unexpected pick code: %s", pickCode)
+		}
+		return "https://cdn.example/folder.mp4", nil
+	}
+	got, err := streamURL(relay, ctx, "folder-1", "")
+	if err != nil || got != "https://cdn.example/folder.mp4" {
+		t.Fatalf("folder resolve = %q, %v", got, err)
+	}
+	if count := relay.database.File.Query().Where(file.FileIDEQ("video-1")).CountX(ctx); count != 1 {
+		t.Fatalf("resolved video rows = %d, want 1", count)
+	}
+}
+
+func TestStreamAddressRejectsEmptyStreams(t *testing.T) {
+	for _, media := range []drive.Media{
+		{},
+		{Streams: []pan.PlaySource{{URL: "", Height: 1080}}},
+	} {
+		address, err := streamAddress(media)
+		if !domain.IsKind(err, domain.KindUpstream) || address != "" {
+			t.Fatalf("streamAddress(%+v) = %q, %v; want empty with KindUpstream", media, address, err)
+		}
 	}
 }

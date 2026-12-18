@@ -1,13 +1,18 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/subtitle"
 )
 
@@ -18,6 +23,66 @@ type subtitleFileStub struct {
 
 func (stub *subtitleFileStub) Text(context.Context, int) (subtitle.SubtitleText, error) {
 	return stub.text, nil
+}
+
+func TestMPVTargetsKeepURLShapesInTheAPI(t *testing.T) {
+	stub := &strmRelayStub{streamURL: "https://cdn.example/direct.mp4"}
+	ctx := context.Background()
+	const base = "https://miyabi.example"
+	const token = "a b&c"
+
+	video, relay := mpvTargets(ctx, stub, "file-1", drive.ProviderGuangya, false, base, token, "UA")
+	if video != "https://cdn.example/direct.mp4" || relay != base+"/api/strm/play/file-1?token=a+b%26c" {
+		t.Fatalf("direct targets = %q, %q", video, relay)
+	}
+	if stub.resolveCalls != 1 {
+		t.Fatalf("resolve calls = %d, want 1", stub.resolveCalls)
+	}
+
+	stub.streamURL = ""
+	video, relay = mpvTargets(ctx, stub, "file-2", drive.ProviderGuangya, false, base, "tok", "UA")
+	wantRelay := base + "/api/strm/play/file-2?token=tok"
+	if video != wantRelay || relay != wantRelay {
+		t.Fatalf("empty direct URL fallback = %q, %q", video, relay)
+	}
+
+	stub.streamErr = errors.New("no stream")
+	video, relay = mpvTargets(ctx, stub, "file-3", drive.ProviderPikPak, false, base, "", "UA")
+	if video != base+"/api/strm/play/file-3" || relay != video {
+		t.Fatalf("relay targets = %q, %q", video, relay)
+	}
+
+	stub.streamErr = nil
+	video, relay = mpvTargets(ctx, stub, "file-4", drive.Provider115, false, base, "", "UA")
+	if video != base+"/api/strm/play/file-4" || relay != video {
+		t.Fatalf("115 targets = %q, %q", video, relay)
+	}
+	if stub.resolveCalls != 3 {
+		t.Fatalf("115 provider should not resolve eagerly, calls = %d", stub.resolveCalls)
+	}
+
+	video, relay = mpvTargets(ctx, stub, "local-1", "", true, base, token, "UA")
+	if video != base+"/api/play-local/local-1?token=a+b%26c" || relay != "" {
+		t.Fatalf("local targets = %q, %q", video, relay)
+	}
+}
+
+func TestMPVTargetsLogsDirectResolutionFailure(t *testing.T) {
+	stub := &strmRelayStub{streamErr: errors.New("missing")}
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	const base = "https://miyabi.example"
+	video, relayURL := mpvTargets(context.Background(), stub, "missing", drive.ProviderGuangya, false, base, "tok", "UA")
+	want := base + "/api/strm/play/missing?token=tok"
+	if video != want || relayURL != want {
+		t.Fatalf("guangya fallback = %q, %q", video, relayURL)
+	}
+	if !strings.Contains(logs.String(), "resolve direct playback url failed") || !strings.Contains(logs.String(), "missing") {
+		t.Fatalf("direct resolution failure not logged: %q", logs.String())
+	}
 }
 
 func TestSubtitleFileEncodesContentDispositionFilename(t *testing.T) {

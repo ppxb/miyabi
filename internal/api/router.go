@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/ppxb/miyabi/internal/domain"
 	mediaimage "github.com/ppxb/miyabi/internal/image"
+	"github.com/ppxb/miyabi/internal/mediapath"
 )
 
 type Dependencies struct {
@@ -96,16 +97,16 @@ func NewRouter(deps Dependencies) *gin.Engine {
 		}
 		relayHandler(c)
 	}
-	media.GET("/strm/play/:fileID", strmHandler)
-	media.HEAD("/strm/play/:fileID", strmHandler)
-	media.GET("/strm/play/:fileID/*filename", strmHandler)
-	media.HEAD("/strm/play/:fileID/*filename", strmHandler)
+	media.GET(mediapath.STRMPlayRoute, strmHandler)
+	media.HEAD(mediapath.STRMPlayRoute, strmHandler)
+	media.GET(mediapath.STRMPlayFilenameRoute, strmHandler)
+	media.HEAD(mediapath.STRMPlayFilenameRoute, strmHandler)
 
 	// External players cannot send the session cookie; serve a subtitle as
 	// UTF-8 text using the same token policy as the STRM relay.
-	media.GET("/subtitle-file/:trackID", subtitleFileHandler(deps.Subtitles))
-	media.GET("/play-local/:fileID", localHandler)
-	media.HEAD("/play-local/:fileID", localHandler)
+	media.GET(mediapath.SubtitleFileRoute, subtitleFileHandler(deps.Subtitles))
+	media.GET(mediapath.LocalPlayRoute, localHandler)
+	media.HEAD(mediapath.LocalPlayRoute, localHandler)
 
 	protected := api.Group("", authMiddleware(deps.Access))
 
