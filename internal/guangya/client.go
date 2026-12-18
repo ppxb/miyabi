@@ -68,6 +68,8 @@ func directoryScope(accessToken string) string {
 	return string(digest[:])
 }
 
+// New creates the production Guangya client. Both HTTP clients connect
+// directly, ignoring the upstream proxy setting, like 115.
 func New() *Client { return NewWithBases(accountBase, apiBase) }
 
 // NewWithBases allows tests to point the client at a local server.

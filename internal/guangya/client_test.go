@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 	"github.com/ppxb/miyabi/internal/pan"
 )
 
@@ -23,6 +24,23 @@ func testClient(t *testing.T, handler http.HandlerFunc) *Client {
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 	return NewWithBases(server.URL, server.URL)
+}
+
+func TestClientTransportsStayDirect(t *testing.T) {
+	client := NewWithBases("http://account.invalid", "http://api.invalid")
+	defer client.Close()
+	api, ok := client.http.Transport.(*netx.ThrottleTransport)
+	if !ok {
+		t.Fatalf("API transport = %T", client.http.Transport)
+	}
+	apiBase, ok := api.Base.(*http.Transport)
+	if !ok || apiBase.Proxy != nil {
+		t.Fatal("Guangya API requests must stay direct like 115")
+	}
+	media, ok := client.media.Transport.(*http.Transport)
+	if !ok || media.Proxy != nil {
+		t.Fatal("Guangya media requests must stay direct like 115")
+	}
 }
 
 func writeJSON(w http.ResponseWriter, body string) {

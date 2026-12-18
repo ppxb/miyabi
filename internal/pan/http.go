@@ -38,6 +38,9 @@ func ReadBody(body io.Reader) ([]byte, error) {
 
 // NewHTTPClients builds the provider API client under the shared throttle
 // policy and the media client that only bounds the wait for response headers.
+// Provider traffic stays direct, like 115, and ignores the upstream proxy:
+// routing domestic cloud APIs and media through it is slower and can trip risk
+// control.
 func NewHTTPClients() (api, media *http.Client) {
 	apiTransport := netx.NewThrottleTransport(netx.DefaultThrottleOptions(netx.NewTransport(nil)))
 	return &http.Client{Transport: apiTransport}, newMediaClient()

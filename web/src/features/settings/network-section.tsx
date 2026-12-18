@@ -79,7 +79,7 @@ function NetworkForm({ config }: { config: NetworkConfig }) {
 
   return (
     <>
-      <SettingRow title="启用代理服务" description="将代理除 115 以外的所有网络请求" inline>
+      <SettingRow title="启用代理服务" description="将代理除 115、光鸭以外的所有网络请求" inline>
         <Switch
           checked={form.enabled}
           disabled={disabled}
