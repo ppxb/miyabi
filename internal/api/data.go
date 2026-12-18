@@ -34,7 +34,7 @@ func dataLogsHandler(logs LogReader) gin.HandlerFunc {
 			return
 		}
 		limit := query.Limit
-		etag := fmt.Sprintf(`"%x-%x-%d"`, meta.SizeBytes, meta.ModTime.UnixNano(), limit)
+		etag := fmt.Sprintf(`"%x-%x-%x-%x-%d"`, meta.SizeBytes, meta.ModTime.UnixNano(), meta.BackupSizeBytes, meta.DroppedRecords, limit)
 		// The settings group defaults to no-store; the log tail is safe to
 		// revalidate so unchanged files skip both the read and the payload.
 		c.Header("Cache-Control", "private, no-cache")

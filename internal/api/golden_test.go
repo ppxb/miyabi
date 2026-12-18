@@ -222,7 +222,12 @@ type goldenData struct {
 
 func (goldenData) Info(context.Context) (maintenance.Info, error) {
 	return maintenance.Info{DataDirectory: "/app/data", DatabaseSizeBytes: 4 << 20,
-		Cache: mediaimage.CacheStats{SizeBytes: 3 << 20, EntryCount: 12, UnusedSizeBytes: 1 << 20, UnusedEntryCount: 2}}, nil
+		Cache: mediaimage.CacheStats{SizeBytes: 3 << 20, EntryCount: 12, UnusedSizeBytes: 1 << 20, UnusedEntryCount: 2},
+		Storage: maintenance.StorageUsage{TotalSizeBytes: 8 << 20, FileCount: 42, ImageCount: 12, NFOCount: 3, SubtitleCount: 1, Categories: []maintenance.StorageCategory{
+			{Kind: maintenance.StorageDatabase, SizeBytes: 4 << 20, FileCount: 3},
+			{Kind: maintenance.StorageArtwork, SizeBytes: 3 << 20, FileCount: 12},
+			{Kind: maintenance.StorageLogs, SizeBytes: 1 << 20, FileCount: 2},
+		}}}, nil
 }
 
 func goldenRouter() http.Handler {

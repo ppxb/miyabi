@@ -50,48 +50,77 @@ type Info struct {
 	DataDirectory     string                `json:"data_directory"`
 	DatabaseSizeBytes int64                 `json:"database_size_bytes"`
 	Cache             mediaimage.CacheStats `json:"cache"`
+	Storage           StorageUsage          `json:"storage"`
 }
 
-// LogInfo is the tail of the runtime log file.
+// LogInfo is the tail of the runtime log file and its rotation metadata.
 type LogInfo struct {
-	Path      string   `json:"path"`
-	Lines     []string `json:"lines"`
-	SizeBytes int64    `json:"size_bytes"`
+	Path            string   `json:"path"`
+	BackupPath      string   `json:"backup_path"`
+	Lines           []string `json:"lines"`
+	SizeBytes       int64    `json:"size_bytes"`
+	BackupSizeBytes int64    `json:"backup_size_bytes"`
+	MaxFileBytes    int64    `json:"max_file_bytes"`
+	DroppedRecords  uint64   `json:"dropped_records"`
 }
 
 // LogMeta describes the runtime log file without reading its contents.
 type LogMeta struct {
-	Path      string
-	SizeBytes int64
-	ModTime   time.Time
+	Path            string
+	BackupPath      string
+	SizeBytes       int64
+	BackupSizeBytes int64
+	MaxFileBytes    int64
+	DroppedRecords  uint64
+	ModTime         time.Time
 }
 
 // LogMeta reads the runtime log file's size and modification time so callers
 // can decide whether its contents need to be read at all.
 func (service *Service) LogMeta(context.Context) (LogMeta, error) {
+	meta, _, err := service.logMeta()
+	return meta, err
+}
+
+func (service *Service) logMeta() (LogMeta, os.FileInfo, error) {
 	path, info, err := service.logFile()
-	if err != nil {
-		return LogMeta{}, err
+	meta := LogMeta{
+		Path:           path,
+		BackupPath:     path + logging.BackupSuffix,
+		MaxFileBytes:   logging.MaxFileBytes,
+		DroppedRecords: logging.DroppedRecords(),
 	}
-	meta := LogMeta{Path: path}
+	if err != nil {
+		return meta, nil, err
+	}
 	if info != nil {
 		meta.SizeBytes = info.Size()
 		meta.ModTime = info.ModTime()
 	}
-	return meta, nil
+	if backup, err := os.Stat(meta.BackupPath); err == nil && backup.Mode().IsRegular() {
+		meta.BackupSizeBytes = backup.Size()
+	}
+	return meta, info, nil
 }
 
 // Logs reads the newest lines of the runtime log without loading the whole file.
 func (service *Service) Logs(ctx context.Context, limit int) (LogInfo, error) {
-	path, info, err := service.logFile()
-	result := LogInfo{Path: path, Lines: []string{}}
+	meta, info, err := service.logMeta()
+	result := LogInfo{
+		Path:            meta.Path,
+		BackupPath:      meta.BackupPath,
+		Lines:           []string{},
+		SizeBytes:       meta.SizeBytes,
+		BackupSizeBytes: meta.BackupSizeBytes,
+		MaxFileBytes:    meta.MaxFileBytes,
+		DroppedRecords:  meta.DroppedRecords,
+	}
 	if err != nil {
 		return result, err
 	}
 	if info == nil {
 		return result, nil
 	}
-	result.SizeBytes = info.Size()
 	if limit <= 0 {
 		limit = 500
 	}
@@ -103,7 +132,7 @@ func (service *Service) Logs(ctx context.Context, limit int) (LogInfo, error) {
 	if info.Size() > readLimit {
 		start = info.Size() - readLimit
 	}
-	file, err := os.Open(path)
+	file, err := os.Open(meta.Path)
 	if err != nil {
 		return result, fmt.Errorf("open runtime log: %w", err)
 	}
@@ -269,6 +298,7 @@ type Service struct {
 	// already running when references were refreshed or cleaned up.
 	retainedGeneration uint64
 	stats              mediaimage.CacheStats
+	storage            StorageUsage
 	statsAt            time.Time
 	// statsGeneration invalidates a Stats scan that was already running when
 	// a cleanup changed the cache contents.
@@ -345,27 +375,32 @@ func (service *Service) storeRetained(retained map[string]bool) uint64 {
 	return generation
 }
 
-func (service *Service) cachedStats(ctx context.Context, retained map[string]bool, retainedGeneration uint64) (mediaimage.CacheStats, error) {
+func (service *Service) cachedStats(ctx context.Context, retained map[string]bool, retainedGeneration uint64) (mediaimage.CacheStats, StorageUsage, error) {
 	service.mu.Lock()
 	if !service.statsAt.IsZero() && service.now().Sub(service.statsAt) < statsTTL {
-		stats := service.stats
+		stats, storage := service.stats, service.storage
 		service.mu.Unlock()
-		return stats, nil
+		return stats, storage, nil
 	}
 	generation := service.statsGeneration
 	service.mu.Unlock()
 	stats, err := service.images.Stats(ctx, retained)
 	if err != nil {
-		return mediaimage.CacheStats{}, err
+		return mediaimage.CacheStats{}, StorageUsage{}, err
+	}
+	storage, err := service.scanStorage(ctx)
+	if err != nil {
+		return mediaimage.CacheStats{}, StorageUsage{}, err
 	}
 	service.mu.Lock()
 	// A cleanup or reference refresh that finished during the scan must not be overwritten.
 	if service.statsGeneration == generation && service.retainedGeneration == retainedGeneration {
 		service.stats = stats
+		service.storage = storage
 		service.statsAt = service.now()
 	}
 	service.mu.Unlock()
-	return stats, nil
+	return stats, storage, nil
 }
 
 func (service *Service) invalidateStats() {
@@ -419,11 +454,12 @@ func (service *Service) SweepThumbnails(ctx context.Context) error {
 
 func (service *Service) info(ctx context.Context, retained map[string]bool, retainedGeneration uint64) (Info, error) {
 	result := Info{DataDirectory: service.directory}
-	cache, err := service.cachedStats(ctx, retained, retainedGeneration)
+	cache, storage, err := service.cachedStats(ctx, retained, retainedGeneration)
 	if err != nil {
 		return Info{}, err
 	}
 	result.Cache = cache
+	result.Storage = storage
 	if err := ctx.Err(); err != nil {
 		return Info{}, err
 	}

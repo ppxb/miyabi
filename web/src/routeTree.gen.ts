@@ -21,6 +21,7 @@ import { Route as ActorsIndexRouteImport } from './routes/actors.index'
 import { Route as ActorsKeyRouteImport } from './routes/actors.$key'
 import { Route as SettingsIndexRouteImport } from './routes/settings.index'
 import { Route as SettingsDataRouteImport } from './routes/settings.data'
+import { Route as SettingsDiagnosticsRouteImport } from './routes/settings.diagnostics'
 import { Route as SettingsDownloadRouteImport } from './routes/settings.download'
 import { Route as SettingsJavdbRouteImport } from './routes/settings.javdb'
 import { Route as SettingsMetadataRouteImport } from './routes/settings.metadata'
@@ -88,6 +89,11 @@ const SettingsDataRoute = SettingsDataRouteImport.update({
   path: '/data',
   getParentRoute: () => SettingsRoute,
 } as any)
+const SettingsDiagnosticsRoute = SettingsDiagnosticsRouteImport.update({
+  id: '/diagnostics',
+  path: '/diagnostics',
+  getParentRoute: () => SettingsRoute,
+} as any)
 const SettingsDownloadRoute = SettingsDownloadRouteImport.update({
   id: '/download',
   path: '/download',
@@ -130,6 +136,7 @@ export interface FileRoutesByFullPath {
   '/subscriptions': typeof SubscriptionsRoute
   '/actors/$key': typeof ActorsKeyRoute
   '/settings/data': typeof SettingsDataRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/download': typeof SettingsDownloadRoute
   '/settings/javdb': typeof SettingsJavdbRoute
   '/settings/metadata': typeof SettingsMetadataRoute
@@ -149,6 +156,7 @@ export interface FileRoutesByTo {
   '/subscriptions': typeof SubscriptionsRoute
   '/actors/$key': typeof ActorsKeyRoute
   '/settings/data': typeof SettingsDataRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/download': typeof SettingsDownloadRoute
   '/settings/javdb': typeof SettingsJavdbRoute
   '/settings/metadata': typeof SettingsMetadataRoute
@@ -170,6 +178,7 @@ export interface FileRoutesById {
   '/subscriptions': typeof SubscriptionsRoute
   '/actors/$key': typeof ActorsKeyRoute
   '/settings/data': typeof SettingsDataRoute
+  '/settings/diagnostics': typeof SettingsDiagnosticsRoute
   '/settings/download': typeof SettingsDownloadRoute
   '/settings/javdb': typeof SettingsJavdbRoute
   '/settings/metadata': typeof SettingsMetadataRoute
@@ -192,6 +201,7 @@ export interface FileRouteTypes {
     | '/subscriptions'
     | '/actors/$key'
     | '/settings/data'
+    | '/settings/diagnostics'
     | '/settings/download'
     | '/settings/javdb'
     | '/settings/metadata'
@@ -211,6 +221,7 @@ export interface FileRouteTypes {
     | '/subscriptions'
     | '/actors/$key'
     | '/settings/data'
+    | '/settings/diagnostics'
     | '/settings/download'
     | '/settings/javdb'
     | '/settings/metadata'
@@ -231,6 +242,7 @@ export interface FileRouteTypes {
     | '/subscriptions'
     | '/actors/$key'
     | '/settings/data'
+    | '/settings/diagnostics'
     | '/settings/download'
     | '/settings/javdb'
     | '/settings/metadata'
@@ -340,6 +352,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SettingsDataRouteImport
       parentRoute: typeof SettingsRoute
     }
+    '/settings/diagnostics': {
+      id: '/settings/diagnostics'
+      path: '/diagnostics'
+      fullPath: '/settings/diagnostics'
+      preLoaderRoute: typeof SettingsDiagnosticsRouteImport
+      parentRoute: typeof SettingsRoute
+    }
     '/settings/download': {
       id: '/settings/download'
       path: '/download'
@@ -387,6 +406,7 @@ declare module '@tanstack/react-router' {
 
 interface SettingsRouteChildren {
   SettingsDataRoute: typeof SettingsDataRoute
+  SettingsDiagnosticsRoute: typeof SettingsDiagnosticsRoute
   SettingsDownloadRoute: typeof SettingsDownloadRoute
   SettingsJavdbRoute: typeof SettingsJavdbRoute
   SettingsMetadataRoute: typeof SettingsMetadataRoute
@@ -398,6 +418,7 @@ interface SettingsRouteChildren {
 
 const SettingsRouteChildren: SettingsRouteChildren = {
   SettingsDataRoute: SettingsDataRoute,
+  SettingsDiagnosticsRoute: SettingsDiagnosticsRoute,
   SettingsDownloadRoute: SettingsDownloadRoute,
   SettingsJavdbRoute: SettingsJavdbRoute,
   SettingsMetadataRoute: SettingsMetadataRoute,

@@ -6,5 +6,29 @@
     "entry_count": 12,
     "unused_size_bytes": 1048576,
     "unused_entry_count": 2
+  },
+  "storage": {
+    "total_size_bytes": 8388608,
+    "file_count": 42,
+    "image_count": 12,
+    "nfo_count": 3,
+    "subtitle_count": 1,
+    "categories": [
+      {
+        "kind": "database",
+        "size_bytes": 4194304,
+        "file_count": 3
+      },
+      {
+        "kind": "artwork",
+        "size_bytes": 3145728,
+        "file_count": 12
+      },
+      {
+        "kind": "logs",
+        "size_bytes": 1048576,
+        "file_count": 2
+      }
+    ]
   }
 }

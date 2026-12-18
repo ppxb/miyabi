@@ -3,6 +3,21 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiDelete, apiGet } from '@/api/client'
 import { settingsKeys } from '@/api/keys'
 
+export type StorageCategory = {
+  kind: string
+  size_bytes: number
+  file_count: number
+}
+
+export type StorageUsage = {
+  total_size_bytes: number
+  file_count: number
+  image_count: number
+  nfo_count: number
+  subtitle_count: number
+  categories: StorageCategory[]
+}
+
 export type DataInfo = {
   data_directory: string
   database_size_bytes: number
@@ -12,12 +27,17 @@ export type DataInfo = {
     unused_size_bytes: number
     unused_entry_count: number
   }
+  storage?: StorageUsage
 }
 
 export type LogInfo = {
   path: string
+  backup_path: string
   lines: string[]
   size_bytes: number
+  backup_size_bytes: number
+  max_file_bytes: number
+  dropped_records: number
 }
 
 export function useDataInfo() {

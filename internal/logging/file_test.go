@@ -13,6 +13,7 @@ import (
 func TestWriterFullQueueDropsNewRecordsWithoutWaiting(t *testing.T) {
 	// Hold the consumer until the producer returns, independent of disk speed.
 	w := &Writer{path: Path(t.TempDir()), queue: make(chan []byte, 1), done: make(chan struct{})}
+	before := DroppedRecords()
 	first := []byte("first\n")
 	if _, err := w.Write(first); err != nil {
 		t.Fatal(err)
@@ -38,6 +39,9 @@ func TestWriterFullQueueDropsNewRecordsWithoutWaiting(t *testing.T) {
 		if err := w.Close(); err == nil || !strings.Contains(err.Error(), "dropped 2 records") {
 			t.Fatalf("close did not report dropped records: %v", err)
 		}
+	}
+	if got := DroppedRecords() - before; got != 2 {
+		t.Fatalf("DroppedRecords delta = %d, want 2", got)
 	}
 	if got, err := os.ReadFile(w.path); err != nil || string(got) != "first\n" {
 		t.Fatalf("queued record = %q, %v", got, err)

@@ -5,6 +5,7 @@ import {
   HardDriveIcon,
   KeyRoundIcon,
   NetworkIcon,
+  ScrollTextIcon,
   Share2Icon,
   SlidersHorizontalIcon,
   TagsIcon
@@ -19,6 +20,7 @@ const SETTINGS_NAV = [
   { to: '/settings/sources', label: '源管理', icon: HardDriveIcon },
   { to: '/settings/metadata', label: '元数据', icon: TagsIcon },
   { to: '/settings/data', label: '数据和任务', icon: DatabaseIcon },
+  { to: '/settings/diagnostics', label: '日志与磁盘', icon: ScrollTextIcon },
   { to: '/settings/outputs', label: '输出目标', icon: Share2Icon },
   { to: '/settings/network', label: '网络', icon: NetworkIcon },
   { to: '/settings/download', label: '下载', icon: DownloadIcon },
