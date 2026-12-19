@@ -244,7 +244,10 @@ function MagnetCard({
   if (adding) {
     label = '提交中'
   } else if (submitted) {
-    label = phaseLabels[task.phase]
+    label =
+      task.phase === 'downloading' && task.download_state === 'submitting'
+        ? '提交中'
+        : phaseLabels[task.phase]
   } else if (checkingStatus) {
     label = '读取状态'
   } else if (statusError) {

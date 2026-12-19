@@ -9,7 +9,7 @@ import (
 )
 
 type OfflineManager interface {
-	AddForAccount(context.Context, string, string, string) (domain.OfflineSubmission, error)
+	AcceptForAccount(context.Context, string, string, string) (domain.OfflineSubmission, error)
 	ActivityForAccount(context.Context, string) (offline.Activity, error)
 	ActivityForCode(context.Context, string) (offline.Activity, error)
 	Cancel(context.Context, int) (domain.OfflineSubmission, error)
@@ -70,7 +70,7 @@ func offlineAddHandler(offline OfflineManager) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		submission, err := offline.AddForAccount(c.Request.Context(), input.AccountID, uri.ID, input.Hash)
+		submission, err := offline.AcceptForAccount(c.Request.Context(), input.AccountID, uri.ID, input.Hash)
 		accepted(c, submission, err)
 	}
 }

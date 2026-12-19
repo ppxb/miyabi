@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"entgo.io/ent/dialect/sql"
@@ -107,6 +108,7 @@ func (s *Service) recoverSource(ctx context.Context, source domain.LibrarySource
 		return err
 	}
 	var errs []error
+	var submissions []*ent.OfflineDownload
 	for _, record := range records {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(append(errs, err)...)
@@ -116,6 +118,12 @@ func (s *Service) recoverSource(ctx context.Context, source domain.LibrarySource
 			continue
 		}
 		if state.Action != "" {
+			// Submissions are independent per magnet: run them together so one
+			// slow pan request cannot hold up other accepted downloads.
+			if state.Action == actionSubmit {
+				submissions = append(submissions, record)
+				continue
+			}
 			// Turning automation off never abandons a submission whose outcome
 			// is unknown, or a cancellation explicitly requested by the user.
 			if state.Action == actionSwitch && !settings.AutoSwitch && !state.Manual {
@@ -154,7 +162,28 @@ func (s *Service) recoverSource(ctx context.Context, source domain.LibrarySource
 			errs = append(errs, err)
 		}
 	}
+	errs = append(errs, s.recoverSubmissions(ctx, submissions, settings)...)
 	return errors.Join(errs...)
+}
+
+// recoverSubmissions finishes accepted submissions concurrently. Each worker
+// owns its listing cache because ErrOfflineExists reconciliation may page the
+// remote task list while other submissions are in flight.
+func (s *Service) recoverSubmissions(ctx context.Context, records []*ent.OfflineDownload, settings syncSettings) []error {
+	if len(records) == 0 {
+		return nil
+	}
+	errs := make([]error, len(records))
+	var workers sync.WaitGroup
+	for index, record := range records {
+		workers.Add(1)
+		go func(index int, record *ent.OfflineDownload) {
+			defer workers.Done()
+			_, errs[index] = s.advanceWithSettings(ctx, record.ID, "", &remoteTaskCache{}, settings)
+		}(index, record)
+	}
+	workers.Wait()
+	return errs
 }
 
 func (s *Service) markStalled(ctx context.Context, id int) error {

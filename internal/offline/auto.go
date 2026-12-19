@@ -238,7 +238,7 @@ func (s *Service) processAutoDownload(ctx context.Context, cfg settings.Subscrip
 		}
 		return s.scheduleAutoDownloadAttempt(ctx, record, now, reason, autoDownloadMaxAttempts(record), autoDownloadMagnetRetry)
 	}
-	if _, err := s.addForAccount(ctx, cfg.AutoDownload.AccountID, code, best.Hash); err != nil {
+	if _, err := s.addForAccount(ctx, cfg.AutoDownload.AccountID, code, best.Hash, false); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}

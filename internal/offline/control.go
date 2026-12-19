@@ -407,7 +407,7 @@ func (s *Service) recordSubmission(ctx context.Context, record *ent.OfflineDownl
 	state.RetryAt, state.Failures = time.Time{}, 0
 	state.Attempts[len(state.Attempts)-1].InfoHash = strings.ToLower(remote.Hash)
 	state.ObservedAt, state.ProgressAt, state.Progress, state.RemoteStatus = s.now(), s.now(), rawProgress(remote), remote.Status
-	return s.drive.Commit(ctx, func(tx *ent.Tx) error {
+	err := s.drive.Commit(ctx, func(tx *ent.Tx) error {
 		if err := tx.OfflineDownload.UpdateOneID(record.ID).SetInfoHash(remote.Hash).SetRecovery(state).SetProgress(remote.Progress).ClearError().Exec(ctx); err != nil {
 			return err
 		}
@@ -421,6 +421,13 @@ func (s *Service) recordSubmission(ctx context.Context, record *ent.OfflineDownl
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// Prewarm only after a remote submission succeeded, so failures and
+	// reconciliation checks do not trigger a wasted metadata scrape.
+	s.warmMetadata(record.Code)
+	return nil
 }
 
 func rawProgress(remote pan.OfflineTask) float64 {

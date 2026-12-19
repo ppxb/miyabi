@@ -15,9 +15,17 @@ import (
 )
 
 // AddForAccount validates and records a new offline download for the given
-// account's mounted directory.
+// account's mounted directory, waiting for the remote submission to finish.
+// Background automation uses this when it needs the remote result immediately.
 func (service *Service) AddForAccount(ctx context.Context, accountID, movieID, hash string) (domain.OfflineSubmission, error) {
-	return service.addForAccount(ctx, accountID, movieID, hash)
+	return service.addForAccount(ctx, accountID, movieID, hash, false)
+}
+
+// AcceptForAccount validates and records a new offline download in submitting
+// state, then wakes the sync worker to perform the remote submission in the
+// background. The returned task is immediately visible and cancellable.
+func (service *Service) AcceptForAccount(ctx context.Context, accountID, movieID, hash string) (domain.OfflineSubmission, error) {
+	return service.addForAccount(ctx, accountID, movieID, hash, true)
 }
 
 // resolveMagnet confirms the hash belongs to the movie and returns its code.
@@ -62,7 +70,7 @@ func (service *Service) warmMetadata(code string) {
 	})
 }
 
-func (service *Service) addForAccount(ctx context.Context, accountID, movieID, hash string) (domain.OfflineSubmission, error) {
+func (service *Service) addForAccount(ctx context.Context, accountID, movieID, hash string, deferSubmit bool) (domain.OfflineSubmission, error) {
 	hash = strings.ToLower(hash)
 	if parsed, ok := pan.MagnetHash(magnetPrefix + hash); !ok || parsed != hash {
 		return domain.OfflineSubmission{}, submissionRejection{domain.E(domain.KindInvalid, "不是有效的磁力链", nil)}
@@ -132,6 +140,18 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 	if err := ctx.Err(); err != nil {
 		return domain.OfflineSubmission{}, err
 	}
+	if deferSubmit {
+		state := &download.Recovery{Preferences: prefs, CurrentHash: hash, Action: actionSubmit,
+			Attempts: []download.Attempt{{Hash: hash, StartedAt: service.now()}}}
+		created, err := service.createRecord(ctx, code, hash, source, state)
+		if err != nil {
+			return domain.OfflineSubmission{}, fmt.Errorf("record offline download: %w", err)
+		}
+		service.tasks.NotifyOfflineChanged()
+		service.wakeSync()
+		return service.submission(ctx, created, &source)
+	}
+
 	done, ok := service.drive.StartWork()
 	if !ok {
 		return domain.OfflineSubmission{}, context.Canceled
@@ -143,15 +163,8 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 	defer cancel()
 	state := &download.Recovery{Preferences: prefs, CurrentHash: hash, Action: actionSubmit, SubmissionStarted: true,
 		Attempts: []download.Attempt{{Hash: hash, StartedAt: service.now()}}}
-	var created *ent.OfflineDownload
-	if err := service.drive.Commit(submitContext, func(tx *ent.Tx) error {
-		var err error
-		created, err = tx.OfflineDownload.Create().
-			SetCode(code).SetHash(hash).SetInfoHash(hash).SetRecovery(state).
-			SetAccountID(source.AccountID).SetDirectoryID(directory.ID).
-			Save(submitContext)
-		return err
-	}); err != nil {
+	created, err := service.createRecord(submitContext, code, hash, source, state)
+	if err != nil {
 		return domain.OfflineSubmission{}, fmt.Errorf("record offline download: %w", err)
 	}
 	remote, err := service.submit(submitContext, sess, hash, nil)
@@ -163,10 +176,6 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 	if err := service.recordSubmission(submitContext, created, state, remote); err != nil {
 		return domain.OfflineSubmission{}, service.deferAction(submitContext, created, state, err)
 	}
-
-	// Prewarm the metadata cache only after a successful submission, so failed
-	// attempts do not trigger a wasted metadata scrape.
-	service.warmMetadata(code)
 	service.tasks.NotifyOfflineChanged()
 	service.wakeSync()
 	created, err = service.database.OfflineDownload.Get(submitContext, created.ID)
@@ -174,4 +183,19 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 		return domain.OfflineSubmission{}, err
 	}
 	return service.submission(submitContext, created, &source)
+}
+
+// createRecord stores a new offline download transactionally. The caller
+// persists the recovery state that governs any later remote submission.
+func (service *Service) createRecord(ctx context.Context, code, hash string, source domain.LibrarySource, state *download.Recovery) (*ent.OfflineDownload, error) {
+	var created *ent.OfflineDownload
+	err := service.drive.Commit(ctx, func(tx *ent.Tx) error {
+		var err error
+		created, err = tx.OfflineDownload.Create().
+			SetCode(code).SetHash(hash).SetInfoHash(hash).SetRecovery(state).
+			SetAccountID(source.AccountID).SetDirectoryID(source.Directory.ID).
+			Save(ctx)
+		return err
+	})
+	return created, err
 }
