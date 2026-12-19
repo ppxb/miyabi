@@ -331,9 +331,8 @@ function PanSourceCard({
                 登录已失效，请重新扫码登录
               </span>
               <QrLoginDialog provider={provider} onAuthorized={onBind}>
-                <Button variant="outline" size="sm" aria-label={`扫码登录${providerLabel}`}>
-                  <QrCodeIcon data-icon="inline-start" />
-                  扫码登录
+                <Button size="icon" aria-label={`扫码登录${providerLabel}`}>
+                  <QrCodeIcon />
                 </Button>
               </QrLoginDialog>
             </div>
