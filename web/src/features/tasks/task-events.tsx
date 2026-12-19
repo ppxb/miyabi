@@ -74,7 +74,6 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
     let probeController: AbortController | undefined
     let libraryTimer: ReturnType<typeof setTimeout> | undefined
     let libraryPending = false
-    let activityPending = false
     let actorRefreshPending = false
     let disposed = false
     let receivedSnapshot = false
@@ -87,8 +86,6 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       void refreshQueries(queryClient, ...libraryChangeKeys)
       libraryTimer = setTimeout(() => {
         libraryTimer = undefined
-        if (activityPending && !libraryPending) void refreshQueries(queryClient, ...movieActivityKeys)
-        activityPending = false
         if (!libraryPending) {
           // A whole interval without library changes means the scan settled;
           // actor views derived from it can refresh once at the end.
@@ -232,8 +229,8 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
         refreshLibrary()
       } else if (prev?.offline !== next.offline) {
         // A successful scrape may publish its offline revision separately.
-        if (libraryTimer) activityPending = true
-        else keys.push(...movieActivityKeys)
+        // Offline progress must not wait for the library refresh interval.
+        keys.push(...movieActivityKeys)
       }
       if (!prev) {
         if (next.subscription_targets) {
@@ -295,7 +292,6 @@ export function TaskEventsProvider({ children }: PropsWithChildren) {
       clearTimeout(libraryTimer)
       // The revisions are already recorded, so a reconnect would not repeat it.
       if (libraryPending) void refreshQueries(queryClient, ...libraryChangeKeys)
-      else if (activityPending) void refreshQueries(queryClient, ...movieActivityKeys)
       if (actorRefreshPending) void refreshQueries(queryClient, actorKeys.all)
     }
   }, [queryClient, attempt])

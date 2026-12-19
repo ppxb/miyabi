@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict'
-import { isValidElement } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { toast } from 'sonner'
 import { test, vi } from 'vitest'
 
 import type { ScanTask } from '@/api/tasks'
 import { taskProgressState, type TaskStage } from '@/features/tasks/task-progress-state'
 import { scanStatus } from '@/features/tasks/scan-status'
+import { scanTaskPercent } from '@/features/tasks/task-progress-model'
 import { notifyOfflineTask, notifyScanTask } from '@/features/tasks/task-toast'
 import { offlineSubmission } from './fixtures'
 
@@ -44,7 +43,7 @@ test('invalid numeric progress cannot escape its current stage or produce NaN', 
   assert.equal(taskProgressState('downloading', true, 120).value, 20)
 })
 
-test('metadata and artwork share batch progress in offline notifications; in-progress scans stay silent', () => {
+test('metadata progress advances monotonically and in-progress work stays silent', () => {
   const scan: ScanTask = {
     id: 1,
     type: 'scan',
@@ -70,7 +69,6 @@ test('metadata and artwork share batch progress in offline notifications; in-pro
       metadata_completed: 0
     }
   }
-  const offline = offlineSubmission({ phase: 'downloaded', processing: true, scan_task_id: 1 })
   const sequence = [
     ['scraping', 0],
     ['artwork', 0],
@@ -79,51 +77,29 @@ test('metadata and artwork share batch progress in offline notifications; in-pro
     ['scraping', 2],
     ['artwork', 3]
   ] as const
-  for (const isOffline of [true]) {
-    let previous = 0
-    for (const [stage, completed] of sequence) {
-      scan.scan.stage = stage
-      scan.scan.metadata_completed = completed
-      scan.progress = (completed / 4) * 100
-      if (isOffline) notifyOfflineTask(offline, { scan })
-      else notifyScanTask(scan)
-
-      const options = vi.mocked(toast.info).mock.lastCall?.[1]
-      assert.ok(isValidElement(options?.description))
-      const html = renderToStaticMarkup(options.description)
-      const value = Number(html.match(/aria-valuenow="([^"]+)"/)?.[1])
-      assert.ok(Number.isFinite(value) && value >= previous, `${stage}: ${previous} -> ${value}`)
-      assert.equal(value, isOffline ? 60 + completed * 10 : 50 + completed * 12.5)
-      assert.ok(!html.includes(`${completed} / 4 部`))
-      previous = value
-    }
-    scan.status = 'queued'
-    scan.scan.metadata_retrying = 1
-    assert.equal(scanStatus(scan), '等待自动重试')
-    if (isOffline) notifyOfflineTask(offline, { scan })
-    else notifyScanTask(scan)
-    const options = vi.mocked(toast.info).mock.lastCall?.[1]
-    assert.ok(isValidElement(options?.description))
-    const html = renderToStaticMarkup(options.description)
-    assert.ok(html.includes('等待自动重试'))
-    assert.ok(!html.includes('1 部等待重试'))
-    assert.equal(Number(html.match(/aria-valuenow="([^"]+)"/)?.[1]), previous)
-    scan.paused = true
-    assert.equal(scanStatus(scan), '已暂停')
-    if (isOffline) notifyOfflineTask(offline, { scan })
-    else notifyScanTask(scan)
-    const pausedOptions = vi.mocked(toast.info).mock.lastCall?.[1]
-    assert.ok(isValidElement(pausedOptions?.description))
-    const pausedHTML = renderToStaticMarkup(pausedOptions.description)
-    assert.ok(pausedHTML.includes('已暂停'))
-    assert.equal(Number(pausedHTML.match(/aria-valuenow="([^"]+)"/)?.[1]), previous)
-    scan.paused = false
-    scan.status = 'running'
-    scan.scan.metadata_retrying = 0
+  let previous = 0
+  for (const [stage, completed] of sequence) {
+    scan.scan.stage = stage
+    scan.scan.metadata_completed = completed
+    scan.progress = (completed / 4) * 100
+    const value = scanTaskPercent(scan)
+    assert.ok(value !== null && value >= previous, `${stage}: ${previous} -> ${value}`)
+    assert.equal(value, completed * 25)
+    previous = value
   }
+  scan.status = 'queued'
+  scan.scan.metadata_retrying = 1
+  assert.equal(scanStatus(scan), '等待自动重试')
+  scan.paused = true
+  assert.equal(scanStatus(scan), '已暂停')
+  scan.paused = false
+  scan.status = 'running'
+  scan.scan.metadata_retrying = 0
 
-  // In-progress scans rely on the library ring indicator instead of a toast.
   vi.mocked(toast.info).mockClear()
   notifyScanTask(scan)
+  notifyOfflineTask(
+    offlineSubmission({ status: 'running', phase: 'downloading', processing: false, progress: 40 })
+  )
   assert.equal(vi.mocked(toast.info).mock.calls.length, 0)
 })

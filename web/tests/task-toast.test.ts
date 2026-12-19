@@ -54,18 +54,16 @@ const scan: ScanTask = {
   }
 }
 
-function optionsOf(mock: { mock: { calls: unknown[][] } }) {
-  return mock.mock.calls[0]![1] as Record<string, unknown>
+function optionsAt(mock: { mock: { calls: unknown[][] } }, index = 0) {
+  return mock.mock.calls[index]![1] as Record<string, unknown>
 }
 
-test('offline completion clears the active spinner and dismisses quickly', () => {
+test('active offline progress stays silent and completion dismisses quickly', () => {
   notifyOfflineTask(offline)
-  const active = optionsOf(toastMocks.info)
-  expect(active.duration).toBe(Infinity)
-  expect(active.icon).toBeDefined()
+  expect(toastMocks.info).not.toHaveBeenCalled()
 
   notifyOfflineTask({ ...offline, status: 'done', phase: 'in_library', progress: 100 })
-  const completed = optionsOf(toastMocks.success)
+  const completed = optionsAt(toastMocks.success)
   expect(Object.hasOwn(completed, 'icon')).toBe(true)
   expect(completed.icon).toBeUndefined()
   expect(completed.duration).toBe(3000)
@@ -73,7 +71,7 @@ test('offline completion clears the active spinner and dismisses quickly', () =>
 
 test('scan success clears the spinner and dismisses in three seconds', () => {
   notifyScanTask(scan)
-  const options = optionsOf(toastMocks.success)
+  const options = optionsAt(toastMocks.success)
   expect(Object.hasOwn(options, 'icon')).toBe(true)
   expect(options.icon).toBeUndefined()
   expect(options.duration).toBe(3000)
@@ -81,26 +79,29 @@ test('scan success clears the spinner and dismisses in three seconds', () => {
 
 test('failures keep the longer duration', () => {
   notifyScanTask({ ...scan, status: 'failed', error: 'boom' })
-  expect(optionsOf(toastMocks.error).duration).toBe(8000)
+  expect(optionsAt(toastMocks.error).duration).toBe(8000)
 })
 
 test('tasks use the shared close button independently of cancellation and retry', () => {
   const onDismiss = vi.fn()
-  notifyOfflineTask({ ...offline, can_cancel: true }, { onDismiss })
-  const active = optionsOf(toastMocks.info)
-  expect(active.closeButton).toBeUndefined()
-  expect(active.onDismiss).toBe(onDismiss)
-  expect(active.action).toBeDefined()
+  notifyOfflineTask(
+    { ...offline, status: 'failed', phase: 'downloaded', error: 'boom', can_cancel: true },
+    { onDismiss }
+  )
+  const failed = optionsAt(toastMocks.error)
+  expect(failed.closeButton).toBeUndefined()
+  expect(failed.onDismiss).toBe(onDismiss)
+  expect(failed.action).toBeDefined()
 
   notifyScanTask({ ...scan, status: 'failed', can_retry: true })
-  expect(optionsOf(toastMocks.error).action).toBeDefined()
+  expect(optionsAt(toastMocks.error, 1).action).toBeDefined()
   notifyScanTask(scan)
-  expect(optionsOf(toastMocks.success).action).toBeUndefined()
+  expect(optionsAt(toastMocks.success).action).toBeUndefined()
 })
 
 test('cancelling an offline task dismisses quickly', () => {
   notifyOfflineTask({ ...offline, status: 'cancelled', phase: 'available' })
-  const options = optionsOf(toastMocks.info)
+  const options = optionsAt(toastMocks.info)
   expect(options.icon).toBeUndefined()
   expect(options.duration).toBe(3000)
 })

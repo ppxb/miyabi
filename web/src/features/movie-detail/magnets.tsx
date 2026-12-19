@@ -38,6 +38,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatSize } from '@/lib/format'
 import { panProvider, providerLabel, type PanProvider } from '@/lib/source'
+import { beginOfflinePending, endOfflinePending } from '@/features/tasks/pending-offline'
 import { notifyOfflineTask, notifyTaskError } from '@/features/tasks/task-toast'
 import { MovieMagnetsSkeleton } from './skeleton'
 
@@ -130,6 +131,7 @@ export function MovieMagnets({
     if (operationInFlight.current) return
     operationInFlight.current = true
     setOperation({ hash, action })
+    const pendingKey = action === 'add' ? beginOfflinePending(code, hash) : undefined
     try {
       notifyOfflineTask(await execute())
     } catch (error) {
@@ -138,6 +140,7 @@ export function MovieMagnets({
       }
       // The next mutation already provides its error toast through meta.
     } finally {
+      if (pendingKey) endOfflinePending(pendingKey)
       operationInFlight.current = false
       setOperation(null)
     }

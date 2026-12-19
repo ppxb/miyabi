@@ -423,26 +423,27 @@ test('an old server without a subscriptions revision keeps the broad monitor fal
   expect(f.client.getQueryState(actors)?.isInvalidated).toBe(true)
 })
 
-test('scrape progress shares one leading and one trailing read per activity query', async () => {
+test('offline progress refreshes immediately during a library refresh interval', async () => {
   const f = fixture()
-  const reads = [movieStateKeys.all, offlineKeys.all].map(queryKey => {
-    const queryFn = vi.fn(async () => [])
-    f.client.setQueryData(queryKey, [])
-    const observer = new QueryObserver(f.client, { queryKey, queryFn, staleTime: Infinity })
-    onTestFinished(observer.subscribe(() => {}))
-    return queryFn
+  const queryFn = vi.fn(async () => [])
+  f.client.setQueryData(offlineKeys.all, [])
+  const observer = new QueryObserver(f.client, {
+    queryKey: offlineKeys.all,
+    queryFn,
+    staleTime: Infinity
   })
-  await f.events.send('changes', { library: 0, offline: 0, monitor: 0 })
-  for (let revision = 1; revision <= 40; revision++) {
-    await f.events.send('changes', { library: revision, offline: revision - 1, monitor: 0 })
-    await f.events.send('changes', { library: revision, offline: revision, monitor: 0 })
-    await vi.advanceTimersByTimeAsync(25)
-  }
-  for (const read of reads) expect(read).toHaveBeenCalledTimes(1)
-  await vi.advanceTimersByTimeAsync(1000)
-  for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
-  await vi.advanceTimersByTimeAsync(2000)
-  for (const read of reads) expect(read).toHaveBeenCalledTimes(2)
+  onTestFinished(observer.subscribe(() => {}))
+  await f.events.send('changes', { library: 0, offline: 0, monitor: 0, instance: 'a' })
+  await vi.advanceTimersByTimeAsync(0)
+  // The first library change refreshes at once and starts the interval.
+  await f.events.send('changes', { library: 1, offline: 0, monitor: 0, instance: 'a' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(queryFn).toHaveBeenCalledTimes(1)
+  // An offline-only revision inside the interval must not wait for its timer.
+  f.client.setQueryData(offlineKeys.all, [])
+  await f.events.send('changes', { library: 1, offline: 1, monitor: 0, instance: 'a' })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(queryFn).toHaveBeenCalledTimes(2)
 })
 
 test('library bursts refresh at once, then once per interval; actor views wait for the scan to settle', async () => {

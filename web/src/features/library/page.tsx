@@ -11,7 +11,6 @@ import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { Spinner } from '@/components/ui/spinner'
 import { ContinueWatching } from '@/features/library/continue-watching'
-import { LibraryProgress } from '@/features/library/library-progress'
 import { EMPTY_MOVIES } from '@/features/library/movie-card'
 import { MovieShelfSection } from '@/features/library/movie-shelf-section'
 import { usePlayMovie } from '@/features/library/player-dialog-lazy'
@@ -27,9 +26,7 @@ export function LibraryPage() {
 
   return (
     <AppPage>
-      <PageHeader title="媒体库" description="最近加入、正在观看与高分影片" inlineActions>
-        <LibraryProgress />
-      </PageHeader>
+      <PageHeader title="媒体库" description="最近加入、正在观看与高分影片" />
 
       {recent.isError ? null : <LibraryTaskError />}
 

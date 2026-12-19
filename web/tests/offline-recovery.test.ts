@@ -48,7 +48,7 @@ test('switching candidates updates the existing toast even when the integer prog
   assert.deepEqual(second.dismissIDs, [])
 })
 
-test('exhausted candidates remain an active download with a compact status', () => {
+test('exhausted candidates remain an active download without a progress toast', () => {
   vi.clearAllMocks()
   const task = offlineSubmission({
     status: 'running',
@@ -59,6 +59,6 @@ test('exhausted candidates remain an active download with a compact status', () 
   assert.equal(downloadStatus(task), '停止换源，继续等待')
   assert.equal(isOfflineTaskActive(task), true)
   notifyOfflineTask(task)
-  assert.equal(vi.mocked(toast.info).mock.calls[0]?.[1]?.duration, Infinity)
+  assert.equal(vi.mocked(toast.info).mock.calls.length, 0)
   assert.equal(vi.mocked(toast.error).mock.calls.length, 0)
 })

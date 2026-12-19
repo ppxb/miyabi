@@ -11,6 +11,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/s
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePlayMovie } from '@/features/library/player-dialog-lazy'
+import { HeaderTaskProgress } from '@/features/tasks/header-task-progress'
 import { TaskEventsProvider } from '@/features/tasks/task-events'
 import { TaskNotifications } from '@/features/tasks/task-notifications'
 import { useTheme } from '@/stores/theme'
@@ -92,6 +93,7 @@ function AppHeader({ onOpenSearch }: { onOpenSearch: () => void }) {
       <div className="flex min-w-0 flex-1 items-center" />
 
       <div className="flex shrink-0 items-center gap-3">
+        <HeaderTaskProgress />
         <JavDBStatusBadge />
         <ThemeSwitcher />
       </div>

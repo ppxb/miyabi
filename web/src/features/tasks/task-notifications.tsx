@@ -61,7 +61,7 @@ export function TaskNotifications() {
     }
 
     for (const { id, task, scan } of result.actions) {
-      notifyOfflineTask(task, { scan, waiting, onDismiss: () => dismissed.current.add(id) })
+      notifyOfflineTask(task, { scan, onDismiss: () => dismissed.current.add(id) })
     }
     offline.current = result.nextEntries
   }, [linkedScans, activity.data, waiting])

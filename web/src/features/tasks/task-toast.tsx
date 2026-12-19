@@ -2,14 +2,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import type { OfflineSubmission } from '@/api/offline'
-import { Spinner } from '@/components/ui/spinner'
-import { isTaskActive, taskKeys, type ScanTask } from '@/api/tasks'
 import { isOfflineTaskActive } from '@/api/offline'
-import { scanStage, scanStatus } from './scan-status'
-import { TaskProgress } from './task-progress'
-import { TaskToastActions } from './task-toast-actions'
+import { isTaskActive, taskKeys, type ScanTask } from '@/api/tasks'
 import { offlineToastID, scanToastID } from './task-notification-diff'
-import { downloadStatus } from './download-status'
+import { TaskToastActions } from './task-toast-actions'
 
 type TaskToastOptions = {
   onDismiss?: () => void
@@ -21,7 +17,6 @@ const attentionToastDuration = 8000
 
 function taskToastOptions(
   id: string,
-  active: boolean,
   options: TaskToastOptions = {},
   retryTaskID?: number,
   cancelTaskID?: number
@@ -30,36 +25,38 @@ function taskToastOptions(
     id,
     // Same-id toast updates merge options, so explicitly clear a previous spinner icon.
     icon: undefined,
-    duration: active ? Infinity : attentionToastDuration,
+    duration: attentionToastDuration,
     onDismiss: options.onDismiss,
-    action: retryTaskID !== undefined || cancelTaskID !== undefined ? (
-      <TaskToastActions retryTaskID={retryTaskID} cancelTaskID={cancelTaskID} />
-    ) : undefined
+    action:
+      retryTaskID !== undefined || cancelTaskID !== undefined ? (
+        <TaskToastActions retryTaskID={retryTaskID} cancelTaskID={cancelTaskID} />
+      ) : undefined
   }
 }
 
 export function notifyTaskError(id: string, title: string, description: string) {
-  toast.error(title, { ...taskToastOptions(id, false), description })
+  toast.error(title, { ...taskToastOptions(id), description })
 }
 
 export function useNotifyScanTask() {
   const queryClient = useQueryClient()
   return (task: ScanTask) => {
     // Mutation callbacks may run after a refresh or SSE has already finished the task.
-    const latest = queryClient.getQueryData<ScanTask[]>(taskKeys.all)?.find(item => item.id === task.id)
+    const latest = queryClient
+      .getQueryData<ScanTask[]>(taskKeys.all)
+      ?.find(item => item.id === task.id)
     notifyScanTask(latest ?? task)
   }
 }
 
 export function notifyScanTask(task: ScanTask, options: TaskToastOptions = {}) {
-  // In-progress scans use the library ring indicator instead of a toast;
+  // In-progress scans use the header ring indicator instead of a toast;
   // only terminal results (completed/failed) surface a notification.
   if (isTaskActive(task)) return
   const action = task.rebuild ? '重建' : '同步'
   const title = task.movie_id ? `${task.code} 重新刮削` : `媒体库${action}`
   const props = taskToastOptions(
     scanToastID(task.id),
-    false,
     options,
     task.can_retry ? task.id : undefined
   )
@@ -76,7 +73,7 @@ export function notifyScanTask(task: ScanTask, options: TaskToastOptions = {}) {
       ...props,
       duration: completedToastDuration,
       // sonner merges updates into a same-id toast; clear a prior failure's
-      // description (e.g. after a retry succeeds).
+      // description (e.g., after a retry succeeds).
       description: undefined
     })
   }
@@ -84,56 +81,19 @@ export function notifyScanTask(task: ScanTask, options: TaskToastOptions = {}) {
 
 export function notifyOfflineTask(
   task: OfflineSubmission,
-  options: TaskToastOptions & { scan?: ScanTask; waiting?: boolean } = {}
+  options: TaskToastOptions & { scan?: ScanTask } = {}
 ) {
-  const active = isOfflineTaskActive(task)
+  // Active downloads and processing are shown by the header progress ring;
+  // toasts only report terminal results.
+  if (isOfflineTaskActive(task)) return
   const id = offlineToastID(task.task_id)
   const props = taskToastOptions(
     id,
-    active,
     options,
     options.scan?.can_retry ? options.scan.id : undefined,
     task.can_cancel ? task.task_id : undefined
   )
-  if (active) {
-    const scan = options.scan
-    toast.info(task.code, {
-      ...props,
-      icon:
-        options.waiting || (task.phase !== 'downloading' && scan?.paused) ? undefined : <Spinner />,
-      description: options.waiting ? (
-        '等待进度同步'
-      ) : (
-        <TaskProgress
-          offline
-          hint={task.error ?? task.switch_reason}
-          label={
-            task.phase === 'downloading'
-              ? downloadStatus(task)
-              : scan
-                ? scanStatus(scan)
-                : undefined
-          }
-          current={
-            task.phase === 'downloading'
-              ? 'downloading'
-              : scan
-                ? scanStage(scan)
-                : task.scan_task_id
-                  ? 'queued'
-                  : 'locating'
-          }
-          progress={
-            task.phase === 'downloading'
-              ? task.progress
-              : scan && scan.scan.metadata_total > 0
-                ? scan.progress
-                : undefined
-          }
-        />
-      )
-    })
-  } else if (task.status === 'cancelled') {
+  if (task.status === 'cancelled') {
     toast.info(task.code, {
       ...props,
       duration: completedToastDuration,
