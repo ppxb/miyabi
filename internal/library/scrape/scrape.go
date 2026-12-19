@@ -41,6 +41,7 @@ type Payload struct {
 	MetadataPayload
 	MetadataReady bool                `json:"metadata_ready,omitempty"`
 	Document      nfo.Movie           `json:"document"`
+	MaleActors    []nfo.Actor         `json:"male_actors,omitempty"`
 	Artwork       *mediaimage.Artwork `json:"artwork,omitempty"`
 	PosterVersion int                 `json:"poster_version,omitempty"`
 	Completed     bool                `json:"completed,omitempty"`
@@ -253,6 +254,9 @@ func (service *Service) prepareMetadata(ctx context.Context, commit func(func(*e
 	if err := commit(func(tx *ent.Tx) error {
 		if !reused {
 			if err := SaveMovieMetadata(ctx, tx, input.MovieID, input.Document); err != nil {
+				return err
+			}
+			if err := markMaleActors(ctx, tx, input.MaleActors); err != nil {
 				return err
 			}
 		}
@@ -532,6 +536,12 @@ func (service *Service) resolveMetadata(ctx context.Context, input *Payload) err
 	input.FemaleCast = result.FemaleCast
 	input.Document = DetailNFO(result.Detail)
 	input.Document.Images = result.Images
+	input.MaleActors = make([]nfo.Actor, 0, len(result.MaleActors))
+	for _, person := range result.MaleActors {
+		input.MaleActors = append(input.MaleActors, nfo.Actor{
+			Provider: person.Provider, ID: person.ID, Name: person.Name, Gender: person.Gender,
+		})
+	}
 	input.Code = codeid.Normalize(input.Document.Code)
 	input.Document.Code = input.Code
 	return nil

@@ -32,6 +32,9 @@ type MovieMetadata struct {
 	// FemaleCast is the actress list confirmed by a female-only source (avwho).
 	// It disambiguates cross-language actor merges and is not exported as movie data.
 	FemaleCast []string `json:"female_cast,omitempty"`
+	// MaleActors are male performers dropped from the actress cast; scrapes use
+	// them to correct legacy actor rows without exposing them as cast.
+	MaleActors []Actor `json:"-"`
 }
 
 // MetadataSnapshot records the videos exported for a movie in one library source.

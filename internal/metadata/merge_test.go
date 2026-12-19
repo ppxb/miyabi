@@ -270,4 +270,7 @@ func TestMergeDropsMalePerformers(t *testing.T) {
 	if len(got.Detail.Actors) != 1 || got.Detail.Actors[0].Name != "松永さな" {
 		t.Fatalf("actors=%+v", got.Detail.Actors)
 	}
+	if len(got.MaleActors) != 2 {
+		t.Fatalf("male actors=%+v, want both dropped performers", got.MaleActors)
+	}
 }

@@ -475,13 +475,14 @@ func newerGroupName(group *actorNameGroup, profileName string) string {
 // and every spelling becomes an alias for catalog search. Translation-only
 // providers may join an existing profile by an exact spelling but stay unlinked
 // otherwise. It only touches the database, so it runs in the transaction that
-// writes the actors.
+// writes the actors. Male performers are skipped: the catalog lists actresses
+// only.
 func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	if len(actorIDs) == 0 {
 		return nil
 	}
 	rows, err := tx.Actor.Query().
-		Where(actor.IDIn(actorIDs...)).
+		Where(actor.IDIn(actorIDs...), actor.GenderNEQ(actor.GenderMale)).
 		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
 		Order(ent.Asc(actor.FieldID)).
 		All(ctx)
@@ -521,7 +522,7 @@ func LinkProfiles(ctx context.Context, tx *ent.Tx, actorIDs []int) error {
 	}
 	if len(idSet) > 0 {
 		rows, err := tx.Actor.Query().
-			Where(actor.ProviderIn(domain.ActorIDProviders()...), actor.SourceIDIn(slices.Sorted(maps.Keys(idSet))...)).
+			Where(actor.ProviderIn(domain.ActorIDProviders()...), actor.SourceIDIn(slices.Sorted(maps.Keys(idSet))...), actor.GenderNEQ(actor.GenderMale)).
 			WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
 			All(ctx)
 		if err != nil {

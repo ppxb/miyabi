@@ -1015,8 +1015,8 @@ func TestMergeMovieCrossLanguageAndLaterLatinActor(t *testing.T) {
 	}
 }
 
-// Without a confirmed cast, a Latin-named male performer must still never be
-// treated as the other-language profile of an actress.
+// A known male performer is never linked to a profile, so a Latin-named male
+// performer can never be treated as the other-language profile of an actress.
 func TestMergeMovieCrossLanguageSkipsMaleWithoutConfirmedCast(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
@@ -1026,7 +1026,12 @@ func TestMergeMovieCrossLanguageSkipsMaleWithoutConfirmedCast(t *testing.T) {
 	male := db.Actor.Create().SetProvider("javdb").SetSourceID("e10").SetName("John Doe").
 		SetGender(actor.GenderMale).AddMovieIDs(m.ID).SaveX(ctx)
 	link(t, db, actress, male)
-	maleProfile := pidOf(t, db, male.ID)
+	if pidOf(t, db, male.ID) != 0 {
+		t.Fatal("male performer was linked to a profile")
+	}
+	// Simulate a profile created before male rows were excluded.
+	maleProfile := db.ActorProfile.Create().SetMatchKey("johndoe").SetName("John Doe").SaveX(ctx).ID
+	male.Update().SetProfileID(maleProfile).ExecX(ctx)
 
 	svc := New(db, nil, "", nil)
 	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, nil); err != nil || n != 0 {
@@ -1059,6 +1064,12 @@ func TestMergeMovieCrossLanguageRequiresExplicitFemaleWithoutConfirmedCast(t *te
 			en := db.Actor.Create().SetProvider("javdatabase").SetSourceID("e20").SetName("Kanna Seto").
 				SetGender(tc.en).AddMovieIDs(m.ID).SaveX(ctx)
 			link(t, db, ja, en)
+			if tc.en == actor.GenderMale && pidOf(t, db, en.ID) == 0 {
+				// Male rows are not linked now; keep a legacy profile so the
+				// merge guard is exercised.
+				p := db.ActorProfile.Create().SetMatchKey("kannaseto").SetName("Kanna Seto").SaveX(ctx)
+				en.Update().SetProfileID(p.ID).ExecX(ctx)
+			}
 			if pidOf(t, db, ja.ID) == pidOf(t, db, en.ID) {
 				t.Fatal("fixture did not create separate profiles")
 			}
@@ -1085,6 +1096,12 @@ func TestMergeMovieCrossLanguageSkipsProfileWithKnownMaleRow(t *testing.T) {
 	unknown := db.Actor.Create().SetProvider("javdatabase").SetSourceID("e22").SetName("Kanna Seto").
 		SetGender(actor.GenderUnknown).AddMovieIDs(m.ID).SaveX(ctx)
 	link(t, db, ja, male, unknown)
+	unknownProfile := pidOf(t, db, unknown.ID)
+	if unknownProfile == 0 || pidOf(t, db, ja.ID) == unknownProfile {
+		t.Fatalf("fixture profiles: ja=%d unknown=%d", pidOf(t, db, ja.ID), unknownProfile)
+	}
+	// Simulate a profile created before male rows were excluded.
+	male.Update().SetProfileID(unknownProfile).ExecX(ctx)
 	if pidOf(t, db, male.ID) != pidOf(t, db, unknown.ID) || pidOf(t, db, ja.ID) == pidOf(t, db, male.ID) {
 		t.Fatalf("fixture profiles: ja=%d male=%d unknown=%d", pidOf(t, db, ja.ID), pidOf(t, db, male.ID), pidOf(t, db, unknown.ID))
 	}
@@ -1164,10 +1181,19 @@ func TestMergeMovieCrossLanguageSkipsKnownMaleLatinActor(t *testing.T) {
 	ja := db.Actor.Create().SetProvider("fanza").SetSourceID("j1").SetName("松永さな").AddMovieIDs(m.ID).SaveX(ctx)
 	male := db.Actor.Create().SetProvider("fanza").SetSourceID("m1").SetName("John Doe").SetGender(actor.GenderMale).AddMovieIDs(m.ID).SaveX(ctx)
 	link(t, db, ja, male)
+	if pidOf(t, db, male.ID) == 0 {
+		// Male rows are not linked now; keep a legacy profile so the merge
+		// guard is exercised.
+		p := db.ActorProfile.Create().SetMatchKey("johndoe").SetName("John Doe").SaveX(ctx)
+		male.Update().SetProfileID(p.ID).ExecX(ctx)
+	}
 
 	svc := New(db, nil, "", nil)
 	if n, err := svc.MergeMovieCrossLanguage(ctx, m.ID, []string{"松永さな"}); err != nil || n != 0 {
 		t.Fatalf("merged=%d, err=%v; want 0 for a known-male Latin co-star", n, err)
+	}
+	if pidOf(t, db, male.ID) == pidOf(t, db, ja.ID) {
+		t.Fatal("known-male Latin co-star was merged into the actress profile")
 	}
 }
 
@@ -2078,7 +2104,8 @@ func TestLinkProfilesCastOnlySeesSameBatchAliases(t *testing.T) {
 	}
 }
 
-// A known male performer is never bridged to an r18.dev actress row.
+// A known male performer is skipped and never bridged to an r18.dev actress
+// row that shares the numeric id.
 func TestLinkProfilesDoesNotBridgeMaleActorID(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
@@ -2090,8 +2117,11 @@ func TestLinkProfilesDoesNotBridgeMaleActorID(t *testing.T) {
 	link(t, db, male)
 	link(t, db, en)
 
-	if n := db.ActorProfile.Query().CountX(ctx); n != 2 {
-		t.Fatalf("profiles = %d, want 2", n)
+	if pidOf(t, db, male.ID) != 0 {
+		t.Fatal("male performer was linked to a profile")
+	}
+	if n := db.ActorProfile.Query().CountX(ctx); n != 1 {
+		t.Fatalf("profiles = %d, want 1", n)
 	}
 }
 
@@ -2299,6 +2329,49 @@ func TestRebuildIdentitiesFromExistingActors(t *testing.T) {
 	}
 	if profiles, err := svc.RebuildIdentities(ctx); err != nil || profiles != 1 {
 		t.Fatalf("second profiles=%d err=%v", profiles, err)
+	}
+}
+
+// Male performer rows are never linked to a profile or listed in the catalog,
+// and a rebuild removes a stale profile that only a male row pointed at.
+func TestActorLibraryExcludesMalePerformers(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m := db.Movie.Create().SetCode("MALE-001").SaveX(ctx)
+	female := db.Actor.Create().SetProvider("javdb").SetSourceID("f1").SetName("彩月七緒").
+		SetGender(actor.GenderFemale).AddMovieIDs(m.ID).SaveX(ctx)
+	male := db.Actor.Create().SetProvider("javdb").SetSourceID("m1").SetName("神けんたろう").
+		SetGender(actor.GenderMale).AddMovieIDs(m.ID).SaveX(ctx)
+	link(t, db, female, male)
+	if pidOf(t, db, male.ID) != 0 {
+		t.Fatal("male performer was linked to a profile")
+	}
+	if pidOf(t, db, female.ID) == 0 {
+		t.Fatal("female performer was not linked")
+	}
+	svc := New(db, nil, "", nil)
+	page, err := svc.Catalog(ctx, CatalogFilter{Page: 1, Limit: 10})
+	if err != nil || page.Total != 1 || len(page.Actors) != 1 || page.Actors[0].Name != "彩月七緒" {
+		t.Fatalf("catalog = %+v, err=%v", page, err)
+	}
+
+	// A profile from before the fix is hidden even while it still has a male
+	// source row with a movie, and a rebuild drops it entirely.
+	stale := db.ActorProfile.Create().SetMatchKey("神けんたろう").SetName("神けんたろう").SaveX(ctx)
+	male.Update().SetProfileID(stale.ID).ExecX(ctx)
+	page, err = svc.Catalog(ctx, CatalogFilter{Page: 1, Limit: 10})
+	if err != nil || page.Total != 1 || len(page.Actors) != 1 || page.Actors[0].Name != "彩月七緒" {
+		t.Fatalf("catalog with stale male profile = %+v, err=%v", page, err)
+	}
+	profiles, err := svc.RebuildIdentities(ctx)
+	if err != nil || profiles != 1 {
+		t.Fatalf("rebuild profiles=%d err=%v", profiles, err)
+	}
+	if pidOf(t, db, male.ID) != 0 {
+		t.Fatal("male performer was linked during rebuild")
+	}
+	if n := db.ActorProfile.Query().Where(actorprofile.MatchKeyEQ("神けんたろう")).CountX(ctx); n != 0 {
+		t.Fatalf("stale male profiles = %d, want 0", n)
 	}
 }
 

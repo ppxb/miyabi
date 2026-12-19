@@ -45,7 +45,7 @@ func TestParseWebMovieDetail(t *testing.T) {
 	if detail.Director == nil || detail.Director.ID != "65e0" {
 		t.Fatalf("director = %#v", detail.Director)
 	}
-	if len(detail.Actors) != 2 || detail.Actors[0].ID != "kzx6" || detail.Actors[0].Gender != "female" || detail.Actors[1].Gender != "unknown" {
+	if len(detail.Actors) != 2 || detail.Actors[0].ID != "kzx6" || detail.Actors[0].Gender != "female" || detail.Actors[1].Gender != "male" {
 		t.Fatalf("actors = %#v", detail.Actors)
 	}
 	if len(detail.Tags) != 3 || detail.Tags[0].Name != "戲劇" ||

@@ -784,7 +784,7 @@ func (s *Service) clearAndRelinkActors(ctx context.Context, batchSize int) error
 	// those rows now that every trusted group has written its aliases.
 	providers := slices.Sorted(maps.Keys(translationOnlyProviders))
 	castRows, err := tx.Actor.Query().
-		Where(actor.ProviderIn(providers...)).
+		Where(actor.ProviderIn(providers...), actor.GenderNEQ(actor.GenderMale)).
 		WithProfile(func(q *ent.ActorProfileQuery) { q.Select(actorprofile.FieldID) }).
 		All(ctx)
 	if err != nil {

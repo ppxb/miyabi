@@ -139,6 +139,22 @@ func normalizeDocumentActors(actors []nfo.Actor) []nfo.Actor {
 	return result
 }
 
+// markMaleActors corrects actor rows recorded before male performers were
+// recognised and detaches them from the actress catalog.
+func markMaleActors(ctx context.Context, tx *ent.Tx, actors []nfo.Actor) error {
+	for _, person := range actors {
+		if person.Provider == "" || person.ID == "" {
+			continue
+		}
+		if err := tx.Actor.Update().
+			Where(actor.ProviderEQ(person.Provider), actor.SourceIDEQ(person.ID)).
+			SetGender(actor.GenderMale).ClearProfile().Exec(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SaveMovieMetadata updates an ent.Movie record and associates actors and tags from an NFO document.
 func SaveMovieMetadata(ctx context.Context, tx *ent.Tx, id int, doc nfo.Movie) error {
 	update := tx.Movie.UpdateOneID(id).SetMetadata(&doc).SetTitle(doc.Title).SetScrapeStatus(movie.ScrapeStatusPending).

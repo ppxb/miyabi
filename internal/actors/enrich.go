@@ -274,7 +274,7 @@ func (s *Service) pendingProfileIDs(ctx context.Context, queue *enrichQueue, fol
 	enabled := s.activeProviders(ctx, func(string) bool { return true })
 	where := []predicate.ActorProfile{
 		actorprofile.EnrichedAtIsNil(),
-		actorprofile.HasSourcesWith(actor.HasMovies()),
+		actorprofile.HasSourcesWith(actor.And(actor.GenderNEQ(actor.GenderMale), actor.HasMovies())),
 		pendingProviders(active, enabled),
 	}
 	if respectRetry {

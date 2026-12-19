@@ -390,7 +390,9 @@ func webActors(node *html.Node) []domain.Actor {
 		if name == "" || id == "" {
 			continue
 		}
-		gender := "unknown"
+		// JavDB marks actresses with actor-female; male performers carry no
+		// marker, so an unmarked actor link is male.
+		gender := "male"
 		if htmlx.HasClassToken(link, "actor-female") {
 			gender = "female"
 		}

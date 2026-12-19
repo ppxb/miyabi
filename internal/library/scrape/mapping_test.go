@@ -7,6 +7,8 @@ import (
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent/actor"
+	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/nfo"
 )
 
@@ -47,6 +49,84 @@ func TestSaveMovieMetadataKeepsExistingActorAvatarAndGender(t *testing.T) {
 		Where(actor.ProviderEQ("fanza"), actor.SourceIDEQ("a1")).OnlyX(ctx)
 	if got.Gender != actor.GenderFemale || got.Avatar == nil || *got.Avatar != "https://example.test/avatar.jpg" {
 		t.Fatalf("actor = %+v, want the stored avatar and gender", got)
+	}
+}
+
+// Male performers stay as movie cast rows with gender male but never get a
+// catalog profile.
+func TestSaveMovieMetadataStoresMaleActorsWithoutProfile(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	record := store.Client.Movie.Create().SetCode("ABP-124").SaveX(ctx)
+	tx, err := store.Client.Tx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveMovieMetadata(ctx, tx, record.ID, nfo.Movie{Code: "ABP-124", Actors: []nfo.Actor{
+		{Provider: "javdb", ID: "f1", Name: "彩月七緒", Gender: "female"},
+		{Provider: "javdb", ID: "m1", Name: "神けんたろう", Gender: "male"},
+	}}); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	male := store.Client.Actor.Query().
+		Where(actor.ProviderEQ("javdb"), actor.SourceIDEQ("m1")).OnlyX(ctx)
+	if male.Gender != actor.GenderMale {
+		t.Fatalf("male gender = %q, want male", male.Gender)
+	}
+	if store.Client.ActorProfile.Query().
+		Where(actorprofile.HasSourcesWith(actor.ProviderEQ("javdb"), actor.SourceIDEQ("m1"))).ExistX(ctx) {
+		t.Fatal("male performer was linked to a profile")
+	}
+	if !store.Client.ActorProfile.Query().
+		Where(actorprofile.HasSourcesWith(actor.ProviderEQ("javdb"), actor.SourceIDEQ("f1"))).ExistX(ctx) {
+		t.Fatal("female performer was not linked to a profile")
+	}
+	if n := store.Client.Actor.Query().Where(actor.HasMoviesWith(movie.IDEQ(record.ID))).CountX(ctx); n != 2 {
+		t.Fatalf("movie actors = %d, want 2", n)
+	}
+}
+
+// Legacy JavDB rows recorded as unknown are marked male and detached from any
+// profile once a movie is scraped again.
+func TestMarkMaleActorsCorrectsLegacyUnknownRow(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	legacy := store.Client.Actor.Create().SetProvider("javdb").SetSourceID("g0BEA").
+		SetName("神けんたろう").SetGender(actor.GenderUnknown).SaveX(ctx)
+	profile := store.Client.ActorProfile.Create().SetMatchKey("神けんたろう").SetName("神けんたろう").SaveX(ctx)
+	legacy.Update().SetProfileID(profile.ID).ExecX(ctx)
+
+	tx, err := store.Client.Tx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := markMaleActors(ctx, tx, []nfo.Actor{
+		{Provider: "javdb", ID: "g0BEA", Name: "神けんたろう", Gender: "male"},
+	}); err != nil {
+		_ = tx.Rollback()
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := store.Client.Actor.GetX(ctx, legacy.ID); got.Gender != actor.GenderMale {
+		t.Fatalf("gender = %q, want male", got.Gender)
+	}
+	if store.Client.ActorProfile.Query().
+		Where(actorprofile.HasSourcesWith(actor.ProviderEQ("javdb"), actor.SourceIDEQ("g0BEA"))).ExistX(ctx) {
+		t.Fatal("legacy male row stayed linked to a profile")
 	}
 }
 

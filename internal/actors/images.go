@@ -122,7 +122,7 @@ func (s *Service) imageRels(ctx context.Context, names []string, local bool) []s
 // profileNames lists the distinct provider spellings linked to a profile.
 func (s *Service) profileNames(ctx context.Context, pid int) ([]string, error) {
 	names, err := s.db.Actor.Query().
-		Where(actor.HasProfileWith(actorprofile.ID(pid))).
+		Where(actor.HasProfileWith(actorprofile.ID(pid)), actor.GenderNEQ(actor.GenderMale)).
 		Unique(true).
 		Select(actor.FieldName).
 		Strings(ctx)

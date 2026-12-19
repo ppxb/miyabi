@@ -59,9 +59,9 @@ func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, erro
 	if err != nil {
 		return Page{}, err
 	}
-	actorWithMovies := actor.HasMovies()
+	actorWithMovies := actor.And(actor.GenderNEQ(actor.GenderMale), actor.HasMovies())
 	if scope != nil {
-		actorWithMovies = actor.HasMoviesWith(scope)
+		actorWithMovies = actor.And(actor.GenderNEQ(actor.GenderMale), actor.HasMoviesWith(scope))
 	}
 	where := []predicate.ActorProfile{actorprofile.HasSourcesWith(actorWithMovies)}
 	if q := domain.NormalizeActorName(filter.Query); q != "" {
@@ -261,6 +261,7 @@ func (s *Service) followingActorIDs(ctx context.Context) ([]int, error) {
 }
 
 func withOrderedSources(q *ent.ActorQuery) {
+	q.Where(actor.GenderNEQ(actor.GenderMale))
 	q.Order(ent.Asc(actor.FieldProvider), ent.Asc(actor.FieldSourceID))
 }
 
@@ -287,7 +288,7 @@ func (s *Service) movieCounts(ctx context.Context, pids []int, scope predicate.M
 	if len(pids) == 0 {
 		return counts, nil
 	}
-	preds := []predicate.Actor{actor.HasProfileWith(actorprofile.IDIn(pids...))}
+	preds := []predicate.Actor{actor.HasProfileWith(actorprofile.IDIn(pids...)), actor.GenderNEQ(actor.GenderMale)}
 	if scope != nil {
 		preds = append(preds, actor.HasMoviesWith(scope))
 	}
@@ -349,9 +350,9 @@ func (s *Service) loadProfile(ctx context.Context, id int) (*ent.ActorProfile, e
 func (s *Service) loadProfileInScope(ctx context.Context, id int, scope predicate.Movie) (*ent.ActorProfile, error) {
 	where := []predicate.ActorProfile{actorprofile.ID(id)}
 	if scope != nil {
-		where = append(where, actorprofile.HasSourcesWith(actor.HasMoviesWith(scope)))
+		where = append(where, actorprofile.HasSourcesWith(actor.And(actor.GenderNEQ(actor.GenderMale), actor.HasMoviesWith(scope))))
 	} else {
-		where = append(where, actorprofile.HasSources())
+		where = append(where, actorprofile.HasSourcesWith(actor.GenderNEQ(actor.GenderMale)))
 	}
 	p, err := s.db.ActorProfile.Query().
 		Where(where...).
@@ -378,10 +379,13 @@ func (s *Service) profileByNames(ctx context.Context, primary string, names []st
 		return nil, ErrNotFound
 	}
 	ids, err := s.db.ActorProfile.Query().
-		Where(actorprofile.Or(
-			actorprofile.MatchKeyIn(norms...),
-			actorprofile.HasAliasesWith(actoralias.NormalizedIn(norms...)),
-		)).
+		Where(
+			actorprofile.Or(
+				actorprofile.MatchKeyIn(norms...),
+				actorprofile.HasAliasesWith(actoralias.NormalizedIn(norms...)),
+			),
+			actorprofile.HasSourcesWith(actor.GenderNEQ(actor.GenderMale)),
+		).
 		Order(ent.Asc(actorprofile.FieldID)).
 		Limit(1).
 		IDs(ctx)
@@ -408,7 +412,7 @@ func (s *Service) detailCounts(ctx context.Context, id int, scope predicate.Movi
 	if !exists {
 		return 0, 0, ErrNotFound
 	}
-	preds := []predicate.Movie{movie.HasActorsWith(actor.HasProfileWith(actorprofile.IDEQ(id)))}
+	preds := []predicate.Movie{movie.HasActorsWith(actor.And(actor.HasProfileWith(actorprofile.IDEQ(id)), actor.GenderNEQ(actor.GenderMale)))}
 	if scope != nil {
 		preds = append(preds, scope)
 	}
@@ -542,8 +546,8 @@ type Identity struct {
 // the database only.
 func (s *Service) Identity(ctx context.Context, id int) (Identity, error) {
 	p, err := s.db.ActorProfile.Query().
-		Where(actorprofile.ID(id), actorprofile.HasSources()).
-		WithSources().WithAliases().Only(ctx)
+		Where(actorprofile.ID(id), actorprofile.HasSourcesWith(actor.GenderNEQ(actor.GenderMale))).
+		WithSources(withOrderedSources).WithAliases().Only(ctx)
 	if ent.IsNotFound(err) {
 		return Identity{}, ErrNotFound
 	}

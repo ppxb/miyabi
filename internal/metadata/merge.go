@@ -14,6 +14,7 @@ func merge(results []domain.MovieMetadata, plotFallback func(string) bool) domai
 	result.Detail.FieldSources = make(map[string]string)
 	images := make(map[string]bool)
 	actors := make(map[string]int)
+	maleActors := make(map[string]bool)
 	fallbackPlot, fallbackPlotSource := "", ""
 	// Providers mirror the same gallery under different hosts, so a URL-keyed
 	// union still repeats every frame once per source. Keep the largest
@@ -103,8 +104,14 @@ func merge(results []domain.MovieMetadata, plotFallback func(string) bool) domai
 		}
 		for _, person := range m.Actors {
 			// The cast is maintained for actresses only: drop male performers here
-			// so it is the same whether or not avwho confirmed it.
+			// so it is the same whether or not avwho confirmed it, but keep their
+			// identities so scrapes can mark legacy actor rows as male.
 			if person.Gender == "male" {
+				key := person.Provider + "\x00" + person.ID + "\x00" + person.Name
+				if !maleActors[key] {
+					maleActors[key] = true
+					result.MaleActors = append(result.MaleActors, person)
+				}
 				continue
 			}
 			key := "name:" + domain.NormalizeActorName(person.Name)
