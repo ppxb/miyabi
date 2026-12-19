@@ -11,3 +11,10 @@ export function validateActorsSearch(search: Record<string, unknown>): ActorsSea
     page: parseSearchPage(search.page)
   }
 }
+
+export type ActorDetailSearch = { works_page?: number }
+
+export function validateActorDetailSearch(search: Record<string, unknown>): ActorDetailSearch {
+  const worksPage = parseSearchPage(search.works_page)
+  return worksPage ? { works_page: worksPage } : {}
+}

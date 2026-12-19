@@ -60,6 +60,8 @@ type ActorProfile struct {
 	EnrichedProviders string `json:"enriched_providers,omitempty"`
 	// Defers the profile while a provider is cooling down, so the other providers are not asked again.
 	EnrichRetryAt *time.Time `json:"enrich_retry_at,omitempty"`
+	// Set once the actor's external filmography was synchronized into ActorFilm rows.
+	FilmographySyncedAt *time.Time `json:"filmography_synced_at,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ActorProfileQuery when eager-loading is set.
 	Edges        ActorProfileEdges `json:"edges"`
@@ -74,9 +76,11 @@ type ActorProfileEdges struct {
 	Aliases []*ActorAlias `json:"aliases,omitempty"`
 	// Images holds the value of the images edge.
 	Images []*ActorImage `json:"images,omitempty"`
+	// Films holds the value of the films edge.
+	Films []*ActorFilm `json:"films,omitempty"`
 	// loadedTypes holds the information for reporting if a
 	// type was loaded (or requested) in eager-loading or not.
-	loadedTypes [3]bool
+	loadedTypes [4]bool
 }
 
 // SourcesOrErr returns the Sources value or an error if the edge
@@ -106,6 +110,15 @@ func (e ActorProfileEdges) ImagesOrErr() ([]*ActorImage, error) {
 	return nil, &NotLoadedError{edge: "images"}
 }
 
+// FilmsOrErr returns the Films value or an error if the edge
+// was not loaded in eager-loading.
+func (e ActorProfileEdges) FilmsOrErr() ([]*ActorFilm, error) {
+	if e.loadedTypes[3] {
+		return e.Films, nil
+	}
+	return nil, &NotLoadedError{edge: "films"}
+}
+
 // scanValues returns the types for scanning values from sql.Rows.
 func (*ActorProfile) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
@@ -117,7 +130,7 @@ func (*ActorProfile) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullInt64)
 		case actorprofile.FieldMatchKey, actorprofile.FieldName, actorprofile.FieldGender, actorprofile.FieldAvatar, actorprofile.FieldSummary, actorprofile.FieldBirthday, actorprofile.FieldCupSize, actorprofile.FieldMeasurements, actorprofile.FieldBloodType, actorprofile.FieldNationality, actorprofile.FieldHobby, actorprofile.FieldSkill, actorprofile.FieldDebutDate, actorprofile.FieldSourceURL, actorprofile.FieldEnrichedProviders:
 			values[i] = new(sql.NullString)
-		case actorprofile.FieldCreatedAt, actorprofile.FieldUpdatedAt, actorprofile.FieldEnrichedAt, actorprofile.FieldEnrichRetryAt:
+		case actorprofile.FieldCreatedAt, actorprofile.FieldUpdatedAt, actorprofile.FieldEnrichedAt, actorprofile.FieldEnrichRetryAt, actorprofile.FieldFilmographySyncedAt:
 			values[i] = new(sql.NullTime)
 		default:
 			values[i] = new(sql.UnknownType)
@@ -282,6 +295,13 @@ func (_m *ActorProfile) assignValues(columns []string, values []any) error {
 				_m.EnrichRetryAt = new(time.Time)
 				*_m.EnrichRetryAt = value.Time
 			}
+		case actorprofile.FieldFilmographySyncedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field filmography_synced_at", values[i])
+			} else if value.Valid {
+				_m.FilmographySyncedAt = new(time.Time)
+				*_m.FilmographySyncedAt = value.Time
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -308,6 +328,11 @@ func (_m *ActorProfile) QueryAliases() *ActorAliasQuery {
 // QueryImages queries the "images" edge of the ActorProfile entity.
 func (_m *ActorProfile) QueryImages() *ActorImageQuery {
 	return NewActorProfileClient(_m.config).QueryImages(_m)
+}
+
+// QueryFilms queries the "films" edge of the ActorProfile entity.
+func (_m *ActorProfile) QueryFilms() *ActorFilmQuery {
+	return NewActorProfileClient(_m.config).QueryFilms(_m)
 }
 
 // Update returns a builder for updating this ActorProfile.
@@ -421,6 +446,11 @@ func (_m *ActorProfile) String() string {
 	builder.WriteString(", ")
 	if v := _m.EnrichRetryAt; v != nil {
 		builder.WriteString("enrich_retry_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	if v := _m.FilmographySyncedAt; v != nil {
+		builder.WriteString("filmography_synced_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
 	builder.WriteByte(')')

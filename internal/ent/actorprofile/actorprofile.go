@@ -57,12 +57,16 @@ const (
 	FieldEnrichedProviders = "enriched_providers"
 	// FieldEnrichRetryAt holds the string denoting the enrich_retry_at field in the database.
 	FieldEnrichRetryAt = "enrich_retry_at"
+	// FieldFilmographySyncedAt holds the string denoting the filmography_synced_at field in the database.
+	FieldFilmographySyncedAt = "filmography_synced_at"
 	// EdgeSources holds the string denoting the sources edge name in mutations.
 	EdgeSources = "sources"
 	// EdgeAliases holds the string denoting the aliases edge name in mutations.
 	EdgeAliases = "aliases"
 	// EdgeImages holds the string denoting the images edge name in mutations.
 	EdgeImages = "images"
+	// EdgeFilms holds the string denoting the films edge name in mutations.
+	EdgeFilms = "films"
 	// Table holds the table name of the actorprofile in the database.
 	Table = "actor_profiles"
 	// SourcesTable is the table that holds the sources relation/edge.
@@ -86,6 +90,13 @@ const (
 	ImagesInverseTable = "actor_images"
 	// ImagesColumn is the table column denoting the images relation/edge.
 	ImagesColumn = "actor_profile_images"
+	// FilmsTable is the table that holds the films relation/edge.
+	FilmsTable = "actor_films"
+	// FilmsInverseTable is the table name for the ActorFilm entity.
+	// It exists in this package in order to avoid circular dependency with the "actorfilm" package.
+	FilmsInverseTable = "actor_films"
+	// FilmsColumn is the table column denoting the films relation/edge.
+	FilmsColumn = "actor_profile_films"
 )
 
 // Columns holds all SQL columns for actorprofile fields.
@@ -112,6 +123,7 @@ var Columns = []string{
 	FieldEnrichedAt,
 	FieldEnrichedProviders,
 	FieldEnrichRetryAt,
+	FieldFilmographySyncedAt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -274,6 +286,11 @@ func ByEnrichRetryAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldEnrichRetryAt, opts...).ToFunc()
 }
 
+// ByFilmographySyncedAt orders the results by the filmography_synced_at field.
+func ByFilmographySyncedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldFilmographySyncedAt, opts...).ToFunc()
+}
+
 // BySourcesCount orders the results by sources count.
 func BySourcesCount(opts ...sql.OrderTermOption) OrderOption {
 	return func(s *sql.Selector) {
@@ -315,6 +332,20 @@ func ByImages(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
 		sqlgraph.OrderByNeighborTerms(s, newImagesStep(), append([]sql.OrderTerm{term}, terms...)...)
 	}
 }
+
+// ByFilmsCount orders the results by films count.
+func ByFilmsCount(opts ...sql.OrderTermOption) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborsCount(s, newFilmsStep(), opts...)
+	}
+}
+
+// ByFilms orders the results by films terms.
+func ByFilms(term sql.OrderTerm, terms ...sql.OrderTerm) OrderOption {
+	return func(s *sql.Selector) {
+		sqlgraph.OrderByNeighborTerms(s, newFilmsStep(), append([]sql.OrderTerm{term}, terms...)...)
+	}
+}
 func newSourcesStep() *sqlgraph.Step {
 	return sqlgraph.NewStep(
 		sqlgraph.From(Table, FieldID),
@@ -334,5 +365,12 @@ func newImagesStep() *sqlgraph.Step {
 		sqlgraph.From(Table, FieldID),
 		sqlgraph.To(ImagesInverseTable, FieldID),
 		sqlgraph.Edge(sqlgraph.O2M, false, ImagesTable, ImagesColumn),
+	)
+}
+func newFilmsStep() *sqlgraph.Step {
+	return sqlgraph.NewStep(
+		sqlgraph.From(Table, FieldID),
+		sqlgraph.To(FilmsInverseTable, FieldID),
+		sqlgraph.Edge(sqlgraph.O2M, false, FilmsTable, FilmsColumn),
 	)
 }

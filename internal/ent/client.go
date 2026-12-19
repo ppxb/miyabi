@@ -17,6 +17,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorfilm"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/actorwork"
@@ -48,6 +49,8 @@ type Client struct {
 	Actor *ActorClient
 	// ActorAlias is the client for interacting with the ActorAlias builders.
 	ActorAlias *ActorAliasClient
+	// ActorFilm is the client for interacting with the ActorFilm builders.
+	ActorFilm *ActorFilmClient
 	// ActorImage is the client for interacting with the ActorImage builders.
 	ActorImage *ActorImageClient
 	// ActorProfile is the client for interacting with the ActorProfile builders.
@@ -97,6 +100,7 @@ func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
 	c.Actor = NewActorClient(c.config)
 	c.ActorAlias = NewActorAliasClient(c.config)
+	c.ActorFilm = NewActorFilmClient(c.config)
 	c.ActorImage = NewActorImageClient(c.config)
 	c.ActorProfile = NewActorProfileClient(c.config)
 	c.ActorWork = NewActorWorkClient(c.config)
@@ -209,6 +213,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		config:           cfg,
 		Actor:            NewActorClient(cfg),
 		ActorAlias:       NewActorAliasClient(cfg),
+		ActorFilm:        NewActorFilmClient(cfg),
 		ActorImage:       NewActorImageClient(cfg),
 		ActorProfile:     NewActorProfileClient(cfg),
 		ActorWork:        NewActorWorkClient(cfg),
@@ -248,6 +253,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		config:           cfg,
 		Actor:            NewActorClient(cfg),
 		ActorAlias:       NewActorAliasClient(cfg),
+		ActorFilm:        NewActorFilmClient(cfg),
 		ActorImage:       NewActorImageClient(cfg),
 		ActorProfile:     NewActorProfileClient(cfg),
 		ActorWork:        NewActorWorkClient(cfg),
@@ -295,7 +301,7 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.Actor, c.ActorAlias, c.ActorImage, c.ActorProfile, c.ActorWork,
+		c.Actor, c.ActorAlias, c.ActorFilm, c.ActorImage, c.ActorProfile, c.ActorWork,
 		c.EmbyNotification, c.File, c.MetadataCache, c.Movie, c.OfflineDownload,
 		c.PanAccount, c.ScanCheckpoint, c.Setting, c.StorageSource, c.Subscription,
 		c.Subtitle, c.Tag, c.Task, c.ViewedMovie, c.WatchHistory,
@@ -308,7 +314,7 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.Actor, c.ActorAlias, c.ActorImage, c.ActorProfile, c.ActorWork,
+		c.Actor, c.ActorAlias, c.ActorFilm, c.ActorImage, c.ActorProfile, c.ActorWork,
 		c.EmbyNotification, c.File, c.MetadataCache, c.Movie, c.OfflineDownload,
 		c.PanAccount, c.ScanCheckpoint, c.Setting, c.StorageSource, c.Subscription,
 		c.Subtitle, c.Tag, c.Task, c.ViewedMovie, c.WatchHistory,
@@ -324,6 +330,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Actor.mutate(ctx, m)
 	case *ActorAliasMutation:
 		return c.ActorAlias.mutate(ctx, m)
+	case *ActorFilmMutation:
+		return c.ActorFilm.mutate(ctx, m)
 	case *ActorImageMutation:
 		return c.ActorImage.mutate(ctx, m)
 	case *ActorProfileMutation:
@@ -679,6 +687,155 @@ func (c *ActorAliasClient) mutate(ctx context.Context, m *ActorAliasMutation) (V
 	}
 }
 
+// ActorFilmClient is a client for the ActorFilm schema.
+type ActorFilmClient struct {
+	config
+}
+
+// NewActorFilmClient returns a client for the ActorFilm from the given config.
+func NewActorFilmClient(c config) *ActorFilmClient {
+	return &ActorFilmClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `actorfilm.Hooks(f(g(h())))`.
+func (c *ActorFilmClient) Use(hooks ...Hook) {
+	c.hooks.ActorFilm = append(c.hooks.ActorFilm, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `actorfilm.Intercept(f(g(h())))`.
+func (c *ActorFilmClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ActorFilm = append(c.inters.ActorFilm, interceptors...)
+}
+
+// Create returns a builder for creating a ActorFilm entity.
+func (c *ActorFilmClient) Create() *ActorFilmCreate {
+	mutation := newActorFilmMutation(c.config, OpCreate)
+	return &ActorFilmCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ActorFilm entities.
+func (c *ActorFilmClient) CreateBulk(builders ...*ActorFilmCreate) *ActorFilmCreateBulk {
+	return &ActorFilmCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ActorFilmClient) MapCreateBulk(slice any, setFunc func(*ActorFilmCreate, int)) *ActorFilmCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ActorFilmCreateBulk{err: fmt.Errorf("calling to ActorFilmClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ActorFilmCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ActorFilmCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ActorFilm.
+func (c *ActorFilmClient) Update() *ActorFilmUpdate {
+	mutation := newActorFilmMutation(c.config, OpUpdate)
+	return &ActorFilmUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ActorFilmClient) UpdateOne(_m *ActorFilm) *ActorFilmUpdateOne {
+	mutation := newActorFilmMutation(c.config, OpUpdateOne, withActorFilm(_m))
+	return &ActorFilmUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ActorFilmClient) UpdateOneID(id int) *ActorFilmUpdateOne {
+	mutation := newActorFilmMutation(c.config, OpUpdateOne, withActorFilmID(id))
+	return &ActorFilmUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ActorFilm.
+func (c *ActorFilmClient) Delete() *ActorFilmDelete {
+	mutation := newActorFilmMutation(c.config, OpDelete)
+	return &ActorFilmDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ActorFilmClient) DeleteOne(_m *ActorFilm) *ActorFilmDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ActorFilmClient) DeleteOneID(id int) *ActorFilmDeleteOne {
+	builder := c.Delete().Where(actorfilm.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ActorFilmDeleteOne{builder}
+}
+
+// Query returns a query builder for ActorFilm.
+func (c *ActorFilmClient) Query() *ActorFilmQuery {
+	return &ActorFilmQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeActorFilm},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ActorFilm entity by its id.
+func (c *ActorFilmClient) Get(ctx context.Context, id int) (*ActorFilm, error) {
+	return c.Query().Where(actorfilm.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ActorFilmClient) GetX(ctx context.Context, id int) *ActorFilm {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// QueryActor queries the actor edge of a ActorFilm.
+func (c *ActorFilmClient) QueryActor(_m *ActorFilm) *ActorProfileQuery {
+	query := (&ActorProfileClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(actorfilm.Table, actorfilm.FieldID, id),
+			sqlgraph.To(actorprofile.Table, actorprofile.FieldID),
+			sqlgraph.Edge(sqlgraph.M2O, true, actorfilm.ActorTable, actorfilm.ActorColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// Hooks returns the client hooks.
+func (c *ActorFilmClient) Hooks() []Hook {
+	return c.hooks.ActorFilm
+}
+
+// Interceptors returns the client interceptors.
+func (c *ActorFilmClient) Interceptors() []Interceptor {
+	return c.inters.ActorFilm
+}
+
+func (c *ActorFilmClient) mutate(ctx context.Context, m *ActorFilmMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ActorFilmCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ActorFilmUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ActorFilmUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ActorFilmDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown ActorFilm mutation op: %q", m.Op())
+	}
+}
+
 // ActorImageClient is a client for the ActorImage schema.
 type ActorImageClient struct {
 	config
@@ -977,6 +1134,22 @@ func (c *ActorProfileClient) QueryImages(_m *ActorProfile) *ActorImageQuery {
 			sqlgraph.From(actorprofile.Table, actorprofile.FieldID, id),
 			sqlgraph.To(actorimage.Table, actorimage.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, actorprofile.ImagesTable, actorprofile.ImagesColumn),
+		)
+		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
+		return fromV, nil
+	}
+	return query
+}
+
+// QueryFilms queries the films edge of a ActorProfile.
+func (c *ActorProfileClient) QueryFilms(_m *ActorProfile) *ActorFilmQuery {
+	query := (&ActorFilmClient{config: c.config}).Query()
+	query.path = func(context.Context) (fromV *sql.Selector, _ error) {
+		id := _m.ID
+		step := sqlgraph.NewStep(
+			sqlgraph.From(actorprofile.Table, actorprofile.FieldID, id),
+			sqlgraph.To(actorfilm.Table, actorfilm.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, actorprofile.FilmsTable, actorprofile.FilmsColumn),
 		)
 		fromV = sqlgraph.Neighbors(_m.driver.Dialect(), step)
 		return fromV, nil
@@ -3317,16 +3490,16 @@ func (c *WatchHistoryClient) mutate(ctx context.Context, m *WatchHistoryMutation
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		Actor, ActorAlias, ActorImage, ActorProfile, ActorWork, EmbyNotification, File,
-		MetadataCache, Movie, OfflineDownload, PanAccount, ScanCheckpoint, Setting,
-		StorageSource, Subscription, Subtitle, Tag, Task, ViewedMovie,
-		WatchHistory []ent.Hook
+		Actor, ActorAlias, ActorFilm, ActorImage, ActorProfile, ActorWork,
+		EmbyNotification, File, MetadataCache, Movie, OfflineDownload, PanAccount,
+		ScanCheckpoint, Setting, StorageSource, Subscription, Subtitle, Tag, Task,
+		ViewedMovie, WatchHistory []ent.Hook
 	}
 	inters struct {
-		Actor, ActorAlias, ActorImage, ActorProfile, ActorWork, EmbyNotification, File,
-		MetadataCache, Movie, OfflineDownload, PanAccount, ScanCheckpoint, Setting,
-		StorageSource, Subscription, Subtitle, Tag, Task, ViewedMovie,
-		WatchHistory []ent.Interceptor
+		Actor, ActorAlias, ActorFilm, ActorImage, ActorProfile, ActorWork,
+		EmbyNotification, File, MetadataCache, Movie, OfflineDownload, PanAccount,
+		ScanCheckpoint, Setting, StorageSource, Subscription, Subtitle, Tag, Task,
+		ViewedMovie, WatchHistory []ent.Interceptor
 	}
 )
 

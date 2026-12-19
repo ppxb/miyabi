@@ -8,7 +8,6 @@ import {
 
 import { apiGet, apiPost } from '@/api/client'
 import { actorKeys, subscriptionKeys } from '@/api/keys'
-import type { LibraryPage } from '@/api/library'
 
 export type ActorSource = {
   provider: string
@@ -33,14 +32,32 @@ export type ActorPage = {
 }
 
 export const ACTOR_PAGE_SIZE = 40
+export const ACTOR_WORKS_PAGE_SIZE = 8
 
 export type ActorFollowFilter = 'followed' | 'unfollowed'
+
+export type ActorWork = {
+  code: string
+  title: string
+  cover?: string
+  release_date?: string
+  source_url?: string
+  in_library?: boolean
+}
+
+export type ActorWorksPage = {
+  works: ActorWork[]
+  total: number
+  page: number
+  limit: number
+  provider?: string
+  syncing?: boolean
+}
 
 export type ActorDetail = ActorSummary & {
   aliases: string[]
   names: string[]
   image_count: number
-  films: LibraryPage
   summary?: string
   birthday?: string
   height?: number
@@ -100,19 +117,40 @@ export function useActorCatalog(params: { q?: string; follow?: ActorFollowFilter
   return useQuery(actorCatalogOptions(params))
 }
 
-export function actorDetailOptions(key: string, page = 1) {
+export function actorDetailOptions(key: string) {
   return queryOptions({
-    queryKey: actorKeys.detail(key, page),
-    // Keep the previous page for the same actor; never show another actor's data.
+    queryKey: actorKeys.detail(key),
+    // Keep the previous data for the same actor; never show another actor's data.
     placeholderData: (previousData: ActorDetail | undefined, previousQuery) =>
       previousQuery?.queryKey[2] === key ? previousData : undefined,
-    queryFn: ({ signal }) => apiGet<ActorDetail>(`/api/actors/${key}`, { page }, signal),
+    queryFn: ({ signal }) => apiGet<ActorDetail>(`/api/actors/${key}`, undefined, signal),
     // A background worker enriches the profile; poll until it finishes (the
     // backend then stops setting enriching).
     refetchInterval: query => (query.state.data?.enriching ? 10000 : false)
   })
 }
 
-export function useActorDetail(key: string, page = 1) {
-  return useQuery(actorDetailOptions(key, page))
+export function useActorDetail(key: string) {
+  return useQuery(actorDetailOptions(key))
+}
+
+export function actorWorksOptions(key: string, page = 1) {
+  return queryOptions({
+    queryKey: actorKeys.works(key, page),
+    // Keep the previous page for the same actor; never show another actor's works.
+    placeholderData: (previousData: ActorWorksPage | undefined, previousQuery) =>
+      previousQuery?.queryKey[2] === key ? previousData : undefined,
+    queryFn: ({ signal }) =>
+      apiGet<ActorWorksPage>(
+        `/api/actors/${key}/works`,
+        { page, limit: ACTOR_WORKS_PAGE_SIZE },
+        signal
+      ),
+    // A full filmography sync runs in the background; poll until it settles.
+    refetchInterval: query => (query.state.data?.syncing ? 4000 : false)
+  })
+}
+
+export function useActorWorks(key: string, page = 1) {
+  return useQuery(actorWorksOptions(key, page))
 }

@@ -88,9 +88,9 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
    Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and downloads by source IP. On a server, proxy the URL-generation API and Emby/Jellyfin media fetching, or use a 302 redirect proxy (e.g. fntv-proxy) so the client downloads the direct link.
 
-4. **Actor gallery images do not load, or logs show `resolved to private/loopback IP 198.18.0.x`?**
+4. **Actor filmography does not load, or logs show `resolved to private/loopback IP 198.18.0.x`?**
 
-   When Clash / mihomo on the server runs TUN with DNS in `fake-ip` mode, source domains (such as `av-league.com` and `minnano-av.com`) resolve to Fake-IP addresses in `198.18.0.0/15`. Miyabi's SSRF protection rejects private/loopback addresses, so the actor gallery endpoint returns 500; avatars, scraping, and actor enrichment may also fail. Change mihomo's `dns.enhanced-mode` to `redir-host` (or exclude the affected domains in `fake-ip-filter`) so domains resolve to real public IPs, then reload mihomo and refresh the page.
+   When Clash / mihomo on the server runs TUN with DNS in `fake-ip` mode, source domains (such as `avactress.net` and `minnano-av.com`) resolve to Fake-IP addresses in `198.18.0.0/15`. Miyabi's SSRF protection rejects private/loopback addresses, so the actor filmography endpoint returns 500; avatars, scraping, and actor enrichment may also fail. Change mihomo's `dns.enhanced-mode` to `redir-host` (or exclude the affected domains in `fake-ip-filter`) so domains resolve to real public IPs, then reload mihomo and refresh the page.
 
 ## NSFW Warning
 

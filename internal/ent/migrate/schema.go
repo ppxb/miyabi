@@ -86,6 +86,46 @@ var (
 			},
 		},
 	}
+	// ActorFilmsColumns holds the columns for the "actor_films" table.
+	ActorFilmsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "provider", Type: field.TypeString, Default: ""},
+		{Name: "code", Type: field.TypeString},
+		{Name: "title", Type: field.TypeString, Default: ""},
+		{Name: "cover", Type: field.TypeString, Default: ""},
+		{Name: "release_date", Type: field.TypeString, Default: ""},
+		{Name: "source_url", Type: field.TypeString, Default: ""},
+		{Name: "position", Type: field.TypeInt, Default: 0},
+		{Name: "actor_profile_films", Type: field.TypeInt},
+	}
+	// ActorFilmsTable holds the schema information for the "actor_films" table.
+	ActorFilmsTable = &schema.Table{
+		Name:       "actor_films",
+		Columns:    ActorFilmsColumns,
+		PrimaryKey: []*schema.Column{ActorFilmsColumns[0]},
+		ForeignKeys: []*schema.ForeignKey{
+			{
+				Symbol:     "actor_films_actor_profiles_films",
+				Columns:    []*schema.Column{ActorFilmsColumns[10]},
+				RefColumns: []*schema.Column{ActorProfilesColumns[0]},
+				OnDelete:   schema.Cascade,
+			},
+		},
+		Indexes: []*schema.Index{
+			{
+				Name:    "actorfilm_actor_profile_films",
+				Unique:  false,
+				Columns: []*schema.Column{ActorFilmsColumns[10]},
+			},
+			{
+				Name:    "actorfilm_code",
+				Unique:  false,
+				Columns: []*schema.Column{ActorFilmsColumns[4]},
+			},
+		},
+	}
 	// ActorImagesColumns holds the columns for the "actor_images" table.
 	ActorImagesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -143,6 +183,7 @@ var (
 		{Name: "enriched_at", Type: field.TypeTime, Nullable: true},
 		{Name: "enriched_providers", Type: field.TypeString, Default: ""},
 		{Name: "enrich_retry_at", Type: field.TypeTime, Nullable: true},
+		{Name: "filmography_synced_at", Type: field.TypeTime, Nullable: true},
 	}
 	// ActorProfilesTable holds the schema information for the "actor_profiles" table.
 	ActorProfilesTable = &schema.Table{
@@ -758,6 +799,7 @@ var (
 	Tables = []*schema.Table{
 		ActorsTable,
 		ActorAliasTable,
+		ActorFilmsTable,
 		ActorImagesTable,
 		ActorProfilesTable,
 		ActorWorksTable,
@@ -784,6 +826,7 @@ var (
 func init() {
 	ActorsTable.ForeignKeys[0].RefTable = ActorProfilesTable
 	ActorAliasTable.ForeignKeys[0].RefTable = ActorProfilesTable
+	ActorFilmsTable.ForeignKeys[0].RefTable = ActorProfilesTable
 	ActorImagesTable.ForeignKeys[0].RefTable = ActorProfilesTable
 	FilesTable.ForeignKeys[0].RefTable = MoviesTable
 	ScanCheckpointsTable.ForeignKeys[0].RefTable = TasksTable

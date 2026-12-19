@@ -151,4 +151,11 @@ func TestSignResponseCoversActorMonitorAndHistoryImages(t *testing.T) {
 	if cover != source || poster != source {
 		t.Fatal("history input was mutated")
 	}
+
+	worksPage := actors.WorksPage{Works: []actors.Work{{Code: "OFJE-688", Cover: source}}}
+	signedWorks := signer.signResponse(worksPage).(actors.WorksPage)
+	assertSigned("actor work cover", signedWorks.Works[0].Cover)
+	if worksPage.Works[0].Cover != source {
+		t.Fatal("actor works input was mutated")
+	}
 }

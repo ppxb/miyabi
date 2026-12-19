@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorfilm"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
@@ -392,6 +393,26 @@ func (_u *ActorProfileUpdate) ClearEnrichRetryAt() *ActorProfileUpdate {
 	return _u
 }
 
+// SetFilmographySyncedAt sets the "filmography_synced_at" field.
+func (_u *ActorProfileUpdate) SetFilmographySyncedAt(v time.Time) *ActorProfileUpdate {
+	_u.mutation.SetFilmographySyncedAt(v)
+	return _u
+}
+
+// SetNillableFilmographySyncedAt sets the "filmography_synced_at" field if the given value is not nil.
+func (_u *ActorProfileUpdate) SetNillableFilmographySyncedAt(v *time.Time) *ActorProfileUpdate {
+	if v != nil {
+		_u.SetFilmographySyncedAt(*v)
+	}
+	return _u
+}
+
+// ClearFilmographySyncedAt clears the value of the "filmography_synced_at" field.
+func (_u *ActorProfileUpdate) ClearFilmographySyncedAt() *ActorProfileUpdate {
+	_u.mutation.ClearFilmographySyncedAt()
+	return _u
+}
+
 // AddSourceIDs adds the "sources" edge to the Actor entity by IDs.
 func (_u *ActorProfileUpdate) AddSourceIDs(ids ...int) *ActorProfileUpdate {
 	_u.mutation.AddSourceIDs(ids...)
@@ -435,6 +456,21 @@ func (_u *ActorProfileUpdate) AddImages(v ...*ActorImage) *ActorProfileUpdate {
 		ids[i] = v[i].ID
 	}
 	return _u.AddImageIDs(ids...)
+}
+
+// AddFilmIDs adds the "films" edge to the ActorFilm entity by IDs.
+func (_u *ActorProfileUpdate) AddFilmIDs(ids ...int) *ActorProfileUpdate {
+	_u.mutation.AddFilmIDs(ids...)
+	return _u
+}
+
+// AddFilms adds the "films" edges to the ActorFilm entity.
+func (_u *ActorProfileUpdate) AddFilms(v ...*ActorFilm) *ActorProfileUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddFilmIDs(ids...)
 }
 
 // Mutation returns the ActorProfileMutation object of the builder.
@@ -503,6 +539,27 @@ func (_u *ActorProfileUpdate) RemoveImages(v ...*ActorImage) *ActorProfileUpdate
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveImageIDs(ids...)
+}
+
+// ClearFilms clears all "films" edges to the ActorFilm entity.
+func (_u *ActorProfileUpdate) ClearFilms() *ActorProfileUpdate {
+	_u.mutation.ClearFilms()
+	return _u
+}
+
+// RemoveFilmIDs removes the "films" edge to ActorFilm entities by IDs.
+func (_u *ActorProfileUpdate) RemoveFilmIDs(ids ...int) *ActorProfileUpdate {
+	_u.mutation.RemoveFilmIDs(ids...)
+	return _u
+}
+
+// RemoveFilms removes "films" edges to ActorFilm entities.
+func (_u *ActorProfileUpdate) RemoveFilms(v ...*ActorFilm) *ActorProfileUpdate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveFilmIDs(ids...)
 }
 
 // Save executes the query and returns the number of nodes affected by the update operation.
@@ -681,6 +738,12 @@ func (_u *ActorProfileUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if _u.mutation.EnrichRetryAtCleared() {
 		_spec.ClearField(actorprofile.FieldEnrichRetryAt, field.TypeTime)
 	}
+	if value, ok := _u.mutation.FilmographySyncedAt(); ok {
+		_spec.SetField(actorprofile.FieldFilmographySyncedAt, field.TypeTime, value)
+	}
+	if _u.mutation.FilmographySyncedAtCleared() {
+		_spec.ClearField(actorprofile.FieldFilmographySyncedAt, field.TypeTime)
+	}
 	if _u.mutation.SourcesCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
@@ -809,6 +872,51 @@ func (_u *ActorProfileUpdate) sqlSave(ctx context.Context) (_node int, err error
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(actorimage.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.FilmsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   actorprofile.FilmsTable,
+			Columns: []string{actorprofile.FilmsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(actorfilm.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedFilmsIDs(); len(nodes) > 0 && !_u.mutation.FilmsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   actorprofile.FilmsTable,
+			Columns: []string{actorprofile.FilmsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(actorfilm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.FilmsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   actorprofile.FilmsTable,
+			Columns: []string{actorprofile.FilmsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(actorfilm.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -1197,6 +1305,26 @@ func (_u *ActorProfileUpdateOne) ClearEnrichRetryAt() *ActorProfileUpdateOne {
 	return _u
 }
 
+// SetFilmographySyncedAt sets the "filmography_synced_at" field.
+func (_u *ActorProfileUpdateOne) SetFilmographySyncedAt(v time.Time) *ActorProfileUpdateOne {
+	_u.mutation.SetFilmographySyncedAt(v)
+	return _u
+}
+
+// SetNillableFilmographySyncedAt sets the "filmography_synced_at" field if the given value is not nil.
+func (_u *ActorProfileUpdateOne) SetNillableFilmographySyncedAt(v *time.Time) *ActorProfileUpdateOne {
+	if v != nil {
+		_u.SetFilmographySyncedAt(*v)
+	}
+	return _u
+}
+
+// ClearFilmographySyncedAt clears the value of the "filmography_synced_at" field.
+func (_u *ActorProfileUpdateOne) ClearFilmographySyncedAt() *ActorProfileUpdateOne {
+	_u.mutation.ClearFilmographySyncedAt()
+	return _u
+}
+
 // AddSourceIDs adds the "sources" edge to the Actor entity by IDs.
 func (_u *ActorProfileUpdateOne) AddSourceIDs(ids ...int) *ActorProfileUpdateOne {
 	_u.mutation.AddSourceIDs(ids...)
@@ -1240,6 +1368,21 @@ func (_u *ActorProfileUpdateOne) AddImages(v ...*ActorImage) *ActorProfileUpdate
 		ids[i] = v[i].ID
 	}
 	return _u.AddImageIDs(ids...)
+}
+
+// AddFilmIDs adds the "films" edge to the ActorFilm entity by IDs.
+func (_u *ActorProfileUpdateOne) AddFilmIDs(ids ...int) *ActorProfileUpdateOne {
+	_u.mutation.AddFilmIDs(ids...)
+	return _u
+}
+
+// AddFilms adds the "films" edges to the ActorFilm entity.
+func (_u *ActorProfileUpdateOne) AddFilms(v ...*ActorFilm) *ActorProfileUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.AddFilmIDs(ids...)
 }
 
 // Mutation returns the ActorProfileMutation object of the builder.
@@ -1308,6 +1451,27 @@ func (_u *ActorProfileUpdateOne) RemoveImages(v ...*ActorImage) *ActorProfileUpd
 		ids[i] = v[i].ID
 	}
 	return _u.RemoveImageIDs(ids...)
+}
+
+// ClearFilms clears all "films" edges to the ActorFilm entity.
+func (_u *ActorProfileUpdateOne) ClearFilms() *ActorProfileUpdateOne {
+	_u.mutation.ClearFilms()
+	return _u
+}
+
+// RemoveFilmIDs removes the "films" edge to ActorFilm entities by IDs.
+func (_u *ActorProfileUpdateOne) RemoveFilmIDs(ids ...int) *ActorProfileUpdateOne {
+	_u.mutation.RemoveFilmIDs(ids...)
+	return _u
+}
+
+// RemoveFilms removes "films" edges to ActorFilm entities.
+func (_u *ActorProfileUpdateOne) RemoveFilms(v ...*ActorFilm) *ActorProfileUpdateOne {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _u.RemoveFilmIDs(ids...)
 }
 
 // Where appends a list predicates to the ActorProfileUpdate builder.
@@ -1516,6 +1680,12 @@ func (_u *ActorProfileUpdateOne) sqlSave(ctx context.Context) (_node *ActorProfi
 	if _u.mutation.EnrichRetryAtCleared() {
 		_spec.ClearField(actorprofile.FieldEnrichRetryAt, field.TypeTime)
 	}
+	if value, ok := _u.mutation.FilmographySyncedAt(); ok {
+		_spec.SetField(actorprofile.FieldFilmographySyncedAt, field.TypeTime, value)
+	}
+	if _u.mutation.FilmographySyncedAtCleared() {
+		_spec.ClearField(actorprofile.FieldFilmographySyncedAt, field.TypeTime)
+	}
 	if _u.mutation.SourcesCleared() {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
@@ -1644,6 +1814,51 @@ func (_u *ActorProfileUpdateOne) sqlSave(ctx context.Context) (_node *ActorProfi
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(actorimage.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Add = append(_spec.Edges.Add, edge)
+	}
+	if _u.mutation.FilmsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   actorprofile.FilmsTable,
+			Columns: []string{actorprofile.FilmsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(actorfilm.FieldID, field.TypeInt),
+			},
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.RemovedFilmsIDs(); len(nodes) > 0 && !_u.mutation.FilmsCleared() {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   actorprofile.FilmsTable,
+			Columns: []string{actorprofile.FilmsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(actorfilm.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges.Clear = append(_spec.Edges.Clear, edge)
+	}
+	if nodes := _u.mutation.FilmsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   actorprofile.FilmsTable,
+			Columns: []string{actorprofile.FilmsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(actorfilm.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {

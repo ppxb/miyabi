@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 
-import { validateActorsSearch } from '@/features/actors/search'
+import { validateActorDetailSearch, validateActorsSearch } from '@/features/actors/search'
 
 test('actor follow filter round-trips through the URL search', () => {
   expect(validateActorsSearch({ follow: 'followed' }).follow).toBe('followed')
@@ -15,4 +15,11 @@ test('invalid follow filters leave the trimmed actor query and valid page intact
     page: 2
   })
   expect(validateActorsSearch({ q: '  ' }).q).toBeUndefined()
+})
+
+test('actor detail keeps only the filmography page in the URL search', () => {
+  expect(validateActorDetailSearch({ page: 3, works_page: 2 })).toStrictEqual({
+    works_page: 2
+  })
+  expect(validateActorDetailSearch({ page: 2, works_page: 0 })).toStrictEqual({})
 })

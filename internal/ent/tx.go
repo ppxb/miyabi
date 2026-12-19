@@ -18,6 +18,8 @@ type Tx struct {
 	Actor *ActorClient
 	// ActorAlias is the client for interacting with the ActorAlias builders.
 	ActorAlias *ActorAliasClient
+	// ActorFilm is the client for interacting with the ActorFilm builders.
+	ActorFilm *ActorFilmClient
 	// ActorImage is the client for interacting with the ActorImage builders.
 	ActorImage *ActorImageClient
 	// ActorProfile is the client for interacting with the ActorProfile builders.
@@ -187,6 +189,7 @@ func (tx *Tx) Client() *Client {
 func (tx *Tx) init() {
 	tx.Actor = NewActorClient(tx.config)
 	tx.ActorAlias = NewActorAliasClient(tx.config)
+	tx.ActorFilm = NewActorFilmClient(tx.config)
 	tx.ActorImage = NewActorImageClient(tx.config)
 	tx.ActorProfile = NewActorProfileClient(tx.config)
 	tx.ActorWork = NewActorWorkClient(tx.config)

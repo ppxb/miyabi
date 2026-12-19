@@ -12,6 +12,9 @@ type Actor func(*sql.Selector)
 // ActorAlias is the predicate function for actoralias builders.
 type ActorAlias func(*sql.Selector)
 
+// ActorFilm is the predicate function for actorfilm builders.
+type ActorFilm func(*sql.Selector)
+
 // ActorImage is the predicate function for actorimage builders.
 type ActorImage func(*sql.Selector)
 

@@ -236,7 +236,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		gfriendsClient,
 		cfg.DataDir,
 		netx.NewStd(networkSvc.ProxyManager(), 30*time.Second, netx.Config{Source: "actors", MaxBody: 10 << 20}),
-		actors.NewAVLeague(networkSvc.ProxyManager()),
+		actors.NewAVActress(networkSvc.ProxyManager()),
 		actors.NewMinNano(networkSvc.ProxyManager()),
 	)
 	// Actors without a movie in the visible library sources stay out of the catalog.
@@ -429,11 +429,6 @@ func (a *App) Run(ctx context.Context) error {
 	})
 	workers.Go(func() {
 		tasks.RunPeriodic(ctx, a.logger, "actor enrich", actorEnrichInterval, nil, a.actorsSvc.EnrichPending)
-	})
-	workers.Go(func() {
-		// av-league paces itself at one request a minute, so its queue needs its
-		// own worker instead of sharing a round budget with the quick providers.
-		tasks.RunPeriodic(ctx, a.logger, "actor enrich slow", actorEnrichInterval, nil, a.actorsSvc.EnrichSlowProviders)
 	})
 	workers.Go(func() {
 		tasks.RunPeriodic(ctx, a.logger, "prune finished tasks", taskPruneInterval, nil, func(ctx context.Context) error {

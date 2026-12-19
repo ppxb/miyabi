@@ -129,8 +129,8 @@ func (signer *ImageSigner) signResponse(value any) any {
 		return signer.signActorPage(typed)
 	case actors.Detail:
 		return signer.signActorDetail(typed)
-	case actorDetailResponse:
-		return signer.signActorDetailResponse(typed)
+	case actors.WorksPage:
+		return signer.signActorWorks(typed)
 	case []monitor.Item:
 		return signer.signMonitorItems(typed)
 	case monitor.Item:
@@ -271,10 +271,17 @@ func (signer *ImageSigner) signActorDetail(detail actors.Detail) actors.Detail {
 	return detail
 }
 
-func (signer *ImageSigner) signActorDetailResponse(response actorDetailResponse) actorDetailResponse {
-	response.Detail = signer.signActorDetail(response.Detail)
-	response.Films = signer.signLibraryPage(response.Films)
-	return response
+func (signer *ImageSigner) signActorWorks(page actors.WorksPage) actors.WorksPage {
+	if len(page.Works) == 0 {
+		return page
+	}
+	works := make([]actors.Work, len(page.Works))
+	copy(works, page.Works)
+	for index := range works {
+		works[index].Cover = signer.SignedURL(works[index].Cover)
+	}
+	page.Works = works
+	return page
 }
 
 func (signer *ImageSigner) signMonitorItem(item monitor.Item) monitor.Item {

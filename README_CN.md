@@ -88,9 +88,9 @@ docker compose pull && docker compose up -d
 
    光鸭不支持转码（`/api/play/qualities` 返回 502 属正常），且会按来源 IP 对取链和下载限速：服务器场景需为取链配置代理并让 Emby / Jellyfin 等拉流流量走代理，或通过 302 反代（如 fntv-proxy）让客户端直接下载直链。
 
-4. **演员图集不显示，或日志出现 `resolved to private/loopback IP 198.18.0.x`？**
+4. **演员出演作品不显示，或日志出现 `resolved to private/loopback IP 198.18.0.x`？**
 
-   服务器上的 Clash / mihomo 开启 TUN 且 DNS 为 `fake-ip` 模式时，来源站域名（如 `av-league.com`、`minnano-av.com` 等）会被解析到 `198.18.0.0/15` 的 Fake-IP。Miyabi 的 SSRF 防护会拒绝访问私有/回环地址，导致演员图集接口返回 500，头像、刮削和演员资料补全也可能失败。将 mihomo 的 `dns.enhanced-mode` 改为 `redir-host`（或在 `fake-ip-filter` 中排除相关域名），使域名解析为真实公网 IP，重载 mihomo 后刷新页面即可。
+   服务器上的 Clash / mihomo 开启 TUN 且 DNS 为 `fake-ip` 模式时，来源站域名（如 `avactress.net`、`minnano-av.com` 等）会被解析到 `198.18.0.0/15` 的 Fake-IP。Miyabi 的 SSRF 防护会拒绝访问私有/回环地址，导致演员出演作品接口返回 500，头像、刮削和演员资料补全也可能失败。将 mihomo 的 `dns.enhanced-mode` 改为 `redir-host`（或在 `fake-ip-filter` 中排除相关域名），使域名解析为真实公网 IP，重载 mihomo 后刷新页面即可。
 
 ## NSFW 警告
 

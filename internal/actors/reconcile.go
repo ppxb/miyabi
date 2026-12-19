@@ -145,6 +145,9 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 	if err := s.copyProfileImages(ctx, tx, merged, canonical); err != nil {
 		return err
 	}
+	if err := mergeProfileFilms(ctx, tx, canonical, merged); err != nil {
+		return err
+	}
 	have, err := tx.ActorAlias.Query().Where(actoralias.HasActorWith(actorprofile.ID(canonical))).Select(actoralias.FieldNormalized).Strings(ctx)
 	if err != nil {
 		return err
@@ -332,6 +335,9 @@ func (s *Service) fillProfileFrom(ctx context.Context, tx *ent.Tx, pid int, from
 	}
 	if empty(cur.Avatar) && !empty(from.Avatar) {
 		update.SetAvatar(*from.Avatar)
+	}
+	if cur.FilmographySyncedAt == nil && from.FilmographySyncedAt != nil {
+		update.SetFilmographySyncedAt(*from.FilmographySyncedAt)
 	}
 	return update.Exec(ctx)
 }

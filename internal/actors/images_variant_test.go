@@ -15,7 +15,12 @@ import (
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/netx"
 )
+
+func actorTestImageClient(httpClient *http.Client) *netx.Client {
+	return netx.NewStdWithHTTP(httpClient, netx.Config{Source: "actors", MaxBody: 10 << 20})
+}
 
 func testAvatarJPEG(t *testing.T, width, height int) []byte {
 	t.Helper()
@@ -75,11 +80,11 @@ func TestFetchAvatarCachesVariantBesideActorImages(t *testing.T) {
 	pid := pidOf(t, db, a.ID)
 	avatarURL := server.URL + "/avatar.jpg"
 	db.ActorImage.Create().SetActorID(pid).SetURL(avatarURL).
-		SetProvider("av-league").SetRole("avatar").SetPosition(0).SaveX(ctx)
+		SetProvider("avactress").SetRole("avatar").SetPosition(0).SaveX(ctx)
 
-	svc := New(db, nil, dir, actorTestImageClient(server.Client()), &fixedProvider{name: "av-league"})
+	svc := New(db, nil, dir, actorTestImageClient(server.Client()), &fixedProvider{name: "avactress"})
 	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
-		{ID: "av-league", Enabled: true},
+		{ID: "avactress", Enabled: true},
 		{ID: "minnano-av", Enabled: false},
 		{ID: "gfriends", Enabled: false},
 	}); err != nil {
@@ -110,7 +115,7 @@ func TestFetchAvatarCachesVariantBesideActorImages(t *testing.T) {
 	}
 	serverAvatar := media.Body
 
-	sum := sha1.Sum([]byte("av-league|" + avatarURL))
+	sum := sha1.Sum([]byte("avactress|" + avatarURL))
 	raw := filepath.Join(dir, "actors", hex.EncodeToString(sum[:]))
 	if err := os.Remove(raw); err != nil {
 		t.Fatalf("remove raw avatar cache: %v", err)

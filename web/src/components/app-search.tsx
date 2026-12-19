@@ -152,15 +152,11 @@ export function SearchDialog({
   const actorItem = (actor: ActorPage['actors'][number]): SearchItem => ({
     id: `actor:${actor.key}`,
     label: actor.name,
-    details: actor.movie_count > 0 ? [`${actor.movie_count} 部作品`] : undefined,
+    details: actor.movie_count > 0 ? [`库内 ${actor.movie_count} 部作品`] : undefined,
     image: actor.avatar,
     kind: 'actor',
     run: () => {
-      void navigate({
-        to: '/actors/$key',
-        params: { key: actor.key },
-        search: { page: undefined }
-      })
+      void navigate({ to: '/actors/$key', params: { key: actor.key } })
     }
   })
 

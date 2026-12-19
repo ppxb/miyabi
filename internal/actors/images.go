@@ -335,6 +335,9 @@ func (s *Service) gallerySources(ctx context.Context, pid int) []imageSource {
 	}
 	out := make([]imageSource, 0, len(images))
 	for _, im := range images {
+		if isRetiredActorSource(im.Provider, im.URL) {
+			continue
+		}
 		out = append(out, imageSource{provider: im.Provider, ref: im.URL})
 	}
 	return out

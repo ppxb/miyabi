@@ -12,7 +12,6 @@ import (
 
 	"github.com/ppxb/miyabi/internal/actors"
 	"github.com/ppxb/miyabi/internal/domain"
-	lib "github.com/ppxb/miyabi/internal/library"
 )
 
 type actorRebuildStub struct {
@@ -44,16 +43,21 @@ func (stub *actorDetailStub) Detail(context.Context, int) (actors.Detail, error)
 	return stub.detail, nil
 }
 
-type actorFilmsStub struct {
-	LibraryManager
-	filter lib.BrowseFilter
+type actorWorksStub struct {
+	ActorManager
+	page   actors.WorksPage
+	id     int
+	pageNo int
+	limit  int
 	calls  int
 }
 
-func (stub *actorFilmsStub) BrowseMovies(_ context.Context, filter lib.BrowseFilter) (lib.Page, error) {
+func (stub *actorWorksStub) Works(_ context.Context, id, page, limit int) (actors.WorksPage, error) {
 	stub.calls++
-	stub.filter = filter
-	return lib.Page{Movies: []lib.Movie{}, Total: 41, Page: filter.Page, Limit: filter.Limit}, nil
+	stub.id, stub.pageNo, stub.limit = id, page, limit
+	result := stub.page
+	result.Page, result.Limit = page, limit
+	return result, nil
 }
 
 func TestActorAvatarCacheHeaders(t *testing.T) {
@@ -178,7 +182,7 @@ func TestActorRebuildIdentityEndpoint(t *testing.T) {
 	}
 }
 
-func TestActorDetailFilmsPagination(t *testing.T) {
+func TestActorWorksPagination(t *testing.T) {
 	for _, test := range []struct {
 		name  string
 		query string
@@ -186,50 +190,74 @@ func TestActorDetailFilmsPagination(t *testing.T) {
 		limit int
 		code  int
 	}{
-		{"defaults", "", 1, 20, http.StatusOK},
-		{"explicit", "?page=2&limit=24", 2, 24, http.StatusOK},
+		{"defaults", "", 1, 8, http.StatusOK},
+		{"explicit", "?page=2&limit=8", 2, 8, http.StatusOK},
 		{"invalid page", "?page=0", 0, 0, http.StatusBadRequest},
-		{"limit too large", "?limit=101", 0, 0, http.StatusBadRequest},
+		{"page overflow", "?page=9223372036854775807", 0, 0, http.StatusBadRequest},
+		{"limit too large", "?limit=51", 0, 0, http.StatusBadRequest},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			detail := &actorDetailStub{detail: actors.Detail{Names: []string{"name"}}}
-			films := &actorFilmsStub{}
+			stub := &actorWorksStub{page: actors.WorksPage{
+				Works:   []actors.Work{{Code: "OFJE-688", Title: "Title", InLibrary: true}},
+				Total:   289,
+				Syncing: true,
+			}}
 			router := NewRouter(Dependencies{
-				Access:  NewAccessGateService("", ""),
-				Actors:  detail,
-				Library: films,
-				Logger:  slog.New(slog.NewTextHandler(io.Discard, nil)),
+				Access: NewAccessGateService("", ""),
+				Actors: stub,
+				Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 			})
 			response := httptest.NewRecorder()
-			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/actors/7"+test.query, nil))
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/actors/7/works"+test.query, nil))
 			if response.Code != test.code {
 				t.Fatalf("status = %d body = %s", response.Code, response.Body)
 			}
 			if test.code != http.StatusOK {
-				if detail.calls != 0 || films.calls != 0 {
-					t.Fatalf("invalid query called Detail=%d BrowseMovies=%d", detail.calls, films.calls)
+				if stub.calls != 0 {
+					t.Fatalf("invalid query called Works %d times", stub.calls)
 				}
 				return
 			}
-			if detail.calls != 1 || films.calls != 1 {
-				t.Fatalf("calls = Detail=%d BrowseMovies=%d, want 1/1", detail.calls, films.calls)
-			}
-			if films.filter.Page != test.page || films.filter.Limit != test.limit {
-				t.Fatalf("page/limit = %d/%d, want %d/%d", films.filter.Page, films.filter.Limit, test.page, test.limit)
+			if stub.calls != 1 || stub.id != 7 || stub.pageNo != test.page || stub.limit != test.limit {
+				t.Fatalf("works args = calls:%d id:%d page:%d limit:%d", stub.calls, stub.id, stub.pageNo, stub.limit)
 			}
 			var body struct {
-				Films struct {
-					Total int `json:"total"`
-					Page  int `json:"page"`
-					Limit int `json:"limit"`
-				} `json:"films"`
+				Works []struct {
+					Code      string `json:"code"`
+					InLibrary bool   `json:"in_library"`
+				} `json:"works"`
+				Total   int  `json:"total"`
+				Page    int  `json:"page"`
+				Limit   int  `json:"limit"`
+				Syncing bool `json:"syncing"`
 			}
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 				t.Fatalf("decode body: %v (%s)", err, response.Body)
 			}
-			if body.Films.Total != 41 || body.Films.Page != test.page || body.Films.Limit != test.limit {
-				t.Fatalf("films = %+v, want total=41 page=%d limit=%d", body.Films, test.page, test.limit)
+			if body.Total != 289 || body.Page != test.page || body.Limit != test.limit || len(body.Works) != 1 || !body.Works[0].InLibrary || !body.Syncing {
+				t.Fatalf("works = %+v", body)
 			}
 		})
+	}
+}
+
+func TestActorDetailEndpoint(t *testing.T) {
+	detail := &actorDetailStub{detail: actors.Detail{Names: []string{"name"}}}
+	router := NewRouter(Dependencies{
+		Access: NewAccessGateService("", ""),
+		Actors: detail,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/actors/7", nil))
+	if response.Code != http.StatusOK || detail.calls != 1 {
+		t.Fatalf("status = %d calls = %d body = %s", response.Code, detail.calls, response.Body)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := body["films"]; ok {
+		t.Fatalf("actor detail still returns films: %v", body)
 	}
 }

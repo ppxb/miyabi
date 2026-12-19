@@ -276,6 +276,9 @@ func summaryOf(p *ent.ActorProfile, movieCount int) Summary {
 		Sources:    make([]Source, 0, len(p.Edges.Sources)),
 	}
 	for _, r := range p.Edges.Sources {
+		if retiredActorSourceProviders[r.Provider] {
+			continue
+		}
 		summary.Sources = append(summary.Sources, Source{Provider: r.Provider, SourceID: r.SourceID, Name: r.Name, Avatar: deref(r.Avatar)})
 	}
 	return summary
@@ -421,12 +424,29 @@ func (s *Service) detailCounts(ctx context.Context, id int, scope predicate.Movi
 		return 0, 0, err
 	}
 	images, err = s.db.ActorImage.Query().
-		Where(actorimage.HasActorWith(actorprofile.IDEQ(id)), actorimage.RoleEQ("gallery")).
+		Where(
+			actorimage.HasActorWith(actorprofile.IDEQ(id)),
+			actorimage.RoleEQ("gallery"),
+			actorimage.ProviderNotIn("av-league", "avwikidb"),
+		).
 		Count(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
 	return movies, images, nil
+}
+
+// retiredActorSourceProviders lists removed sources whose legacy data must not
+// surface on the actor page.
+var retiredActorSourceProviders = map[string]bool{
+	"av-league": true,
+	"avwikidb":  true,
+}
+
+func isRetiredActorSource(provider, rawURL string) bool {
+	return retiredActorSourceProviders[provider] ||
+		strings.Contains(rawURL, "av-league.com") ||
+		strings.Contains(rawURL, "avwikidb.com")
 }
 
 // Detail returns one canonical actor with aliases, images and biography from
@@ -472,6 +492,10 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		// JSON must carry an array even when the only alias was the display name.
 		aliasNames = []string{}
 	}
+	sourceURL := deref(p.SourceURL)
+	if isRetiredActorSource("", sourceURL) {
+		sourceURL = ""
+	}
 	return Detail{
 		Summary:      summaryOf(p, movies),
 		Names:        names,
@@ -487,8 +511,8 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		Hobby:        deref(p.Hobby),
 		Skill:        deref(p.Skill),
 		DebutDate:    deref(p.DebutDate),
-		SourceURL:    deref(p.SourceURL),
-		Enriching:    p.EnrichedAt == nil && s.enrichmentAvailable(ctx),
+		SourceURL:    sourceURL,
+		Enriching:    s.profileEnriching(ctx, p),
 		SourceLinks:  s.sourceLinks(p),
 	}, nil
 }
@@ -501,14 +525,14 @@ func (s *Service) sourceLinks(p *ent.ActorProfile) []SourceLink {
 	seen := make(map[string]bool, len(p.SourceUrls))
 	for _, provider := range s.providers {
 		name := provider.Name()
-		if url := p.SourceUrls[name]; url != "" {
+		if url := p.SourceUrls[name]; url != "" && !isRetiredActorSource(name, url) {
 			links = append(links, SourceLink{Provider: name, URL: url})
 			seen[name] = true
 		}
 	}
 	rest := make([]string, 0, len(p.SourceUrls))
 	for name, url := range p.SourceUrls {
-		if !seen[name] && url != "" {
+		if !seen[name] && url != "" && !isRetiredActorSource(name, url) {
 			rest = append(rest, name)
 		}
 	}
@@ -516,7 +540,7 @@ func (s *Service) sourceLinks(p *ent.ActorProfile) []SourceLink {
 	for _, name := range rest {
 		links = append(links, SourceLink{Provider: name, URL: p.SourceUrls[name]})
 	}
-	if len(links) == 0 && p.SourceURL != nil && *p.SourceURL != "" {
+	if len(links) == 0 && p.SourceURL != nil && *p.SourceURL != "" && !isRetiredActorSource("", *p.SourceURL) {
 		links = append(links, SourceLink{Provider: inferSourceProvider(*p.SourceURL), URL: *p.SourceURL})
 	}
 	return links
@@ -524,8 +548,8 @@ func (s *Service) sourceLinks(p *ent.ActorProfile) []SourceLink {
 
 func inferSourceProvider(rawURL string) string {
 	switch {
-	case strings.Contains(rawURL, "av-league.com"):
-		return "av-league"
+	case strings.Contains(rawURL, "avactress.net"):
+		return "avactress"
 	case strings.Contains(rawURL, "minnano-av.com"):
 		return "minnano-av"
 	}

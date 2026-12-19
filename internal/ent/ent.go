@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorfilm"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/actorwork"
@@ -94,6 +95,7 @@ func checkColumn(t, c string) error {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
 			actor.Table:            actor.ValidColumn,
 			actoralias.Table:       actoralias.ValidColumn,
+			actorfilm.Table:        actorfilm.ValidColumn,
 			actorimage.Table:       actorimage.ValidColumn,
 			actorprofile.Table:     actorprofile.ValidColumn,
 			actorwork.Table:        actorwork.ValidColumn,

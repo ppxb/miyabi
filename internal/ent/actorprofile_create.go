@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorfilm"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 )
@@ -295,6 +296,20 @@ func (_c *ActorProfileCreate) SetNillableEnrichRetryAt(v *time.Time) *ActorProfi
 	return _c
 }
 
+// SetFilmographySyncedAt sets the "filmography_synced_at" field.
+func (_c *ActorProfileCreate) SetFilmographySyncedAt(v time.Time) *ActorProfileCreate {
+	_c.mutation.SetFilmographySyncedAt(v)
+	return _c
+}
+
+// SetNillableFilmographySyncedAt sets the "filmography_synced_at" field if the given value is not nil.
+func (_c *ActorProfileCreate) SetNillableFilmographySyncedAt(v *time.Time) *ActorProfileCreate {
+	if v != nil {
+		_c.SetFilmographySyncedAt(*v)
+	}
+	return _c
+}
+
 // AddSourceIDs adds the "sources" edge to the Actor entity by IDs.
 func (_c *ActorProfileCreate) AddSourceIDs(ids ...int) *ActorProfileCreate {
 	_c.mutation.AddSourceIDs(ids...)
@@ -338,6 +353,21 @@ func (_c *ActorProfileCreate) AddImages(v ...*ActorImage) *ActorProfileCreate {
 		ids[i] = v[i].ID
 	}
 	return _c.AddImageIDs(ids...)
+}
+
+// AddFilmIDs adds the "films" edge to the ActorFilm entity by IDs.
+func (_c *ActorProfileCreate) AddFilmIDs(ids ...int) *ActorProfileCreate {
+	_c.mutation.AddFilmIDs(ids...)
+	return _c
+}
+
+// AddFilms adds the "films" edges to the ActorFilm entity.
+func (_c *ActorProfileCreate) AddFilms(v ...*ActorFilm) *ActorProfileCreate {
+	ids := make([]int, len(v))
+	for i := range v {
+		ids[i] = v[i].ID
+	}
+	return _c.AddFilmIDs(ids...)
 }
 
 // Mutation returns the ActorProfileMutation object of the builder.
@@ -539,6 +569,10 @@ func (_c *ActorProfileCreate) createSpec() (*ActorProfile, *sqlgraph.CreateSpec)
 		_spec.SetField(actorprofile.FieldEnrichRetryAt, field.TypeTime, value)
 		_node.EnrichRetryAt = &value
 	}
+	if value, ok := _c.mutation.FilmographySyncedAt(); ok {
+		_spec.SetField(actorprofile.FieldFilmographySyncedAt, field.TypeTime, value)
+		_node.FilmographySyncedAt = &value
+	}
 	if nodes := _c.mutation.SourcesIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{
 			Rel:     sqlgraph.O2M,
@@ -580,6 +614,22 @@ func (_c *ActorProfileCreate) createSpec() (*ActorProfile, *sqlgraph.CreateSpec)
 			Bidi:    false,
 			Target: &sqlgraph.EdgeTarget{
 				IDSpec: sqlgraph.NewFieldSpec(actorimage.FieldID, field.TypeInt),
+			},
+		}
+		for _, k := range nodes {
+			edge.Target.Nodes = append(edge.Target.Nodes, k)
+		}
+		_spec.Edges = append(_spec.Edges, edge)
+	}
+	if nodes := _c.mutation.FilmsIDs(); len(nodes) > 0 {
+		edge := &sqlgraph.EdgeSpec{
+			Rel:     sqlgraph.O2M,
+			Inverse: false,
+			Table:   actorprofile.FilmsTable,
+			Columns: []string{actorprofile.FilmsColumn},
+			Bidi:    false,
+			Target: &sqlgraph.EdgeTarget{
+				IDSpec: sqlgraph.NewFieldSpec(actorfilm.FieldID, field.TypeInt),
 			},
 		}
 		for _, k := range nodes {
@@ -972,6 +1022,24 @@ func (u *ActorProfileUpsert) UpdateEnrichRetryAt() *ActorProfileUpsert {
 // ClearEnrichRetryAt clears the value of the "enrich_retry_at" field.
 func (u *ActorProfileUpsert) ClearEnrichRetryAt() *ActorProfileUpsert {
 	u.SetNull(actorprofile.FieldEnrichRetryAt)
+	return u
+}
+
+// SetFilmographySyncedAt sets the "filmography_synced_at" field.
+func (u *ActorProfileUpsert) SetFilmographySyncedAt(v time.Time) *ActorProfileUpsert {
+	u.Set(actorprofile.FieldFilmographySyncedAt, v)
+	return u
+}
+
+// UpdateFilmographySyncedAt sets the "filmography_synced_at" field to the value that was provided on create.
+func (u *ActorProfileUpsert) UpdateFilmographySyncedAt() *ActorProfileUpsert {
+	u.SetExcluded(actorprofile.FieldFilmographySyncedAt)
+	return u
+}
+
+// ClearFilmographySyncedAt clears the value of the "filmography_synced_at" field.
+func (u *ActorProfileUpsert) ClearFilmographySyncedAt() *ActorProfileUpsert {
+	u.SetNull(actorprofile.FieldFilmographySyncedAt)
 	return u
 }
 
@@ -1409,6 +1477,27 @@ func (u *ActorProfileUpsertOne) UpdateEnrichRetryAt() *ActorProfileUpsertOne {
 func (u *ActorProfileUpsertOne) ClearEnrichRetryAt() *ActorProfileUpsertOne {
 	return u.Update(func(s *ActorProfileUpsert) {
 		s.ClearEnrichRetryAt()
+	})
+}
+
+// SetFilmographySyncedAt sets the "filmography_synced_at" field.
+func (u *ActorProfileUpsertOne) SetFilmographySyncedAt(v time.Time) *ActorProfileUpsertOne {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.SetFilmographySyncedAt(v)
+	})
+}
+
+// UpdateFilmographySyncedAt sets the "filmography_synced_at" field to the value that was provided on create.
+func (u *ActorProfileUpsertOne) UpdateFilmographySyncedAt() *ActorProfileUpsertOne {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.UpdateFilmographySyncedAt()
+	})
+}
+
+// ClearFilmographySyncedAt clears the value of the "filmography_synced_at" field.
+func (u *ActorProfileUpsertOne) ClearFilmographySyncedAt() *ActorProfileUpsertOne {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.ClearFilmographySyncedAt()
 	})
 }
 
@@ -2012,6 +2101,27 @@ func (u *ActorProfileUpsertBulk) UpdateEnrichRetryAt() *ActorProfileUpsertBulk {
 func (u *ActorProfileUpsertBulk) ClearEnrichRetryAt() *ActorProfileUpsertBulk {
 	return u.Update(func(s *ActorProfileUpsert) {
 		s.ClearEnrichRetryAt()
+	})
+}
+
+// SetFilmographySyncedAt sets the "filmography_synced_at" field.
+func (u *ActorProfileUpsertBulk) SetFilmographySyncedAt(v time.Time) *ActorProfileUpsertBulk {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.SetFilmographySyncedAt(v)
+	})
+}
+
+// UpdateFilmographySyncedAt sets the "filmography_synced_at" field to the value that was provided on create.
+func (u *ActorProfileUpsertBulk) UpdateFilmographySyncedAt() *ActorProfileUpsertBulk {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.UpdateFilmographySyncedAt()
+	})
+}
+
+// ClearFilmographySyncedAt clears the value of the "filmography_synced_at" field.
+func (u *ActorProfileUpsertBulk) ClearFilmographySyncedAt() *ActorProfileUpsertBulk {
+	return u.Update(func(s *ActorProfileUpsert) {
+		s.ClearFilmographySyncedAt()
 	})
 }
 

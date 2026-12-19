@@ -11,26 +11,20 @@ import {
   type LucideIcon
 } from 'lucide-react'
 
-import { useActorDetail } from '@/api/actors'
+import { ACTOR_WORKS_PAGE_SIZE, useActorDetail } from '@/api/actors'
 import { describeApiError } from '@/api/client'
 import { actorSourceName } from '@/api/metadata'
 import { ActorAvatar } from '@/components/actor-avatar'
 import { AppPage } from '@/components/app-page'
-import { EmptyState } from '@/components/empty-state'
 import { ErrorState } from '@/components/error-state'
-import { ListPagination } from '@/components/list-pagination'
-import { MediaImage } from '@/components/media-image'
-import { MovieGridLayout } from '@/components/movie/movie-grid-layout'
 import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageBackButton } from '@/components/page-back-button'
 import { StatList } from '@/components/stat-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useListPagination } from '@/hooks/use-list-pagination'
-import { LibraryMovieCard } from '@/features/library/movie-card'
-import { usePlayMovie } from '@/features/library/player-dialog-lazy'
 import { FollowButton } from './follow-button'
+import { ActorWorksSection } from './works-section'
 
 function ActorStats({ actor }: { actor: ReturnType<typeof useActorDetail>['data'] }) {
   if (!actor) return null
@@ -52,16 +46,14 @@ function ActorStats({ actor }: { actor: ReturnType<typeof useActorDetail>['data'
 
 export function ActorDetailPage({
   actorKey,
-  page,
-  onPageChange
+  worksPage,
+  onWorksPageChange
 }: {
   actorKey: string
-  page: number
-  onPageChange: (page: number, options?: { replace?: boolean }) => void
+  worksPage: number
+  onWorksPageChange: (page: number, options?: { replace?: boolean }) => void
 }) {
-  const detail = useActorDetail(actorKey, page)
-  const playMovie = usePlayMovie()
-  const pagination = useListPagination(page, detail.data?.films, detail, onPageChange)
+  const detail = useActorDetail(actorKey)
 
   if (detail.isPending) {
     return (
@@ -80,13 +72,8 @@ export function ActorDetailPage({
             <Skeleton key={index} className="h-20 min-w-24 flex-1 rounded-2xl" />
           ))}
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-          {Array.from({ length: 6 }).map((_, index) => (
-            <Skeleton key={index} className="aspect-3/4 w-full rounded-lg" />
-          ))}
-        </div>
         <Skeleton className="h-6 w-24" />
-        <MovieGridSkeleton count={6} />
+        <MovieGridSkeleton count={ACTOR_WORKS_PAGE_SIZE} />
       </AppPage>
     )
   }
@@ -109,7 +96,6 @@ export function ActorDetailPage({
   }
 
   const actor = detail.data
-  const films = actor.films.movies
   const sourceLinks = actor.source_links?.length
     ? actor.source_links
     : actor.source_url
@@ -132,7 +118,7 @@ export function ActorDetailPage({
             <p className="text-sm text-muted-foreground">{actor.aliases.join(' / ')}</p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            <span>{actor.movie_count} 部作品</span>
+            <span>库内 {actor.movie_count} 部作品</span>
             {actor.sources.map(source => (
               <Badge key={`${source.provider}:${source.source_id}`}>
                 {actorSourceName(source.provider)}
@@ -166,34 +152,7 @@ export function ActorDetailPage({
         </p>
       ) : null}
 
-      {actor.image_count > 0 ? (
-        <div className="flex flex-col gap-2">
-          <h2 className="text-xl font-semibold">图集</h2>
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6">
-            {Array.from({ length: Math.min(actor.image_count, 12) }).map((_, index) => (
-              <div key={index} className="aspect-3/4 w-full overflow-hidden rounded-lg">
-                <MediaImage
-                  source={`/api/actors/${encodeURIComponent(actor.key)}/image/${index}`}
-                  alt={`${actor.name} ${index + 1}`}
-                  className="object-cover"
-                />
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
-
-      <h2 className="text-xl font-semibold">参演作品</h2>
-      {films.length === 0 ? (
-        <EmptyState variant="inline" title="暂无参演作品" />
-      ) : (
-        <MovieGridLayout>
-          {films.map(movie => (
-            <LibraryMovieCard key={movie.id} movie={movie} onPlay={playMovie} />
-          ))}
-        </MovieGridLayout>
-      )}
-      <ListPagination {...pagination} />
+      <ActorWorksSection actorKey={actor.key} page={worksPage} onPageChange={onWorksPageChange} />
     </AppPage>
   )
 }

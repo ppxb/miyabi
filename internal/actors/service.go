@@ -7,6 +7,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -90,13 +91,10 @@ type Service struct {
 	// snapshot cannot be merged away mid-flight; mergeProfiles itself only
 	// serializes one tx.
 	reconcileMu sync.Mutex
-	// quickQueue and slowQueue keep the cyclic position of each enrichment
-	// queue independently: the quick round reaching the end of its backlog must
-	// never rewind the paced provider queue. Each queue cycles followed profiles
-	// first, then the rest, so a permanently failing profile cannot block every
-	// other profile.
-	quickQueue enrichQueue
-	slowQueue  enrichQueue
+	// queue keeps the cyclic position of the enrichment cursor: it cycles
+	// followed profiles first, then the rest, so a permanently failing profile
+	// cannot block every other profile.
+	queue enrichQueue
 	// enrichFlightMu guards enrichInFlight, the set of profiles currently being
 	// enriched. It is held only for map bookkeeping, never across provider I/O,
 	// so a slow lookup cannot block enrichment of other profiles.
@@ -107,16 +105,29 @@ type Service struct {
 	settingsMu     sync.RWMutex
 	settings       []domain.SourceToggle
 	settingsLoaded bool
+	// filmSyncMu guards filmSyncInFlight, filmSyncRetry, and filmSyncSlots. The
+	// in-flight set deduplicates per-profile jobs, the retry map backs off after
+	// failures, and the slot channel bounds concurrent full syncs.
+	filmSyncMu       sync.Mutex
+	filmSyncInFlight map[int]bool
+	filmSyncRetry    map[int]time.Time
+	filmSyncSlots    chan struct{}
+	// background runs filmography sync jobs; tests replace it to control timing.
+	background func(func())
 }
 
 func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *netx.Client, providers ...Provider) *Service {
 	return &Service{
-		db:             db,
-		gfriends:       g,
-		dataDir:        dataDir,
-		imageHTTP:      imageHTTP,
-		providers:      providers,
-		enrichInFlight: make(map[int]struct{}),
+		db:               db,
+		gfriends:         g,
+		dataDir:          dataDir,
+		imageHTTP:        imageHTTP,
+		providers:        providers,
+		enrichInFlight:   make(map[int]struct{}),
+		filmSyncInFlight: make(map[int]bool),
+		filmSyncRetry:    make(map[int]time.Time),
+		filmSyncSlots:    make(chan struct{}, filmographySyncConcurrency),
+		background:       func(fn func()) { go fn() },
 	}
 }
 
@@ -132,11 +143,15 @@ const (
 	actorAliasBackfillSetting = "metadata.actor_alias_backfill"
 )
 
-var actorSourceIDs = map[string]bool{"av-league": true, "minnano-av": true, "gfriends": true}
+var actorSourceIDs = map[string]bool{
+	"avactress":  true,
+	"minnano-av": true,
+	"gfriends":   true,
+}
 
 func defaultActorSources() []domain.SourceToggle {
 	return []domain.SourceToggle{
-		{ID: "av-league", Enabled: true},
+		{ID: "avactress", Enabled: true},
 		{ID: "minnano-av", Enabled: true},
 		{ID: "gfriends", Enabled: true},
 	}

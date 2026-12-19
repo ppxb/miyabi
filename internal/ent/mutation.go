@@ -16,6 +16,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain/download"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorfilm"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/actorwork"
@@ -49,6 +50,7 @@ const (
 	// Node types.
 	TypeActor            = "Actor"
 	TypeActorAlias       = "ActorAlias"
+	TypeActorFilm        = "ActorFilm"
 	TypeActorImage       = "ActorImage"
 	TypeActorProfile     = "ActorProfile"
 	TypeActorWork        = "ActorWork"
@@ -1448,6 +1450,867 @@ func (m *ActorAliasMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown ActorAlias edge %s", name)
 }
 
+// ActorFilmMutation represents an operation that mutates the ActorFilm nodes in the graph.
+type ActorFilmMutation struct {
+	config
+	op            Op
+	typ           string
+	id            *int
+	created_at    *time.Time
+	updated_at    *time.Time
+	provider      *string
+	code          *string
+	title         *string
+	cover         *string
+	release_date  *string
+	source_url    *string
+	position      *int
+	addposition   *int
+	clearedFields map[string]struct{}
+	actor         *int
+	clearedactor  bool
+	done          bool
+	oldValue      func(context.Context) (*ActorFilm, error)
+	predicates    []predicate.ActorFilm
+}
+
+var _ ent.Mutation = (*ActorFilmMutation)(nil)
+
+// actorfilmOption allows management of the mutation configuration using functional options.
+type actorfilmOption func(*ActorFilmMutation)
+
+// newActorFilmMutation creates new mutation for the ActorFilm entity.
+func newActorFilmMutation(c config, op Op, opts ...actorfilmOption) *ActorFilmMutation {
+	m := &ActorFilmMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeActorFilm,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withActorFilmID sets the ID field of the mutation.
+func withActorFilmID(id int) actorfilmOption {
+	return func(m *ActorFilmMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *ActorFilm
+		)
+		m.oldValue = func(ctx context.Context) (*ActorFilm, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().ActorFilm.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withActorFilm sets the old ActorFilm of the mutation.
+func withActorFilm(node *ActorFilm) actorfilmOption {
+	return func(m *ActorFilmMutation) {
+		m.oldValue = func(context.Context) (*ActorFilm, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m ActorFilmMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m ActorFilmMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *ActorFilmMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *ActorFilmMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().ActorFilm.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *ActorFilmMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *ActorFilmMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *ActorFilmMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *ActorFilmMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *ActorFilmMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *ActorFilmMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetProvider sets the "provider" field.
+func (m *ActorFilmMutation) SetProvider(s string) {
+	m.provider = &s
+}
+
+// Provider returns the value of the "provider" field in the mutation.
+func (m *ActorFilmMutation) Provider() (r string, exists bool) {
+	v := m.provider
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvider returns the old "provider" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldProvider(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvider is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvider requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvider: %w", err)
+	}
+	return oldValue.Provider, nil
+}
+
+// ResetProvider resets all changes to the "provider" field.
+func (m *ActorFilmMutation) ResetProvider() {
+	m.provider = nil
+}
+
+// SetCode sets the "code" field.
+func (m *ActorFilmMutation) SetCode(s string) {
+	m.code = &s
+}
+
+// Code returns the value of the "code" field in the mutation.
+func (m *ActorFilmMutation) Code() (r string, exists bool) {
+	v := m.code
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCode returns the old "code" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldCode(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCode: %w", err)
+	}
+	return oldValue.Code, nil
+}
+
+// ResetCode resets all changes to the "code" field.
+func (m *ActorFilmMutation) ResetCode() {
+	m.code = nil
+}
+
+// SetTitle sets the "title" field.
+func (m *ActorFilmMutation) SetTitle(s string) {
+	m.title = &s
+}
+
+// Title returns the value of the "title" field in the mutation.
+func (m *ActorFilmMutation) Title() (r string, exists bool) {
+	v := m.title
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldTitle returns the old "title" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldTitle(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldTitle is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldTitle requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldTitle: %w", err)
+	}
+	return oldValue.Title, nil
+}
+
+// ResetTitle resets all changes to the "title" field.
+func (m *ActorFilmMutation) ResetTitle() {
+	m.title = nil
+}
+
+// SetCover sets the "cover" field.
+func (m *ActorFilmMutation) SetCover(s string) {
+	m.cover = &s
+}
+
+// Cover returns the value of the "cover" field in the mutation.
+func (m *ActorFilmMutation) Cover() (r string, exists bool) {
+	v := m.cover
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCover returns the old "cover" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldCover(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCover is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCover requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCover: %w", err)
+	}
+	return oldValue.Cover, nil
+}
+
+// ResetCover resets all changes to the "cover" field.
+func (m *ActorFilmMutation) ResetCover() {
+	m.cover = nil
+}
+
+// SetReleaseDate sets the "release_date" field.
+func (m *ActorFilmMutation) SetReleaseDate(s string) {
+	m.release_date = &s
+}
+
+// ReleaseDate returns the value of the "release_date" field in the mutation.
+func (m *ActorFilmMutation) ReleaseDate() (r string, exists bool) {
+	v := m.release_date
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldReleaseDate returns the old "release_date" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldReleaseDate(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldReleaseDate is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldReleaseDate requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldReleaseDate: %w", err)
+	}
+	return oldValue.ReleaseDate, nil
+}
+
+// ResetReleaseDate resets all changes to the "release_date" field.
+func (m *ActorFilmMutation) ResetReleaseDate() {
+	m.release_date = nil
+}
+
+// SetSourceURL sets the "source_url" field.
+func (m *ActorFilmMutation) SetSourceURL(s string) {
+	m.source_url = &s
+}
+
+// SourceURL returns the value of the "source_url" field in the mutation.
+func (m *ActorFilmMutation) SourceURL() (r string, exists bool) {
+	v := m.source_url
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldSourceURL returns the old "source_url" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldSourceURL(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldSourceURL is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldSourceURL requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldSourceURL: %w", err)
+	}
+	return oldValue.SourceURL, nil
+}
+
+// ResetSourceURL resets all changes to the "source_url" field.
+func (m *ActorFilmMutation) ResetSourceURL() {
+	m.source_url = nil
+}
+
+// SetPosition sets the "position" field.
+func (m *ActorFilmMutation) SetPosition(i int) {
+	m.position = &i
+	m.addposition = nil
+}
+
+// Position returns the value of the "position" field in the mutation.
+func (m *ActorFilmMutation) Position() (r int, exists bool) {
+	v := m.position
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldPosition returns the old "position" field's value of the ActorFilm entity.
+// If the ActorFilm object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorFilmMutation) OldPosition(ctx context.Context) (v int, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldPosition is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldPosition requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldPosition: %w", err)
+	}
+	return oldValue.Position, nil
+}
+
+// AddPosition adds i to the "position" field.
+func (m *ActorFilmMutation) AddPosition(i int) {
+	if m.addposition != nil {
+		*m.addposition += i
+	} else {
+		m.addposition = &i
+	}
+}
+
+// AddedPosition returns the value that was added to the "position" field in this mutation.
+func (m *ActorFilmMutation) AddedPosition() (r int, exists bool) {
+	v := m.addposition
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetPosition resets all changes to the "position" field.
+func (m *ActorFilmMutation) ResetPosition() {
+	m.position = nil
+	m.addposition = nil
+}
+
+// SetActorID sets the "actor" edge to the ActorProfile entity by id.
+func (m *ActorFilmMutation) SetActorID(id int) {
+	m.actor = &id
+}
+
+// ClearActor clears the "actor" edge to the ActorProfile entity.
+func (m *ActorFilmMutation) ClearActor() {
+	m.clearedactor = true
+}
+
+// ActorCleared reports if the "actor" edge to the ActorProfile entity was cleared.
+func (m *ActorFilmMutation) ActorCleared() bool {
+	return m.clearedactor
+}
+
+// ActorID returns the "actor" edge ID in the mutation.
+func (m *ActorFilmMutation) ActorID() (id int, exists bool) {
+	if m.actor != nil {
+		return *m.actor, true
+	}
+	return
+}
+
+// ActorIDs returns the "actor" edge IDs in the mutation.
+// Note that IDs always returns len(IDs) <= 1 for unique edges, and you should use
+// ActorID instead. It exists only for internal usage by the builders.
+func (m *ActorFilmMutation) ActorIDs() (ids []int) {
+	if id := m.actor; id != nil {
+		ids = append(ids, *id)
+	}
+	return
+}
+
+// ResetActor resets all changes to the "actor" edge.
+func (m *ActorFilmMutation) ResetActor() {
+	m.actor = nil
+	m.clearedactor = false
+}
+
+// Where appends a list predicates to the ActorFilmMutation builder.
+func (m *ActorFilmMutation) Where(ps ...predicate.ActorFilm) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the ActorFilmMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *ActorFilmMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.ActorFilm, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *ActorFilmMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *ActorFilmMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (ActorFilm).
+func (m *ActorFilmMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *ActorFilmMutation) Fields() []string {
+	fields := make([]string, 0, 9)
+	if m.created_at != nil {
+		fields = append(fields, actorfilm.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, actorfilm.FieldUpdatedAt)
+	}
+	if m.provider != nil {
+		fields = append(fields, actorfilm.FieldProvider)
+	}
+	if m.code != nil {
+		fields = append(fields, actorfilm.FieldCode)
+	}
+	if m.title != nil {
+		fields = append(fields, actorfilm.FieldTitle)
+	}
+	if m.cover != nil {
+		fields = append(fields, actorfilm.FieldCover)
+	}
+	if m.release_date != nil {
+		fields = append(fields, actorfilm.FieldReleaseDate)
+	}
+	if m.source_url != nil {
+		fields = append(fields, actorfilm.FieldSourceURL)
+	}
+	if m.position != nil {
+		fields = append(fields, actorfilm.FieldPosition)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *ActorFilmMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case actorfilm.FieldCreatedAt:
+		return m.CreatedAt()
+	case actorfilm.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case actorfilm.FieldProvider:
+		return m.Provider()
+	case actorfilm.FieldCode:
+		return m.Code()
+	case actorfilm.FieldTitle:
+		return m.Title()
+	case actorfilm.FieldCover:
+		return m.Cover()
+	case actorfilm.FieldReleaseDate:
+		return m.ReleaseDate()
+	case actorfilm.FieldSourceURL:
+		return m.SourceURL()
+	case actorfilm.FieldPosition:
+		return m.Position()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *ActorFilmMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case actorfilm.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case actorfilm.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case actorfilm.FieldProvider:
+		return m.OldProvider(ctx)
+	case actorfilm.FieldCode:
+		return m.OldCode(ctx)
+	case actorfilm.FieldTitle:
+		return m.OldTitle(ctx)
+	case actorfilm.FieldCover:
+		return m.OldCover(ctx)
+	case actorfilm.FieldReleaseDate:
+		return m.OldReleaseDate(ctx)
+	case actorfilm.FieldSourceURL:
+		return m.OldSourceURL(ctx)
+	case actorfilm.FieldPosition:
+		return m.OldPosition(ctx)
+	}
+	return nil, fmt.Errorf("unknown ActorFilm field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ActorFilmMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case actorfilm.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case actorfilm.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case actorfilm.FieldProvider:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvider(v)
+		return nil
+	case actorfilm.FieldCode:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCode(v)
+		return nil
+	case actorfilm.FieldTitle:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetTitle(v)
+		return nil
+	case actorfilm.FieldCover:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCover(v)
+		return nil
+	case actorfilm.FieldReleaseDate:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetReleaseDate(v)
+		return nil
+	case actorfilm.FieldSourceURL:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetSourceURL(v)
+		return nil
+	case actorfilm.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetPosition(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ActorFilm field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *ActorFilmMutation) AddedFields() []string {
+	var fields []string
+	if m.addposition != nil {
+		fields = append(fields, actorfilm.FieldPosition)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *ActorFilmMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case actorfilm.FieldPosition:
+		return m.AddedPosition()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *ActorFilmMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case actorfilm.FieldPosition:
+		v, ok := value.(int)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddPosition(v)
+		return nil
+	}
+	return fmt.Errorf("unknown ActorFilm numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *ActorFilmMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *ActorFilmMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *ActorFilmMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown ActorFilm nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *ActorFilmMutation) ResetField(name string) error {
+	switch name {
+	case actorfilm.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case actorfilm.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case actorfilm.FieldProvider:
+		m.ResetProvider()
+		return nil
+	case actorfilm.FieldCode:
+		m.ResetCode()
+		return nil
+	case actorfilm.FieldTitle:
+		m.ResetTitle()
+		return nil
+	case actorfilm.FieldCover:
+		m.ResetCover()
+		return nil
+	case actorfilm.FieldReleaseDate:
+		m.ResetReleaseDate()
+		return nil
+	case actorfilm.FieldSourceURL:
+		m.ResetSourceURL()
+		return nil
+	case actorfilm.FieldPosition:
+		m.ResetPosition()
+		return nil
+	}
+	return fmt.Errorf("unknown ActorFilm field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *ActorFilmMutation) AddedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.actor != nil {
+		edges = append(edges, actorfilm.EdgeActor)
+	}
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *ActorFilmMutation) AddedIDs(name string) []ent.Value {
+	switch name {
+	case actorfilm.EdgeActor:
+		if id := m.actor; id != nil {
+			return []ent.Value{*id}
+		}
+	}
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *ActorFilmMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 1)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *ActorFilmMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *ActorFilmMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 1)
+	if m.clearedactor {
+		edges = append(edges, actorfilm.EdgeActor)
+	}
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *ActorFilmMutation) EdgeCleared(name string) bool {
+	switch name {
+	case actorfilm.EdgeActor:
+		return m.clearedactor
+	}
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *ActorFilmMutation) ClearEdge(name string) error {
+	switch name {
+	case actorfilm.EdgeActor:
+		m.ClearActor()
+		return nil
+	}
+	return fmt.Errorf("unknown ActorFilm unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *ActorFilmMutation) ResetEdge(name string) error {
+	switch name {
+	case actorfilm.EdgeActor:
+		m.ResetActor()
+		return nil
+	}
+	return fmt.Errorf("unknown ActorFilm edge %s", name)
+}
+
 // ActorImageMutation represents an operation that mutates the ActorImage nodes in the graph.
 type ActorImageMutation struct {
 	config
@@ -2204,44 +3067,48 @@ func (m *ActorImageMutation) ResetEdge(name string) error {
 // ActorProfileMutation represents an operation that mutates the ActorProfile nodes in the graph.
 type ActorProfileMutation struct {
 	config
-	op                 Op
-	typ                string
-	id                 *int
-	created_at         *time.Time
-	updated_at         *time.Time
-	match_key          *string
-	name               *string
-	gender             *actorprofile.Gender
-	avatar             *string
-	summary            *string
-	birthday           *string
-	height             *int
-	addheight          *int
-	cup_size           *string
-	measurements       *string
-	blood_type         *string
-	nationality        *string
-	hobby              *string
-	skill              *string
-	debut_date         *string
-	source_url         *string
-	source_urls        *map[string]string
-	enriched_at        *time.Time
-	enriched_providers *string
-	enrich_retry_at    *time.Time
-	clearedFields      map[string]struct{}
-	sources            map[int]struct{}
-	removedsources     map[int]struct{}
-	clearedsources     bool
-	aliases            map[int]struct{}
-	removedaliases     map[int]struct{}
-	clearedaliases     bool
-	images             map[int]struct{}
-	removedimages      map[int]struct{}
-	clearedimages      bool
-	done               bool
-	oldValue           func(context.Context) (*ActorProfile, error)
-	predicates         []predicate.ActorProfile
+	op                    Op
+	typ                   string
+	id                    *int
+	created_at            *time.Time
+	updated_at            *time.Time
+	match_key             *string
+	name                  *string
+	gender                *actorprofile.Gender
+	avatar                *string
+	summary               *string
+	birthday              *string
+	height                *int
+	addheight             *int
+	cup_size              *string
+	measurements          *string
+	blood_type            *string
+	nationality           *string
+	hobby                 *string
+	skill                 *string
+	debut_date            *string
+	source_url            *string
+	source_urls           *map[string]string
+	enriched_at           *time.Time
+	enriched_providers    *string
+	enrich_retry_at       *time.Time
+	filmography_synced_at *time.Time
+	clearedFields         map[string]struct{}
+	sources               map[int]struct{}
+	removedsources        map[int]struct{}
+	clearedsources        bool
+	aliases               map[int]struct{}
+	removedaliases        map[int]struct{}
+	clearedaliases        bool
+	images                map[int]struct{}
+	removedimages         map[int]struct{}
+	clearedimages         bool
+	films                 map[int]struct{}
+	removedfilms          map[int]struct{}
+	clearedfilms          bool
+	done                  bool
+	oldValue              func(context.Context) (*ActorProfile, error)
+	predicates            []predicate.ActorProfile
 }
 
 var _ ent.Mutation = (*ActorProfileMutation)(nil)
@@ -3314,6 +4181,55 @@ func (m *ActorProfileMutation) ResetEnrichRetryAt() {
 	delete(m.clearedFields, actorprofile.FieldEnrichRetryAt)
 }
 
+// SetFilmographySyncedAt sets the "filmography_synced_at" field.
+func (m *ActorProfileMutation) SetFilmographySyncedAt(t time.Time) {
+	m.filmography_synced_at = &t
+}
+
+// FilmographySyncedAt returns the value of the "filmography_synced_at" field in the mutation.
+func (m *ActorProfileMutation) FilmographySyncedAt() (r time.Time, exists bool) {
+	v := m.filmography_synced_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFilmographySyncedAt returns the old "filmography_synced_at" field's value of the ActorProfile entity.
+// If the ActorProfile object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ActorProfileMutation) OldFilmographySyncedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFilmographySyncedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFilmographySyncedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFilmographySyncedAt: %w", err)
+	}
+	return oldValue.FilmographySyncedAt, nil
+}
+
+// ClearFilmographySyncedAt clears the value of the "filmography_synced_at" field.
+func (m *ActorProfileMutation) ClearFilmographySyncedAt() {
+	m.filmography_synced_at = nil
+	m.clearedFields[actorprofile.FieldFilmographySyncedAt] = struct{}{}
+}
+
+// FilmographySyncedAtCleared returns if the "filmography_synced_at" field was cleared in this mutation.
+func (m *ActorProfileMutation) FilmographySyncedAtCleared() bool {
+	_, ok := m.clearedFields[actorprofile.FieldFilmographySyncedAt]
+	return ok
+}
+
+// ResetFilmographySyncedAt resets all changes to the "filmography_synced_at" field.
+func (m *ActorProfileMutation) ResetFilmographySyncedAt() {
+	m.filmography_synced_at = nil
+	delete(m.clearedFields, actorprofile.FieldFilmographySyncedAt)
+}
+
 // AddSourceIDs adds the "sources" edge to the Actor entity by ids.
 func (m *ActorProfileMutation) AddSourceIDs(ids ...int) {
 	if m.sources == nil {
@@ -3476,6 +4392,60 @@ func (m *ActorProfileMutation) ResetImages() {
 	m.removedimages = nil
 }
 
+// AddFilmIDs adds the "films" edge to the ActorFilm entity by ids.
+func (m *ActorProfileMutation) AddFilmIDs(ids ...int) {
+	if m.films == nil {
+		m.films = make(map[int]struct{})
+	}
+	for i := range ids {
+		m.films[ids[i]] = struct{}{}
+	}
+}
+
+// ClearFilms clears the "films" edge to the ActorFilm entity.
+func (m *ActorProfileMutation) ClearFilms() {
+	m.clearedfilms = true
+}
+
+// FilmsCleared reports if the "films" edge to the ActorFilm entity was cleared.
+func (m *ActorProfileMutation) FilmsCleared() bool {
+	return m.clearedfilms
+}
+
+// RemoveFilmIDs removes the "films" edge to the ActorFilm entity by IDs.
+func (m *ActorProfileMutation) RemoveFilmIDs(ids ...int) {
+	if m.removedfilms == nil {
+		m.removedfilms = make(map[int]struct{})
+	}
+	for i := range ids {
+		delete(m.films, ids[i])
+		m.removedfilms[ids[i]] = struct{}{}
+	}
+}
+
+// RemovedFilms returns the removed IDs of the "films" edge to the ActorFilm entity.
+func (m *ActorProfileMutation) RemovedFilmsIDs() (ids []int) {
+	for id := range m.removedfilms {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// FilmsIDs returns the "films" edge IDs in the mutation.
+func (m *ActorProfileMutation) FilmsIDs() (ids []int) {
+	for id := range m.films {
+		ids = append(ids, id)
+	}
+	return
+}
+
+// ResetFilms resets all changes to the "films" edge.
+func (m *ActorProfileMutation) ResetFilms() {
+	m.films = nil
+	m.clearedfilms = false
+	m.removedfilms = nil
+}
+
 // Where appends a list predicates to the ActorProfileMutation builder.
 func (m *ActorProfileMutation) Where(ps ...predicate.ActorProfile) {
 	m.predicates = append(m.predicates, ps...)
@@ -3510,7 +4480,7 @@ func (m *ActorProfileMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ActorProfileMutation) Fields() []string {
-	fields := make([]string, 0, 21)
+	fields := make([]string, 0, 22)
 	if m.created_at != nil {
 		fields = append(fields, actorprofile.FieldCreatedAt)
 	}
@@ -3574,6 +4544,9 @@ func (m *ActorProfileMutation) Fields() []string {
 	if m.enrich_retry_at != nil {
 		fields = append(fields, actorprofile.FieldEnrichRetryAt)
 	}
+	if m.filmography_synced_at != nil {
+		fields = append(fields, actorprofile.FieldFilmographySyncedAt)
+	}
 	return fields
 }
 
@@ -3624,6 +4597,8 @@ func (m *ActorProfileMutation) Field(name string) (ent.Value, bool) {
 		return m.EnrichedProviders()
 	case actorprofile.FieldEnrichRetryAt:
 		return m.EnrichRetryAt()
+	case actorprofile.FieldFilmographySyncedAt:
+		return m.FilmographySyncedAt()
 	}
 	return nil, false
 }
@@ -3675,6 +4650,8 @@ func (m *ActorProfileMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldEnrichedProviders(ctx)
 	case actorprofile.FieldEnrichRetryAt:
 		return m.OldEnrichRetryAt(ctx)
+	case actorprofile.FieldFilmographySyncedAt:
+		return m.OldFilmographySyncedAt(ctx)
 	}
 	return nil, fmt.Errorf("unknown ActorProfile field %s", name)
 }
@@ -3831,6 +4808,13 @@ func (m *ActorProfileMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetEnrichRetryAt(v)
 		return nil
+	case actorprofile.FieldFilmographySyncedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFilmographySyncedAt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown ActorProfile field %s", name)
 }
@@ -3921,6 +4905,9 @@ func (m *ActorProfileMutation) ClearedFields() []string {
 	if m.FieldCleared(actorprofile.FieldEnrichRetryAt) {
 		fields = append(fields, actorprofile.FieldEnrichRetryAt)
 	}
+	if m.FieldCleared(actorprofile.FieldFilmographySyncedAt) {
+		fields = append(fields, actorprofile.FieldFilmographySyncedAt)
+	}
 	return fields
 }
 
@@ -3979,6 +4966,9 @@ func (m *ActorProfileMutation) ClearField(name string) error {
 		return nil
 	case actorprofile.FieldEnrichRetryAt:
 		m.ClearEnrichRetryAt()
+		return nil
+	case actorprofile.FieldFilmographySyncedAt:
+		m.ClearFilmographySyncedAt()
 		return nil
 	}
 	return fmt.Errorf("unknown ActorProfile nullable field %s", name)
@@ -4051,13 +5041,16 @@ func (m *ActorProfileMutation) ResetField(name string) error {
 	case actorprofile.FieldEnrichRetryAt:
 		m.ResetEnrichRetryAt()
 		return nil
+	case actorprofile.FieldFilmographySyncedAt:
+		m.ResetFilmographySyncedAt()
+		return nil
 	}
 	return fmt.Errorf("unknown ActorProfile field %s", name)
 }
 
 // AddedEdges returns all edge names that were set/added in this mutation.
 func (m *ActorProfileMutation) AddedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.sources != nil {
 		edges = append(edges, actorprofile.EdgeSources)
 	}
@@ -4066,6 +5059,9 @@ func (m *ActorProfileMutation) AddedEdges() []string {
 	}
 	if m.images != nil {
 		edges = append(edges, actorprofile.EdgeImages)
+	}
+	if m.films != nil {
+		edges = append(edges, actorprofile.EdgeFilms)
 	}
 	return edges
 }
@@ -4092,13 +5088,19 @@ func (m *ActorProfileMutation) AddedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case actorprofile.EdgeFilms:
+		ids := make([]ent.Value, 0, len(m.films))
+		for id := range m.films {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // RemovedEdges returns all edge names that were removed in this mutation.
 func (m *ActorProfileMutation) RemovedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.removedsources != nil {
 		edges = append(edges, actorprofile.EdgeSources)
 	}
@@ -4107,6 +5109,9 @@ func (m *ActorProfileMutation) RemovedEdges() []string {
 	}
 	if m.removedimages != nil {
 		edges = append(edges, actorprofile.EdgeImages)
+	}
+	if m.removedfilms != nil {
+		edges = append(edges, actorprofile.EdgeFilms)
 	}
 	return edges
 }
@@ -4133,13 +5138,19 @@ func (m *ActorProfileMutation) RemovedIDs(name string) []ent.Value {
 			ids = append(ids, id)
 		}
 		return ids
+	case actorprofile.EdgeFilms:
+		ids := make([]ent.Value, 0, len(m.removedfilms))
+		for id := range m.removedfilms {
+			ids = append(ids, id)
+		}
+		return ids
 	}
 	return nil
 }
 
 // ClearedEdges returns all edge names that were cleared in this mutation.
 func (m *ActorProfileMutation) ClearedEdges() []string {
-	edges := make([]string, 0, 3)
+	edges := make([]string, 0, 4)
 	if m.clearedsources {
 		edges = append(edges, actorprofile.EdgeSources)
 	}
@@ -4148,6 +5159,9 @@ func (m *ActorProfileMutation) ClearedEdges() []string {
 	}
 	if m.clearedimages {
 		edges = append(edges, actorprofile.EdgeImages)
+	}
+	if m.clearedfilms {
+		edges = append(edges, actorprofile.EdgeFilms)
 	}
 	return edges
 }
@@ -4162,6 +5176,8 @@ func (m *ActorProfileMutation) EdgeCleared(name string) bool {
 		return m.clearedaliases
 	case actorprofile.EdgeImages:
 		return m.clearedimages
+	case actorprofile.EdgeFilms:
+		return m.clearedfilms
 	}
 	return false
 }
@@ -4186,6 +5202,9 @@ func (m *ActorProfileMutation) ResetEdge(name string) error {
 		return nil
 	case actorprofile.EdgeImages:
 		m.ResetImages()
+		return nil
+	case actorprofile.EdgeFilms:
+		m.ResetFilms()
 		return nil
 	}
 	return fmt.Errorf("unknown ActorProfile edge %s", name)

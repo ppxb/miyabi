@@ -1,0 +1,480 @@
+package actors
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/ppxb/miyabi/internal/domain"
+	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/actorfilm"
+	"github.com/ppxb/miyabi/internal/ent/actorprofile"
+)
+
+type fakeWorksProvider struct {
+	name     string
+	works    []Work
+	total    int
+	notFound bool
+	err      error
+	calls    int
+	req      WorksRequest
+}
+
+func (p *fakeWorksProvider) Name() string { return p.name }
+
+func (p *fakeWorksProvider) Lookup(context.Context, string) (*Profile, error) {
+	return nil, ErrProviderNotFound
+}
+
+func (p *fakeWorksProvider) Works(_ context.Context, req WorksRequest, page, limit int) (*WorksPage, error) {
+	p.calls++
+	p.req = req
+	if p.err != nil {
+		return nil, p.err
+	}
+	if p.notFound {
+		return nil, ErrProviderNotFound
+	}
+	total := p.total
+	if total == 0 {
+		total = len(p.works)
+	}
+	start := (page - 1) * limit
+	if start >= len(p.works) {
+		return &WorksPage{Works: []Work{}, Total: total}, nil
+	}
+	end := min(len(p.works), start+limit)
+	return &WorksPage{Works: append([]Work(nil), p.works[start:end]...), Total: total}, nil
+}
+
+func testWorksProfile(t *testing.T, db *ent.Client) (int, int) {
+	t.Helper()
+	ctx := t.Context()
+	actor := db.Actor.Create().SetProvider("fanza").SetSourceID("1044864").SetName("河北彩花").SaveX(ctx)
+	link(t, db, actor)
+	return actor.ID, pidOf(t, db, actor.ID)
+}
+
+func enableWorksSources(t *testing.T, svc *Service, avactress, minnano bool) {
+	t.Helper()
+	if err := svc.UpdateSettings(t.Context(), []domain.SourceToggle{
+		{ID: "avactress", Enabled: avactress},
+		{ID: "minnano-av", Enabled: minnano},
+		{ID: "gfriends", Enabled: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWorksSyncsFallbackProviderAndMergesLibraryFirst(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	actorID, pid := testWorksProfile(t, db)
+	actor := db.Actor.GetX(ctx, actorID)
+	release := func(value string) time.Time {
+		parsed, err := time.Parse(time.DateOnly, value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parsed
+	}
+	db.Movie.Create().SetCode("LIB-001").SetTitle("Library Only").
+		SetReleaseDate(release("2026-03-01")).AddActors(actor).SaveX(ctx)
+	db.Movie.Create().SetCode("TST-002").SetTitle("Library Two").SetCover("https://img.example/lib2.jpg").
+		SetReleaseDate(release("2026-02-01")).AddActors(actor).SaveX(ctx)
+
+	failing := &fakeWorksProvider{name: "avactress", err: errors.New("403")}
+	fallback := &fakeWorksProvider{name: "minnano-av", works: []Work{
+		{Code: "TST-001", Title: "One", ReleaseDate: "2026-01-01"},
+		{Code: "TST-002", Title: "External Two", ReleaseDate: "2026-02-02"},
+		{Code: "TST-003", Title: "Three", ReleaseDate: "2026-01-03"},
+	}}
+	svc := New(db, nil, "", nil, failing, fallback)
+	svc.background = func(fn func()) { fn() }
+	enableWorksSources(t, svc, true, true)
+
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failing.calls != 1 || fallback.calls != 1 {
+		t.Fatalf("provider calls = %d/%d, want 1/1", failing.calls, fallback.calls)
+	}
+	if fallback.req.FanzaID != "1044864" || !slices.Contains(fallback.req.Names, "河北彩花") {
+		t.Fatalf("works request = %+v", fallback.req)
+	}
+	if page.Total != 4 || page.Limit != 8 || page.Provider != "minnano-av" || page.Syncing {
+		t.Fatalf("works page = %+v", page)
+	}
+	gotCodes := make([]string, len(page.Works))
+	for i, work := range page.Works {
+		gotCodes[i] = work.Code
+	}
+	if !slices.Equal(gotCodes, []string{"LIB-001", "TST-002", "TST-001", "TST-003"}) {
+		t.Fatalf("order = %v, want library works first", gotCodes)
+	}
+	if !page.Works[0].InLibrary || !page.Works[1].InLibrary || page.Works[2].InLibrary || page.Works[3].InLibrary {
+		t.Fatalf("in-library flags = %+v", page.Works)
+	}
+
+	persisted, err := db.ActorFilm.Query().Where(actorfilm.HasActorWith(actorprofile.IDEQ(pid))).
+		Order(ent.Asc(actorfilm.FieldPosition)).All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(persisted) != 3 || persisted[0].Code != "TST-001" || persisted[2].Code != "TST-003" || persisted[0].Provider != "minnano-av" {
+		t.Fatalf("persisted films = %+v", persisted)
+	}
+	profile := db.ActorProfile.GetX(ctx, pid)
+	if profile.FilmographySyncedAt == nil {
+		t.Fatal("filmography sync mark was not persisted")
+	}
+
+	// Fresh persisted data is served without refetching providers.
+	page, err = svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failing.calls != 1 || fallback.calls != 1 || len(page.Works) != 4 {
+		t.Fatalf("second call restarted sync: calls=%d/%d page=%+v", failing.calls, fallback.calls, page)
+	}
+}
+
+func TestWorksPaginatesMergedLibraryFirstEightPerPage(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	actorID, pid := testWorksProfile(t, db)
+	actor := db.Actor.GetX(ctx, actorID)
+	release, _ := time.Parse(time.DateOnly, "2026-02-01")
+	db.Movie.Create().SetCode("TST-010").SetTitle("Library Ten").SetReleaseDate(release).AddActors(actor).SaveX(ctx)
+
+	external := make([]Work, 0, 10)
+	for i := 1; i <= 10; i++ {
+		external = append(external, Work{Code: fmt.Sprintf("TST-%03d", i), Title: fmt.Sprintf("Title %d", i), ReleaseDate: fmt.Sprintf("2026-01-%02d", i)})
+	}
+	provider := &fakeWorksProvider{name: "avactress", works: external}
+	svc := New(db, nil, "", nil, provider)
+	svc.background = func(fn func()) { fn() }
+	enableWorksSources(t, svc, true, false)
+
+	first, err := svc.Works(ctx, pid, 1, ActorWorksPageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Total != 10 || len(first.Works) != 8 || first.Works[0].Code != "TST-010" || first.Works[1].Code != "TST-001" {
+		t.Fatalf("first page = %+v", first.Works)
+	}
+	second, err := svc.Works(ctx, pid, 2, ActorWorksPageSize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Total != 10 || len(second.Works) != 2 || second.Works[0].Code != "TST-008" || second.Works[1].Code != "TST-009" {
+		t.Fatalf("second page = %+v", second.Works)
+	}
+	beyond, err := svc.Works(ctx, pid, 99, ActorWorksPageSize)
+	if err != nil || beyond.Total != 10 || len(beyond.Works) != 0 {
+		t.Fatalf("beyond page = %+v, err=%v", beyond, err)
+	}
+}
+
+func TestWorksAmateurFallsBackToLibrary(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	actorID, pid := testWorksProfile(t, db)
+	actor := db.Actor.GetX(ctx, actorID)
+	db.Movie.Create().SetCode("LIB-001").SetTitle("Library Only").AddActors(actor).SaveX(ctx)
+
+	provider := &fakeWorksProvider{name: "avactress", notFound: true}
+	svc := New(db, nil, "", nil, provider)
+	svc.background = func(fn func()) { fn() }
+	enableWorksSources(t, svc, true, false)
+
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 1 || page.Total != 1 || len(page.Works) != 1 || page.Provider != "library" || page.Syncing {
+		t.Fatalf("works page = %+v calls=%d", page, provider.calls)
+	}
+	if page.Works[0].Code != "LIB-001" || !page.Works[0].InLibrary {
+		t.Fatalf("library fallback work = %+v", page.Works[0])
+	}
+	if n := db.ActorFilm.Query().CountX(ctx); n != 0 {
+		t.Fatalf("external film rows = %d, want 0 for library-only actor", n)
+	}
+}
+
+func TestWorksBackgroundSyncPollsThenShowsFullList(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	actorID, pid := testWorksProfile(t, db)
+	actor := db.Actor.GetX(ctx, actorID)
+	db.Movie.Create().SetCode("LIB-001").SetTitle("Library Only").AddActors(actor).SaveX(ctx)
+
+	provider := &fakeWorksProvider{name: "avactress", works: []Work{
+		{Code: "TST-001", Title: "External", ReleaseDate: "2026-01-01"},
+	}}
+	svc := New(db, nil, "", nil, provider)
+	var pending []func()
+	svc.background = func(fn func()) { pending = append(pending, fn) }
+	enableWorksSources(t, svc, true, false)
+
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !page.Syncing || page.Total != 1 || page.Provider != "library" || len(pending) != 1 {
+		t.Fatalf("initial page = %+v pending=%d", page, len(pending))
+	}
+	// A second request while the sync is queued does not duplicate the job.
+	again, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil || !again.Syncing || len(pending) != 1 {
+		t.Fatalf("queued page = %+v pending=%d err=%v", again, len(pending), err)
+	}
+	pending[0]()
+
+	page, err = svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Syncing || page.Total != 2 || len(page.Works) != 2 || page.Provider != "avactress" {
+		t.Fatalf("synced page = %+v", page)
+	}
+	if page.Works[0].Code != "LIB-001" || !page.Works[0].InLibrary || page.Works[1].Code != "TST-001" || page.Works[1].InLibrary {
+		t.Fatalf("synced works = %+v", page.Works)
+	}
+}
+
+func TestWorksRefreshesStaleFilmography(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	_, pid := testWorksProfile(t, db)
+	provider := &fakeWorksProvider{name: "avactress", works: []Work{{Code: "TST-001", Title: "One"}}}
+	svc := New(db, nil, "", nil, provider)
+	svc.background = func(fn func()) { fn() }
+	enableWorksSources(t, svc, true, false)
+
+	if page, err := svc.Works(ctx, pid, 1, 8); err != nil || page.Total != 1 {
+		t.Fatalf("initial works = %+v, err=%v", page, err)
+	}
+	db.ActorProfile.UpdateOneID(pid).
+		SetFilmographySyncedAt(time.Now().Add(-filmographySyncTTL - time.Minute)).ExecX(ctx)
+	provider.works = []Work{{Code: "TST-001", Title: "One"}, {Code: "TST-002", Title: "Two"}}
+
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if provider.calls != 2 || page.Total != 2 || page.Syncing {
+		t.Fatalf("refreshed works = %+v calls=%d", page, provider.calls)
+	}
+	if n := db.ActorFilm.Query().CountX(ctx); n != 2 {
+		t.Fatalf("refreshed rows = %d, want 2", n)
+	}
+}
+
+func TestWorksSyncFailureBacksOffAndPreservesRows(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	_, pid := testWorksProfile(t, db)
+	provider := &fakeWorksProvider{name: "avactress", works: []Work{{Code: "TST-001", Title: "One"}}}
+	svc := New(db, nil, "", nil, provider)
+	svc.background = func(fn func()) { fn() }
+	enableWorksSources(t, svc, true, false)
+
+	if page, err := svc.Works(ctx, pid, 1, 8); err != nil || page.Total != 1 {
+		t.Fatalf("initial works = %+v, err=%v", page, err)
+	}
+	db.ActorProfile.UpdateOneID(pid).
+		SetFilmographySyncedAt(time.Now().Add(-filmographySyncTTL - time.Minute)).ExecX(ctx)
+	provider.err = errors.New("upstream 403")
+
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || page.Syncing || len(page.Works) != 1 || page.Works[0].Code != "TST-001" {
+		t.Fatalf("failed refresh page = %+v", page)
+	}
+	if provider.calls != 2 {
+		t.Fatalf("provider calls = %d, want 2", provider.calls)
+	}
+	// The failed sync applies a backoff, so another request neither retries nor
+	// keeps the frontend polling.
+	page, err = svc.Works(ctx, pid, 1, 8)
+	if err != nil || page.Total != 1 || page.Syncing || provider.calls != 2 {
+		t.Fatalf("backoff page = %+v calls=%d err=%v", page, provider.calls, err)
+	}
+}
+
+func TestWorksNotFoundPreservesExistingRows(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	_, pid := testWorksProfile(t, db)
+	provider := &fakeWorksProvider{name: "avactress", works: []Work{{Code: "TST-001", Title: "One"}}}
+	svc := New(db, nil, "", nil, provider)
+	svc.background = func(fn func()) { fn() }
+	enableWorksSources(t, svc, true, false)
+
+	if _, err := svc.Works(ctx, pid, 1, 8); err != nil {
+		t.Fatal(err)
+	}
+	db.ActorProfile.UpdateOneID(pid).
+		SetFilmographySyncedAt(time.Now().Add(-filmographySyncTTL - time.Minute)).ExecX(ctx)
+	provider.works = nil
+	provider.notFound = true
+
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Works) != 1 || page.Works[0].Code != "TST-001" || page.Syncing {
+		t.Fatalf("not-found refresh page = %+v", page)
+	}
+	if n := db.ActorFilm.Query().CountX(ctx); n != 1 {
+		t.Fatalf("persisted rows = %d, want existing row kept", n)
+	}
+	if provider.calls != 2 {
+		t.Fatalf("provider calls = %d, want 2", provider.calls)
+	}
+}
+
+func TestWorksSkipsDisabledProviderAndReturnsEmptyWhenNoneAnswer(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	_, pid := testWorksProfile(t, db)
+
+	disabled := &fakeWorksProvider{name: "avactress", works: []Work{{Code: "TST-001"}}}
+	missing := &fakeWorksProvider{name: "minnano-av", notFound: true}
+	svc := New(db, nil, "", nil, disabled, missing)
+	svc.background = func(fn func()) { fn() }
+	enableWorksSources(t, svc, false, true)
+
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disabled.calls != 0 || missing.calls != 1 {
+		t.Fatalf("provider calls = %d/%d, want 0/1", disabled.calls, missing.calls)
+	}
+	if page.Total != 0 || page.Page != 1 || page.Limit != 8 || page.Works == nil || len(page.Works) != 0 {
+		t.Fatalf("works page = %+v", page)
+	}
+}
+
+func TestWorksRequestUsesFANZAIDAndSourceURLFallback(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	profile := db.ActorProfile.Create().SetMatchKey("河北彩花").SetName("河北彩花").
+		SetSourceUrls(map[string]string{"avactress": "https://avactress.net/actress/1044864/"}).SaveX(ctx)
+	db.Actor.Create().SetProvider("javdb").SetSourceID("abc").SetName("河北彩花").SetProfileID(profile.ID).SaveX(ctx)
+	req := worksRequestFor(profile)
+	if req.FanzaID != "1044864" || !slices.Contains(req.Names, "河北彩花") {
+		t.Fatalf("request = %+v", req)
+	}
+}
+
+func TestSliceWorksPageOutOfRangeKeepsTotal(t *testing.T) {
+	pages := map[int]sourceWorkPage{
+		1: {works: make([]Work, 30), total: 45},
+		2: {works: make([]Work, 15), total: 45},
+	}
+	fetch := func(page int) (sourceWorkPage, error) {
+		if result, ok := pages[page]; ok {
+			return result, nil
+		}
+		return sourceWorkPage{}, ErrProviderNotFound
+	}
+
+	// Offset 50 lands on upstream page 2 past its 15 entries.
+	works, total, err := sliceWorksPage(50, 10, 30, fetch)
+	if err != nil || total != 45 || len(works) != 0 {
+		t.Fatalf("past-page window = %v, total=%d, err=%v", works, total, err)
+	}
+	// Offset 60 targets a missing upstream page; page 1 supplies the total.
+	works, total, err = sliceWorksPage(60, 10, 30, fetch)
+	if err != nil || total != 45 || len(works) != 0 {
+		t.Fatalf("missing-page window = %v, total=%d, err=%v", works, total, err)
+	}
+}
+
+func TestSliceWorksPageEightPerPageCrossesUpstreamBoundary(t *testing.T) {
+	numbered := func(start, count int) []Work {
+		works := make([]Work, count)
+		for i := range count {
+			works[i] = Work{Code: fmt.Sprintf("TST-%03d", start+i)}
+		}
+		return works
+	}
+	pages := map[int]sourceWorkPage{
+		1: {works: numbered(1, 30), total: 45},
+		2: {works: numbered(31, 15), total: 45},
+	}
+	fetch := func(page int) (sourceWorkPage, error) {
+		if result, ok := pages[page]; ok {
+			return result, nil
+		}
+		return sourceWorkPage{}, ErrProviderNotFound
+	}
+
+	works, total, err := sliceWorksPage(24, ActorWorksPageSize, 30, fetch)
+	if err != nil || total != 45 || len(works) != 8 {
+		t.Fatalf("boundary window = %d works, total=%d, err=%v", len(works), total, err)
+	}
+	if works[0].Code != "TST-025" || works[5].Code != "TST-030" || works[6].Code != "TST-031" || works[7].Code != "TST-032" {
+		t.Fatalf("boundary works = %+v", works)
+	}
+	works, total, err = sliceWorksPage(32, ActorWorksPageSize, 30, fetch)
+	if err != nil || total != 45 || len(works) != 8 || works[0].Code != "TST-033" || works[7].Code != "TST-040" {
+		t.Fatalf("next window = %+v, total=%d, err=%v", works, total, err)
+	}
+}
+
+func TestMergeProfileFilmsMovesUniqueRows(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	canonical := db.ActorProfile.Create().SetMatchKey("canonical").SetName("Canonical").SaveX(ctx)
+	merged := db.ActorProfile.Create().SetMatchKey("merged").SetName("Merged").
+		SetFilmographySyncedAt(time.Now()).SaveX(ctx)
+	db.ActorFilm.Create().SetActorID(canonical.ID).SetProvider("avactress").SetCode("TST-001").SetPosition(0).SaveX(ctx)
+	db.ActorFilm.Create().SetActorID(merged.ID).SetProvider("avactress").SetCode("TST-001").SetPosition(0).SaveX(ctx)
+	db.ActorFilm.Create().SetActorID(merged.ID).SetProvider("avactress").SetCode("TST-002").SetPosition(1).SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	if err := svc.mergeProfiles(ctx, canonical.ID, merged.ID); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := db.ActorFilm.Query().Order(ent.Asc(actorfilm.FieldPosition)).All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Code != "TST-001" || rows[1].Code != "TST-002" || rows[1].Position != 1 {
+		t.Fatalf("merged films = %+v", rows)
+	}
+	if n := db.ActorFilm.Query().Where(actorfilm.HasActorWith(actorprofile.IDEQ(canonical.ID))).CountX(ctx); n != 2 {
+		t.Fatalf("canonical films = %d, want 2", n)
+	}
+	profile := db.ActorProfile.GetX(ctx, canonical.ID)
+	if profile.FilmographySyncedAt == nil {
+		t.Fatal("merged profile sync mark was not copied")
+	}
+}
+
+func TestWorksNormalizesPageAndLimit(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	profile := db.ActorProfile.Create().SetMatchKey("empty").SetName("Empty").SaveX(ctx)
+	db.Actor.Create().SetProvider("javdb").SetSourceID("x").SetName("Empty").SetProfileID(profile.ID).SaveX(ctx)
+	svc := New(db, nil, "", nil)
+	page, err := svc.Works(ctx, profile.ID, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Page != 1 || page.Limit != ActorWorksPageSize {
+		t.Fatalf("page/limit = %d/%d", page.Page, page.Limit)
+	}
+}

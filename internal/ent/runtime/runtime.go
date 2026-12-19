@@ -8,6 +8,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorfilm"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/actorwork"
@@ -18,7 +19,6 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
 	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
-	"github.com/ppxb/miyabi/internal/ent/schema"
 	"github.com/ppxb/miyabi/internal/ent/setting"
 	"github.com/ppxb/miyabi/internal/ent/storagesource"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
@@ -27,6 +27,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/task"
 	"github.com/ppxb/miyabi/internal/ent/viewedmovie"
 	"github.com/ppxb/miyabi/internal/ent/watchhistory"
+	"github.com/ppxb/miyabi/internal/ent/schema"
 )
 
 // The init function reads all schema descriptors with runtime code
@@ -83,6 +84,49 @@ func init() {
 	actoraliasDescNormalized := actoraliasFields[1].Descriptor()
 	// actoralias.NormalizedValidator is a validator for the "normalized" field. It is called by the builders before save.
 	actoralias.NormalizedValidator = actoraliasDescNormalized.Validators[0].(func(string) error)
+	actorfilmMixin := schema.ActorFilm{}.Mixin()
+	actorfilmMixinFields0 := actorfilmMixin[0].Fields()
+	_ = actorfilmMixinFields0
+	actorfilmFields := schema.ActorFilm{}.Fields()
+	_ = actorfilmFields
+	// actorfilmDescCreatedAt is the schema descriptor for created_at field.
+	actorfilmDescCreatedAt := actorfilmMixinFields0[0].Descriptor()
+	// actorfilm.DefaultCreatedAt holds the default value on creation for the created_at field.
+	actorfilm.DefaultCreatedAt = actorfilmDescCreatedAt.Default.(func() time.Time)
+	// actorfilmDescUpdatedAt is the schema descriptor for updated_at field.
+	actorfilmDescUpdatedAt := actorfilmMixinFields0[1].Descriptor()
+	// actorfilm.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	actorfilm.DefaultUpdatedAt = actorfilmDescUpdatedAt.Default.(func() time.Time)
+	// actorfilm.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	actorfilm.UpdateDefaultUpdatedAt = actorfilmDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// actorfilmDescProvider is the schema descriptor for provider field.
+	actorfilmDescProvider := actorfilmFields[0].Descriptor()
+	// actorfilm.DefaultProvider holds the default value on creation for the provider field.
+	actorfilm.DefaultProvider = actorfilmDescProvider.Default.(string)
+	// actorfilmDescCode is the schema descriptor for code field.
+	actorfilmDescCode := actorfilmFields[1].Descriptor()
+	// actorfilm.CodeValidator is a validator for the "code" field. It is called by the builders before save.
+	actorfilm.CodeValidator = actorfilmDescCode.Validators[0].(func(string) error)
+	// actorfilmDescTitle is the schema descriptor for title field.
+	actorfilmDescTitle := actorfilmFields[2].Descriptor()
+	// actorfilm.DefaultTitle holds the default value on creation for the title field.
+	actorfilm.DefaultTitle = actorfilmDescTitle.Default.(string)
+	// actorfilmDescCover is the schema descriptor for cover field.
+	actorfilmDescCover := actorfilmFields[3].Descriptor()
+	// actorfilm.DefaultCover holds the default value on creation for the cover field.
+	actorfilm.DefaultCover = actorfilmDescCover.Default.(string)
+	// actorfilmDescReleaseDate is the schema descriptor for release_date field.
+	actorfilmDescReleaseDate := actorfilmFields[4].Descriptor()
+	// actorfilm.DefaultReleaseDate holds the default value on creation for the release_date field.
+	actorfilm.DefaultReleaseDate = actorfilmDescReleaseDate.Default.(string)
+	// actorfilmDescSourceURL is the schema descriptor for source_url field.
+	actorfilmDescSourceURL := actorfilmFields[5].Descriptor()
+	// actorfilm.DefaultSourceURL holds the default value on creation for the source_url field.
+	actorfilm.DefaultSourceURL = actorfilmDescSourceURL.Default.(string)
+	// actorfilmDescPosition is the schema descriptor for position field.
+	actorfilmDescPosition := actorfilmFields[6].Descriptor()
+	// actorfilm.DefaultPosition holds the default value on creation for the position field.
+	actorfilm.DefaultPosition = actorfilmDescPosition.Default.(int)
 	actorimageMixin := schema.ActorImage{}.Mixin()
 	actorimageMixinFields0 := actorimageMixin[0].Fields()
 	_ = actorimageMixinFields0

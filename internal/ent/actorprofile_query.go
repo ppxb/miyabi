@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent/schema/field"
 	"github.com/ppxb/miyabi/internal/ent/actor"
 	"github.com/ppxb/miyabi/internal/ent/actoralias"
+	"github.com/ppxb/miyabi/internal/ent/actorfilm"
 	"github.com/ppxb/miyabi/internal/ent/actorimage"
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
@@ -29,6 +30,7 @@ type ActorProfileQuery struct {
 	withSources *ActorQuery
 	withAliases *ActorAliasQuery
 	withImages  *ActorImageQuery
+	withFilms   *ActorFilmQuery
 	// intermediate query (i.e. traversal path).
 	sql  *sql.Selector
 	path func(context.Context) (*sql.Selector, error)
@@ -124,6 +126,28 @@ func (_q *ActorProfileQuery) QueryImages() *ActorImageQuery {
 			sqlgraph.From(actorprofile.Table, actorprofile.FieldID, selector),
 			sqlgraph.To(actorimage.Table, actorimage.FieldID),
 			sqlgraph.Edge(sqlgraph.O2M, false, actorprofile.ImagesTable, actorprofile.ImagesColumn),
+		)
+		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
+		return fromU, nil
+	}
+	return query
+}
+
+// QueryFilms chains the current query on the "films" edge.
+func (_q *ActorProfileQuery) QueryFilms() *ActorFilmQuery {
+	query := (&ActorFilmClient{config: _q.config}).Query()
+	query.path = func(ctx context.Context) (fromU *sql.Selector, err error) {
+		if err := _q.prepareQuery(ctx); err != nil {
+			return nil, err
+		}
+		selector := _q.sqlQuery(ctx)
+		if err := selector.Err(); err != nil {
+			return nil, err
+		}
+		step := sqlgraph.NewStep(
+			sqlgraph.From(actorprofile.Table, actorprofile.FieldID, selector),
+			sqlgraph.To(actorfilm.Table, actorfilm.FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, actorprofile.FilmsTable, actorprofile.FilmsColumn),
 		)
 		fromU = sqlgraph.SetNeighbors(_q.driver.Dialect(), step)
 		return fromU, nil
@@ -326,6 +350,7 @@ func (_q *ActorProfileQuery) Clone() *ActorProfileQuery {
 		withSources: _q.withSources.Clone(),
 		withAliases: _q.withAliases.Clone(),
 		withImages:  _q.withImages.Clone(),
+		withFilms:   _q.withFilms.Clone(),
 		// clone intermediate query.
 		sql:  _q.sql.Clone(),
 		path: _q.path,
@@ -362,6 +387,17 @@ func (_q *ActorProfileQuery) WithImages(opts ...func(*ActorImageQuery)) *ActorPr
 		opt(query)
 	}
 	_q.withImages = query
+	return _q
+}
+
+// WithFilms tells the query-builder to eager-load the nodes that are connected to
+// the "films" edge. The optional arguments are used to configure the query builder of the edge.
+func (_q *ActorProfileQuery) WithFilms(opts ...func(*ActorFilmQuery)) *ActorProfileQuery {
+	query := (&ActorFilmClient{config: _q.config}).Query()
+	for _, opt := range opts {
+		opt(query)
+	}
+	_q.withFilms = query
 	return _q
 }
 
@@ -443,10 +479,11 @@ func (_q *ActorProfileQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 	var (
 		nodes       = []*ActorProfile{}
 		_spec       = _q.querySpec()
-		loadedTypes = [3]bool{
+		loadedTypes = [4]bool{
 			_q.withSources != nil,
 			_q.withAliases != nil,
 			_q.withImages != nil,
+			_q.withFilms != nil,
 		}
 	)
 	_spec.ScanValues = func(columns []string) ([]any, error) {
@@ -485,6 +522,13 @@ func (_q *ActorProfileQuery) sqlAll(ctx context.Context, hooks ...queryHook) ([]
 		if err := _q.loadImages(ctx, query, nodes,
 			func(n *ActorProfile) { n.Edges.Images = []*ActorImage{} },
 			func(n *ActorProfile, e *ActorImage) { n.Edges.Images = append(n.Edges.Images, e) }); err != nil {
+			return nil, err
+		}
+	}
+	if query := _q.withFilms; query != nil {
+		if err := _q.loadFilms(ctx, query, nodes,
+			func(n *ActorProfile) { n.Edges.Films = []*ActorFilm{} },
+			func(n *ActorProfile, e *ActorFilm) { n.Edges.Films = append(n.Edges.Films, e) }); err != nil {
 			return nil, err
 		}
 	}
@@ -579,6 +623,37 @@ func (_q *ActorProfileQuery) loadImages(ctx context.Context, query *ActorImageQu
 		node, ok := nodeids[*fk]
 		if !ok {
 			return fmt.Errorf(`unexpected referenced foreign-key "actor_profile_images" returned %v for node %v`, *fk, n.ID)
+		}
+		assign(node, n)
+	}
+	return nil
+}
+func (_q *ActorProfileQuery) loadFilms(ctx context.Context, query *ActorFilmQuery, nodes []*ActorProfile, init func(*ActorProfile), assign func(*ActorProfile, *ActorFilm)) error {
+	fks := make([]driver.Value, 0, len(nodes))
+	nodeids := make(map[int]*ActorProfile)
+	for i := range nodes {
+		fks = append(fks, nodes[i].ID)
+		nodeids[nodes[i].ID] = nodes[i]
+		if init != nil {
+			init(nodes[i])
+		}
+	}
+	query.withFKs = true
+	query.Where(predicate.ActorFilm(func(s *sql.Selector) {
+		s.Where(sql.InValues(s.C(actorprofile.FilmsColumn), fks...))
+	}))
+	neighbors, err := query.All(ctx)
+	if err != nil {
+		return err
+	}
+	for _, n := range neighbors {
+		fk := n.actor_profile_films
+		if fk == nil {
+			return fmt.Errorf(`foreign-key "actor_profile_films" is nil for node %v`, n.ID)
+		}
+		node, ok := nodeids[*fk]
+		if !ok {
+			return fmt.Errorf(`unexpected referenced foreign-key "actor_profile_films" returned %v for node %v`, *fk, n.ID)
 		}
 		assign(node, n)
 	}

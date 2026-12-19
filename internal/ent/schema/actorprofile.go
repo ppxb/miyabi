@@ -57,6 +57,10 @@ func (ActorProfile) Fields() []ent.Field {
 			Optional().
 			Nillable().
 			Comment("Defers the profile while a provider is cooling down, so the other providers are not asked again."),
+		field.Time("filmography_synced_at").
+			Optional().
+			Nillable().
+			Comment("Set once the actor's external filmography was synchronized into ActorFilm rows."),
 	}
 }
 
@@ -73,5 +77,6 @@ func (ActorProfile) Edges() []ent.Edge {
 			Ref("profile"),
 		edge.To("aliases", ActorAlias.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 		edge.To("images", ActorImage.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
+		edge.To("films", ActorFilm.Type).Annotations(entsql.OnDelete(entsql.Cascade)),
 	}
 }

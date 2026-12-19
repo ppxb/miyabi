@@ -12,7 +12,7 @@ export type ScrapingSource = ToggleSource
 export type ActorSourceToggle = ToggleSource
 
 export const actorSourceNames: Record<string, string> = {
-  'av-league': 'AV-LEAGUE',
+  avactress: 'AVACTRESS',
   'minnano-av': 'MINNANO-AV',
   gfriends: 'gfriends'
 }

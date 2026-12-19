@@ -150,6 +150,11 @@ func EnrichRetryAt(v time.Time) predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldEQ(FieldEnrichRetryAt, v))
 }
 
+// FilmographySyncedAt applies equality check predicate on the "filmography_synced_at" field. It's identical to FilmographySyncedAtEQ.
+func FilmographySyncedAt(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldEQ(FieldFilmographySyncedAt, v))
+}
+
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.
 func CreatedAtEQ(v time.Time) predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldEQ(FieldCreatedAt, v))
@@ -1430,6 +1435,56 @@ func EnrichRetryAtNotNil() predicate.ActorProfile {
 	return predicate.ActorProfile(sql.FieldNotNull(FieldEnrichRetryAt))
 }
 
+// FilmographySyncedAtEQ applies the EQ predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtEQ(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldEQ(FieldFilmographySyncedAt, v))
+}
+
+// FilmographySyncedAtNEQ applies the NEQ predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtNEQ(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldNEQ(FieldFilmographySyncedAt, v))
+}
+
+// FilmographySyncedAtIn applies the In predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtIn(vs ...time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldIn(FieldFilmographySyncedAt, vs...))
+}
+
+// FilmographySyncedAtNotIn applies the NotIn predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtNotIn(vs ...time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldNotIn(FieldFilmographySyncedAt, vs...))
+}
+
+// FilmographySyncedAtGT applies the GT predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtGT(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldGT(FieldFilmographySyncedAt, v))
+}
+
+// FilmographySyncedAtGTE applies the GTE predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtGTE(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldGTE(FieldFilmographySyncedAt, v))
+}
+
+// FilmographySyncedAtLT applies the LT predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtLT(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldLT(FieldFilmographySyncedAt, v))
+}
+
+// FilmographySyncedAtLTE applies the LTE predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtLTE(v time.Time) predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldLTE(FieldFilmographySyncedAt, v))
+}
+
+// FilmographySyncedAtIsNil applies the IsNil predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtIsNil() predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldIsNull(FieldFilmographySyncedAt))
+}
+
+// FilmographySyncedAtNotNil applies the NotNil predicate on the "filmography_synced_at" field.
+func FilmographySyncedAtNotNil() predicate.ActorProfile {
+	return predicate.ActorProfile(sql.FieldNotNull(FieldFilmographySyncedAt))
+}
+
 // HasSources applies the HasEdge predicate on the "sources" edge.
 func HasSources() predicate.ActorProfile {
 	return predicate.ActorProfile(func(s *sql.Selector) {
@@ -1491,6 +1546,29 @@ func HasImages() predicate.ActorProfile {
 func HasImagesWith(preds ...predicate.ActorImage) predicate.ActorProfile {
 	return predicate.ActorProfile(func(s *sql.Selector) {
 		step := newImagesStep()
+		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
+			for _, p := range preds {
+				p(s)
+			}
+		})
+	})
+}
+
+// HasFilms applies the HasEdge predicate on the "films" edge.
+func HasFilms() predicate.ActorProfile {
+	return predicate.ActorProfile(func(s *sql.Selector) {
+		step := sqlgraph.NewStep(
+			sqlgraph.From(Table, FieldID),
+			sqlgraph.Edge(sqlgraph.O2M, false, FilmsTable, FilmsColumn),
+		)
+		sqlgraph.HasNeighbors(s, step)
+	})
+}
+
+// HasFilmsWith applies the HasEdge predicate on the "films" edge with a given conditions (other predicates).
+func HasFilmsWith(preds ...predicate.ActorFilm) predicate.ActorProfile {
+	return predicate.ActorProfile(func(s *sql.Selector) {
+		step := newFilmsStep()
 		sqlgraph.HasNeighborsWith(s, step, func(s *sql.Selector) {
 			for _, p := range preds {
 				p(s)

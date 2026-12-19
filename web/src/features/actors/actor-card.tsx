@@ -16,7 +16,6 @@ export function ActorCard({ actor }: { actor: ActorSummary }) {
       <Link
         to="/actors/$key"
         params={{ key: actor.key }}
-        search={{ page: undefined }}
         preload={false}
         aria-label={actor.name}
         className="absolute inset-0 z-0 rounded-2xl focus-visible:outline-hidden"
@@ -30,7 +29,7 @@ export function ActorCard({ actor }: { actor: ActorSummary }) {
         </div>
         <div className="flex min-w-0 flex-col gap-1">
           <h2 className="truncate text-2xl font-semibold">{actor.name}</h2>
-          <div className="text-[15px] text-muted-foreground">{actor.movie_count} 部作品</div>
+          <div className="text-[15px] text-muted-foreground">库内 {actor.movie_count} 部作品</div>
         </div>
         <div className="flex flex-wrap gap-1">
           {providers.map(provider => (

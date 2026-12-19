@@ -9,13 +9,13 @@ import (
 
 	"github.com/ppxb/miyabi/internal/actors"
 	"github.com/ppxb/miyabi/internal/domain"
-	lib "github.com/ppxb/miyabi/internal/library"
 )
 
 // ActorManager exposes the canonical actor read model.
 type ActorManager interface {
 	Catalog(context.Context, actors.CatalogFilter) (actors.Page, error)
 	Detail(context.Context, int) (actors.Detail, error)
+	Works(context.Context, int, int, int) (actors.WorksPage, error)
 	FetchImage(context.Context, int, int) ([]byte, error)
 	FetchAvatar(context.Context, int, int) ([]byte, error)
 	Settings(context.Context) ([]domain.SourceToggle, error)
@@ -83,40 +83,32 @@ type actorURI struct {
 	ID int `uri:"key" binding:"required,min=1"`
 }
 
-type actorDetailResponse struct {
-	actors.Detail
-	Films lib.Page `json:"films"`
+func actorDetailHandler(manager ActorManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		uri, ok := bindURI[actorURI](c)
+		if !ok {
+			return
+		}
+		detail, err := manager.Detail(c.Request.Context(), uri.ID)
+		respond(c, detail, err)
+	}
 }
 
-func actorDetailHandler(manager ActorManager, library LibraryManager) gin.HandlerFunc {
+func actorWorksHandler(manager ActorManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[actorURI](c)
 		if !ok {
 			return
 		}
 		query, ok := bindQuery[struct {
-			Page  int `form:"page,default=1" binding:"min=1"`
-			Limit int `form:"limit,default=20" binding:"min=1,max=100"`
+			Page  int `form:"page,default=1" binding:"min=1,max=100000000"`
+			Limit int `form:"limit,default=8" binding:"min=1,max=50"`
 		}](c)
 		if !ok {
 			return
 		}
-		detail, err := manager.Detail(c.Request.Context(), uri.ID)
-		if err != nil {
-			c.Error(err)
-			return
-		}
-		films, err := library.BrowseMovies(c.Request.Context(), lib.BrowseFilter{
-			ActorNames: detail.Names,
-			Sort:       "release",
-			Page:       query.Page,
-			Limit:      query.Limit,
-		})
-		if err != nil {
-			c.Error(err)
-			return
-		}
-		respond(c, actorDetailResponse{Detail: detail, Films: films}, nil)
+		result, err := manager.Works(c.Request.Context(), uri.ID, query.Page, query.Limit)
+		respond(c, result, err)
 	}
 }
 

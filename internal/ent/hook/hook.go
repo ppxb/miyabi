@@ -33,6 +33,18 @@ func (f ActorAliasFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ActorAliasMutation", m)
 }
 
+// The ActorFilmFunc type is an adapter to allow the use of ordinary
+// function as ActorFilm mutator.
+type ActorFilmFunc func(context.Context, *ent.ActorFilmMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f ActorFilmFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.ActorFilmMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.ActorFilmMutation", m)
+}
+
 // The ActorImageFunc type is an adapter to allow the use of ordinary
 // function as ActorImage mutator.
 type ActorImageFunc func(context.Context, *ent.ActorImageMutation) (ent.Value, error)

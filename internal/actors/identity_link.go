@@ -113,6 +113,11 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 		if merged == nil {
 			merged = make(map[string]string, len(urls))
 		}
+		for provider := range merged {
+			if retiredActorSourceProviders[provider] {
+				delete(merged, provider)
+			}
+		}
 		for provider, url := range urls {
 			merged[provider] = url
 		}
