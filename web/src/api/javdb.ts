@@ -48,6 +48,11 @@ export function javdbStatusLabel(status: JavDBStatus | undefined) {
   return status.authenticated ? 'JavDB 已登录' : 'JavDB 已失效'
 }
 
+export function javdbStatusVariant(status: JavDBStatus | undefined) {
+  if (!status?.configured) return 'secondary'
+  return status.authenticated ? 'success' : 'destructive'
+}
+
 export function javdbStatusOptions() {
   return queryOptions({
     queryKey: javdbKeys.status,

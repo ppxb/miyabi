@@ -1,7 +1,7 @@
 import { useEffect, useState, type CSSProperties, type PropsWithChildren } from 'react'
 import { MonitorIcon, MoonIcon, SunIcon } from 'lucide-react'
 
-import { javdbStatusLabel, useJavDBStatus } from '@/api/javdb'
+import { javdbStatusLabel, javdbStatusVariant, useJavDBStatus } from '@/api/javdb'
 import { AppSidebar } from '@/components/app-sidebar'
 import { SearchDialog, SearchTrigger } from '@/components/app-search'
 import { Badge } from '@/components/ui/badge'
@@ -105,12 +105,26 @@ function JavDBStatusBadge() {
   const status = useJavDBStatus()
   if (!status.data) return null
 
-  const variant = !status.data.configured
-    ? 'secondary'
-    : status.data.authenticated
-      ? 'success'
-      : 'destructive'
-  return <Badge variant={variant}>{javdbStatusLabel(status.data)}</Badge>
+  const label = javdbStatusLabel(status.data)
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <span
+            className="inline-flex rounded-4xl outline-hidden focus-visible:ring-2 focus-visible:ring-ring/50"
+            role="status"
+            aria-label={label}
+            tabIndex={0}
+          />
+        }
+      >
+        <Badge variant={javdbStatusVariant(status.data)}>JavDB</Badge>
+      </TooltipTrigger>
+      <TooltipContent side="bottom" sideOffset={8}>
+        {label}
+      </TooltipContent>
+    </Tooltip>
+  )
 }
 
 function ThemeSwitcher() {

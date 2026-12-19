@@ -2,7 +2,6 @@ import { useState } from 'react'
 
 import { useOfflineActivity } from '@/api/offline'
 import { useTasks } from '@/api/tasks'
-import { Button } from '@/components/ui/button'
 import {
   Popover,
   PopoverContent,
@@ -64,13 +63,11 @@ export function HeaderTaskProgress() {
     <Popover>
       <PopoverTrigger
         render={
-          <Button
+          <button
             type="button"
-            variant="ghost"
-            size="icon-lg"
             aria-label={label}
             title={label}
-            className="relative rounded-full"
+            className="relative inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           />
         }
       >
@@ -136,7 +133,6 @@ function TaskGroup({ title, rows }: { title: string; rows: ProgressTask[] }) {
 
 function TaskRow({ task }: { task: ProgressTask }) {
   const percent = task.percent === null ? null : Math.round(task.percent)
-  const status = `${task.status}${task.detail ? ` · ${task.detail}` : ''}`
   return (
     <div className="space-y-1.5 rounded-lg border p-2.5">
       <div className="flex items-center gap-2">
@@ -146,10 +142,15 @@ function TaskRow({ task }: { task: ProgressTask }) {
         </span>
       </div>
       <Progress value={task.percent} variant="success" className="h-1" />
-      <div className="flex items-center gap-2">
-        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={status}>
-          {status}
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <p className="min-w-0 flex-1 truncate" title={task.status}>
+          {task.status}
         </p>
+        {task.detail ? (
+          <span className="shrink-0 tabular-nums" title={task.detail}>
+            {task.detail}
+          </span>
+        ) : null}
         {task.cancelTaskID !== undefined ? (
           <TaskToastActions cancelTaskID={task.cancelTaskID} />
         ) : null}
