@@ -2,6 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, test, vi } from 'vitest'
 
+import { ApiError } from '@/api/client'
 import { SourcesSection } from '@/features/sources/sources-section'
 
 const state = vi.hoisted(() => ({
@@ -66,6 +67,21 @@ test('status errors offer retry without clearing the account binding', () => {
   expect(html).toContain('账号状态读取失败')
   expect(html).toContain('重试')
   expect(html).not.toContain('重新绑定')
+})
+
+test('invalid pan credentials show a scan login prompt instead of a read failure', () => {
+  state.status = {
+    isPending: false,
+    isError: true,
+    isFetching: false,
+    error: new ApiError('网盘登录已失效，请前往设置重新登录', 401, 'PAN_UNAUTHORIZED')
+  }
+  const html = renderToStaticMarkup(<SourcesSection />)
+  expect(html).toContain('登录已失效，请重新扫码登录')
+  expect(html).toContain('扫码登录')
+  expect(html).toContain('aria-label="扫码登录115 网盘"')
+  expect(html).toContain('role="alert"')
+  expect(html).not.toContain('账号状态读取失败')
 })
 
 test('a missing account profile keeps the explicit rebind action', () => {

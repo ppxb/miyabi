@@ -10,6 +10,7 @@ import {
   UserRoundIcon
 } from 'lucide-react'
 
+import { isPanUnauthorized } from '@/api/client'
 import { useDisconnectPanAccount, usePanAccountStatus, type PanAccount } from '@/api/pan'
 import { useSaveSources, useSources, type SourceKind, type StorageSource } from '@/api/sources'
 import { ConfirmDialog } from '@/components/confirm-dialog'
@@ -324,6 +325,18 @@ function PanSourceCard({
             </div>
           ) : status.isPending ? (
             <Spinner className="text-muted-foreground" />
+          ) : status.isError && isPanUnauthorized(status.error) ? (
+            <div className="flex items-center justify-between gap-2">
+              <span role="alert" className="min-w-0 text-xs text-destructive">
+                登录已失效，请重新扫码登录
+              </span>
+              <QrLoginDialog provider={provider} onAuthorized={onBind}>
+                <Button variant="outline" size="sm" aria-label={`扫码登录${providerLabel}`}>
+                  <QrCodeIcon data-icon="inline-start" />
+                  扫码登录
+                </Button>
+              </QrLoginDialog>
+            </div>
           ) : status.isError ? (
             <InlineError onRetry={() => void status.refetch()} retrying={status.isFetching}>
               账号状态读取失败

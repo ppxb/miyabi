@@ -114,7 +114,7 @@ function LogRow({ entry }: { entry: LogEntry }) {
             render={
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="sm"
                 className="gap-1 px-2 text-xs text-muted-foreground"
               />
