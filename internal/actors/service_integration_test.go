@@ -1,6 +1,7 @@
 package actors
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1431,6 +1433,105 @@ func TestFetchAvatarSkipsGFriendsPlaceholder(t *testing.T) {
 	data, err := svc.FetchAvatar(ctx, pid, 0)
 	if err != nil || string(data) != "provider-avatar" {
 		t.Fatalf("avatar = %q, err = %v", data, err)
+	}
+}
+
+// avactress can serve DMM's printing.jpg "no printing" placeholder. It must be
+// skipped, including a resize cached before placeholder detection, so the next
+// provider's real portrait wins.
+func TestFetchAvatarSkipsNoPrintingProviderPlaceholder(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	dir := t.TempDir()
+	imageBytes := testAvatarJPEG(t, 400, 200)
+	var placeholderRequests, minnanoRequests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "printing") {
+			placeholderRequests.Add(1)
+			http.Error(w, "placeholder must not be fetched", http.StatusInternalServerError)
+			return
+		}
+		minnanoRequests.Add(1)
+		w.Header().Set("Content-Type", "image/jpeg")
+		_, _ = w.Write(imageBytes)
+	}))
+	t.Cleanup(server.Close)
+
+	a := db.Actor.Create().SetProvider("fanza").SetSourceID("x1").SetName("成望るか").SaveX(ctx)
+	db.Movie.Create().SetCode("AVATAR-006").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+	placeholderURL := server.URL + "/mono/actjpgs/printing.jpg"
+	minnanoURL := server.URL + "/p_actress_125_125/021/192120.jpg?newav"
+	db.ActorImage.Create().SetActorID(pid).SetURL(placeholderURL).
+		SetProvider("avactress").SetRole("avatar").SetPosition(1).SaveX(ctx)
+	db.ActorImage.Create().SetActorID(pid).SetURL(minnanoURL).
+		SetProvider("minnano-av").SetRole("avatar").SetPosition(0).SaveX(ctx)
+
+	svc := New(db, nil, dir, actorTestImageClient(server.Client()),
+		&fixedProvider{name: "avactress"}, &fixedProvider{name: "minnano-av"})
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
+		{ID: "avactress", Enabled: true},
+		{ID: "minnano-av", Enabled: true},
+		{ID: "gfriends", Enabled: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Reproduce the placeholder resize cached before placeholder detection.
+	variantPath := svc.avatarVariantPath(imageSource{provider: "avactress", ref: placeholderURL}, 128)
+	if err := os.MkdirAll(filepath.Dir(variantPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(variantPath, []byte("cached-placeholder"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := svc.FetchAvatar(ctx, pid, 128)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) == 0 || bytes.Equal(data, []byte("cached-placeholder")) {
+		t.Fatalf("avatar = %q, want the minnano portrait", data)
+	}
+	if placeholderRequests.Load() != 0 {
+		t.Fatalf("placeholder URL fetched %d times", placeholderRequests.Load())
+	}
+	if minnanoRequests.Load() != 1 {
+		t.Fatalf("minnano requests = %d, want 1", minnanoRequests.Load())
+	}
+}
+
+// A provider avatar that is a "no printing" placeholder is not persisted, and
+// without any real source the avatar request reports not found so the UI shows
+// the actor's initial.
+func TestEnrichmentRejectsPlaceholderAvatarAndFetchFallsBack(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	a := db.Actor.Create().SetProvider("javdb").SetSourceID("x1").SetName("瀬戸環奈").SaveX(ctx)
+	db.Movie.Create().SetCode("AVATAR-007").AddActors(a).SaveX(ctx)
+	link(t, db, a)
+	pid := pidOf(t, db, a.ID)
+
+	league := &fixedProvider{name: "avactress", profile: &Profile{
+		Name: "瀬戸環奈", Avatar: "https://pics.dmm.co.jp/mono/actjpgs/printing.jpg",
+	}}
+	minnano := &fixedProvider{name: "minnano-av", profile: &Profile{Name: "瀬戸環奈"}}
+	svc := New(db, nil, "", nil, league, minnano)
+	if err := svc.UpdateSettings(ctx, []domain.SourceToggle{
+		{ID: "avactress", Enabled: true},
+		{ID: "minnano-av", Enabled: true},
+		{ID: "gfriends", Enabled: false},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.enrichProfile(ctx, pid, "瀬戸環奈"); err != nil {
+		t.Fatal(err)
+	}
+	if rows := db.ActorImage.Query().AllX(ctx); len(rows) != 0 {
+		t.Fatalf("image rows = %+v, want no placeholder avatar stored", rows)
+	}
+	if _, err := svc.FetchAvatar(ctx, pid, 0); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("FetchAvatar err = %v, want ErrNotFound", err)
 	}
 }
 

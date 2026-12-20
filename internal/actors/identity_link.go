@@ -160,7 +160,7 @@ func (s *Service) applyProfiles(ctx context.Context, pid int, found []providerPr
 	}
 	var images []imageItem
 	for _, item := range found {
-		if item.profile.Avatar != "" {
+		if item.profile.Avatar != "" && !isPlaceholderAvatarURL(item.profile.Avatar) {
 			images = append(images, imageItem{url: item.profile.Avatar, provider: item.name, role: "avatar"})
 		}
 		for _, url := range item.profile.Images {

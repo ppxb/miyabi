@@ -182,7 +182,9 @@ func parseAVActressProfile(doc *html.Node, id, base string) (*Profile, error) {
 		return n.Data == "div" && htmlx.HasClass(n, "profile-face")
 	}); face != nil {
 		if img := htmlx.Tag(face, "img"); img != nil {
-			p.Avatar = htmlx.Absolute(base, htmlx.Attr(img, "src"))
+			if avatar := htmlx.Absolute(base, htmlx.Attr(img, "src")); !isPlaceholderAvatarURL(avatar) {
+				p.Avatar = avatar
+			}
 		}
 	}
 	if spec := htmlx.First(doc, func(n *html.Node) bool {

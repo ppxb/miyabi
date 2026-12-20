@@ -150,16 +150,41 @@ func (s *Service) FetchImage(ctx context.Context, pid, index int) ([]byte, error
 }
 
 // placeholderAvatarHashes are known "no image" assets that sources serve as if
-// they were photos: gfriends' "Now Printing" PNG and DMM's nowprinting.gif.
+// they were photos: gfriends' "Now Printing" PNG, DMM's nowprinting.gif and
+// DMM's printing.jpg served by avactress.
 var placeholderAvatarHashes = map[string]bool{
 	"bfbfca4ddd493082b2dec9919fac67ede1da8483b0c38d617ef3e828ed83bf12": true,
 	"fda71b4588a369235dde57cdb4e34023fd30001e97e16f0f5ed6471e99f95811": true,
+	"efea457c7fc0fae1eb0ec93f4f719189e38b0679cac47c11b829740d9b5675d8": true,
+}
+
+var placeholderAvatarReplacer = strings.NewReplacer("_", "", "-", "", " ", "", "%20", "")
+
+// isPlaceholderAvatarURL reports whether an avatar URL points at a source's
+// "no printing" placeholder rather than a portrait.
+func isPlaceholderAvatarURL(ref string) bool {
+	compact := placeholderAvatarReplacer.Replace(strings.ToLower(ref))
+	if strings.Contains(compact, "nowprinting") || strings.Contains(compact, "noprinting") {
+		return true
+	}
+	if i := strings.IndexAny(compact, "?#"); i >= 0 {
+		compact = compact[:i]
+	}
+	segment := compact
+	if i := strings.LastIndex(compact, "/"); i >= 0 {
+		segment = compact[i+1:]
+	}
+	switch segment {
+	case "printing.jpg", "printing.jpeg", "printing.png", "printing.webp", "printing.gif":
+		return true
+	}
+	return false
 }
 
 // isPlaceholderAvatar reports whether an avatar is a known "no image" asset,
 // which must count as no avatar so the next source or the text fallback wins.
 func isPlaceholderAvatar(src imageSource, data []byte) bool {
-	if strings.Contains(strings.ToLower(src.ref), "nowprinting") {
+	if isPlaceholderAvatarURL(src.ref) {
 		return true
 	}
 	if len(data) == 0 {
@@ -181,6 +206,9 @@ func (s *Service) FetchAvatar(ctx context.Context, pid, width int) ([]byte, erro
 	}
 	if s.sourceEnabled(ctx, "gfriends") {
 		for _, src := range s.avatarSources(ctx, pid, names) {
+			if isPlaceholderAvatarURL(src.ref) {
+				continue
+			}
 			if data, ok := s.cachedAvatarVariant(src, width); ok {
 				return data, nil
 			}
@@ -218,6 +246,9 @@ func (s *Service) FetchAvatar(ctx context.Context, pid, width int) ([]byte, erro
 	for _, name := range providers {
 		for _, photo := range byProvider[name] {
 			src := imageSource{provider: photo.Provider, ref: photo.URL}
+			if isPlaceholderAvatarURL(src.ref) {
+				continue
+			}
 			if data, ok := s.cachedAvatarVariant(src, width); ok {
 				return data, nil
 			}

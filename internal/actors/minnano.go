@@ -350,7 +350,7 @@ func minnanoProfile(doc *html.Node, pageURL, id string) (*Profile, error) {
 			p.DebutDate = htmlx.FindJapaneseDate(value)
 		}
 	}
-	if images := minnanoImages(doc, p.Name, pageURL); len(images) > 0 {
+	if images := minnanoImages(doc, p.Name, pageURL); len(images) > 0 && !isPlaceholderAvatarURL(images[0]) {
 		p.Avatar = images[0]
 	}
 	return p, nil

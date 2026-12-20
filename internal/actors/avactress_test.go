@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/netx"
+	"golang.org/x/net/html"
 )
 
 func newActorSourceTestClient(httpClient *http.Client, source string) *netx.Client {
@@ -94,6 +95,23 @@ func TestAVActressLookupResolvesAliasViaSingleSearchHit(t *testing.T) {
 	}
 	if _, err := actress.Lookup(context.Background(), "存在しない"); !errors.Is(err, ErrProviderNotFound) {
 		t.Fatalf("missing = %v, want ErrProviderNotFound", err)
+	}
+}
+
+func TestAVActressLookupRejectsNoPrintingAvatar(t *testing.T) {
+	page := strings.Replace(avActressProfileHTML,
+		"https://pics.dmm.co.jp/mono/actjpgs/kawakita_saika.jpg",
+		"https://pics.dmm.co.jp/mono/actjpgs/printing.jpg", 1)
+	doc, err := html.Parse(strings.NewReader(page))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := parseAVActressProfile(doc, "1093616", "https://avactress.net/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.Avatar != "" {
+		t.Fatalf("placeholder avatar = %q, want empty", profile.Avatar)
 	}
 }
 

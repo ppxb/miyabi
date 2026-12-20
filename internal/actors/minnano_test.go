@@ -88,6 +88,23 @@ func TestMinNanoLookupParsesProfile(t *testing.T) {
 	}
 }
 
+func TestMinNanoLookupRejectsNoPrintingAvatar(t *testing.T) {
+	page := strings.Replace(minnanoProfileHTML("681074", "三上悠亜"),
+		"/p_actress_125_125/013/681074.jpg?newav",
+		"/p_actress_125_125/printing.jpg", 1)
+	m := testMinNano(t, func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(page))
+	})
+
+	p, err := m.Lookup(t.Context(), "三上悠亜")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Avatar != "" {
+		t.Fatalf("placeholder avatar = %q, want empty", p.Avatar)
+	}
+}
+
 func TestMinNanoLookupFollowsListPage(t *testing.T) {
 	m := testMinNano(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
