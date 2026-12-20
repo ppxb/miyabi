@@ -144,6 +144,44 @@ func TestWorksSyncsFallbackProviderAndMergesLibraryFirst(t *testing.T) {
 	}
 }
 
+func TestWorksNormalizesLegacyAvActressPortraitCoverOnRead(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	_, pid := testWorksProfile(t, db)
+	db.ActorFilm.Create().
+		SetActorID(pid).
+		SetProvider("avactress").
+		SetCode("TST-001").
+		SetTitle("One").
+		SetCover("https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/tst00001/tst00001ps.jpg?h=544&t=margin&w=400").
+		SetPosition(0).
+		SaveX(ctx)
+	db.ActorFilm.Create().
+		SetActorID(pid).
+		SetProvider("minnano-av").
+		SetCode("TST-002").
+		SetTitle("Two").
+		SetCover("https://img.example/keep.jpg").
+		SetPosition(1).
+		SaveX(ctx)
+
+	svc := New(db, nil, "", nil)
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Works) != 2 {
+		t.Fatalf("works = %+v", page.Works)
+	}
+	want := "https://awsimgsrc.dmm.co.jp/pics_dig/digital/video/tst00001/tst00001pl.jpg?h=400&t=margin&w=600"
+	if page.Works[0].Cover != want {
+		t.Fatalf("cover = %q, want %q", page.Works[0].Cover, want)
+	}
+	if page.Works[1].Cover != "https://img.example/keep.jpg" {
+		t.Fatalf("other provider cover = %q", page.Works[1].Cover)
+	}
+}
+
 func TestWorksPaginatesMergedLibraryFirstEightPerPage(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)

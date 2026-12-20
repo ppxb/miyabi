@@ -342,20 +342,35 @@ func parseAVActressWorks(doc *html.Node, base string) (sourceWorkPage, error) {
 	return page, nil
 }
 
-// avActressCoverURL upgrades the 147x200 thumbnail to a 400x544 portrait that
-// fits the filmography cards.
+// avActressCoverURL replaces the site's 147x200 portrait thumbnail with DMM's
+// landscape 3:2 package cover so filmography cards match the app's movie cards.
 func avActressCoverURL(base, src string) string {
 	absolute := htmlx.Absolute(base, src)
 	if absolute == "" {
 		return ""
 	}
-	parsed, err := url.Parse(absolute)
+	return avActressLandscapeCover(absolute)
+}
+
+// avActressLandscapeCover rewrites a DMM package thumbnail from ps.jpg to the
+// landscape pl.jpg and requests a 3:2 size. It is idempotent so persisted
+// legacy portrait URLs can be normalized on read.
+func avActressLandscapeCover(raw string) string {
+	parsed, err := url.Parse(raw)
 	if err != nil {
-		return absolute
+		return raw
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host != "dmm.co.jp" && !strings.HasSuffix(host, ".dmm.co.jp") {
+		return raw
+	}
+	if strings.HasSuffix(parsed.Path, "ps.jpg") {
+		parsed.Path = strings.TrimSuffix(parsed.Path, "ps.jpg") + "pl.jpg"
 	}
 	query := parsed.Query()
-	query.Set("w", "400")
-	query.Set("h", "544")
+	query.Set("w", "600")
+	query.Set("h", "400")
+	query.Set("t", "margin")
 	parsed.RawQuery = query.Encode()
 	return parsed.String()
 }

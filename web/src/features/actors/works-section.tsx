@@ -32,7 +32,7 @@ export function ActorWorksSection({
         <h2 className="text-xl font-semibold">出演作品</h2>
         {works.data ? (
           <span className="text-sm text-muted-foreground tabular-nums">
-            共 {works.data.total} 部{works.data.syncing ? ' · 同步中…' : ''}
+            共 {works.data.total} 部{works.data.syncing ? ' · 同步中' : ''}
           </span>
         ) : null}
       </div>

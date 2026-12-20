@@ -339,10 +339,16 @@ func (s *Service) persistedWorks(ctx context.Context, pid int) (string, []Work, 
 		if provider == "" {
 			provider = record.Provider
 		}
+		cover := record.Cover
+		if record.Provider == "avactress" && cover != "" {
+			// Legacy rows stored the portrait ps.jpg thumbnail before covers were
+			// upgraded to DMM's landscape pl.jpg.
+			cover = avActressLandscapeCover(cover)
+		}
 		works = append(works, Work{
 			Code:        record.Code,
 			Title:       record.Title,
-			Cover:       record.Cover,
+			Cover:       cover,
 			ReleaseDate: record.ReleaseDate,
 			SourceURL:   record.SourceURL,
 		})

@@ -143,7 +143,10 @@ func TestAVActressWorksPaginationAndCoverUpgrade(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cover.Query().Get("w") != "400" || cover.Query().Get("h") != "544" || cover.Query().Get("t") != "margin" {
+	if cover.Host != "awsimgsrc.dmm.co.jp" || !strings.HasSuffix(cover.Path, "/tst00001pl.jpg") {
+		t.Fatalf("cover = %q, want landscape pl.jpg", page1.Works[0].Cover)
+	}
+	if cover.Query().Get("w") != "600" || cover.Query().Get("h") != "400" || cover.Query().Get("t") != "margin" {
 		t.Fatalf("cover query = %v", cover.Query())
 	}
 	page4, err := actress.Works(context.Background(), req, 4, 10)
