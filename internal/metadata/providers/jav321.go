@@ -28,7 +28,11 @@ func NewJav321(proxy *netx.ProxyManager) *Jav321 {
 
 func (*Jav321) ID() string { return "jav321" }
 
-var jav321Star = regexp.MustCompile(`/star/([0-9]+)`)
+var (
+	jav321StarHref   = regexp.MustCompile(`/star/([0-9]+)`)
+	jav321GenreHref  = regexp.MustCompile(`/genre/([0-9]+)`)
+	jav321SeriesHref = regexp.MustCompile(`/series/([0-9]+)`)
+)
 
 // Supports mirrors the JavBus aggregator: any catalogue number except the FC2
 // and HEYZO families, which dedicated sources handle.
@@ -111,7 +115,7 @@ func parseJav321(body, base, code string) (domain.MovieMetadata, error) {
 	if number == "" || !codeid.IsEquivalent(number, code) {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
-	title := htmlx.TextSkippingHidden(htmlx.Tag(doc, "h3"))
+	title := jav321Title(doc)
 	if title == "" {
 		return domain.MovieMetadata{}, metadata.ErrNotFound
 	}
@@ -123,6 +127,7 @@ func parseJav321(body, base, code string) (domain.MovieMetadata, error) {
 		ReleaseDate: releaseDate(trimColon(jav321Field(doc, "配信開始日"))),
 		Duration:    htmlx.IntegerPrefix(trimColon(jav321Field(doc, "収録時間"))),
 		Actors:      jav321Actors(doc, base),
+		Tags:        jav321Tags(doc, base),
 		Sources:     []domain.SourceID{{Provider: "jav321", ID: code}},
 	}
 	if value, err := strconv.ParseFloat(trimColon(jav321Field(doc, "平均評価")), 64); err == nil && value > 0 && value <= 5 {
@@ -130,6 +135,9 @@ func parseJav321(body, base, code string) (domain.MovieMetadata, error) {
 	}
 	if name, id := jav321Maker(doc); name != "" {
 		m.Maker = &domain.Maker{Provider: "jav321", ID: id, Name: name}
+	}
+	if series := jav321Series(doc, base); series != nil {
+		m.Series = series
 	}
 
 	images := jav321Images(doc, base)
@@ -183,6 +191,26 @@ func jav321Maker(doc *html.Node) (name, id string) {
 	return "", ""
 }
 
+// jav321Title reads the work title from h3, skipping the <small> suffix that
+// repeats the catalogue number and performers.
+func jav321Title(doc *html.Node) string {
+	h3 := htmlx.Tag(doc, "h3")
+	if h3 == nil {
+		return ""
+	}
+	var parts []string
+	for child := h3.FirstChild; child != nil; child = child.NextSibling {
+		if child.Type == html.ElementNode && child.Data == "small" {
+			continue
+		}
+		if text := htmlx.TextSkippingHidden(child); text != "" {
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// jav321Actors collects the performer links under the 出演者 label.
 func jav321Actors(doc *html.Node, base string) []domain.Actor {
 	var actors []domain.Actor
 	seen := make(map[string]bool)
@@ -190,7 +218,7 @@ func jav321Actors(doc *html.Node, base string) []domain.Actor {
 		return n.Data == "a" && strings.Contains(htmlx.Attr(n, "href"), "/star/")
 	}) {
 		name := htmlx.TextSkippingHidden(a)
-		parts := jav321Star.FindStringSubmatch(pathOf(htmlx.Absolute(base, htmlx.Attr(a, "href"))))
+		parts := jav321StarHref.FindStringSubmatch(pathOf(htmlx.Absolute(base, htmlx.Attr(a, "href"))))
 		if parts == nil || name == "" || seen[parts[1]] {
 			continue
 		}
@@ -198,6 +226,59 @@ func jav321Actors(doc *html.Node, base string) []domain.Actor {
 		actors = append(actors, domain.Actor{Provider: "jav321", ID: parts[1], Name: name})
 	}
 	return actors
+}
+
+// jav321Tags collects the genre links that follow the ジャンル label, stopping at
+// the next label or line break.
+func jav321Tags(doc *html.Node, base string) []domain.Tag {
+	var tags []domain.Tag
+	seen := make(map[string]bool)
+	for _, b := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "b" && strings.Contains(htmlx.TextSkippingHidden(n), "ジャンル")
+	}) {
+		for s := b.NextSibling; s != nil; s = s.NextSibling {
+			if s.Type == html.ElementNode && (s.Data == "b" || s.Data == "br") {
+				break
+			}
+			if s.Type != html.ElementNode || s.Data != "a" {
+				continue
+			}
+			name := htmlx.TextSkippingHidden(s)
+			parts := jav321GenreHref.FindStringSubmatch(pathOf(htmlx.Absolute(base, htmlx.Attr(s, "href"))))
+			if parts == nil || name == "" || seen[parts[1]] {
+				continue
+			}
+			seen[parts[1]] = true
+			tags = append(tags, domain.Tag{Provider: "jav321", ID: parts[1], Name: name})
+		}
+	}
+	return tags
+}
+
+// jav321Series reads the series link under the シリーズ label.
+func jav321Series(doc *html.Node, base string) *domain.Series {
+	for _, b := range htmlx.Nodes(doc, func(n *html.Node) bool {
+		return n.Data == "b" && strings.Contains(htmlx.TextSkippingHidden(n), "シリーズ")
+	}) {
+		for s := b.NextSibling; s != nil; s = s.NextSibling {
+			if s.Type == html.ElementNode && (s.Data == "b" || s.Data == "br") {
+				break
+			}
+			if s.Type != html.ElementNode || s.Data != "a" {
+				continue
+			}
+			name := htmlx.TextSkippingHidden(s)
+			if name == "" {
+				continue
+			}
+			id := name
+			if parts := jav321SeriesHref.FindStringSubmatch(pathOf(htmlx.Absolute(base, htmlx.Attr(s, "href")))); parts != nil {
+				id = parts[1]
+			}
+			return &domain.Series{Provider: "jav321", ID: id, Name: name}
+		}
+	}
+	return nil
 }
 
 // jav321Images reads the work's cover and sample screenshots from

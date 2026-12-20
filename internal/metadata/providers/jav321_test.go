@@ -63,7 +63,7 @@ func TestJav321ResolveDetailURL(t *testing.T) {
 }
 
 const jav321DetailPage = `<html><body>
-<div class="panel-heading"><h3>サンプル作品タイトル</h3></div>
+<div class="panel-heading"><h3>サンプル作品タイトル <small>ssis-033 七ツ森りり</small></h3></div>
 <div class="panel-body">
 <b>出演者</b>:
 <a href="/star/1063214/1">七ツ森りり</a>
@@ -73,6 +73,8 @@ const jav321DetailPage = `<html><body>
 <b>配信開始日</b>: 2021-04-07
 <b>収録時間</b>: 169 minutes
 <b>平均評価</b>: 4.5
+<b>ジャンル</b>: <a href="/genre/1036/1">キャバ嬢・風俗嬢</a> <a href="/genre/2001/1">巨乳</a> <a href="/genre/2001/1">巨乳</a><br>
+<b>シリーズ</b>: <a href="/series/203363/1">サンプルシリーズ</a>
 <div class="col-xs-12 col-md-12"><p><a href="#x"><img src="http://pics.dmm.co.jp//digital/video/ssis00033/ssis00033pl.jpg"></a></p></div>
 <div class="col-xs-12 col-md-12"><p><a href="#y"><img src="http://pics.dmm.co.jp/digital/video/ssis00033/ssis00033jp-1.jpg"></a></p></div>
 </div></body></html>`
@@ -97,6 +99,12 @@ func TestJav321ParsesDetail(t *testing.T) {
 	if m.Detail.Maker == nil || m.Detail.Maker.Name != "エスワン" {
 		t.Fatalf("maker wrong: %+v", m.Detail.Maker)
 	}
+	if len(m.Detail.Tags) != 2 || m.Detail.Tags[0].Provider != "jav321" || m.Detail.Tags[0].ID != "1036" || m.Detail.Tags[0].Name != "キャバ嬢・風俗嬢" || m.Detail.Tags[1].ID != "2001" || m.Detail.Tags[1].Name != "巨乳" {
+		t.Fatalf("tags wrong: %+v", m.Detail.Tags)
+	}
+	if m.Detail.Series == nil || m.Detail.Series.Provider != "jav321" || m.Detail.Series.ID != "203363" || m.Detail.Series.Name != "サンプルシリーズ" {
+		t.Fatalf("series wrong: %+v", m.Detail.Series)
+	}
 	if m.Detail.Cover != "https://www.jav321.com/digital/video/ssis00033/ssis00033pl.jpg" {
 		t.Fatalf("cover wrong: %q", m.Detail.Cover)
 	}
@@ -109,6 +117,22 @@ func TestJav321RejectsMismatchedNumber(t *testing.T) {
 	body := strings.Replace(jav321DetailPage, "<b>品番</b>: ssis-033", "<b>品番</b>: midv-005", 1)
 	if _, err := parseJav321(body, "https://www.jav321.com/", "SSIS-033"); err == nil {
 		t.Fatal("mismatched number accepted")
+	}
+}
+
+func TestJav321MissingTagsAndSeries(t *testing.T) {
+	body := `<html><body><h3>サンプル作品タイトル <small>sone-664 奥田咲</small></h3>
+<b>品番</b>: sone-664
+<b>出演者</b>: <a href="/star/1/1">奥田咲</a></body></html>`
+	m, err := parseJav321(body, "https://www.jav321.com/", "SONE-664")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Detail.Title != "サンプル作品タイトル" {
+		t.Fatalf("title wrong: %q", m.Detail.Title)
+	}
+	if len(m.Detail.Tags) != 0 || m.Detail.Series != nil {
+		t.Fatalf("expected no tags or series: %+v %+v", m.Detail.Tags, m.Detail.Series)
 	}
 }
 
