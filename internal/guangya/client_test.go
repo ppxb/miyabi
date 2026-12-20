@@ -204,9 +204,11 @@ func TestInfoIncludesVideoGCID(t *testing.T) {
 }
 
 func TestDownloadURLMapsSizeLimitForSidecar(t *testing.T) {
+	details := 0
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/nd.bizuserres.s/v1/file/get_file_detail":
+			details++
 			writeJSON(w, `{"msg":"success","data":{"fileInfo":{"fileId":"100","fileName":"movie.nfo","resType":1}}}`)
 		case "/nd.bizuserres.s/v1/get_res_download_url":
 			writeJSON(w, `{"code":254,"msg":"too large"}`)
@@ -214,9 +216,14 @@ func TestDownloadURLMapsSizeLimitForSidecar(t *testing.T) {
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
 	})
-	_, err := client.DownloadURL(context.Background(), "token", "100", "")
-	if !errors.Is(err, pan.ErrDownloadUnavailable) {
-		t.Fatalf("err = %v", err)
+	for i := 0; i < 2; i++ {
+		_, err := client.DownloadURL(context.Background(), "token", "100", "")
+		if !errors.Is(err, pan.ErrDownloadUnavailable) {
+			t.Fatalf("call %d: err = %v", i, err)
+		}
+	}
+	if details != 2 || len(client.gcids) != 0 {
+		t.Fatalf("sidecar detail requests = %d, cached GCIDs = %d; want 2 and 0", details, len(client.gcids))
 	}
 }
 
@@ -244,6 +251,113 @@ func TestDownloadURLUsesVODForVideo(t *testing.T) {
 	}
 	if got := details.Load(); got != 1 {
 		t.Fatalf("download issued %d detail requests, want only the file", got)
+	}
+}
+
+func TestDownloadURLReusesCachedGCIDAcrossCallsAndScopes(t *testing.T) {
+	var details, vods atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/nd.bizuserres.s/v1/file/get_file_detail":
+			details.Add(1)
+			writeJSON(w, `{"msg":"success","data":{
+				"fileInfo":{"fileId":"100","fileName":"Movie.mp4","resType":1,"fullParentIds":"10/"},
+				"videoResource":[{"gcid":"VIDEO-GCID"}]}}`)
+		case "/userres/v1/file/get_vod_download_url":
+			vods.Add(1)
+			writeJSON(w, `{"msg":"success","data":{"signedURL":"https://cdn.example/vod.mp4","urlDuration":21600}}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	for i := 0; i < 2; i++ {
+		address, err := client.DownloadURL(context.Background(), "token", "100", "")
+		if err != nil || address != "https://cdn.example/vod.mp4" {
+			t.Fatalf("call %d: address=%q err=%v", i, address, err)
+		}
+	}
+	if got := details.Load(); got != 1 {
+		t.Fatalf("detail requests = %d, want 1 (cached GCID reused)", got)
+	}
+	if got := vods.Load(); got != 2 {
+		t.Fatalf("vod requests = %d, want 2", got)
+	}
+	// The cache is scoped to the account token, so another account resolves its own GCID.
+	if _, err := client.DownloadURL(context.Background(), "other-token", "100", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := details.Load(); got != 2 {
+		t.Fatalf("detail requests after other token = %d, want 2", got)
+	}
+}
+
+func TestDownloadURLForgetsCachedGCIDWhenVODFails(t *testing.T) {
+	var details, vods atomic.Int32
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/nd.bizuserres.s/v1/file/get_file_detail":
+			details.Add(1)
+			writeJSON(w, `{"msg":"success","data":{
+				"fileInfo":{"fileId":"100","fileName":"Movie.mp4","resType":1,"fullParentIds":"10/"},
+				"videoResource":[{"gcid":"VIDEO-GCID"}]}}`)
+		case "/userres/v1/file/get_vod_download_url":
+			if vods.Add(1) == 1 {
+				writeJSON(w, `{"code":500,"msg":"temporary failure"}`)
+				return
+			}
+			writeJSON(w, `{"msg":"success","data":{"signedURL":"https://cdn.example/vod.mp4","urlDuration":21600}}`)
+		case "/nd.bizuserres.s/v1/file/get_vod_download_url":
+			writeJSON(w, `{"code":500,"msg":"fallback failure"}`)
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	if _, err := client.DownloadURL(context.Background(), "token", "100", ""); err == nil {
+		t.Fatal("first DownloadURL succeeded, want VOD failure")
+	}
+	address, err := client.DownloadURL(context.Background(), "token", "100", "")
+	if err != nil || address != "https://cdn.example/vod.mp4" {
+		t.Fatalf("second DownloadURL address=%q err=%v", address, err)
+	}
+	if got := details.Load(); got != 2 {
+		t.Fatalf("detail requests = %d, want 2 (failed VOD must drop cached GCID)", got)
+	}
+}
+
+func TestGCIDCacheEvictsLeastRecentlyUsedAndExpires(t *testing.T) {
+	client := testClient(t, func(http.ResponseWriter, *http.Request) {})
+	for i := 0; i < gcidCacheLimit; i++ {
+		client.rememberGCID("scope/", fmt.Sprintf("id-%d", i), fmt.Sprintf("gcid-%d", i))
+	}
+	if got := client.cachedGCID("scope/", "id-0"); got != "gcid-0" {
+		t.Fatalf("cached id-0 = %q", got)
+	}
+	client.rememberGCID("scope/", "overflow", "gcid-overflow")
+	if got := client.cachedGCID("scope/", "id-0"); got != "gcid-0" {
+		t.Fatalf("recently used entry evicted: %q", got)
+	}
+	if got := client.cachedGCID("scope/", "id-1"); got != "" {
+		t.Fatalf("least recently used entry retained: %q", got)
+	}
+	element := client.gcids["scope/id-0"]
+	entry := element.Value.(gcidCacheEntry)
+	entry.expiresAt = time.Now().Add(-time.Second)
+	element.Value = entry
+	if got := client.cachedGCID("scope/", "id-0"); got != "" || client.gcidOrder.Len() != gcidCacheLimit-1 {
+		t.Fatalf("expired entry retained: %q size=%d", got, client.gcidOrder.Len())
+	}
+	if got := client.cachedGCID("scope/", "overflow"); got != "gcid-overflow" {
+		t.Fatalf("other entry missing: %q", got)
+	}
+	client.rememberGCID("scope/", "key", "old")
+	client.rememberGCID("scope/", "key", "new")
+	client.forgetGCID("scope/", "key", "old")
+	if got := client.cachedGCID("scope/", "key"); got != "new" {
+		t.Fatalf("forgetGCID removed refreshed entry: %q", got)
+	}
+	client.forgetGCID("scope/", "key", "new")
+	if got := client.cachedGCID("scope/", "key"); got != "" {
+		t.Fatalf("forgetGCID kept matching entry: %q", got)
 	}
 }
 

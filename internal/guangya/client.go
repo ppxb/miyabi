@@ -47,12 +47,17 @@ type Client struct {
 	mu        sync.Mutex
 	names     map[string]*list.Element
 	nameOrder *list.List
+	gcids     map[string]*list.Element
+	gcidOrder *list.List
 	lookups   singleflight.Group
 }
 
 const (
 	nameCacheLimit = 1024
 	nameCacheTTL   = 5 * time.Minute
+
+	gcidCacheLimit = 1024
+	gcidCacheTTL   = 24 * time.Hour
 )
 
 type nameCacheEntry struct {
@@ -61,6 +66,12 @@ type nameCacheEntry struct {
 	parents      string
 	parentsKnown bool
 	expiresAt    time.Time
+}
+
+type gcidCacheEntry struct {
+	key       string
+	gcid      string
+	expiresAt time.Time
 }
 
 // IDs are local to an account. Use a fixed-size prefix so neither the cache
@@ -85,6 +96,8 @@ func NewWithBases(accountURL, apiURL string) *Client {
 		apiBase:     apiURL,
 		names:       make(map[string]*list.Element),
 		nameOrder:   list.New(),
+		gcids:       make(map[string]*list.Element),
+		gcidOrder:   list.New(),
 	}
 }
 
@@ -620,6 +633,9 @@ func (c *Client) detail(ctx context.Context, accessToken, fileID string) (fileIt
 	if data.FileInfo.GCID == "" {
 		data.FileInfo.GCID = selectVideoGCID(data.VideoResource)
 	}
+	if data.FileInfo.GCID != "" {
+		c.rememberGCID(directoryScope(accessToken), fileID, data.FileInfo.GCID)
+	}
 	return data.FileInfo, nil
 }
 
@@ -639,26 +655,38 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 
 // DownloadURL returns a direct media URL. Videos (identified by gcid) use the
 // VOD endpoint directly; sidecar files use the ordinary download endpoint.
+// A resolved GCID is cached per account so later lookups skip the detail call.
 func (c *Client) DownloadURL(ctx context.Context, accessToken, pickCode, _ string) (string, error) {
 	started := time.Now()
-	info, err := c.detail(ctx, accessToken, pickCode)
-	if err != nil {
-		slog.WarnContext(ctx, "guangya media URL resolve failed",
-			"file_id", pickCode,
-			"kind", "detail",
-			"detail", time.Since(started),
-			"total", time.Since(started),
-			"error", err,
-		)
-		return "", err
+	scope := directoryScope(accessToken)
+	gcid := c.cachedGCID(scope, pickCode)
+	cached := gcid != ""
+	var detailElapsed time.Duration
+	if !cached {
+		info, err := c.detail(ctx, accessToken, pickCode)
+		if err != nil {
+			slog.WarnContext(ctx, "guangya media URL resolve failed",
+				"file_id", pickCode,
+				"kind", "detail",
+				"detail", time.Since(started),
+				"total", time.Since(started),
+				"error", err,
+			)
+			return "", err
+		}
+		detailElapsed = time.Since(started)
+		gcid = info.GCID
 	}
-	detailElapsed := time.Since(started)
 	fetchStarted := time.Now()
 	kind := "download"
 	var address string
-	if info.GCID != "" {
+	var err error
+	if gcid != "" {
 		kind = "vod"
-		address, err = c.vodURL(ctx, accessToken, pickCode, info.GCID)
+		address, err = c.vodURL(ctx, accessToken, pickCode, gcid)
+		if err != nil && fatalPathError(ctx, err) == nil {
+			c.forgetGCID(scope, pickCode, gcid)
+		}
 	} else {
 		address, err = c.downloadURL(ctx, accessToken, pickCode)
 	}
@@ -667,6 +695,7 @@ func (c *Client) DownloadURL(ctx context.Context, accessToken, pickCode, _ strin
 		slog.WarnContext(ctx, "guangya media URL resolve failed",
 			"file_id", pickCode,
 			"kind", kind,
+			"detail_cached", cached,
 			"detail", detailElapsed,
 			"fetch", fetchElapsed,
 			"total", time.Since(started),
@@ -677,6 +706,7 @@ func (c *Client) DownloadURL(ctx context.Context, accessToken, pickCode, _ strin
 	slog.InfoContext(ctx, "guangya media URL resolved",
 		"file_id", pickCode,
 		"kind", kind,
+		"detail_cached", cached,
 		"detail", detailElapsed,
 		"fetch", fetchElapsed,
 		"total", time.Since(started),
@@ -954,6 +984,60 @@ func (c *Client) cachedDirectory(key string) nameCacheEntry {
 	}
 	c.nameOrder.MoveToFront(element)
 	return entry
+}
+
+func (c *Client) rememberGCID(scope, fileID, gcid string) {
+	if fileID == "" || gcid == "" {
+		return
+	}
+	key := scope + fileID
+	entry := gcidCacheEntry{key: key, gcid: gcid, expiresAt: time.Now().Add(gcidCacheTTL)}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if element, ok := c.gcids[key]; ok {
+		element.Value = entry
+		c.gcidOrder.MoveToFront(element)
+		return
+	}
+	c.gcids[key] = c.gcidOrder.PushFront(entry)
+	if c.gcidOrder.Len() > gcidCacheLimit {
+		oldest := c.gcidOrder.Back()
+		c.gcidOrder.Remove(oldest)
+		delete(c.gcids, oldest.Value.(gcidCacheEntry).key)
+	}
+}
+
+func (c *Client) cachedGCID(scope, fileID string) string {
+	key := scope + fileID
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	element, ok := c.gcids[key]
+	if !ok {
+		return ""
+	}
+	entry := element.Value.(gcidCacheEntry)
+	if !time.Now().Before(entry.expiresAt) {
+		c.gcidOrder.Remove(element)
+		delete(c.gcids, key)
+		return ""
+	}
+	c.gcidOrder.MoveToFront(element)
+	return entry.gcid
+}
+
+func (c *Client) forgetGCID(scope, fileID, gcid string) {
+	key := scope + fileID
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	element, ok := c.gcids[key]
+	if !ok {
+		return
+	}
+	if element.Value.(gcidCacheEntry).gcid != gcid {
+		return
+	}
+	c.gcidOrder.Remove(element)
+	delete(c.gcids, key)
 }
 
 // fatalPathError reports session, rate-limit and cancellation failures that
