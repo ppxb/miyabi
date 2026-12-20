@@ -52,8 +52,8 @@ func movieFromWire(ctx context.Context, source wireMovie) (domain.Movie, error) 
 		ReleaseDate:   source.ReleaseDate,
 		Duration:      source.Duration,
 		Rating:        float64(source.Score),
-		Thumbnail:     source.ThumbURL,
-		Cover:         source.CoverURL,
+		Thumbnail:     javdbImageURL(source.ThumbURL),
+		Cover:         javdbImageURL(source.CoverURL),
 		PreviewVideo:  source.PreviewVideoURL,
 		MagnetsCount:  source.MagnetsCount,
 		HasSubtitle:   source.HasCNSub,
@@ -67,8 +67,8 @@ func movieFromWire(ctx context.Context, source wireMovie) (domain.Movie, error) 
 			continue
 		}
 		movie.PreviewImages = append(movie.PreviewImages, domain.PreviewImage{
-			Thumbnail: image.ThumbURL,
-			Original:  image.LargeURL,
+			Thumbnail: javdbImageURL(image.ThumbURL),
+			Original:  javdbImageURL(image.LargeURL),
 		})
 	}
 	for index, actor := range source.Actors {
@@ -89,7 +89,7 @@ func movieFromWire(ctx context.Context, source wireMovie) (domain.Movie, error) 
 			ID:     actor.ID,
 			Name:   actor.Name,
 			Gender: gender,
-			Avatar: actor.AvatarURL,
+			Avatar: javdbImageURL(actor.AvatarURL),
 		}
 	}
 	for index, tag := range source.Tags {

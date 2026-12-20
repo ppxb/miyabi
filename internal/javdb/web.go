@@ -152,7 +152,7 @@ func parseWebMovieDetail(raw []byte, movieID string) (domain.MovieDetail, error)
 	if cover := htmlx.Find(document, func(n *html.Node) bool {
 		return htmlx.IsElement(n, "img") && htmlx.HasClassToken(n, "video-cover")
 	}); cover != nil {
-		detail.Cover = htmlx.Attr(cover, "src")
+		detail.Cover = javdbImageURL(htmlx.Attr(cover, "src"))
 		detail.Thumbnail = detail.Cover
 	}
 
@@ -416,9 +416,10 @@ func webPreviewImages(document *html.Node) []domain.PreviewImage {
 		if !strings.HasPrefix(original, "https://") {
 			continue
 		}
+		original = javdbImageURL(original)
 		thumbnail := ""
 		if img := htmlx.Find(link, func(n *html.Node) bool { return htmlx.IsElement(n, "img") }); img != nil {
-			thumbnail = htmlx.Attr(img, "src")
+			thumbnail = javdbImageURL(htmlx.Attr(img, "src"))
 		}
 		images = append(images, domain.PreviewImage{Thumbnail: thumbnail, Original: original})
 	}
@@ -450,7 +451,7 @@ func webRecommendations(document *html.Node, markers ...string) []domain.MovieRe
 			}
 			thumbnail := ""
 			if img := htmlx.Find(link, func(n *html.Node) bool { return htmlx.IsElement(n, "img") }); img != nil {
-				thumbnail = htmlx.Attr(img, "src")
+				thumbnail = javdbImageURL(htmlx.Attr(img, "src"))
 			}
 			if id == "" || code == "" {
 				continue
