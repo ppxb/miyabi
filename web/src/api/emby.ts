@@ -16,6 +16,7 @@ export type EmbyConfig = {
   media_path: string
   local_dir?: string
   sync_actors?: boolean
+  warm_media?: boolean
 }
 
 export type EmbyServerInfo = {

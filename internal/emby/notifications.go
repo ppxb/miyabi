@@ -195,6 +195,9 @@ func (s *Service) flushNotifications(ctx context.Context) {
 		return
 	}
 	s.actors.schedule(25 * time.Second)
+	if cfg.WarmMedia {
+		s.requestWarm()
+	}
 	// Only a successfully handled full page continues immediately; a failed
 	// page waits for its backoff and the fallback ticker.
 	if fullPage {

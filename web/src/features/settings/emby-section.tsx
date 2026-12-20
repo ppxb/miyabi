@@ -65,15 +65,17 @@ interface EmbyFormData {
   api_key: string
   media_path: string
   sync_actors: boolean
+  warm_media: boolean
 }
 
-function configToFormData(config: EmbyConfig): EmbyFormData {
+export function configToFormData(config: EmbyConfig): EmbyFormData {
   return {
     enabled: config.enabled,
     server_url: config.server_url,
     api_key: config.api_key,
     media_path: config.media_path,
-    sync_actors: config.sync_actors ?? true
+    sync_actors: config.sync_actors ?? true,
+    warm_media: config.warm_media ?? false
   }
 }
 
@@ -202,7 +204,8 @@ function MediaServerForm({
       server_url: values.server_url,
       api_key: values.api_key,
       media_path: form.media_path.trim(),
-      sync_actors: form.sync_actors
+      sync_actors: form.sync_actors,
+      warm_media: form.warm_media
     }
 
     updateConfig.mutate(payload, {
@@ -242,6 +245,19 @@ function MediaServerForm({
               disabled={disabled}
               aria-label="同步演员头像"
               onCheckedChange={checked => updateFields({ sync_actors: checked })}
+            />
+          </SettingRow>
+
+          <SettingRow
+            title="预热媒体信息"
+            description="后台预先探测缺失媒体信息的影片，适用于服务器部署拉取原始数据较慢的场景"
+            inline
+          >
+            <Switch
+              checked={form.warm_media}
+              disabled={disabled}
+              aria-label="预热媒体信息"
+              onCheckedChange={checked => updateFields({ warm_media: checked })}
             />
           </SettingRow>
 

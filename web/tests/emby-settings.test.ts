@@ -5,6 +5,7 @@ import { onTestFinished, test, vi } from 'vitest'
 
 import { updateEmbyConfigOptions, updateJellyfinConfigOptions, type EmbyConfig } from '@/api/emby'
 import { settingsKeys } from '@/api/keys'
+import { configToFormData } from '@/features/settings/emby-section'
 
 const previous: EmbyConfig = {
   enabled: true,
@@ -12,7 +13,8 @@ const previous: EmbyConfig = {
   api_key: 'key',
   media_path: '/media',
   local_dir: 'E:\\media',
-  sync_actors: true
+  sync_actors: true,
+  warm_media: false
 }
 
 function fixture() {
@@ -110,6 +112,28 @@ test('an older settings read cannot overwrite an optimistic Emby save', async ()
   response.resolve(Response.json(next))
   await pending
   assert.deepEqual(client.getQueryData(settingsKeys.emby), next)
+})
+
+test('Emby saves preserve the media warmup setting', async () => {
+  const { client, mutation } = fixture()
+  const response = Promise.withResolvers<Response>()
+  const fetch = vi.fn<typeof globalThis.fetch>(() => response.promise)
+  vi.stubGlobal('fetch', fetch)
+  const next = { ...previous, warm_media: true }
+  const pending = mutation.execute(next)
+  await setImmediate()
+  assert.equal(client.getQueryData<EmbyConfig>(settingsKeys.emby)?.warm_media, true)
+  const init = vi.mocked(fetch).mock.calls[0]?.[1] as RequestInit | undefined
+  assert.equal(JSON.parse(String(init?.body ?? '{}')).warm_media, true)
+  response.resolve(Response.json(next))
+  await pending
+  assert.equal(client.getQueryData<EmbyConfig>(settingsKeys.emby)?.warm_media, true)
+})
+
+test('media warmup defaults off when the saved config omits it', () => {
+  const base = { enabled: true, server_url: '', api_key: '', media_path: '' }
+  assert.equal(configToFormData(base).warm_media, false)
+  assert.equal(configToFormData({ ...base, warm_media: true }).warm_media, true)
 })
 
 test('Jellyfin saves use the jellyfin settings endpoint and cache key', async () => {

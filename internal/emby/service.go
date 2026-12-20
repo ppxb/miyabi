@@ -31,6 +31,8 @@ type Service struct {
 	client            *embyClient
 	actors            *actorSync
 	wakeNotifications chan struct{}
+	wakeWarm          chan struct{}
+	warmRun           *warmRun // guarded by mu
 	ctx               context.Context
 	cancel            context.CancelFunc
 	wg                sync.WaitGroup
@@ -89,6 +91,7 @@ func NewServerService(ctx context.Context, kind string, db *ent.Client, initial 
 		publicURL:         publicURL,
 		client:            newClientFor(kind),
 		wakeNotifications: make(chan struct{}, 1),
+		wakeWarm:          make(chan struct{}, 1),
 		ctx:               subCtx,
 		cancel:            cancel,
 		exportMgr:         deps.ExportManager,
@@ -106,6 +109,8 @@ func NewServerService(ctx context.Context, kind string, db *ent.Client, initial 
 
 	s.wg.Add(1)
 	go s.worker(subCtx)
+	s.wg.Add(1)
+	go s.warmWorker(subCtx)
 
 	if s.cfg.Enabled && s.cfg.IsSyncActors() {
 		s.actors.schedule(10 * time.Second)
@@ -233,6 +238,7 @@ func (s *Service) updateConfig(ctx context.Context, cfg Config, afterApply func(
 	s.cfg = cfg
 	exportMgr := s.exportMgr
 	s.mu.Unlock()
+	s.cancelWarm()
 	if afterApply != nil {
 		afterApply(cfg)
 	}
@@ -249,6 +255,9 @@ func (s *Service) updateConfig(ctx context.Context, cfg Config, afterApply func(
 
 	if cfg.Enabled && cfg.IsSyncActors() {
 		s.actors.schedule(2 * time.Second)
+	}
+	if cfg.ready() && cfg.WarmMedia {
+		s.requestWarm()
 	}
 
 	if s.scheduleLocalScan != nil {

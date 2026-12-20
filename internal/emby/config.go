@@ -44,6 +44,7 @@ type Config struct {
 	MediaPath  string `json:"media_path"`
 	LocalDir   string `json:"local_dir"`
 	SyncActors *bool  `json:"sync_actors,omitempty"`
+	WarmMedia  bool   `json:"warm_media"`
 }
 
 // IsSyncActors returns whether actor avatar synchronization is enabled (defaults to true).

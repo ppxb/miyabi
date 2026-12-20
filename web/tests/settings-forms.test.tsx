@@ -57,6 +57,16 @@ test.each([EmbySection, JellyfinSection, NetworkSection])(
   }
 )
 
+test('media server sections expose the media warmup switch', () => {
+  state.enabled = true
+  state.draft = true
+  for (const Section of [EmbySection, JellyfinSection]) {
+    const html = renderToStaticMarkup(<Section />)
+    expect(html).toContain('预热媒体信息')
+    expect(html).toMatch(/aria-label="预热媒体信息"/)
+  }
+})
+
 test('clearing the JavDB account is never a form submit action', () => {
   const html = renderToStaticMarkup(<JavDBSection />)
   expect(html).toMatch(/<button[^>]*type="button"[^>]*>清除账号<\/button>/)
