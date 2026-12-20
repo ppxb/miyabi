@@ -31,9 +31,11 @@ const (
 )
 
 // AutoDownload configures automatic downloads for works of followed actors.
+// An empty DirectoryID targets the account's first mounted directory.
 type AutoDownload struct {
-	Mode      AutoDownloadMode `json:"mode"`
-	AccountID string           `json:"account_id"`
+	Mode        AutoDownloadMode `json:"mode"`
+	AccountID   string           `json:"account_id"`
+	DirectoryID string           `json:"directory_id"`
 }
 
 // Subscription is the shared settings section for actor subscriptions,
@@ -78,6 +80,7 @@ func (s Subscription) Normalized() Subscription {
 		s.AutoDownload.Mode = AutoDownloadOff
 	}
 	s.AutoDownload.AccountID = strings.TrimSpace(s.AutoDownload.AccountID)
+	s.AutoDownload.DirectoryID = strings.TrimSpace(s.AutoDownload.DirectoryID)
 	return s
 }
 

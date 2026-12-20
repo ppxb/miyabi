@@ -69,6 +69,7 @@ const phaseLabels: Record<OfflineSubmission['phase'], string> = {
 
 export type OfflineAccount = {
   id: string
+  directoryID: string
   name: string
   directory: string
   provider: PanProvider
@@ -108,14 +109,17 @@ export function MovieMagnets({
   const unauthorized = isPanUnauthorized(panAccounts.error)
   const accounts: OfflineAccount[] = unauthorized
     ? []
-    : (panAccounts.data ?? [])
-        .filter(status => status.connected && status.account && status.directory)
-        .map(status => ({
-          id: status.account!.id,
-          name: status.account!.name || status.account!.id,
-          directory: status.directory!.name,
-          provider: panProvider(status.provider)
-        }))
+    : (panAccounts.data ?? []).flatMap(status =>
+        status.connected && status.account
+          ? (status.directories ?? []).map(directory => ({
+              id: status.account!.id,
+              directoryID: directory.id,
+              name: status.account!.name || status.account!.id,
+              directory: directory.path || directory.name,
+              provider: panProvider(status.provider)
+            }))
+          : []
+      )
   const hasAccounts = (panAccounts.data?.length ?? 0) > 0
   const connected = useTaskStreamConnected()
   const offline = useMovieOfflineTasks(code, !connected)
@@ -192,9 +196,11 @@ export function MovieMagnets({
               accounts={accounts}
               writing={operation !== null}
               pendingAction={operation?.hash === magnet.hash ? operation.action : undefined}
-              onSubmit={accountID => void runOperation(magnet.hash, 'add', () =>
-                add.mutateAsync({ accountID, hash: magnet.hash })
-              )}
+              onSubmit={(accountID, directoryID) =>
+                void runOperation(magnet.hash, 'add', () =>
+                  add.mutateAsync({ accountID, directoryID, hash: magnet.hash })
+                )
+              }
               onNext={taskID => void runOperation(magnet.hash, 'next', () => next.mutateAsync(taskID))}
               onCopy={() => void copy(magnet)}
             />
@@ -224,7 +230,7 @@ function MagnetCard({
   accounts: OfflineAccount[]
   writing: boolean
   pendingAction?: 'add' | 'next'
-  onSubmit: (accountID: string) => void
+  onSubmit: (accountID: string, directoryID: string) => void
   onNext: (taskID: number) => void
   onCopy: () => void
 }) {
@@ -332,10 +338,10 @@ function MagnetCard({
                     <DropdownMenuSeparator />
                     {accounts.map(account => (
                       <DropdownMenuItem
-                        key={account.id}
+                        key={`${account.id}:${account.directoryID}`}
                         className="items-start"
                         disabled={disabled}
-                        onClick={() => onSubmit(account.id)}
+                        onClick={() => onSubmit(account.id, account.directoryID)}
                       >
                         <CloudDownloadIcon className="mt-0.5" />
                         <div className="min-w-0 flex-1">
@@ -357,7 +363,7 @@ function MagnetCard({
                 type="button"
                 size="sm"
                 disabled={disabled}
-                onClick={() => onSubmit(accounts[0]!.id)}
+                onClick={() => onSubmit(accounts[0]!.id, accounts[0]!.directoryID)}
               >
                 <SubmitLabel pending={pendingSubmit} submitted={submitted} label={label} />
               </Button>

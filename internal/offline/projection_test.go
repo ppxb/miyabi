@@ -205,13 +205,13 @@ func TestOfflineAddDistinguishesPendingAndMissingScan(t *testing.T) {
 	r.s.database.OfflineDownload.UpdateOneID(original.ID).SetStatus(offlinedownload.StatusDone).
 		SetProgress(100).SetFileID("folder").ExecX(ctx)
 
-	pending, err := r.s.AddForAccount(ctx, original.AccountID, original.Code, offlineHashA)
+	pending, err := r.s.AddForAccount(ctx, original.AccountID, "", original.Code, offlineHashA)
 	if err != nil || pending.TaskID != original.ID || !pending.Processing || len(r.events) != 1 {
 		t.Fatalf("expected pending scan to block resubmission: %+v, %v", pending, err)
 	}
 	const missingScanID = 999
 	r.s.database.OfflineDownload.UpdateOneID(original.ID).SetScanTaskID(missingScanID).ExecX(ctx)
-	added, err := r.s.AddForAccount(ctx, original.AccountID, original.Code, offlineHashA)
+	added, err := r.s.AddForAccount(ctx, original.AccountID, "", original.Code, offlineHashA)
 	if err != nil || added.TaskID == 0 || added.TaskID == original.ID || len(r.events) != 2 {
 		t.Fatalf("expected new submission after missing scan: %+v, %v", added, err)
 	}

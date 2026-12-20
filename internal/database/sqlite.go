@@ -13,6 +13,8 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/panmount"
 	_ "github.com/ppxb/miyabi/internal/ent/runtime" // Initialize schema hooks and defaults.
 	_ "modernc.org/sqlite"
 )
@@ -81,7 +83,10 @@ func (store *Store) Close() error {
 	return store.Client.Close()
 }
 
-const legacyMigrationVersion = 1
+const (
+	legacyMigrationVersion = 1
+	mountMigrationVersion  = 2
+)
 
 func initializeSchema(ctx context.Context, db *sql.DB, client *ent.Client) error {
 	var version int
@@ -101,10 +106,53 @@ func initializeSchema(ctx context.Context, db *sql.DB, client *ent.Client) error
 			return err
 		}
 	}
+	if version < mountMigrationVersion {
+		if err := migratePanMounts(ctx, db, client); err != nil {
+			return err
+		}
+	}
 	// The old path-only unique index blocks the same path queued for a second
 	// media server; the composite (target, path) index replaces it.
 	if _, err := db.ExecContext(ctx, `DROP INDEX IF EXISTS emby_notifications_path_key`); err != nil {
 		return fmt.Errorf("drop legacy notification path index: %w", err)
+	}
+	return nil
+}
+
+// migratePanMounts copies each account's legacy single mounted directory into
+// pan_mounts, where every mounted directory lives as its own row. Reruns are
+// safe: existing rows are kept and the version is recorded last.
+func migratePanMounts(ctx context.Context, db *sql.DB, client *ent.Client) error {
+	rows, err := client.PanAccount.Query().Where(panaccount.DirectoryIDNEQ("")).All(ctx)
+	if err != nil {
+		return fmt.Errorf("load legacy mounted directories: %w", err)
+	}
+	for _, row := range rows {
+		exists, err := client.PanMount.Query().
+			Where(panmount.AccountIDEQ(row.AccountID), panmount.DirectoryIDEQ(row.DirectoryID)).
+			Exist(ctx)
+		if err != nil {
+			return fmt.Errorf("inspect legacy mount: %w", err)
+		}
+		if exists {
+			continue
+		}
+		provider := row.Provider
+		if provider == "" {
+			provider = "115"
+		}
+		if _, err := client.PanMount.Create().
+			SetAccountID(row.AccountID).
+			SetProvider(provider).
+			SetDirectoryID(row.DirectoryID).
+			SetDirectoryName(row.DirectoryName).
+			SetDirectoryPath(row.DirectoryPath).
+			Save(ctx); err != nil {
+			return fmt.Errorf("migrate mounted directory: %w", err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", mountMigrationVersion)); err != nil {
+		return fmt.Errorf("record mount migration: %w", err)
 	}
 	return nil
 }

@@ -14,13 +14,13 @@ const (
 	upstreamTimeout = 45 * time.Second
 )
 
-// AccountStatus describes one cloud account and its mounted library directory.
+// AccountStatus describes one cloud account and its mounted library directories.
 type AccountStatus struct {
-	AccountID string                   `json:"account_id,omitempty"`
-	Provider  string                   `json:"provider,omitempty"`
-	Connected bool                     `json:"connected"`
-	Account   *pan.Account             `json:"account,omitempty"`
-	Directory *domain.LibraryDirectory `json:"directory,omitempty"`
+	AccountID   string                    `json:"account_id,omitempty"`
+	Provider    string                    `json:"provider,omitempty"`
+	Connected   bool                      `json:"connected"`
+	Account     *pan.Account              `json:"account,omitempty"`
+	Directories []domain.LibraryDirectory `json:"directories,omitempty"`
 }
 
 func (d *Drive) acceptLogin(ctx context.Context, providerID string, session *loginSession, accountID string) (LoginStatus, error) {

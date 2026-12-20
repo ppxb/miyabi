@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
@@ -147,8 +148,10 @@ func readAccount[T any](ctx context.Context, s *accountSession, request func(str
 	if err != nil {
 		return zero, err
 	}
-	// Mount reports ok=false for a blank directory, so reject that here too.
-	if record.Directory.ID == "" || record.Directory.ID != s.source.Directory.ID {
+	// A session opened for a source is only valid while that directory stays mounted.
+	if s.source.Directory.ID != "" && !slices.ContainsFunc(record.Mounts, func(mount mountRecord) bool {
+		return mount.ID == s.source.Directory.ID
+	}) {
 		return zero, ErrSourceChanged
 	}
 	value, err := useToken(ctx, s, record.Tokens, request)

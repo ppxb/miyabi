@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/ppxb/miyabi/internal/database"
@@ -255,6 +256,35 @@ func TestLibrarySources(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(list) != 1 || list[0].AccountID != "A" || list[0].Directory.ID != "10" {
+		t.Fatalf("library sources = %+v", list)
+	}
+}
+
+func TestLibrarySourcesIncludesEveryMountOfAnAccount(t *testing.T) {
+	ctx := t.Context()
+	service := newTestService(t, fakeMounts{mounts: map[string]domain.LibrarySource{
+		"A-20": {AccountID: "A", Directory: domain.LibraryDirectory{ID: "20", Name: "Shows", Path: "/Shows"}},
+		"A-10": {AccountID: "A", Directory: domain.LibraryDirectory{ID: "10", Name: "Movies", Path: "/Movies"}},
+	}})
+	service.client.PanAccount.Create().SetAccountID("A").SetAccessToken("token").SaveX(ctx)
+	if _, err := service.Replace(ctx, []Source{
+		{Kind: Kind115, Name: "bound", Enabled: true, Config: map[string]string{"account_id": "A"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := service.LibrarySources(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, 0, len(list))
+	for _, source := range list {
+		if source.AccountID != "A" {
+			t.Fatalf("unexpected source %+v", source)
+		}
+		ids = append(ids, source.Directory.ID)
+	}
+	slices.Sort(ids)
+	if !slices.Equal(ids, []string{"10", "20"}) {
 		t.Fatalf("library sources = %+v", list)
 	}
 }

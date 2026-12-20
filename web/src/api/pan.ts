@@ -41,7 +41,7 @@ export type PanAccountStatus = {
   provider?: string
   connected: boolean
   account?: PanAccount
-  directory?: PanDirectory
+  directories?: PanDirectory[]
 }
 
 type PanFilePage = {
@@ -157,11 +157,11 @@ export function usePanAccountFiles(accountID: string, directoryID: string, page:
   })
 }
 
-export function useSelectPanAccountDirectory(accountID: string) {
+export function useSetPanAccountMounts(accountID: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: string) =>
-      apiPut<PanDirectory>(`/api/pan/accounts/${encodeURIComponent(accountID)}/directory`, { id }),
+    mutationFn: (ids: string[]) =>
+      apiPut<PanDirectory[]>(`/api/pan/accounts/${encodeURIComponent(accountID)}/mounts`, { ids }),
     onSuccess: () =>
       Promise.all([invalidatePanSource(queryClient), refreshPanAccounts(queryClient)])
   })

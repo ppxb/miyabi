@@ -45,11 +45,11 @@ func (s *Service) advanceWithSettings(ctx context.Context, id int, requested str
 	if err != nil {
 		return domain.OfflineSubmission{}, err
 	}
-	sourceValue, ok, err := s.drive.Mount(ctx, record.AccountID)
+	sourceValue, ok, err := s.drive.MountFor(ctx, record.AccountID, record.DirectoryID)
 	if err != nil {
 		return domain.OfflineSubmission{}, err
 	}
-	if !ok || sourceValue.Directory.ID != record.DirectoryID {
+	if !ok {
 		return domain.OfflineSubmission{}, drive.ErrSourceChanged
 	}
 	source := &sourceValue

@@ -30,11 +30,14 @@ func (panDirectoryStub) FilesFor(_ context.Context, accountID, directoryID strin
 	}, nil
 }
 
-func (panDirectoryStub) SelectDirectoryForAccount(_ context.Context, accountID, directoryID string) (domain.LibraryDirectory, error) {
-	if accountID != "account" || directoryID != "Vfolder-123" {
-		return domain.LibraryDirectory{}, domain.E(domain.KindInvalid, "unexpected directory request", nil)
+func (panDirectoryStub) SetMountsForAccount(_ context.Context, accountID string, directoryIDs []string) ([]domain.LibraryDirectory, error) {
+	if accountID != "account" || len(directoryIDs) != 2 || directoryIDs[0] != "Vfolder-123" || directoryIDs[1] != "Vfolder-456" {
+		return nil, domain.E(domain.KindInvalid, "unexpected directory request", nil)
 	}
-	return domain.LibraryDirectory{ID: directoryID, Name: "Movies", Path: "/Movies"}, nil
+	return []domain.LibraryDirectory{
+		{ID: "Vfolder-123", Name: "Movies", Path: "/Movies"},
+		{ID: "Vfolder-456", Name: "Shows", Path: "/Shows"},
+	}, nil
 }
 
 func panDirectoryRouter() *gin.Engine {
@@ -43,7 +46,7 @@ func panDirectoryRouter() *gin.Engine {
 	router := gin.New()
 	router.Use(errorMiddleware(logger))
 	router.GET("/accounts/:accountID/files", panAccountFilesHandler(panDirectoryStub{}))
-	router.PUT("/accounts/:accountID/directory", panAccountSelectDirectoryHandler(panDirectoryStub{}))
+	router.PUT("/accounts/:accountID/mounts", panAccountSetMountsHandler(panDirectoryStub{}))
 	return router
 }
 
@@ -64,21 +67,21 @@ func TestPanFilesAcceptsPikPakDirectoryID(t *testing.T) {
 	}
 }
 
-func TestPanSelectDirectoryAcceptsPikPakDirectoryID(t *testing.T) {
+func TestPanSetMountsAcceptsPikPakDirectoryIDs(t *testing.T) {
 	router := panDirectoryRouter()
-	body := bytes.NewBufferString(`{"id":"Vfolder-123"}`)
-	request := httptest.NewRequest(http.MethodPut, "/accounts/account/directory", body)
+	body := bytes.NewBufferString(`{"ids":["Vfolder-123","Vfolder-456"]}`)
+	request := httptest.NewRequest(http.MethodPut, "/accounts/account/mounts", body)
 	request.Header.Set("content-type", "application/json")
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	var directory domain.LibraryDirectory
-	if err := json.Unmarshal(recorder.Body.Bytes(), &directory); err != nil {
+	var directories []domain.LibraryDirectory
+	if err := json.Unmarshal(recorder.Body.Bytes(), &directories); err != nil {
 		t.Fatal(err)
 	}
-	if directory.ID != "Vfolder-123" || directory.Name != "Movies" {
-		t.Fatalf("directory = %+v", directory)
+	if len(directories) != 2 || directories[0].ID != "Vfolder-123" || directories[1].ID != "Vfolder-456" {
+		t.Fatalf("directories = %+v", directories)
 	}
 }

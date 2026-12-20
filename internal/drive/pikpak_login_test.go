@@ -205,7 +205,8 @@ func TestPikPakSelectDirectoryMountsSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.Provider != ProviderPikPak || record.Directory.ID != "folder-1" {
-		t.Fatalf("record = %+v", record)
+	source, ok, err := d.MountFor(t.Context(), "pikpak-user", "folder-1")
+	if err != nil || !ok || record.Provider != ProviderPikPak || source.Directory.ID != "folder-1" || source.Provider != ProviderPikPak {
+		t.Fatalf("record = %+v, mount = %+v ok=%t err=%v", record, source, ok, err)
 	}
 }

@@ -16,7 +16,7 @@ type DriveManager interface {
 	LoginStatus(context.Context, string, string) (drive.LoginStatus, error)
 	DisconnectAccount(context.Context, string) error
 	FilesFor(context.Context, string, string, int) (pan.FilePage, error)
-	SelectDirectoryForAccount(context.Context, string, string) (domain.LibraryDirectory, error)
+	SetMountsForAccount(context.Context, string, []string) ([]domain.LibraryDirectory, error)
 	ClearDirectoryForAccount(context.Context, string) error
 }
 
@@ -38,8 +38,8 @@ type panFilesQuery struct {
 	Page        int    `form:"page,default=1" binding:"min=1"`
 }
 
-type panDirectoryInput struct {
-	ID string `json:"id" binding:"required"`
+type panMountsInput struct {
+	IDs []string `json:"ids"`
 }
 
 func panAccountsHandler(pan DriveManager) gin.HandlerFunc {
@@ -90,22 +90,22 @@ func panAccountFilesHandler(pan DriveManager) gin.HandlerFunc {
 	}
 }
 
-func panAccountSelectDirectoryHandler(pan DriveManager) gin.HandlerFunc {
+func panAccountSetMountsHandler(pan DriveManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[panAccountURI](c)
 		if !ok {
 			return
 		}
-		input, ok := bindJSON[panDirectoryInput](c)
+		input, ok := bindJSON[panMountsInput](c)
 		if !ok {
 			return
 		}
-		directory, err := pan.SelectDirectoryForAccount(c.Request.Context(), uri.AccountID, input.ID)
-		respond(c, directory, err)
+		directories, err := pan.SetMountsForAccount(c.Request.Context(), uri.AccountID, input.IDs)
+		respond(c, directories, err)
 	}
 }
 
-func panAccountClearDirectoryHandler(pan DriveManager) gin.HandlerFunc {
+func panAccountClearMountsHandler(pan DriveManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[panAccountURI](c)
 		if !ok {

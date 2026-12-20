@@ -54,14 +54,23 @@ func (service *Service) ActivityForAccount(ctx context.Context, accountID string
 	if accountID == "" {
 		return service.Activity(ctx)
 	}
-	source, ok, err := service.drive.Mount(ctx, accountID)
+	sources, err := service.drive.MountsFor(ctx, accountID)
 	if err != nil {
 		return Activity{}, err
 	}
-	if !ok {
+	if len(sources) == 0 {
 		return Activity{Tasks: []domain.OfflineSubmission{}}, nil
 	}
-	return service.activityFor(ctx, source)
+	if len(sources) == 1 {
+		return service.activityFor(ctx, sources[0])
+	}
+	records, err := latestOfflineTasks(ctx, service.database, mountedScope(sources), activityHistoryLimit)
+	if err != nil {
+		return Activity{}, fmt.Errorf("load offline activity: %w", err)
+	}
+	result := Activity{Tasks: []domain.OfflineSubmission{}}
+	result.Tasks, err = service.submissions(ctx, records, sources...)
+	return result, err
 }
 
 // activityHistoryLimit bounds the finished history per mount for the

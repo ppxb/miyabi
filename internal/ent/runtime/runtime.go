@@ -18,7 +18,9 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/panmount"
 	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
+	"github.com/ppxb/miyabi/internal/ent/schema"
 	"github.com/ppxb/miyabi/internal/ent/setting"
 	"github.com/ppxb/miyabi/internal/ent/storagesource"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
@@ -27,7 +29,6 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/task"
 	"github.com/ppxb/miyabi/internal/ent/viewedmovie"
 	"github.com/ppxb/miyabi/internal/ent/watchhistory"
-	"github.com/ppxb/miyabi/internal/ent/schema"
 )
 
 // The init function reads all schema descriptors with runtime code
@@ -456,6 +457,41 @@ func init() {
 	panaccountDescDirectoryPath := panaccountFields[7].Descriptor()
 	// panaccount.DefaultDirectoryPath holds the default value on creation for the directory_path field.
 	panaccount.DefaultDirectoryPath = panaccountDescDirectoryPath.Default.(string)
+	panmountMixin := schema.PanMount{}.Mixin()
+	panmountMixinFields0 := panmountMixin[0].Fields()
+	_ = panmountMixinFields0
+	panmountFields := schema.PanMount{}.Fields()
+	_ = panmountFields
+	// panmountDescCreatedAt is the schema descriptor for created_at field.
+	panmountDescCreatedAt := panmountMixinFields0[0].Descriptor()
+	// panmount.DefaultCreatedAt holds the default value on creation for the created_at field.
+	panmount.DefaultCreatedAt = panmountDescCreatedAt.Default.(func() time.Time)
+	// panmountDescUpdatedAt is the schema descriptor for updated_at field.
+	panmountDescUpdatedAt := panmountMixinFields0[1].Descriptor()
+	// panmount.DefaultUpdatedAt holds the default value on creation for the updated_at field.
+	panmount.DefaultUpdatedAt = panmountDescUpdatedAt.Default.(func() time.Time)
+	// panmount.UpdateDefaultUpdatedAt holds the default value on update for the updated_at field.
+	panmount.UpdateDefaultUpdatedAt = panmountDescUpdatedAt.UpdateDefault.(func() time.Time)
+	// panmountDescAccountID is the schema descriptor for account_id field.
+	panmountDescAccountID := panmountFields[0].Descriptor()
+	// panmount.AccountIDValidator is a validator for the "account_id" field. It is called by the builders before save.
+	panmount.AccountIDValidator = panmountDescAccountID.Validators[0].(func(string) error)
+	// panmountDescProvider is the schema descriptor for provider field.
+	panmountDescProvider := panmountFields[1].Descriptor()
+	// panmount.DefaultProvider holds the default value on creation for the provider field.
+	panmount.DefaultProvider = panmountDescProvider.Default.(string)
+	// panmountDescDirectoryID is the schema descriptor for directory_id field.
+	panmountDescDirectoryID := panmountFields[2].Descriptor()
+	// panmount.DirectoryIDValidator is a validator for the "directory_id" field. It is called by the builders before save.
+	panmount.DirectoryIDValidator = panmountDescDirectoryID.Validators[0].(func(string) error)
+	// panmountDescDirectoryName is the schema descriptor for directory_name field.
+	panmountDescDirectoryName := panmountFields[3].Descriptor()
+	// panmount.DefaultDirectoryName holds the default value on creation for the directory_name field.
+	panmount.DefaultDirectoryName = panmountDescDirectoryName.Default.(string)
+	// panmountDescDirectoryPath is the schema descriptor for directory_path field.
+	panmountDescDirectoryPath := panmountFields[4].Descriptor()
+	// panmount.DefaultDirectoryPath holds the default value on creation for the directory_path field.
+	panmount.DefaultDirectoryPath = panmountDescDirectoryPath.Default.(string)
 	scancheckpointFields := schema.ScanCheckpoint{}.Fields()
 	_ = scancheckpointFields
 	// scancheckpointDescTaskID is the schema descriptor for task_id field.

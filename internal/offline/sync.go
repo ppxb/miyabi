@@ -62,9 +62,10 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 
 	records, err := service.database.OfflineDownload.Query().Where(
 		offlinedownload.AccountIDEQ(source.AccountID),
+		offlinedownload.DirectoryIDEQ(source.Directory.ID),
 		offlinedownload.Or(offlinedownload.StatusEQ(offlinedownload.StatusRunning),
 			offlinedownload.And(offlinedownload.StatusEQ(offlinedownload.StatusDone),
-				offlinedownload.DirectoryIDEQ(source.Directory.ID), offlinedownload.ScanTaskIDEQ(0),
+				offlinedownload.ScanTaskIDEQ(0),
 				offlinedownload.Or(offlinedownload.FileIDNEQ(""), offlinedownload.AwaitingLocationEQ(true))))).
 		Order(ent.Desc(offlinedownload.FieldID)).All(ctx)
 	if err != nil {
@@ -150,15 +151,15 @@ func (service *Service) syncSource(ctx context.Context, source domain.LibrarySou
 	return syncErr
 }
 
-// currentMountForTx returns the account's currently stored mount within tx
-// when it still matches the download's directory, so a targeted scan is only
-// queued while the task's own source is mounted.
+// currentMountForTx returns the account's mount of the download's directory
+// within tx when it is still mounted, so a targeted scan is only queued while
+// the task's own source is mounted.
 func (service *Service) currentMountForTx(ctx context.Context, tx *ent.Tx, record *ent.OfflineDownload) (*domain.LibrarySource, error) {
-	source, ok, err := service.drive.MountTx(ctx, tx, record.AccountID)
+	source, ok, err := service.drive.MountForTx(ctx, tx, record.AccountID, record.DirectoryID)
 	if err != nil {
 		return nil, err
 	}
-	if !ok || source.Directory.ID != record.DirectoryID {
+	if !ok {
 		return nil, nil
 	}
 	return &source, nil

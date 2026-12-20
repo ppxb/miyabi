@@ -25,7 +25,7 @@ func assertUserVersion(t *testing.T, store *Store, want int) {
 }
 
 func TestOpenSkipsCompletedLegacyMigration(t *testing.T) {
-	for _, version := range []int{legacyMigrationVersion, legacyMigrationVersion + 1} {
+	for _, version := range []int{mountMigrationVersion, mountMigrationVersion + 1} {
 		t.Run(fmt.Sprintf("version_%d", version), func(t *testing.T) {
 			ctx := t.Context()
 			dir := t.TempDir()
@@ -33,7 +33,7 @@ func TestOpenSkipsCompletedLegacyMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			assertUserVersion(t, store, legacyMigrationVersion)
+			assertUserVersion(t, store, mountMigrationVersion)
 			if _, err := store.db.ExecContext(ctx, fmt.Sprintf(`
 				ALTER TABLE tags ADD COLUMN name_zht TEXT;
 				PRAGMA user_version = %d`, version)); err != nil {
@@ -112,7 +112,46 @@ func TestLegacyMigrationRollsBackAndRetries(t *testing.T) {
 	if err := initializeSchema(ctx, store.db, store.Client); err != nil {
 		t.Fatal(err)
 	}
-	assertUserVersion(t, store, legacyMigrationVersion)
+	assertUserVersion(t, store, mountMigrationVersion)
+}
+
+func TestOpenMigratesLegacyMountToPanMounts(t *testing.T) {
+	ctx := t.Context()
+	directory := t.TempDir()
+	store, err := Open(ctx, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Client.PanAccount.Create().
+		SetAccountID("A").
+		SetProvider("guangya").
+		SetAccessToken("token").
+		SetDirectoryID("10").
+		SetDirectoryName("Movies").
+		SetDirectoryPath("/Movies").
+		Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.db.ExecContext(ctx, `PRAGMA user_version = 1`); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = Open(ctx, directory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	mounts, err := store.Client.PanMount.Query().All(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mounts) != 1 || mounts[0].AccountID != "A" || mounts[0].Provider != "guangya" ||
+		mounts[0].DirectoryID != "10" || mounts[0].DirectoryName != "Movies" || mounts[0].DirectoryPath != "/Movies" {
+		t.Fatalf("migrated mounts = %+v", mounts)
+	}
+	assertUserVersion(t, store, mountMigrationVersion)
 }
 
 func TestOpenDropsLegacyNameZhtColumns(t *testing.T) {

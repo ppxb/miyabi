@@ -105,9 +105,18 @@ export function useAddOffline(movieID: string) {
   const queryClient = useQueryClient()
   const codeKey = offlineKeys.code(movieID)
   return useMutation({
-    mutationFn: ({ accountID, hash }: { accountID: string; hash: string }) =>
+    mutationFn: ({
+      accountID,
+      directoryID,
+      hash
+    }: {
+      accountID: string
+      directoryID: string
+      hash: string
+    }) =>
       apiPost<OfflineSubmission>(`/api/discover/movies/${encodeURIComponent(movieID)}/offline`, {
         account_id: accountID,
+        directory_id: directoryID,
         hash
       }),
     onMutate: () => ({

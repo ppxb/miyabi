@@ -72,7 +72,7 @@ func (r *recoveryRig) saveConfig(prefs magnet.Preferences) {
 
 func (r *recoveryRig) add(hash string) *ent.OfflineDownload {
 	r.t.Helper()
-	result, err := r.s.AddForAccount(r.t.Context(), "100", "fixture-movie", hash)
+	result, err := r.s.AddForAccount(r.t.Context(), "100", "", "fixture-movie", hash)
 	if err != nil {
 		r.t.Fatal(err)
 	}
@@ -763,7 +763,7 @@ func TestInvalidMagnetNeverCreatesSubmission(t *testing.T) {
 	ctx := t.Context()
 	hash := strings.Repeat("x", 40)
 	r.s.catalogue.(*stubCatalogue).magnets["ABP-002"] = []domain.Magnet{{Hash: hash}}
-	_, err := r.s.AddForAccount(ctx, "100", "ABP-002", hash)
+	_, err := r.s.AddForAccount(ctx, "100", "", "ABP-002", hash)
 	if !domain.IsKind(err, domain.KindInvalid) || len(r.events) != 0 || r.s.database.OfflineDownload.Query().ExistX(ctx) {
 		t.Fatalf("invalid hash reached submission: %v, events=%v", err, r.events)
 	}
@@ -786,7 +786,7 @@ func TestRejectedSubmissionStopsAndCancelsLocally(t *testing.T) {
 			}
 			// A task owned by another directory must survive local controls.
 			r.remote[offlineHashA] = pan.OfflineTask{Hash: offlineHashA, Status: pan.OfflineStatusRunning, DirectoryID: "other"}
-			if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); err == nil {
+			if _, err := r.s.AddForAccount(ctx, "100", "", "fixture-movie", offlineHashA); err == nil {
 				t.Fatal("expected rejection")
 			}
 			record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
@@ -819,7 +819,7 @@ func TestSubmissionRetryBudgetSurvivesRestart(t *testing.T) {
 		adds++
 		return "", context.DeadlineExceeded
 	}
-	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.s.AddForAccount(ctx, "100", "", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 	for i, minutes := range []time.Duration{1, 2, 4, 8, 16} {
@@ -842,7 +842,7 @@ func TestSubmissionRetryBudgetSurvivesRestart(t *testing.T) {
 		!record.Recovery.RetryAt.IsZero() || !record.Recovery.SubmissionStarted || record.Error == nil {
 		t.Fatalf("budget failed: adds=%d, status=%s, recovery=%+v", adds, record.Status, record.Recovery)
 	}
-	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !domain.IsKind(err, domain.KindConflict) || adds != 6 {
+	if _, err := r.s.AddForAccount(ctx, "100", "", "fixture-movie", offlineHashA); !domain.IsKind(err, domain.KindConflict) || adds != 6 {
 		t.Fatalf("duplicated unconfirmed submission: %v, adds=%d", err, adds)
 	}
 	r.remote[offlineHashA] = pan.OfflineTask{Hash: offlineHashA, Status: pan.OfflineStatusRunning, DirectoryID: "other"}
@@ -861,7 +861,7 @@ func TestLegacySubmissionOverBudgetOnlyChecksRemote(t *testing.T) {
 	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
 		return "", context.DeadlineExceeded
 	}
-	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.s.AddForAccount(ctx, "100", "", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 	record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
@@ -917,7 +917,7 @@ func TestRejectionAfterTimeoutKeepsEarlierSubmissionGuard(t *testing.T) {
 	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
 		return "", context.DeadlineExceeded
 	}
-	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.s.AddForAccount(ctx, "100", "", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
@@ -947,7 +947,7 @@ func TestRateLimitedSubmissionCanCancelLocally(t *testing.T) {
 	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
 		return "", pan.NewRateLimitError("")
 	}
-	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); !domain.IsKind(err, domain.KindRateLimited) {
+	if _, err := r.s.AddForAccount(ctx, "100", "", "fixture-movie", offlineHashA); !domain.IsKind(err, domain.KindRateLimited) {
 		t.Fatal(err)
 	}
 	record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
@@ -979,7 +979,7 @@ func TestReceiptSurvivesFailedSubmissionWrite(t *testing.T) {
 			return next.Mutate(ctx, m)
 		})
 	})
-	if _, err := r.s.AddForAccount(ctx, "100", "fixture-movie", offlineHashA); err == nil {
+	if _, err := r.s.AddForAccount(ctx, "100", "", "fixture-movie", offlineHashA); err == nil {
 		t.Fatal("expected local write failure")
 	}
 	record := r.s.database.OfflineDownload.Query().OnlyX(ctx)
@@ -1000,7 +1000,7 @@ func TestSubmissionTimeoutRecoversWithoutAnotherAdd(t *testing.T) {
 		_, _ = add(ctx, token, uri, dir)
 		return "", context.DeadlineExceeded
 	}
-	if _, err := r.s.AddForAccount(t.Context(), "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.s.AddForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 	record := r.s.database.OfflineDownload.Query().OnlyX(t.Context())
@@ -1053,7 +1053,7 @@ func TestCancelWaitsForUnconfirmedSubmission(t *testing.T) {
 	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
 		return "", context.DeadlineExceeded
 	}
-	if _, err := r.s.AddForAccount(t.Context(), "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.s.AddForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 	record := r.s.database.OfflineDownload.Query().OnlyX(t.Context())
@@ -1083,7 +1083,7 @@ func TestExplicitCancelForcesAfterGracePeriod(t *testing.T) {
 	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
 		return "", context.DeadlineExceeded
 	}
-	if _, err := r.s.AddForAccount(t.Context(), "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.s.AddForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 	record := r.s.database.OfflineDownload.Query().OnlyX(t.Context())
@@ -1108,7 +1108,7 @@ func TestAutomaticRecoveryNeverForcesCancel(t *testing.T) {
 	r.client.addOffline = func(context.Context, string, string, string) (string, error) {
 		return "", context.DeadlineExceeded
 	}
-	if _, err := r.s.AddForAccount(t.Context(), "100", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.s.AddForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatal(err)
 	}
 	record := r.s.database.OfflineDownload.Query().OnlyX(t.Context())
@@ -1207,7 +1207,7 @@ func TestSwitchKeepsHistoryVisibleAndDeduplicatesCurrentCandidate(t *testing.T) 
 		t.Fatal("switched task vanished", activity)
 	}
 	for _, hash := range []string{offlineHashA, offlineHashB} {
-		result, err := r.s.AddForAccount(t.Context(), "100", record.Code, hash)
+		result, err := r.s.AddForAccount(t.Context(), "100", "", record.Code, hash)
 		if err != nil || result.TaskID != record.ID {
 			t.Fatalf("candidate created duplicate: %+v, %v", result, err)
 		}
@@ -1316,7 +1316,7 @@ func TestSyncReusesObservedPagesAcrossRecoveryAndDuplicateHistory(t *testing.T) 
 	cat.magnets["ABP-002"] = []domain.Magnet{{Hash: hashC}, {Hash: hashD}}
 
 	first := r.add(offlineHashA)
-	secondRes, err := r.s.AddForAccount(t.Context(), "100", "ABP-002", hashC)
+	secondRes, err := r.s.AddForAccount(t.Context(), "100", "", "ABP-002", hashC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1390,7 +1390,7 @@ func TestSyncFallsBackWhenPartialListingMissesPendingSubmission(t *testing.T) {
 		_, _ = add(ctx, token, uri, dir)
 		return "", context.DeadlineExceeded
 	}
-	if _, err := r.s.AddForAccount(t.Context(), "100", "ABP-002", hashC); !errors.Is(err, context.DeadlineExceeded) {
+	if _, err := r.s.AddForAccount(t.Context(), "100", "", "ABP-002", hashC); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected timeout, got %v", err)
 	}
 	r.client.addOffline = add
@@ -1522,11 +1522,11 @@ func TestRecoveryDoesNotHeadOfLineBlockAcrossMultipleStalledTasks(t *testing.T) 
 	cat.magnets["ABP-003"] = []domain.Magnet{{Hash: hashE}, {Hash: hashF}}
 
 	first := r.add(offlineHashA)
-	res2, err := r.s.AddForAccount(t.Context(), "100", "ABP-002", hashC)
+	res2, err := r.s.AddForAccount(t.Context(), "100", "", "ABP-002", hashC)
 	if err != nil {
 		t.Fatal(err)
 	}
-	res3, err := r.s.AddForAccount(t.Context(), "100", "ABP-003", hashE)
+	res3, err := r.s.AddForAccount(t.Context(), "100", "", "ABP-003", hashE)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1614,7 +1614,7 @@ func TestRecoveryStopsSourceOnAccountAuthError(t *testing.T) {
 	cat.magnets["ABP-002"] = []domain.Magnet{{Hash: hashC}, {Hash: hashD}}
 
 	_ = r.add(offlineHashA)
-	res2, err := r.s.AddForAccount(t.Context(), "100", "ABP-002", hashC)
+	res2, err := r.s.AddForAccount(t.Context(), "100", "", "ABP-002", hashC)
 	if err != nil {
 		t.Fatal(err)
 	}

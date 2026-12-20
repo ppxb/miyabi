@@ -18,7 +18,7 @@ export type SubscriptionConfig = {
   check_time: string
   preferences: MagnetPreferences
   download: { auto_switch: boolean }
-  auto_download: { mode: AutoDownloadMode; account_id: string }
+  auto_download: { mode: AutoDownloadMode; account_id: string; directory_id: string }
 }
 
 export function useSubscriptionSettings() {

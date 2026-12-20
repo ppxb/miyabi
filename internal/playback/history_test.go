@@ -25,8 +25,10 @@ func TestWatchHistoryFollowsLibraryScope(t *testing.T) {
 		SetAccountID("valid").SetRootID("root").SetMovieID(visible.ID).ExecX(ctx)
 	store.Client.File.Create().SetFileID("f2").SetName("HID-001.mp4").SetSize(1).
 		SetAccountID("invalid").SetRootID("root").SetMovieID(hidden.ID).ExecX(ctx)
-	store.Client.PanAccount.Create().SetAccountID("valid").SetAccessToken("token").SetDirectoryID("root").SaveX(ctx)
-	store.Client.PanAccount.Create().SetAccountID("invalid").SetDirectoryID("root").SaveX(ctx)
+	store.Client.PanAccount.Create().SetAccountID("valid").SetAccessToken("token").SaveX(ctx)
+	store.Client.PanAccount.Create().SetAccountID("invalid").SaveX(ctx)
+	store.Client.PanMount.Create().SetAccountID("valid").SetDirectoryID("root").SaveX(ctx)
+	store.Client.PanMount.Create().SetAccountID("invalid").SetDirectoryID("root").SaveX(ctx)
 
 	service := &Service{database: store.Client}
 	service.SetFileScope(func(context.Context) (predicate.File, error) {
@@ -61,7 +63,8 @@ func TestWatchHistorySourceUsesMountedProvider(t *testing.T) {
 	film := store.Client.Movie.Create().SetCode("ABP-002").SetTitle("Guangya").SaveX(ctx)
 	store.Client.File.Create().SetFileID("f2").SetName("ABP-002.mp4").SetSize(1024).
 		SetAccountID("200").SetRootID("20").SetMovieID(film.ID).ExecX(ctx)
-	account := store.Client.PanAccount.Create().SetAccountID("200").SetProvider("guangya").
+	store.Client.PanAccount.Create().SetAccountID("200").SetProvider("guangya").SaveX(ctx)
+	mount := store.Client.PanMount.Create().SetAccountID("200").SetProvider("guangya").
 		SetDirectoryID("20").SaveX(ctx)
 
 	service := &Service{database: store.Client}
@@ -74,10 +77,36 @@ func TestWatchHistorySourceUsesMountedProvider(t *testing.T) {
 	}
 
 	// The badge follows the mounted source, matching the library card.
-	store.Client.PanAccount.UpdateOne(account).SetDirectoryID("").ExecX(ctx)
+	store.Client.PanMount.DeleteOne(mount).ExecX(ctx)
 	page, err = service.History(ctx, 1)
 	if err != nil || len(page.Items) != 1 || page.Items[0].Source != "" {
 		t.Fatalf("unmounted history source = %+v, %v", page.Items, err)
+	}
+}
+
+func TestWatchHistoryFollowsEveryMountOfAnAccount(t *testing.T) {
+	ctx := t.Context()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	film := store.Client.Movie.Create().SetCode("ABP-003").SetTitle("Two mounts").SaveX(ctx)
+	for _, root := range []string{"20", "21"} {
+		store.Client.File.Create().SetFileID("f-" + root).SetName("ABP-003.mp4").SetSize(1024).
+			SetAccountID("200").SetRootID(root).SetMovieID(film.ID).ExecX(ctx)
+		store.Client.PanMount.Create().SetAccountID("200").SetProvider("guangya").SetDirectoryID(root).SaveX(ctx)
+	}
+	store.Client.PanAccount.Create().SetAccountID("200").SetProvider("guangya").SaveX(ctx)
+
+	service := &Service{database: store.Client}
+	if err := service.SaveProgress(ctx, film.ID, "f-21", 30, 100, nil); err != nil {
+		t.Fatal(err)
+	}
+	page, err := service.History(ctx, 1)
+	if err != nil || len(page.Items) != 1 || page.Items[0].Source != "guangya" {
+		t.Fatalf("history source = %+v, %v", page.Items, err)
 	}
 }
 

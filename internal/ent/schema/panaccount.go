@@ -5,8 +5,8 @@ import (
 	"entgo.io/ent/schema/field"
 )
 
-// PanAccount stores one 115 account's tokens and its mounted library directory.
-// An empty directory_id means the account has no mount.
+// PanAccount stores one pan account's tokens. The directory columns are legacy:
+// mounted directories live in PanMount rows and are copied there on upgrade.
 type PanAccount struct {
 	ent.Schema
 }

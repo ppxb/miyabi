@@ -210,8 +210,7 @@ func TestAutoDownloadWaitsForTargetAccountMount(t *testing.T) {
 	ctx := t.Context()
 	saveAutoDownloadSettings(t, db, settings.AutoDownloadNew, source.AccountID)
 	record := createQueuedMovie(t, db, "ABP-001", subscription.AutoDownloadOriginNew, time.Now().Add(-time.Minute))
-	if _, err := db.PanAccount.Update().
-		SetDirectoryID("").SetDirectoryName("").SetDirectoryPath("").Save(ctx); err != nil {
+	if _, err := db.PanMount.Delete().Exec(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.AutoDownload(ctx); err != nil {
@@ -226,8 +225,12 @@ func TestAutoDownloadWaitsForTargetAccountMount(t *testing.T) {
 		t.Fatalf("unmounted account created offline tasks: %d %v", count, err)
 	}
 
-	if _, err := db.PanAccount.Update().
-		SetDirectoryID(source.Directory.ID).SetDirectoryName(source.Directory.Name).SetDirectoryPath(source.Directory.Path).
+	if _, err := db.PanMount.Create().
+		SetAccountID(source.AccountID).
+		SetProvider(source.Provider).
+		SetDirectoryID(source.Directory.ID).
+		SetDirectoryName(source.Directory.Name).
+		SetDirectoryPath(source.Directory.Path).
 		Save(ctx); err != nil {
 		t.Fatal(err)
 	}

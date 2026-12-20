@@ -109,15 +109,19 @@ test('the connected card exposes labeled actions and directory status', () => {
           remaining: { bytes: 60, formatted: '60 B' }
         }
       },
-      directory: { id: 'dir-1', name: 'Movies', path: '/Movies' }
+      directories: [
+        { id: 'dir-1', name: 'Movies', path: '/Movies' },
+        { id: 'dir-2', name: 'Shows', path: '/Shows' }
+      ]
     }
   }
   const html = renderToStaticMarkup(<SourcesSection />)
   expect(html).toContain('测试账号')
   expect(html).toContain('/Movies')
+  expect(html).toContain('/Shows')
   expect(html).toContain('aria-label="退出登录"')
-  expect(html).toContain('aria-label="修改目录"')
+  expect(html).toContain('aria-label="管理媒体目录"')
   expect(html).toContain('aria-label="编辑存储源"')
   expect(html).toContain('退出登录')
-  expect(html).toContain('修改媒体目录')
+  expect(html).toContain('管理媒体目录')
 })

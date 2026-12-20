@@ -18,7 +18,7 @@ func TestPendingSignalsAfterSubmissionAndControl(t *testing.T) {
 
 func TestFailedSubmissionDoesNotSignalPendingSync(t *testing.T) {
 	service, _ := offlineAddFixture(t)
-	if _, err := service.AddForAccount(t.Context(), "100", "fixture-movie", strings.Repeat("c", 40)); err == nil {
+	if _, err := service.AddForAccount(t.Context(), "100", "", "fixture-movie", strings.Repeat("c", 40)); err == nil {
 		t.Fatal("expected unknown magnet to fail")
 	}
 	select {

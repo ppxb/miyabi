@@ -118,8 +118,8 @@ func TestLibraryPageLoadsCardMetadataWithScopedCounts(t *testing.T) {
 	// query derives the source, subtitle, uncensored and cracked badges; a single
 	// subtitle query covers sidecar subtitle names. All are batched per page, so
 	// the count is constant regardless of the number of cards. Mounts and scope
-	// come from one PanAccount query per page, never a per-card read.
-	wantQueries := map[string]int{"*ent.PanAccountQuery": 1, "*ent.FileQuery": 1, "*ent.SubtitleQuery": 1, "*ent.WatchHistoryQuery": 1, "*ent.MovieQuery": 2, "*ent.ActorQuery": 1}
+	// come from one PanMount query per page, never a per-card read.
+	wantQueries := map[string]int{"*ent.PanMountQuery": 1, "*ent.FileQuery": 1, "*ent.SubtitleQuery": 1, "*ent.WatchHistoryQuery": 1, "*ent.MovieQuery": 2, "*ent.ActorQuery": 1}
 	if !reflect.DeepEqual(queries, wantQueries) {
 		t.Fatalf("library cards made redundant queries: %#v", queries)
 	}
@@ -783,7 +783,7 @@ func TestLibraryReadsSurfaceSourceLookupErrors(t *testing.T) {
 func TestLibraryReadsSurfaceMountLookupErrors(t *testing.T) {
 	lib, _, _ := libraryFixture(t)
 	ctx := t.Context()
-	if _, err := lib.database.ExecContext(ctx, "DROP TABLE pan_accounts"); err != nil {
+	if _, err := lib.database.ExecContext(ctx, "DROP TABLE pan_mounts"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := lib.Movies(ctx, 1, 20); err == nil || !strings.Contains(err.Error(), "load mounted sources") {

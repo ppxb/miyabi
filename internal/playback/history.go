@@ -18,6 +18,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/panmount"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/watchhistory"
 	"github.com/ppxb/miyabi/internal/movieflags"
@@ -213,21 +214,26 @@ func (service *Service) History(ctx context.Context, page int) (domain.WatchHist
 		byID[item.ID] = item
 	}
 	accounts, err := service.database.PanAccount.Query().
-		Select(panaccount.FieldAccountID, panaccount.FieldProvider, panaccount.FieldDirectoryID).All(ctx)
+		Select(panaccount.FieldAccountID, panaccount.FieldProvider).All(ctx)
 	if err != nil {
 		return result, fmt.Errorf("read history accounts: %w", err)
 	}
 	providers := make(map[string]string, len(accounts))
-	mounted := make(map[[2]string]bool, len(accounts))
 	for _, account := range accounts {
 		provider := account.Provider
 		if provider == "" {
 			provider = drive.Provider115
 		}
 		providers[account.AccountID] = provider
-		if account.DirectoryID != "" {
-			mounted[[2]string{account.AccountID, account.DirectoryID}] = true
-		}
+	}
+	mounts, err := service.database.PanMount.Query().
+		Select(panmount.FieldAccountID, panmount.FieldDirectoryID).All(ctx)
+	if err != nil {
+		return result, fmt.Errorf("read history mounts: %w", err)
+	}
+	mounted := make(map[[2]string]bool, len(mounts))
+	for _, mount := range mounts {
+		mounted[[2]string{mount.AccountID, mount.DirectoryID}] = true
 	}
 	var flagScope []predicate.File
 	if fileScope != nil {

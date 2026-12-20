@@ -26,6 +26,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/panmount"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
 	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
 	"github.com/ppxb/miyabi/internal/ent/setting"
@@ -60,6 +61,7 @@ const (
 	TypeMovie            = "Movie"
 	TypeOfflineDownload  = "OfflineDownload"
 	TypePanAccount       = "PanAccount"
+	TypePanMount         = "PanMount"
 	TypeScanCheckpoint   = "ScanCheckpoint"
 	TypeSetting          = "Setting"
 	TypeStorageSource    = "StorageSource"
@@ -12461,6 +12463,656 @@ func (m *PanAccountMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *PanAccountMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown PanAccount edge %s", name)
+}
+
+// PanMountMutation represents an operation that mutates the PanMount nodes in the graph.
+type PanMountMutation struct {
+	config
+	op             Op
+	typ            string
+	id             *int
+	created_at     *time.Time
+	updated_at     *time.Time
+	account_id     *string
+	provider       *string
+	directory_id   *string
+	directory_name *string
+	directory_path *string
+	clearedFields  map[string]struct{}
+	done           bool
+	oldValue       func(context.Context) (*PanMount, error)
+	predicates     []predicate.PanMount
+}
+
+var _ ent.Mutation = (*PanMountMutation)(nil)
+
+// panmountOption allows management of the mutation configuration using functional options.
+type panmountOption func(*PanMountMutation)
+
+// newPanMountMutation creates new mutation for the PanMount entity.
+func newPanMountMutation(c config, op Op, opts ...panmountOption) *PanMountMutation {
+	m := &PanMountMutation{
+		config:        c,
+		op:            op,
+		typ:           TypePanMount,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withPanMountID sets the ID field of the mutation.
+func withPanMountID(id int) panmountOption {
+	return func(m *PanMountMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *PanMount
+		)
+		m.oldValue = func(ctx context.Context) (*PanMount, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().PanMount.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withPanMount sets the old PanMount of the mutation.
+func withPanMount(node *PanMount) panmountOption {
+	return func(m *PanMountMutation) {
+		m.oldValue = func(context.Context) (*PanMount, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m PanMountMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m PanMountMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("ent: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *PanMountMutation) ID() (id int, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *PanMountMutation) IDs(ctx context.Context) ([]int, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []int{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().PanMount.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetCreatedAt sets the "created_at" field.
+func (m *PanMountMutation) SetCreatedAt(t time.Time) {
+	m.created_at = &t
+}
+
+// CreatedAt returns the value of the "created_at" field in the mutation.
+func (m *PanMountMutation) CreatedAt() (r time.Time, exists bool) {
+	v := m.created_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCreatedAt returns the old "created_at" field's value of the PanMount entity.
+// If the PanMount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PanMountMutation) OldCreatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCreatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCreatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCreatedAt: %w", err)
+	}
+	return oldValue.CreatedAt, nil
+}
+
+// ResetCreatedAt resets all changes to the "created_at" field.
+func (m *PanMountMutation) ResetCreatedAt() {
+	m.created_at = nil
+}
+
+// SetUpdatedAt sets the "updated_at" field.
+func (m *PanMountMutation) SetUpdatedAt(t time.Time) {
+	m.updated_at = &t
+}
+
+// UpdatedAt returns the value of the "updated_at" field in the mutation.
+func (m *PanMountMutation) UpdatedAt() (r time.Time, exists bool) {
+	v := m.updated_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldUpdatedAt returns the old "updated_at" field's value of the PanMount entity.
+// If the PanMount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PanMountMutation) OldUpdatedAt(ctx context.Context) (v time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldUpdatedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldUpdatedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldUpdatedAt: %w", err)
+	}
+	return oldValue.UpdatedAt, nil
+}
+
+// ResetUpdatedAt resets all changes to the "updated_at" field.
+func (m *PanMountMutation) ResetUpdatedAt() {
+	m.updated_at = nil
+}
+
+// SetAccountID sets the "account_id" field.
+func (m *PanMountMutation) SetAccountID(s string) {
+	m.account_id = &s
+}
+
+// AccountID returns the value of the "account_id" field in the mutation.
+func (m *PanMountMutation) AccountID() (r string, exists bool) {
+	v := m.account_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccountID returns the old "account_id" field's value of the PanMount entity.
+// If the PanMount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PanMountMutation) OldAccountID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccountID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccountID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccountID: %w", err)
+	}
+	return oldValue.AccountID, nil
+}
+
+// ResetAccountID resets all changes to the "account_id" field.
+func (m *PanMountMutation) ResetAccountID() {
+	m.account_id = nil
+}
+
+// SetProvider sets the "provider" field.
+func (m *PanMountMutation) SetProvider(s string) {
+	m.provider = &s
+}
+
+// Provider returns the value of the "provider" field in the mutation.
+func (m *PanMountMutation) Provider() (r string, exists bool) {
+	v := m.provider
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldProvider returns the old "provider" field's value of the PanMount entity.
+// If the PanMount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PanMountMutation) OldProvider(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldProvider is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldProvider requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldProvider: %w", err)
+	}
+	return oldValue.Provider, nil
+}
+
+// ResetProvider resets all changes to the "provider" field.
+func (m *PanMountMutation) ResetProvider() {
+	m.provider = nil
+}
+
+// SetDirectoryID sets the "directory_id" field.
+func (m *PanMountMutation) SetDirectoryID(s string) {
+	m.directory_id = &s
+}
+
+// DirectoryID returns the value of the "directory_id" field in the mutation.
+func (m *PanMountMutation) DirectoryID() (r string, exists bool) {
+	v := m.directory_id
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDirectoryID returns the old "directory_id" field's value of the PanMount entity.
+// If the PanMount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PanMountMutation) OldDirectoryID(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDirectoryID is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDirectoryID requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDirectoryID: %w", err)
+	}
+	return oldValue.DirectoryID, nil
+}
+
+// ResetDirectoryID resets all changes to the "directory_id" field.
+func (m *PanMountMutation) ResetDirectoryID() {
+	m.directory_id = nil
+}
+
+// SetDirectoryName sets the "directory_name" field.
+func (m *PanMountMutation) SetDirectoryName(s string) {
+	m.directory_name = &s
+}
+
+// DirectoryName returns the value of the "directory_name" field in the mutation.
+func (m *PanMountMutation) DirectoryName() (r string, exists bool) {
+	v := m.directory_name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDirectoryName returns the old "directory_name" field's value of the PanMount entity.
+// If the PanMount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PanMountMutation) OldDirectoryName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDirectoryName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDirectoryName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDirectoryName: %w", err)
+	}
+	return oldValue.DirectoryName, nil
+}
+
+// ResetDirectoryName resets all changes to the "directory_name" field.
+func (m *PanMountMutation) ResetDirectoryName() {
+	m.directory_name = nil
+}
+
+// SetDirectoryPath sets the "directory_path" field.
+func (m *PanMountMutation) SetDirectoryPath(s string) {
+	m.directory_path = &s
+}
+
+// DirectoryPath returns the value of the "directory_path" field in the mutation.
+func (m *PanMountMutation) DirectoryPath() (r string, exists bool) {
+	v := m.directory_path
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDirectoryPath returns the old "directory_path" field's value of the PanMount entity.
+// If the PanMount object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PanMountMutation) OldDirectoryPath(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDirectoryPath is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDirectoryPath requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDirectoryPath: %w", err)
+	}
+	return oldValue.DirectoryPath, nil
+}
+
+// ResetDirectoryPath resets all changes to the "directory_path" field.
+func (m *PanMountMutation) ResetDirectoryPath() {
+	m.directory_path = nil
+}
+
+// Where appends a list predicates to the PanMountMutation builder.
+func (m *PanMountMutation) Where(ps ...predicate.PanMount) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the PanMountMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *PanMountMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.PanMount, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *PanMountMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *PanMountMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (PanMount).
+func (m *PanMountMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *PanMountMutation) Fields() []string {
+	fields := make([]string, 0, 7)
+	if m.created_at != nil {
+		fields = append(fields, panmount.FieldCreatedAt)
+	}
+	if m.updated_at != nil {
+		fields = append(fields, panmount.FieldUpdatedAt)
+	}
+	if m.account_id != nil {
+		fields = append(fields, panmount.FieldAccountID)
+	}
+	if m.provider != nil {
+		fields = append(fields, panmount.FieldProvider)
+	}
+	if m.directory_id != nil {
+		fields = append(fields, panmount.FieldDirectoryID)
+	}
+	if m.directory_name != nil {
+		fields = append(fields, panmount.FieldDirectoryName)
+	}
+	if m.directory_path != nil {
+		fields = append(fields, panmount.FieldDirectoryPath)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *PanMountMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case panmount.FieldCreatedAt:
+		return m.CreatedAt()
+	case panmount.FieldUpdatedAt:
+		return m.UpdatedAt()
+	case panmount.FieldAccountID:
+		return m.AccountID()
+	case panmount.FieldProvider:
+		return m.Provider()
+	case panmount.FieldDirectoryID:
+		return m.DirectoryID()
+	case panmount.FieldDirectoryName:
+		return m.DirectoryName()
+	case panmount.FieldDirectoryPath:
+		return m.DirectoryPath()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *PanMountMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case panmount.FieldCreatedAt:
+		return m.OldCreatedAt(ctx)
+	case panmount.FieldUpdatedAt:
+		return m.OldUpdatedAt(ctx)
+	case panmount.FieldAccountID:
+		return m.OldAccountID(ctx)
+	case panmount.FieldProvider:
+		return m.OldProvider(ctx)
+	case panmount.FieldDirectoryID:
+		return m.OldDirectoryID(ctx)
+	case panmount.FieldDirectoryName:
+		return m.OldDirectoryName(ctx)
+	case panmount.FieldDirectoryPath:
+		return m.OldDirectoryPath(ctx)
+	}
+	return nil, fmt.Errorf("unknown PanMount field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PanMountMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case panmount.FieldCreatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCreatedAt(v)
+		return nil
+	case panmount.FieldUpdatedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetUpdatedAt(v)
+		return nil
+	case panmount.FieldAccountID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccountID(v)
+		return nil
+	case panmount.FieldProvider:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetProvider(v)
+		return nil
+	case panmount.FieldDirectoryID:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDirectoryID(v)
+		return nil
+	case panmount.FieldDirectoryName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDirectoryName(v)
+		return nil
+	case panmount.FieldDirectoryPath:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDirectoryPath(v)
+		return nil
+	}
+	return fmt.Errorf("unknown PanMount field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *PanMountMutation) AddedFields() []string {
+	return nil
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *PanMountMutation) AddedField(name string) (ent.Value, bool) {
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *PanMountMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	}
+	return fmt.Errorf("unknown PanMount numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *PanMountMutation) ClearedFields() []string {
+	return nil
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *PanMountMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *PanMountMutation) ClearField(name string) error {
+	return fmt.Errorf("unknown PanMount nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *PanMountMutation) ResetField(name string) error {
+	switch name {
+	case panmount.FieldCreatedAt:
+		m.ResetCreatedAt()
+		return nil
+	case panmount.FieldUpdatedAt:
+		m.ResetUpdatedAt()
+		return nil
+	case panmount.FieldAccountID:
+		m.ResetAccountID()
+		return nil
+	case panmount.FieldProvider:
+		m.ResetProvider()
+		return nil
+	case panmount.FieldDirectoryID:
+		m.ResetDirectoryID()
+		return nil
+	case panmount.FieldDirectoryName:
+		m.ResetDirectoryName()
+		return nil
+	case panmount.FieldDirectoryPath:
+		m.ResetDirectoryPath()
+		return nil
+	}
+	return fmt.Errorf("unknown PanMount field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *PanMountMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *PanMountMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *PanMountMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *PanMountMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *PanMountMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *PanMountMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *PanMountMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown PanMount unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *PanMountMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown PanMount edge %s", name)
 }
 
 // ScanCheckpointMutation represents an operation that mutates the ScanCheckpoint nodes in the graph.

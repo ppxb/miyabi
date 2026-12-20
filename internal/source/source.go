@@ -175,13 +175,14 @@ func (s *Service) LibrarySources(ctx context.Context) ([]domain.LibrarySource, e
 	if err != nil {
 		return nil, err
 	}
-	byAccount := make(map[string]domain.LibrarySource, len(mounted))
+	byAccount := make(map[string][]domain.LibrarySource, len(mounted))
 	for _, mount := range mounted {
 		provider := mount.Provider
 		if provider == "" {
 			provider = string(Kind115)
 		}
-		byAccount[provider+"|"+mount.AccountID] = mount
+		key := provider + "|" + mount.AccountID
+		byAccount[key] = append(byAccount[key], mount)
 	}
 	result := make([]domain.LibrarySource, 0)
 	for _, src := range sources {
@@ -196,9 +197,7 @@ func (s *Service) LibrarySources(ctx context.Context) ([]domain.LibrarySource, e
 		if accountID == "" || !active[accountID] {
 			continue
 		}
-		if mount, ok := byAccount[kind+"|"+accountID]; ok {
-			result = append(result, mount)
-		}
+		result = append(result, byAccount[kind+"|"+accountID]...)
 	}
 	return result, nil
 }

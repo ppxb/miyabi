@@ -27,6 +27,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/panmount"
 	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
 	"github.com/ppxb/miyabi/internal/ent/setting"
 	"github.com/ppxb/miyabi/internal/ent/storagesource"
@@ -69,6 +70,8 @@ type Client struct {
 	OfflineDownload *OfflineDownloadClient
 	// PanAccount is the client for interacting with the PanAccount builders.
 	PanAccount *PanAccountClient
+	// PanMount is the client for interacting with the PanMount builders.
+	PanMount *PanMountClient
 	// ScanCheckpoint is the client for interacting with the ScanCheckpoint builders.
 	ScanCheckpoint *ScanCheckpointClient
 	// Setting is the client for interacting with the Setting builders.
@@ -110,6 +113,7 @@ func (c *Client) init() {
 	c.Movie = NewMovieClient(c.config)
 	c.OfflineDownload = NewOfflineDownloadClient(c.config)
 	c.PanAccount = NewPanAccountClient(c.config)
+	c.PanMount = NewPanMountClient(c.config)
 	c.ScanCheckpoint = NewScanCheckpointClient(c.config)
 	c.Setting = NewSettingClient(c.config)
 	c.StorageSource = NewStorageSourceClient(c.config)
@@ -223,6 +227,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		Movie:            NewMovieClient(cfg),
 		OfflineDownload:  NewOfflineDownloadClient(cfg),
 		PanAccount:       NewPanAccountClient(cfg),
+		PanMount:         NewPanMountClient(cfg),
 		ScanCheckpoint:   NewScanCheckpointClient(cfg),
 		Setting:          NewSettingClient(cfg),
 		StorageSource:    NewStorageSourceClient(cfg),
@@ -263,6 +268,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		Movie:            NewMovieClient(cfg),
 		OfflineDownload:  NewOfflineDownloadClient(cfg),
 		PanAccount:       NewPanAccountClient(cfg),
+		PanMount:         NewPanMountClient(cfg),
 		ScanCheckpoint:   NewScanCheckpointClient(cfg),
 		Setting:          NewSettingClient(cfg),
 		StorageSource:    NewStorageSourceClient(cfg),
@@ -303,8 +309,8 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.Actor, c.ActorAlias, c.ActorFilm, c.ActorImage, c.ActorProfile, c.ActorWork,
 		c.EmbyNotification, c.File, c.MetadataCache, c.Movie, c.OfflineDownload,
-		c.PanAccount, c.ScanCheckpoint, c.Setting, c.StorageSource, c.Subscription,
-		c.Subtitle, c.Tag, c.Task, c.ViewedMovie, c.WatchHistory,
+		c.PanAccount, c.PanMount, c.ScanCheckpoint, c.Setting, c.StorageSource,
+		c.Subscription, c.Subtitle, c.Tag, c.Task, c.ViewedMovie, c.WatchHistory,
 	} {
 		n.Use(hooks...)
 	}
@@ -316,8 +322,8 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.Actor, c.ActorAlias, c.ActorFilm, c.ActorImage, c.ActorProfile, c.ActorWork,
 		c.EmbyNotification, c.File, c.MetadataCache, c.Movie, c.OfflineDownload,
-		c.PanAccount, c.ScanCheckpoint, c.Setting, c.StorageSource, c.Subscription,
-		c.Subtitle, c.Tag, c.Task, c.ViewedMovie, c.WatchHistory,
+		c.PanAccount, c.PanMount, c.ScanCheckpoint, c.Setting, c.StorageSource,
+		c.Subscription, c.Subtitle, c.Tag, c.Task, c.ViewedMovie, c.WatchHistory,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -350,6 +356,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.OfflineDownload.mutate(ctx, m)
 	case *PanAccountMutation:
 		return c.PanAccount.mutate(ctx, m)
+	case *PanMountMutation:
+		return c.PanMount.mutate(ctx, m)
 	case *ScanCheckpointMutation:
 		return c.ScanCheckpoint.mutate(ctx, m)
 	case *SettingMutation:
@@ -2210,6 +2218,139 @@ func (c *PanAccountClient) mutate(ctx context.Context, m *PanAccountMutation) (V
 	}
 }
 
+// PanMountClient is a client for the PanMount schema.
+type PanMountClient struct {
+	config
+}
+
+// NewPanMountClient returns a client for the PanMount from the given config.
+func NewPanMountClient(c config) *PanMountClient {
+	return &PanMountClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `panmount.Hooks(f(g(h())))`.
+func (c *PanMountClient) Use(hooks ...Hook) {
+	c.hooks.PanMount = append(c.hooks.PanMount, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `panmount.Intercept(f(g(h())))`.
+func (c *PanMountClient) Intercept(interceptors ...Interceptor) {
+	c.inters.PanMount = append(c.inters.PanMount, interceptors...)
+}
+
+// Create returns a builder for creating a PanMount entity.
+func (c *PanMountClient) Create() *PanMountCreate {
+	mutation := newPanMountMutation(c.config, OpCreate)
+	return &PanMountCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of PanMount entities.
+func (c *PanMountClient) CreateBulk(builders ...*PanMountCreate) *PanMountCreateBulk {
+	return &PanMountCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *PanMountClient) MapCreateBulk(slice any, setFunc func(*PanMountCreate, int)) *PanMountCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &PanMountCreateBulk{err: fmt.Errorf("calling to PanMountClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*PanMountCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &PanMountCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for PanMount.
+func (c *PanMountClient) Update() *PanMountUpdate {
+	mutation := newPanMountMutation(c.config, OpUpdate)
+	return &PanMountUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *PanMountClient) UpdateOne(_m *PanMount) *PanMountUpdateOne {
+	mutation := newPanMountMutation(c.config, OpUpdateOne, withPanMount(_m))
+	return &PanMountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *PanMountClient) UpdateOneID(id int) *PanMountUpdateOne {
+	mutation := newPanMountMutation(c.config, OpUpdateOne, withPanMountID(id))
+	return &PanMountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for PanMount.
+func (c *PanMountClient) Delete() *PanMountDelete {
+	mutation := newPanMountMutation(c.config, OpDelete)
+	return &PanMountDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *PanMountClient) DeleteOne(_m *PanMount) *PanMountDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *PanMountClient) DeleteOneID(id int) *PanMountDeleteOne {
+	builder := c.Delete().Where(panmount.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &PanMountDeleteOne{builder}
+}
+
+// Query returns a query builder for PanMount.
+func (c *PanMountClient) Query() *PanMountQuery {
+	return &PanMountQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypePanMount},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a PanMount entity by its id.
+func (c *PanMountClient) Get(ctx context.Context, id int) (*PanMount, error) {
+	return c.Query().Where(panmount.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *PanMountClient) GetX(ctx context.Context, id int) *PanMount {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *PanMountClient) Hooks() []Hook {
+	return c.hooks.PanMount
+}
+
+// Interceptors returns the client interceptors.
+func (c *PanMountClient) Interceptors() []Interceptor {
+	return c.inters.PanMount
+}
+
+func (c *PanMountClient) mutate(ctx context.Context, m *PanMountMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&PanMountCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&PanMountUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&PanMountUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&PanMountDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown PanMount mutation op: %q", m.Op())
+	}
+}
+
 // ScanCheckpointClient is a client for the ScanCheckpoint schema.
 type ScanCheckpointClient struct {
 	config
@@ -3492,14 +3633,14 @@ type (
 	hooks struct {
 		Actor, ActorAlias, ActorFilm, ActorImage, ActorProfile, ActorWork,
 		EmbyNotification, File, MetadataCache, Movie, OfflineDownload, PanAccount,
-		ScanCheckpoint, Setting, StorageSource, Subscription, Subtitle, Tag, Task,
-		ViewedMovie, WatchHistory []ent.Hook
+		PanMount, ScanCheckpoint, Setting, StorageSource, Subscription, Subtitle, Tag,
+		Task, ViewedMovie, WatchHistory []ent.Hook
 	}
 	inters struct {
 		Actor, ActorAlias, ActorFilm, ActorImage, ActorProfile, ActorWork,
 		EmbyNotification, File, MetadataCache, Movie, OfflineDownload, PanAccount,
-		ScanCheckpoint, Setting, StorageSource, Subscription, Subtitle, Tag, Task,
-		ViewedMovie, WatchHistory []ent.Interceptor
+		PanMount, ScanCheckpoint, Setting, StorageSource, Subscription, Subtitle, Tag,
+		Task, ViewedMovie, WatchHistory []ent.Interceptor
 	}
 )
 

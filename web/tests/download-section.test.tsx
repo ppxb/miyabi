@@ -8,7 +8,7 @@ type Config = {
   check_time: string
   preferences: { subtitle: string; hd: string; uncensored: string }
   download: { auto_switch: boolean }
-  auto_download: { mode: string; account_id: string }
+  auto_download: { mode: string; account_id: string; directory_id: string }
 }
 
 const state = vi.hoisted(() => ({
@@ -16,12 +16,12 @@ const state = vi.hoisted(() => ({
     check_time: '00:00',
     preferences: { subtitle: 'preferred', hd: 'preferred', uncensored: 'any' },
     download: { auto_switch: true },
-    auto_download: { mode: 'off', account_id: '' }
+    auto_download: { mode: 'off', account_id: '', directory_id: '' }
   } as Config,
   accounts: [] as Array<{
     connected: boolean
     account?: { id: string; name?: string }
-    directory?: { id: string; name: string }
+    directories?: { id: string; name: string; path?: string }[]
   }>,
   draft: {} as Record<string, unknown>,
   dirty: true,
@@ -74,7 +74,7 @@ beforeEach(() => {
     check_time: '00:00',
     preferences: { subtitle: 'preferred', hd: 'preferred', uncensored: 'any' },
     download: { auto_switch: true },
-    auto_download: { mode: 'off', account_id: '' }
+    auto_download: { mode: 'off', account_id: '', directory_id: '' }
   }
   state.accounts = []
   state.draft = {}
@@ -117,24 +117,45 @@ function submitForm() {
 
 test('selecting auto download drafts the mode with the first mounted account', () => {
   state.accounts = [
-    { connected: true, account: { id: 'acc-1', name: '115' }, directory: { id: '10', name: 'Movies' } }
+    {
+      connected: true,
+      account: { id: 'acc-1', name: '115' },
+      directories: [{ id: '10', name: 'Movies', path: '/Movies' }]
+    }
   ]
   changeSelect(autoDownloadSelect(), 'new')
-  expect(state.updateFields).toHaveBeenCalledWith({ autoMode: 'new', accountID: 'acc-1' })
+  expect(state.updateFields).toHaveBeenCalledWith({
+    autoMode: 'new',
+    accountID: 'acc-1',
+    directoryID: '10'
+  })
   expect(state.mutate).not.toHaveBeenCalled()
 })
 
 test('auto download account selector drafts the target account', () => {
-  state.config.auto_download = { mode: 'all', account_id: 'acc-1' }
+  state.config.auto_download = { mode: 'all', account_id: 'acc-1', directory_id: '10' }
   state.accounts = [
-    { connected: true, account: { id: 'acc-1', name: '115' }, directory: { id: '10', name: 'Movies' } },
-    { connected: true, account: { id: 'acc-2', name: 'PikPak' }, directory: { id: '20', name: 'Videos' } }
+    {
+      connected: true,
+      account: { id: 'acc-1', name: '115' },
+      directories: [
+        { id: '10', name: 'Movies', path: '/Movies' },
+        { id: '11', name: 'Shows', path: '/Shows' }
+      ]
+    },
+    {
+      connected: true,
+      account: { id: 'acc-2', name: 'PikPak' },
+      directories: [{ id: '20', name: 'Videos', path: '/Videos' }]
+    }
   ]
   const accountSelect = selects().find(element =>
-    (element.props.options as Array<{ value: string }>).some(option => option.value === 'acc-2')
+    (element.props.options as Array<{ value: string }>).some(
+      option => option.value === 'acc-2\u000020'
+    )
   )!
-  changeSelect(accountSelect, 'acc-2')
-  expect(state.updateFields).toHaveBeenCalledWith({ accountID: 'acc-2' })
+  changeSelect(accountSelect, 'acc-2\u000020')
+  expect(state.updateFields).toHaveBeenCalledWith({ accountID: 'acc-2', directoryID: '20' })
   expect(state.mutate).not.toHaveBeenCalled()
 })
 
@@ -142,13 +163,18 @@ test('save submits the whole draft once', () => {
   state.draft = {
     autoMode: 'all',
     accountID: 'acc-2',
+    directoryID: '20',
     autoSwitch: false,
     subtitle: 'required',
     hd: 'any',
     uncensored: 'exclude'
   }
   state.accounts = [
-    { connected: true, account: { id: 'acc-2', name: 'PikPak' }, directory: { id: '20', name: 'Videos' } }
+    {
+      connected: true,
+      account: { id: 'acc-2', name: 'PikPak' },
+      directories: [{ id: '20', name: 'Videos', path: '/Videos' }]
+    }
   ]
   submitForm()
   expect(state.mutate).toHaveBeenCalledWith(
@@ -156,7 +182,7 @@ test('save submits the whole draft once', () => {
       check_time: '00:00',
       preferences: { subtitle: 'required', hd: 'any', uncensored: 'exclude' },
       download: { auto_switch: false },
-      auto_download: { mode: 'all', account_id: 'acc-2' }
+      auto_download: { mode: 'all', account_id: 'acc-2', directory_id: '20' }
     },
     expect.objectContaining({ onSuccess: expect.any(Function) })
   )
@@ -167,7 +193,7 @@ test('save submits the whole draft once', () => {
 })
 
 test('save is blocked without a mounted account when auto download is enabled', () => {
-  state.draft = { autoMode: 'new', accountID: '' }
+  state.draft = { autoMode: 'new', accountID: '', directoryID: '' }
   submitForm()
   expect(state.toastError).toHaveBeenCalledWith('请先在「设置 → 源管理」挂载网盘媒体目录')
   expect(state.mutate).not.toHaveBeenCalled()

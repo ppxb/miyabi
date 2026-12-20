@@ -23,7 +23,7 @@ func TestMountsCacheFollowsMountVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	var queries atomic.Int64
-	d.database.PanAccount.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
+	d.database.PanMount.Intercept(ent.InterceptFunc(func(next ent.Querier) ent.Querier {
 		return ent.QuerierFunc(func(ctx context.Context, query ent.Query) (ent.Value, error) {
 			queries.Add(1)
 			return next.Query(ctx, query)

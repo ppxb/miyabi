@@ -15,17 +15,18 @@ import (
 )
 
 // AddForAccount validates and records a new offline download for the given
-// account's mounted directory, waiting for the remote submission to finish.
-// Background automation uses this when it needs the remote result immediately.
-func (service *Service) AddForAccount(ctx context.Context, accountID, movieID, hash string) (domain.OfflineSubmission, error) {
-	return service.addForAccount(ctx, accountID, movieID, hash, false)
+// account directory, waiting for the remote submission to finish. Background
+// automation uses this when it needs the remote result immediately. An empty
+// directoryID targets the account's first mounted directory.
+func (service *Service) AddForAccount(ctx context.Context, accountID, directoryID, movieID, hash string) (domain.OfflineSubmission, error) {
+	return service.addForAccount(ctx, accountID, directoryID, movieID, hash, false)
 }
 
 // AcceptForAccount validates and records a new offline download in submitting
 // state, then wakes the sync worker to perform the remote submission in the
 // background. The returned task is immediately visible and cancellable.
-func (service *Service) AcceptForAccount(ctx context.Context, accountID, movieID, hash string) (domain.OfflineSubmission, error) {
-	return service.addForAccount(ctx, accountID, movieID, hash, true)
+func (service *Service) AcceptForAccount(ctx context.Context, accountID, directoryID, movieID, hash string) (domain.OfflineSubmission, error) {
+	return service.addForAccount(ctx, accountID, directoryID, movieID, hash, true)
 }
 
 // resolveMagnet confirms the hash belongs to the movie and returns its code.
@@ -70,7 +71,7 @@ func (service *Service) warmMetadata(code string) {
 	})
 }
 
-func (service *Service) addForAccount(ctx context.Context, accountID, movieID, hash string, deferSubmit bool) (domain.OfflineSubmission, error) {
+func (service *Service) addForAccount(ctx context.Context, accountID, directoryID, movieID, hash string, deferSubmit bool) (domain.OfflineSubmission, error) {
 	hash = strings.ToLower(hash)
 	if parsed, ok := pan.MagnetHash(magnetPrefix + hash); !ok || parsed != hash {
 		return domain.OfflineSubmission{}, submissionRejection{domain.E(domain.KindInvalid, "不是有效的磁力链", nil)}
@@ -87,12 +88,22 @@ func (service *Service) addForAccount(ctx context.Context, accountID, movieID, h
 	if accountID == "" {
 		return domain.OfflineSubmission{}, domain.E(domain.KindInvalid, "请选择网盘账号", nil)
 	}
-	source, ok, err := service.drive.Mount(ctx, accountID)
+	var source domain.LibrarySource
+	var ok bool
+	if directoryID == "" {
+		source, ok, err = service.drive.Mount(ctx, accountID)
+	} else {
+		source, ok, err = service.drive.MountFor(ctx, accountID, directoryID)
+	}
 	if err != nil {
 		return domain.OfflineSubmission{}, err
 	}
 	if !ok {
-		return domain.OfflineSubmission{}, domain.E(domain.KindInvalid, "所选网盘账号未挂载媒体目录", nil)
+		message := "所选网盘账号未挂载媒体目录"
+		if directoryID != "" {
+			message = "所选媒体目录未挂载或已被移除"
+		}
+		return domain.OfflineSubmission{}, domain.E(domain.KindInvalid, message, nil)
 	}
 	sess, err := service.drive.OpenSource(ctx, source)
 	if err != nil {

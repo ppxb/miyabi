@@ -14,7 +14,7 @@ import (
 
 func TestAcceptForAccountReturnsSubmittingTaskBeforeRemoteCall(t *testing.T) {
 	r := newRecoveryRig(t)
-	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashA)
+	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,11 +45,11 @@ func TestAcceptForAccountReturnsSubmittingTaskBeforeRemoteCall(t *testing.T) {
 
 func TestAcceptForAccountDeduplicatesPendingSubmission(t *testing.T) {
 	r := newRecoveryRig(t)
-	first, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashA)
+	first, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", strings.ToUpper(offlineHashA))
+	second, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", strings.ToUpper(offlineHashA))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestAcceptForAccountDeduplicatesPendingSubmission(t *testing.T) {
 
 func TestAcceptForAccountCancelBeforeSubmissionStaysLocal(t *testing.T) {
 	r := newRecoveryRig(t)
-	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashA)
+	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestAcceptForAccountRetriesFailedSubmission(t *testing.T) {
 		}
 		return add(ctx, token, uri, directory)
 	}
-	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashA)
+	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +133,7 @@ func TestAcceptForAccountWarmsMetadataAfterRemoteSuccess(t *testing.T) {
 	r := newRecoveryRig(t)
 	codes := make(acceptWarmer, 1)
 	r.s.metadata = codes
-	if _, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashA); err != nil {
+	if _, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -160,7 +160,7 @@ func TestAcceptForAccountRejectsUnknownMagnet(t *testing.T) {
 		adds++
 		return "", nil
 	}
-	_, err := service.AcceptForAccount(t.Context(), "100", "fixture-movie", strings.Repeat("c", 40))
+	_, err := service.AcceptForAccount(t.Context(), "100", "", "fixture-movie", strings.Repeat("c", 40))
 	if !errors.Is(err, ErrMagnetNotFound) || adds != 0 || service.database.OfflineDownload.Query().CountX(t.Context()) != 0 {
 		t.Fatalf("unknown magnet was accepted: adds=%d error=%v", adds, err)
 	}
@@ -173,7 +173,7 @@ func TestAcceptForAccountPermanentRejectionFailsTask(t *testing.T) {
 		adds++
 		return "", domain.E(domain.KindInvalid, "磁力链无效", nil)
 	}
-	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashA)
+	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +203,7 @@ func TestAcceptForAccountWarmsMetadataWhenRecoveringRemoteTask(t *testing.T) {
 		}
 		return "", context.DeadlineExceeded
 	}
-	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashA)
+	accepted, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,10 +257,10 @@ func TestRecoverSubmissionsRunConcurrently(t *testing.T) {
 		}
 		return hash, nil
 	}
-	if _, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashA); err != nil {
+	if _, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashA); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.s.AcceptForAccount(t.Context(), "100", "fixture-movie", offlineHashB); err != nil {
+	if _, err := r.s.AcceptForAccount(t.Context(), "100", "", "fixture-movie", offlineHashB); err != nil {
 		t.Fatal(err)
 	}
 	finished := make(chan error, 1)

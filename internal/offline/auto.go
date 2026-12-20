@@ -71,12 +71,13 @@ func autoDownloadModeAllows(mode settings.AutoDownloadMode, origin subscription.
 	}
 }
 
-func (s *Service) autoDownloadAccountReady(ctx context.Context, accountID string) (bool, error) {
-	_, ok, err := s.drive.Mount(ctx, accountID)
-	if err != nil {
-		return false, err
+func (s *Service) autoDownloadAccountReady(ctx context.Context, accountID, directoryID string) (bool, error) {
+	if directoryID != "" {
+		_, ok, err := s.drive.MountFor(ctx, accountID, directoryID)
+		return ok, err
 	}
-	return ok, nil
+	_, ok, err := s.drive.Mount(ctx, accountID)
+	return ok, err
 }
 
 func (s *Service) resetAutoDownloadPending(ctx context.Context, origin *subscription.AutoDownloadOrigin) (int, error) {
@@ -184,7 +185,7 @@ func (s *Service) processAutoDownloads(ctx context.Context, now time.Time) error
 		if !autoDownloadModeAllows(cfg.AutoDownload.Mode, record.AutoDownloadOrigin) {
 			return nil
 		}
-		ready, err := s.autoDownloadAccountReady(ctx, cfg.AutoDownload.AccountID)
+		ready, err := s.autoDownloadAccountReady(ctx, cfg.AutoDownload.AccountID, cfg.AutoDownload.DirectoryID)
 		if err != nil {
 			return fmt.Errorf("check auto download account: %w", err)
 		}
@@ -238,7 +239,7 @@ func (s *Service) processAutoDownload(ctx context.Context, cfg settings.Subscrip
 		}
 		return s.scheduleAutoDownloadAttempt(ctx, record, now, reason, autoDownloadMaxAttempts(record), autoDownloadMagnetRetry)
 	}
-	if _, err := s.addForAccount(ctx, cfg.AutoDownload.AccountID, code, best.Hash, false); err != nil {
+	if _, err := s.addForAccount(ctx, cfg.AutoDownload.AccountID, cfg.AutoDownload.DirectoryID, code, best.Hash, false); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -259,7 +260,7 @@ func (s *Service) processAutoDownload(ctx context.Context, cfg settings.Subscrip
 			slog.WarnContext(ctx, "automatic download rejected", "subscription", record.ID, "code", code, "error", err)
 			return s.terminalAutoDownload(ctx, record.ID, subscription.AutoDownloadStateFailed, attempts, domain.PublicMessage(err))
 		}
-		ready, mountErr := s.autoDownloadAccountReady(ctx, cfg.AutoDownload.AccountID)
+		ready, mountErr := s.autoDownloadAccountReady(ctx, cfg.AutoDownload.AccountID, cfg.AutoDownload.DirectoryID)
 		if mountErr != nil {
 			return fmt.Errorf("check auto download account: %w", mountErr)
 		}

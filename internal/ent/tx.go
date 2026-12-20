@@ -38,6 +38,8 @@ type Tx struct {
 	OfflineDownload *OfflineDownloadClient
 	// PanAccount is the client for interacting with the PanAccount builders.
 	PanAccount *PanAccountClient
+	// PanMount is the client for interacting with the PanMount builders.
+	PanMount *PanMountClient
 	// ScanCheckpoint is the client for interacting with the ScanCheckpoint builders.
 	ScanCheckpoint *ScanCheckpointClient
 	// Setting is the client for interacting with the Setting builders.
@@ -199,6 +201,7 @@ func (tx *Tx) init() {
 	tx.Movie = NewMovieClient(tx.config)
 	tx.OfflineDownload = NewOfflineDownloadClient(tx.config)
 	tx.PanAccount = NewPanAccountClient(tx.config)
+	tx.PanMount = NewPanMountClient(tx.config)
 	tx.ScanCheckpoint = NewScanCheckpointClient(tx.config)
 	tx.Setting = NewSettingClient(tx.config)
 	tx.StorageSource = NewStorageSourceClient(tx.config)

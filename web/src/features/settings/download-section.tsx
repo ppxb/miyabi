@@ -42,12 +42,13 @@ const emptyConfig: SubscriptionConfig = {
   check_time: '00:00',
   preferences: { subtitle: 'preferred', hd: 'preferred', uncensored: 'any' },
   download: { auto_switch: true },
-  auto_download: { mode: 'off', account_id: '' }
+  auto_download: { mode: 'off', account_id: '', directory_id: '' }
 }
 
 interface DownloadFormData {
   autoMode: AutoDownloadMode
   accountID: string
+  directoryID: string
   autoSwitch: boolean
   subtitle: PreferenceLevel
   hd: PreferenceLevel
@@ -58,6 +59,7 @@ function configToFormData(config: SubscriptionConfig): DownloadFormData {
   return {
     autoMode: config.auto_download.mode,
     accountID: config.auto_download.account_id,
+    directoryID: config.auto_download.directory_id ?? '',
     autoSwitch: config.download.auto_switch,
     subtitle: config.preferences.subtitle,
     hd: config.preferences.hd,
@@ -75,40 +77,53 @@ export function DownloadSection() {
     configToFormData
   )
   const disabled = settings.isLoading || settings.isError || update.isPending
-  const accounts = (panAccounts.data ?? []).filter(
-    status => status.connected && status.account && status.directory
+  const targets = (panAccounts.data ?? []).flatMap(status =>
+    status.connected && status.account
+      ? (status.directories ?? []).map(directory => ({
+          value: `${status.account!.id}\u0000${directory.id}`,
+          accountID: status.account!.id,
+          directoryID: directory.id,
+          label: `${status.account!.name || status.account!.id} · ${directory.path || directory.name}`
+        }))
+      : []
   )
-  const accountOptions = accounts.map(status => ({
-    value: status.account!.id,
-    label: `${status.account!.name || status.account!.id} · ${status.directory!.name}`
-  }))
-  const selectedAccountID = accountOptions.some(option => option.value === form.accountID)
-    ? form.accountID
-    : ''
+  // Older settings only stored the account: fall back to its first mount.
+  const selectedTarget =
+    targets.find(
+      target => target.accountID === form.accountID && target.directoryID === form.directoryID
+    ) ??
+    (!form.directoryID ? targets.find(target => target.accountID === form.accountID) : undefined)
+  const selectedValue = selectedTarget?.value ?? ''
 
   function changeAutoDownloadMode(mode: AutoDownloadMode) {
     if (mode === 'off') {
       updateFields({ autoMode: mode })
       return
     }
-    const accountID = selectedAccountID || (accounts.length > 0 ? accounts[0]!.account!.id : '')
-    if (!accountID) {
+    const target = selectedTarget ?? targets[0]
+    if (!target) {
       toast.error('请先在「设置 → 源管理」挂载网盘媒体目录')
       return
     }
-    updateFields({ autoMode: mode, accountID })
+    updateFields({
+      autoMode: mode,
+      accountID: target.accountID,
+      directoryID: target.directoryID
+    })
   }
 
   function handleSave() {
     if (!config) return
-    if (form.autoMode !== 'off' && !selectedAccountID) {
+    if (form.autoMode !== 'off' && !selectedTarget) {
       toast.error(
-        accounts.length === 0
+        targets.length === 0
           ? '请先在「设置 → 源管理」挂载网盘媒体目录'
-          : '请选择自动下载使用的网盘账号'
+          : '请选择自动下载使用的网盘目录'
       )
       return
     }
+    const accountID = form.autoMode === 'off' ? form.accountID : selectedTarget!.accountID
+    const directoryID = form.autoMode === 'off' ? form.directoryID : selectedTarget!.directoryID
     const payload: SubscriptionConfig = {
       ...config,
       preferences: {
@@ -119,7 +134,8 @@ export function DownloadSection() {
       download: { auto_switch: form.autoSwitch },
       auto_download: {
         mode: form.autoMode,
-        account_id: form.autoMode === 'off' ? form.accountID : selectedAccountID
+        account_id: accountID,
+        directory_id: directoryID
       }
     }
     update.mutate(payload, {
@@ -160,7 +176,7 @@ export function DownloadSection() {
             <SettingRow
               title="自动下载到"
               description={
-                accounts.length === 0 ? (
+                targets.length === 0 ? (
                   <>
                     请先在{' '}
                     <Link
@@ -176,17 +192,22 @@ export function DownloadSection() {
                 )
               }
             >
-              {accounts.length > 0 ? (
+              {targets.length > 0 ? (
                 <OptionSelect
-                  className="w-64"
-                  value={selectedAccountID}
-                  options={accountOptions}
-                  placeholder="选择网盘账号"
+                  className="w-72"
+                  value={selectedValue}
+                  options={targets}
+                  placeholder="选择网盘目录"
                   disabled={disabled || panAccounts.isPending}
-                  onChange={accountID => updateFields({ accountID })}
+                  onChange={value => {
+                    const target = targets.find(option => option.value === value)
+                    if (target) {
+                      updateFields({ accountID: target.accountID, directoryID: target.directoryID })
+                    }
+                  }}
                 />
               ) : (
-                <span className="text-xs text-muted-foreground">暂无可用网盘账号</span>
+                <span className="text-xs text-muted-foreground">暂无可用网盘目录</span>
               )}
             </SettingRow>
           ) : null}

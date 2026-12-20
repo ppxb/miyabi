@@ -48,6 +48,7 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SOURCE_KINDS, isPanProvider, providerName, type PanProvider } from '@/lib/source'
 import { PanDirectoryDialog } from '@/features/settings/pan-directory-dialog'
+import { PanDirectoryChip } from '@/features/settings/pan-directory-chip'
 import { QrLoginDialog } from '@/features/settings/qr-login-dialog'
 import { SettingsLoading, SettingsSection } from '@/features/settings/shared'
 
@@ -292,6 +293,7 @@ function PanSourceCard({
   const disconnect = useDisconnectPanAccount(accountID)
   const [logoutOpen, setLogoutOpen] = useState(false)
   const profile = status.data?.account
+  const directories = status.data?.directories ?? []
   const providerLabel = KIND_LABELS[provider]
 
   return (
@@ -370,21 +372,29 @@ function PanSourceCard({
 
               <PanSpaceBlocks space={profile.space} />
 
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs text-muted-foreground">
-                  {status.data?.directory?.path ?? '未绑定目录'}
-                </span>
+              <div className="flex items-end justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  {directories.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {directories.map(directory => (
+                        <PanDirectoryChip key={directory.id} directory={directory} />
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">未绑定目录</span>
+                  )}
+                </div>
                 <Tooltip>
-                  <PanDirectoryDialog accountID={profile.id} directory={status.data?.directory}>
+                  <PanDirectoryDialog accountID={profile.id} directories={directories}>
                     <TooltipTrigger
                       render={
-                        <Button variant="ghost" size="icon" aria-label="修改目录">
+                        <Button variant="ghost" size="icon" aria-label="管理媒体目录">
                           <FolderOpenIcon />
                         </Button>
                       }
                     />
                   </PanDirectoryDialog>
-                  <TooltipContent>修改媒体目录</TooltipContent>
+                  <TooltipContent>管理媒体目录</TooltipContent>
                 </Tooltip>
               </div>
             </div>

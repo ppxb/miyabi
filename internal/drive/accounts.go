@@ -13,6 +13,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/panmount"
 	"github.com/ppxb/miyabi/internal/export"
 	"github.com/ppxb/miyabi/internal/pan"
 )
@@ -22,13 +23,13 @@ const (
 	accountRefreshWindow = 30 * time.Minute
 )
 
-// accountRecord is one storage account's tokens and mounted directory. Each account
-// is its own PanAccount row, so writes update a single row and need no global
-// lock or in-memory mirror.
+// accountRecord is one storage account's tokens and mounted directories. Each
+// account is its own PanAccount row, so writes update a single row and need no
+// global lock or in-memory mirror.
 type accountRecord struct {
-	Provider  string
-	Tokens    pan.Tokens
-	Directory mountRecord
+	Provider string
+	Tokens   pan.Tokens
+	Mounts   []mountRecord
 }
 
 func recordOf(row *ent.PanAccount) accountRecord {
@@ -39,15 +40,38 @@ func recordOf(row *ent.PanAccount) accountRecord {
 	return accountRecord{
 		Provider: provider,
 		Tokens:   pan.Tokens{AccessToken: row.AccessToken, RefreshToken: row.RefreshToken, ExpiresAt: row.ExpiresAt},
-		Directory: mountRecord{
-			AccountID:        row.AccountID,
-			Provider:         provider,
-			LibraryDirectory: domain.LibraryDirectory{ID: row.DirectoryID, Name: row.DirectoryName, Path: row.DirectoryPath},
-		},
 	}
 }
 
-// accountRecord reads one account. A missing account is an empty record.
+func mountRecordOf(row *ent.PanMount) mountRecord {
+	provider := row.Provider
+	if provider == "" {
+		provider = Provider115
+	}
+	return mountRecord{
+		AccountID:        row.AccountID,
+		Provider:         provider,
+		LibraryDirectory: domain.LibraryDirectory{ID: row.DirectoryID, Name: row.DirectoryName, Path: row.DirectoryPath},
+	}
+}
+
+func recordProvider(row *ent.PanAccount) string {
+	if row.Provider == "" {
+		return Provider115
+	}
+	return row.Provider
+}
+
+func (r accountRecord) directories() []domain.LibraryDirectory {
+	result := make([]domain.LibraryDirectory, 0, len(r.Mounts))
+	for _, mount := range r.Mounts {
+		result = append(result, mount.LibraryDirectory)
+	}
+	return result
+}
+
+// accountRecord reads one account with its mounted directories. A missing
+// account is an empty record.
 func (d *Drive) accountRecord(ctx context.Context, accountID string) (accountRecord, error) {
 	row, err := d.database.PanAccount.Query().Where(panaccount.AccountID(accountID)).Only(ctx)
 	if ent.IsNotFound(err) {
@@ -56,7 +80,28 @@ func (d *Drive) accountRecord(ctx context.Context, accountID string) (accountRec
 	if err != nil {
 		return accountRecord{}, err
 	}
-	return recordOf(row), nil
+	record := recordOf(row)
+	mounts, err := d.accountMounts(ctx, accountID)
+	if err != nil {
+		return accountRecord{}, err
+	}
+	record.Mounts = mounts
+	return record, nil
+}
+
+func (d *Drive) accountMounts(ctx context.Context, accountID string) ([]mountRecord, error) {
+	rows, err := d.database.PanMount.Query().
+		Where(panmount.AccountIDEQ(accountID)).
+		Order(ent.Asc(panmount.FieldID)).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	mounts := make([]mountRecord, 0, len(rows))
+	for _, row := range rows {
+		mounts = append(mounts, mountRecordOf(row))
+	}
+	return mounts, nil
 }
 
 func (d *Drive) accountToken(ctx context.Context, accountID string) (pan.Tokens, error) {
@@ -193,29 +238,117 @@ func (d *Drive) bumpAccountAuthorization(accountID string) {
 	d.accountAuthVersions[accountID]++
 }
 
-// saveAccountMount stores the mounted directory of an existing account; an
-// empty directory clears the mount. An account removed meanwhile reports
-// ErrUnauthorized, so callers do not publish a mount for it.
+// saveAccountMount replaces an existing account's mounted directories with the
+// given mount; an empty directory clears every mount. An account removed
+// meanwhile reports ErrUnauthorized, so callers do not publish a mount for it.
 func (d *Drive) saveAccountMount(ctx context.Context, accountID string, mount mountRecord) error {
 	if accountID == "" {
 		return nil
 	}
 	return d.withAccountCommit(ctx, accountID, func() error {
-		updated, err := d.database.PanAccount.Update().
-			Where(panaccount.AccountID(accountID)).
-			SetDirectoryID(mount.ID).
-			SetDirectoryName(mount.Name).
-			SetDirectoryPath(mount.Path).
-			Save(ctx)
-		d.invalidateAccountStatus(accountID)
-		if err == nil && updated == 0 {
+		tx, err := d.database.Tx(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		account, err := tx.PanAccount.Query().Where(panaccount.AccountID(accountID)).Only(ctx)
+		if ent.IsNotFound(err) {
 			return pan.ErrUnauthorized
 		}
 		if err != nil {
 			return err
 		}
+		if _, err := tx.PanMount.Delete().Where(panmount.AccountIDEQ(accountID)).Exec(ctx); err != nil {
+			return err
+		}
+		if mount.ID != "" {
+			if _, err := tx.PanMount.Create().
+				SetAccountID(accountID).
+				SetProvider(recordProvider(account)).
+				SetDirectoryID(mount.ID).
+				SetDirectoryName(mount.Name).
+				SetDirectoryPath(mount.Path).
+				Save(ctx); err != nil {
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		d.invalidateAccountStatus(accountID)
 		// Bump after the write completes so a session created while the mount was
 		// changing cannot pair the new version with the old directory snapshot.
+		d.bumpAccountAuthorization(accountID)
+		d.bumpMountsVersion()
+		return nil
+	})
+}
+
+// replaceAccountMounts makes mounts the account's complete mounted directory
+// set. Rows that stay mounted are kept, missing ones are added and the rest
+// are removed.
+func (d *Drive) replaceAccountMounts(ctx context.Context, accountID, provider string, mounts []mountRecord) error {
+	if accountID == "" {
+		return nil
+	}
+	return d.withAccountCommit(ctx, accountID, func() error {
+		tx, err := d.database.Tx(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		exists, err := tx.PanAccount.Query().Where(panaccount.AccountID(accountID)).Exist(ctx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return pan.ErrUnauthorized
+		}
+		rows, err := tx.PanMount.Query().Where(panmount.AccountIDEQ(accountID)).All(ctx)
+		if err != nil {
+			return err
+		}
+		existing := make(map[string]*ent.PanMount, len(rows))
+		for _, row := range rows {
+			existing[row.DirectoryID] = row
+		}
+		keep := make(map[string]bool, len(mounts))
+		for _, mount := range mounts {
+			keep[mount.ID] = true
+			if row, ok := existing[mount.ID]; ok {
+				if row.Provider != provider || row.DirectoryName != mount.Name || row.DirectoryPath != mount.Path {
+					if _, err := tx.PanMount.UpdateOneID(row.ID).
+						SetProvider(provider).
+						SetDirectoryName(mount.Name).
+						SetDirectoryPath(mount.Path).
+						Save(ctx); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			if _, err := tx.PanMount.Create().
+				SetAccountID(accountID).
+				SetProvider(provider).
+				SetDirectoryID(mount.ID).
+				SetDirectoryName(mount.Name).
+				SetDirectoryPath(mount.Path).
+				Save(ctx); err != nil {
+				return err
+			}
+		}
+		for _, row := range rows {
+			if keep[row.DirectoryID] {
+				continue
+			}
+			if _, err := tx.PanMount.Delete().Where(panmount.IDEQ(row.ID)).Exec(ctx); err != nil {
+				return err
+			}
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
+		d.invalidateAccountStatus(accountID)
 		d.bumpAccountAuthorization(accountID)
 		d.bumpMountsVersion()
 		return nil
@@ -234,6 +367,9 @@ func (d *Drive) removeAccount(ctx context.Context, accountID string) error {
 		defer func() { _ = tx.Rollback() }()
 		removedMovies, err := removeAccountLibraryData(ctx, tx, accountID)
 		if err != nil {
+			return err
+		}
+		if _, err := tx.PanMount.Delete().Where(panmount.AccountIDEQ(accountID)).Exec(ctx); err != nil {
 			return err
 		}
 		removed, err := tx.PanAccount.Delete().Where(panaccount.AccountID(accountID)).Exec(ctx)
@@ -267,34 +403,60 @@ func (d *Drive) removeAccount(ctx context.Context, accountID string) error {
 	})
 }
 
-// Mount returns the stored library source of an account when it has one. A
-// missing account or mount reports ok=false with a nil error.
+// Mount returns the first mounted library source of an account in mount order.
+// A missing account or mount reports ok=false with a nil error.
 func (d *Drive) Mount(ctx context.Context, accountID string) (domain.LibrarySource, bool, error) {
 	record, err := d.accountRecord(ctx, accountID)
 	if err != nil {
 		return domain.LibrarySource{}, false, err
 	}
-	if record.Directory.ID == "" {
+	if len(record.Mounts) == 0 {
 		return domain.LibrarySource{}, false, nil
 	}
-	return record.Directory.source(), true, nil
+	return record.Mounts[0].source(), true, nil
 }
 
-// MountTx returns the stored library source of an account within an existing
-// database transaction, avoiding a second connection while a write tx is held.
-func (d *Drive) MountTx(ctx context.Context, tx *ent.Tx, accountID string) (domain.LibrarySource, bool, error) {
-	row, err := tx.PanAccount.Query().Where(panaccount.AccountIDEQ(accountID)).Only(ctx)
+// MountFor returns the library source of one mounted directory of an account.
+func (d *Drive) MountFor(ctx context.Context, accountID, directoryID string) (domain.LibrarySource, bool, error) {
+	record, err := d.accountRecord(ctx, accountID)
 	if err != nil {
-		if ent.IsNotFound(err) {
-			return domain.LibrarySource{}, false, nil
-		}
 		return domain.LibrarySource{}, false, err
 	}
-	record := recordOf(row)
-	if record.Directory.ID == "" {
+	for _, mount := range record.Mounts {
+		if mount.ID == directoryID {
+			return mount.source(), true, nil
+		}
+	}
+	return domain.LibrarySource{}, false, nil
+}
+
+// MountsFor returns every mounted library source of one account.
+func (d *Drive) MountsFor(ctx context.Context, accountID string) ([]domain.LibrarySource, error) {
+	record, err := d.accountRecord(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	sources := make([]domain.LibrarySource, 0, len(record.Mounts))
+	for _, mount := range record.Mounts {
+		sources = append(sources, mount.source())
+	}
+	return sources, nil
+}
+
+// MountForTx returns the library source of one mounted directory within an
+// existing database transaction, avoiding a second connection while a write tx
+// is held.
+func (d *Drive) MountForTx(ctx context.Context, tx *ent.Tx, accountID, directoryID string) (domain.LibrarySource, bool, error) {
+	row, err := tx.PanMount.Query().
+		Where(panmount.AccountIDEQ(accountID), panmount.DirectoryIDEQ(directoryID)).
+		Only(ctx)
+	if ent.IsNotFound(err) {
 		return domain.LibrarySource{}, false, nil
 	}
-	return record.Directory.source(), true, nil
+	if err != nil {
+		return domain.LibrarySource{}, false, err
+	}
+	return mountRecordOf(row).source(), true, nil
 }
 
 // mountsSnapshot caches the mounted sources at one mount version.
@@ -303,9 +465,9 @@ type mountsSnapshot struct {
 	sources []domain.LibrarySource
 }
 
-// Mounts returns every stored account's mounted library source, without
-// verifying credentials, so callers can operate each account independently.
-// The list is cached until a mount or account row changes.
+// Mounts returns every mounted library source, without verifying credentials,
+// so callers can operate each account independently. The list is cached until
+// a mount or account row changes.
 func (d *Drive) Mounts(ctx context.Context) ([]domain.LibrarySource, error) {
 	d.mu.Lock()
 	version := d.mountVersion
@@ -314,16 +476,15 @@ func (d *Drive) Mounts(ctx context.Context) ([]domain.LibrarySource, error) {
 	if cache != nil && cache.version == version {
 		return slices.Clone(cache.sources), nil
 	}
-	rows, err := d.database.PanAccount.Query().
-		Where(panaccount.DirectoryIDNEQ("")).
-		Order(ent.Asc(panaccount.FieldAccountID), ent.Asc(panaccount.FieldDirectoryID)).
+	rows, err := d.database.PanMount.Query().
+		Order(ent.Asc(panmount.FieldAccountID), ent.Asc(panmount.FieldDirectoryID)).
 		All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	result := make([]domain.LibrarySource, 0, len(rows))
 	for _, row := range rows {
-		result = append(result, recordOf(row).Directory.source())
+		result = append(result, mountRecordOf(row).source())
 	}
 	d.mu.Lock()
 	d.mountsCache = &mountsSnapshot{version: version, sources: slices.Clone(result)}

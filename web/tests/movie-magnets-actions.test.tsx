@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   tasks: [] as Array<{ hash: string; task_id: number; phase: string; can_switch: boolean }>
 }))
 vi.mock('@/api/pan', () => ({ usePanAccounts: () => ({ data: [{
-  connected: true, account: { id: 'a', name: 'Account' }, directory: { name: 'Media' }, provider: '115'
+  connected: true, account: { id: 'a', name: 'Account' }, directories: [{ id: 'dir-1', name: 'Media', path: '/Media' }], provider: '115'
 }] }) }))
 vi.mock('@/api/task-stream', () => ({ useTaskStreamConnected: () => true }))
 vi.mock('@/api/offline', () => ({
@@ -47,7 +47,7 @@ test('two different magnet clicks before a render start only one request and unl
   adds[0]!.onClick?.({} as never)
   adds[1]!.onClick?.({} as never)
   expect(state.submit).toHaveBeenCalledTimes(1)
-  expect(state.submit).toHaveBeenCalledWith({ accountID: 'a', hash: 'a' })
+  expect(state.submit).toHaveBeenCalledWith({ accountID: 'a', directoryID: 'dir-1', hash: 'a' })
   fail(new Error('offline failed'))
   await Promise.resolve()
   state.submit.mockResolvedValueOnce({ task_id: 2 })

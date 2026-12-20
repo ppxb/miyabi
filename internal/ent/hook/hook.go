@@ -153,6 +153,18 @@ func (f PanAccountFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PanAccountMutation", m)
 }
 
+// The PanMountFunc type is an adapter to allow the use of ordinary
+// function as PanMount mutator.
+type PanMountFunc func(context.Context, *ent.PanMountMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f PanMountFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.PanMountMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.PanMountMutation", m)
+}
+
 // The ScanCheckpointFunc type is an adapter to allow the use of ordinary
 // function as ScanCheckpoint mutator.
 type ScanCheckpointFunc func(context.Context, *ent.ScanCheckpointMutation) (ent.Value, error)

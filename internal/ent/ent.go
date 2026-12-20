@@ -24,6 +24,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/offlinedownload"
 	"github.com/ppxb/miyabi/internal/ent/panaccount"
+	"github.com/ppxb/miyabi/internal/ent/panmount"
 	"github.com/ppxb/miyabi/internal/ent/scancheckpoint"
 	"github.com/ppxb/miyabi/internal/ent/setting"
 	"github.com/ppxb/miyabi/internal/ent/storagesource"
@@ -105,6 +106,7 @@ func checkColumn(t, c string) error {
 			movie.Table:            movie.ValidColumn,
 			offlinedownload.Table:  offlinedownload.ValidColumn,
 			panaccount.Table:       panaccount.ValidColumn,
+			panmount.Table:         panmount.ValidColumn,
 			scancheckpoint.Table:   scancheckpoint.ValidColumn,
 			setting.Table:          setting.ValidColumn,
 			storagesource.Table:    storagesource.ValidColumn,

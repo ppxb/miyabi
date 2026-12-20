@@ -387,7 +387,10 @@ func TestRescrapeUsesConfiguredCloudProviderAndRoot(t *testing.T) {
 			source.AccountID = "account-" + provider
 			source.Provider = provider
 			lib.database.PanAccount.Create().SetAccountID(source.AccountID).SetProvider(provider).
-				SetAccessToken(t.Name()).SetDirectoryID(source.Directory.ID).ExecX(ctx)
+				SetAccessToken(t.Name()).ExecX(ctx)
+			lib.database.PanMount.Create().SetAccountID(source.AccountID).SetProvider(provider).
+				SetDirectoryID(source.Directory.ID).SetDirectoryName(source.Directory.Name).
+				SetDirectoryPath(source.Directory.Path).ExecX(ctx)
 			record := lib.database.Movie.Create().SetCode("ABP-001").SetScrapeStatus(movie.ScrapeStatusDone).SaveX(ctx)
 			lib.database.File.Create().SetFileID("original").SetName("ABP-001.mp4").SetSize(1).
 				SetAccountID(source.AccountID).SetRootID(source.Directory.ID).SetMovieID(record.ID).ExecX(ctx)

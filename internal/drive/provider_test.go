@@ -143,6 +143,12 @@ func TestOfflineTasksDirectoryHandling(t *testing.T) {
 				SetAccountID(accountID).
 				SetProvider(test.provider).
 				SetAccessToken("token").
+				Save(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Client.PanMount.Create().
+				SetAccountID(accountID).
+				SetProvider(test.provider).
 				SetDirectoryID(directoryID).
 				SetDirectoryName("Media").
 				SetDirectoryPath("/Media").

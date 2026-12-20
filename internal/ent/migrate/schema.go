@@ -470,6 +470,30 @@ var (
 		Columns:    PanAccountsColumns,
 		PrimaryKey: []*schema.Column{PanAccountsColumns[0]},
 	}
+	// PanMountsColumns holds the columns for the "pan_mounts" table.
+	PanMountsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeInt, Increment: true},
+		{Name: "created_at", Type: field.TypeTime},
+		{Name: "updated_at", Type: field.TypeTime},
+		{Name: "account_id", Type: field.TypeString},
+		{Name: "provider", Type: field.TypeString, Default: "115"},
+		{Name: "directory_id", Type: field.TypeString},
+		{Name: "directory_name", Type: field.TypeString, Default: ""},
+		{Name: "directory_path", Type: field.TypeString, Default: ""},
+	}
+	// PanMountsTable holds the schema information for the "pan_mounts" table.
+	PanMountsTable = &schema.Table{
+		Name:       "pan_mounts",
+		Columns:    PanMountsColumns,
+		PrimaryKey: []*schema.Column{PanMountsColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "panmount_account_id_directory_id",
+				Unique:  true,
+				Columns: []*schema.Column{PanMountsColumns[3], PanMountsColumns[5]},
+			},
+		},
+	}
 	// ScanCheckpointsColumns holds the columns for the "scan_checkpoints" table.
 	ScanCheckpointsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -809,6 +833,7 @@ var (
 		MoviesTable,
 		OfflineDownloadsTable,
 		PanAccountsTable,
+		PanMountsTable,
 		ScanCheckpointsTable,
 		SettingsTable,
 		StorageSourcesTable,

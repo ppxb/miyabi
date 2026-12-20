@@ -18,8 +18,8 @@ func TestAccountsAndStatus(t *testing.T) {
 	if !accounts[0].Connected || accounts[0].Account == nil || accounts[0].Account.ID != testSource.AccountID {
 		t.Fatalf("account status = %+v", accounts[0])
 	}
-	if accounts[0].Directory == nil || accounts[0].Directory.ID != testSource.Directory.ID {
-		t.Fatalf("account directory = %+v", accounts[0].Directory)
+	if len(accounts[0].Directories) != 1 || accounts[0].Directories[0].ID != testSource.Directory.ID {
+		t.Fatalf("account directories = %+v", accounts[0].Directories)
 	}
 	status, err := d.AccountStatusFor(t.Context(), testSource.AccountID)
 	if err != nil || !status.Connected || status.Account == nil || status.Account.ID != testSource.AccountID {
@@ -42,7 +42,7 @@ func TestAccountStatusForCachesProfile(t *testing.T) {
 	d.now = func() time.Time { return base }
 
 	first, err := d.AccountStatusFor(ctx, testSource.AccountID)
-	if err != nil || calls != 1 || first.Directory == nil {
+	if err != nil || calls != 1 || len(first.Directories) != 1 {
 		t.Fatalf("first status = %+v calls=%d err=%v", first, calls, err)
 	}
 	if _, err := d.AccountStatusFor(ctx, testSource.AccountID); err != nil || calls != 1 {
@@ -59,7 +59,7 @@ func TestAccountStatusForCachesProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	status, err := d.AccountStatusFor(ctx, testSource.AccountID)
-	if err != nil || calls != 3 || status.Directory != nil {
+	if err != nil || calls != 3 || len(status.Directories) != 0 {
 		t.Fatalf("invalidated status = %+v calls=%d err=%v", status, calls, err)
 	}
 }
