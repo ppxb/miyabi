@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -190,6 +191,64 @@ func TestResolveMediaCacheIsScopedToUserAgentAndAuthorization(t *testing.T) {
 	resolve(relogin, "Chrome")
 	if downloads != 4 {
 		t.Fatalf("expired URL reused: %d downloads", downloads)
+	}
+}
+
+type providerMediaSessionStub struct {
+	mediaSessionStub
+	provider string
+}
+
+func (s providerMediaSessionStub) Source() domain.LibrarySource {
+	return domain.LibrarySource{Provider: s.provider}
+}
+
+// Providers whose media URLs do not depend on the caller User-Agent share one
+// cache entry across clients; 115 still resolves its own URL per user agent.
+func TestResolveMediaCacheSharingByProvider(t *testing.T) {
+	for _, tc := range []struct {
+		provider  string
+		downloads int
+	}{
+		{provider: ProviderGuangya, downloads: 1},
+		{provider: ProviderPikPak, downloads: 1},
+		{provider: Provider115, downloads: 2},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			d := &Drive{}
+			downloads := 0
+			sess := providerMediaSessionStub{
+				mediaSessionStub: mediaSessionStub{
+					download: func(_ context.Context, _ string, userAgent string) (string, error) {
+						downloads++
+						return signedMediaURL(downloads, time.Now().Add(time.Hour)) + "&ua=" + userAgent, nil
+					},
+					play: func(context.Context, string, string) ([]pan.PlaySource, error) { return nil, nil },
+				},
+				provider: tc.provider,
+			}
+			first, err := d.ResolveMedia(context.Background(), sess, "acct", "file", "pick", "Lavf/59.27.100")
+			if err != nil {
+				t.Fatalf("first resolve: %v", err)
+			}
+			second, err := d.ResolveMedia(context.Background(), sess, "acct", "file", "pick", "SenPlayer/6.4.3")
+			if err != nil {
+				t.Fatalf("second resolve: %v", err)
+			}
+			if downloads != tc.downloads {
+				t.Fatalf("DownloadURL called %d times, want %d", downloads, tc.downloads)
+			}
+			if tc.downloads == 1 && first.DownloadURL != second.DownloadURL {
+				t.Fatalf("shared cache returned different URLs: %q vs %q", first.DownloadURL, second.DownloadURL)
+			}
+			if tc.downloads == 2 && first.DownloadURL == second.DownloadURL {
+				t.Fatalf("scoped provider reused another user agent's URL: %q", first.DownloadURL)
+			}
+			if tc.downloads == 2 && (!strings.Contains(first.DownloadURL, "ua=Lavf/59.27.100") ||
+				!strings.Contains(second.DownloadURL, "ua=SenPlayer/6.4.3")) {
+				t.Fatalf("scoped provider did not receive caller user agents: %q / %q", first.DownloadURL, second.DownloadURL)
+			}
+		})
 	}
 }
 

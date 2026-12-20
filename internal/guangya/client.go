@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -639,14 +640,48 @@ func (c *Client) ReadMetadata(ctx context.Context, accessToken, pickCode string,
 // DownloadURL returns a direct media URL. Videos (identified by gcid) use the
 // VOD endpoint directly; sidecar files use the ordinary download endpoint.
 func (c *Client) DownloadURL(ctx context.Context, accessToken, pickCode, _ string) (string, error) {
+	started := time.Now()
 	info, err := c.detail(ctx, accessToken, pickCode)
 	if err != nil {
+		slog.WarnContext(ctx, "guangya media URL resolve failed",
+			"file_id", pickCode,
+			"kind", "detail",
+			"detail", time.Since(started),
+			"total", time.Since(started),
+			"error", err,
+		)
 		return "", err
 	}
+	detailElapsed := time.Since(started)
+	fetchStarted := time.Now()
+	kind := "download"
+	var address string
 	if info.GCID != "" {
-		return c.vodURL(ctx, accessToken, pickCode, info.GCID)
+		kind = "vod"
+		address, err = c.vodURL(ctx, accessToken, pickCode, info.GCID)
+	} else {
+		address, err = c.downloadURL(ctx, accessToken, pickCode)
 	}
-	return c.downloadURL(ctx, accessToken, pickCode)
+	fetchElapsed := time.Since(fetchStarted)
+	if err != nil {
+		slog.WarnContext(ctx, "guangya media URL resolve failed",
+			"file_id", pickCode,
+			"kind", kind,
+			"detail", detailElapsed,
+			"fetch", fetchElapsed,
+			"total", time.Since(started),
+			"error", err,
+		)
+		return "", err
+	}
+	slog.InfoContext(ctx, "guangya media URL resolved",
+		"file_id", pickCode,
+		"kind", kind,
+		"detail", detailElapsed,
+		"fetch", fetchElapsed,
+		"total", time.Since(started),
+	)
+	return address, nil
 }
 
 func (c *Client) downloadURL(ctx context.Context, accessToken, fileID string) (string, error) {
@@ -671,14 +706,23 @@ func (c *Client) vodURL(ctx context.Context, accessToken, fileID, gcid string) (
 	body := map[string]string{"fileId": fileID, "gcid": gcid}
 	// The web player uses the userres namespace. Keep the older OpenList
 	// namespace as a fallback for accounts or deployments where it differs.
+	primaryStarted := time.Now()
 	err := c.callAPI(ctx, accessToken, "/userres/v1/file/get_vod_download_url", body, &data)
 	if err != nil {
 		if fatalPathError(ctx, err) != nil {
 			return "", err
 		}
+		primaryElapsed := time.Since(primaryStarted)
+		fallbackStarted := time.Now()
 		if fallbackErr := c.callAPI(ctx, accessToken, "/nd.bizuserres.s/v1/file/get_vod_download_url", body, &data); fallbackErr != nil {
 			return "", errors.Join(err, fallbackErr)
 		}
+		slog.InfoContext(ctx, "guangya vod URL fell back",
+			"file_id", fileID,
+			"primary", primaryElapsed,
+			"fallback", time.Since(fallbackStarted),
+			"primary_error", err,
+		)
 	}
 	if data.SignedURL == "" {
 		return "", pan.ErrDownloadUnavailable

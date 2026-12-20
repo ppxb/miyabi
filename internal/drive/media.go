@@ -31,6 +31,23 @@ type MediaSession interface {
 	PlayURL(ctx context.Context, pickCode, userAgent string) ([]pan.PlaySource, error)
 }
 
+// mediaUserAgentScoped reports whether resolved media URLs depend on the
+// caller's User-Agent. 115 signs download and transcode URLs against the UA;
+// Guangya and PikPak ignore it, so their cache entries are shared across
+// clients such as Emby probes and the direct-play proxy.
+func mediaUserAgentScoped(sess MediaSession) bool {
+	sourced, ok := sess.(interface{ Source() domain.LibrarySource })
+	if !ok {
+		return true
+	}
+	switch sourced.Source().Provider {
+	case ProviderGuangya, ProviderPikPak:
+		return false
+	default:
+		return true
+	}
+}
+
 // Media is a resolved storage file: a direct download URL or transcoded streams.
 type Media struct {
 	DownloadURL string
@@ -50,12 +67,17 @@ type mediaResolver struct {
 }
 
 // ResolveMedia prefers a direct download URL and falls back to transcoded
-// streams. Concurrent callers for the same source, file and user agent share one
-// lookup; results are cached only until their signature expires.
+// streams. Concurrent callers for the same source and file share one lookup;
+// the user agent is part of the cache key only for providers whose URLs depend
+// on it. Results are cached only until their signature expires.
 func (d *Drive) ResolveMedia(ctx context.Context, sess MediaSession, accountID, fileID, pickCode, userAgent string) (Media, error) {
 	ua := strings.TrimSpace(userAgent)
+	cacheUA := ua
+	if !mediaUserAgentScoped(sess) {
+		cacheUA = ""
+	}
 	authVersion := sess.AuthorizationVersion()
-	key := fmt.Sprintf("%d:%q:%q:%q", authVersion, accountID, fileID, ua)
+	key := fmt.Sprintf("%d:%q:%q:%q", authVersion, accountID, fileID, cacheUA)
 	if err := ctx.Err(); err != nil {
 		return Media{}, err
 	}

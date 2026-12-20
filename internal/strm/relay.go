@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
@@ -54,26 +56,55 @@ func (stream *resolvedStream) Probe(ctx context.Context, headers http.Header) (*
 // Resolve exchanges an indexed video ID for a playable URL exactly once: the
 // indexed record, folder expansion, pick code and source session follow the
 // same rules as regular playback, and an empty stream is reported as an error.
-func (relay *Relay) Resolve(ctx context.Context, fileID, userAgent string) (Stream, error) {
+func (relay *Relay) Resolve(ctx context.Context, fileID, userAgent string) (_ Stream, err error) {
+	started := time.Now()
+	var indexedElapsed, sourceElapsed, playableElapsed, mediaElapsed time.Duration
+	defer func() {
+		attrs := []any{
+			"file_id", fileID,
+			"indexed", indexedElapsed,
+			"source", sourceElapsed,
+			"playable", playableElapsed,
+			"media", mediaElapsed,
+			"total", time.Since(started),
+		}
+		if err != nil {
+			attrs = append(attrs, "error", err)
+		}
+		slog.InfoContext(ctx, "strm resolve timing", attrs...)
+	}()
+
+	stageStarted := started
 	record, err := relay.indexedFile(ctx, fileID)
+	indexedElapsed = time.Since(stageStarted)
 	if err != nil {
 		return nil, err
 	}
+
+	stageStarted = time.Now()
 	sess, source, err := relay.drive.OpenFileSource(ctx, record.AccountID, record.RootID)
+	sourceElapsed = time.Since(stageStarted)
 	if err != nil {
 		if errors.Is(err, drive.ErrSourceChanged) {
 			return nil, domain.E(domain.KindNotFound, "当前挂载目录中未找到该影片的媒体文件", nil)
 		}
 		return nil, err
 	}
+
+	stageStarted = time.Now()
 	playable, err := drive.OpenPlayable(ctx, sess, source, record)
+	playableElapsed = time.Since(stageStarted)
 	if err != nil {
 		return nil, err
 	}
+
+	stageStarted = time.Now()
 	media, err := relay.drive.ResolveMedia(ctx, sess, source.AccountID, playable.FileID, playable.PickCode, userAgent)
+	mediaElapsed = time.Since(stageStarted)
 	if err != nil {
 		return nil, err
 	}
+
 	address, err := streamAddress(media)
 	if err != nil {
 		return nil, err
