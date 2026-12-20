@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -660,7 +661,7 @@ func (c *Client) downloadURL(ctx context.Context, accessToken, fileID string) (s
 	if data.SignedURL == "" {
 		return "", pan.ErrDownloadUnavailable
 	}
-	return data.SignedURL, nil
+	return directMediaURL(data.SignedURL), nil
 }
 
 func (c *Client) vodURL(ctx context.Context, accessToken, fileID, gcid string) (string, error) {
@@ -682,7 +683,23 @@ func (c *Client) vodURL(ctx context.Context, accessToken, fileID, gcid string) (
 	if data.SignedURL == "" {
 		return "", pan.ErrDownloadUnavailable
 	}
-	return data.SignedURL, nil
+	return directMediaURL(data.SignedURL), nil
+}
+
+// directMediaURL unwraps Guangya's ts_downloader download page and returns the
+// signed CDN URL it carries. Other URLs pass through unchanged.
+func directMediaURL(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || !strings.HasSuffix(strings.ToLower(parsed.Hostname()), ".guangyacdn.com") ||
+		strings.TrimSuffix(parsed.Path, "/") != "/ts_downloader" {
+		return raw
+	}
+	inner := parsed.Query().Get("url")
+	innerURL, err := url.Parse(inner)
+	if err != nil || innerURL.Scheme != "https" || innerURL.Host == "" {
+		return raw
+	}
+	return inner
 }
 
 // PlayURL would be treated as HLS by the playback layer. Guangya's VOD URL is

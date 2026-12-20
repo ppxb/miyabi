@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -243,6 +244,49 @@ func TestDownloadURLUsesVODForVideo(t *testing.T) {
 	}
 	if got := details.Load(); got != 1 {
 		t.Fatalf("download issued %d detail requests, want only the file", got)
+	}
+}
+
+func TestDownloadURLUnwrapsTSDownloaderWrapper(t *testing.T) {
+	inner := "https://txnj02-httpdown.guangyacdn.com/download/?fid=abc&p=xyz"
+	wrapped := "https://txnj-tsdownloader.guangyacdn.com/ts_downloader?url=" + url.QueryEscape(inner)
+	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/nd.bizuserres.s/v1/file/get_file_detail":
+			writeJSON(w, `{"msg":"success","data":{
+				"fileInfo":{"fileId":"100","fileName":"Movie.ts","resType":1,"fullParentIds":"10/"},
+				"videoResource":[{"gcid":"VIDEO-GCID"}]}}`)
+		case "/userres/v1/file/get_vod_download_url":
+			writeJSON(w, fmt.Sprintf(`{"msg":"success","data":{"signedURL":%q,"urlDuration":21600}}`, wrapped))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+	})
+	address, err := client.DownloadURL(context.Background(), "token", "100", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if address != inner {
+		t.Fatalf("address = %q, want inner signed URL", address)
+	}
+}
+
+func TestDirectMediaURL(t *testing.T) {
+	inner := "https://txnj02-httpdown.guangyacdn.com/download/?fid=abc&p=xyz"
+	direct := "https://txgz02-httpdown.guangyacdn.com/download/?fid=abc&p=xyz"
+	cases := map[string]string{
+		"https://txnj-tsdownloader.guangyacdn.com/ts_downloader?url=" + url.QueryEscape(inner):  inner,
+		"https://txnj-tsdownloader.guangyacdn.com/ts_downloader/?url=" + url.QueryEscape(inner): inner,
+		direct: direct,
+		"https://other.example/ts_downloader?url=" + url.QueryEscape(inner):                                                        "https://other.example/ts_downloader?url=" + url.QueryEscape(inner),
+		"https://txnj-tsdownloader.guangyacdn.com/ts_downloader?url=" + url.QueryEscape("http://txnj02-httpdown.guangyacdn.com/x"): "https://txnj-tsdownloader.guangyacdn.com/ts_downloader?url=" + url.QueryEscape("http://txnj02-httpdown.guangyacdn.com/x"),
+		"https://txnj-tsdownloader.guangyacdn.com/ts_downloader":                                                                   "https://txnj-tsdownloader.guangyacdn.com/ts_downloader",
+		"": "",
+	}
+	for input, want := range cases {
+		if got := directMediaURL(input); got != want {
+			t.Errorf("directMediaURL(%q) = %q, want %q", input, got, want)
+		}
 	}
 }
 
