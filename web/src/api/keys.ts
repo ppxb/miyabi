@@ -100,7 +100,8 @@ export const settingsKeys = {
   network: ['settings', 'network'] as const,
   subscription: ['settings', 'subscription'] as const,
   javdb: ['settings', 'javdb'] as const,
-  javdbStatus: ['settings', 'javdb', 'status'] as const
+  javdbStatus: ['settings', 'javdb', 'status'] as const,
+  latestRelease: ['settings', 'latest-release'] as const
 }
 
 export const SUBSCRIPTION_PAGE_SIZE = 20
