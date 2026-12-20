@@ -219,6 +219,42 @@ func TestWorksPaginatesMergedLibraryFirstEightPerPage(t *testing.T) {
 	}
 }
 
+func TestWorksFiltersByLibraryMembership(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	actorID, pid := testWorksProfile(t, db)
+	actor := db.Actor.GetX(ctx, actorID)
+	db.Movie.Create().SetCode("TST-010").SetTitle("Library Ten").AddActors(actor).SaveX(ctx)
+
+	provider := &fakeWorksProvider{name: "avactress", works: []Work{
+		{Code: "TST-001", Title: "One"},
+		{Code: "TST-010", Title: "External Ten"},
+		{Code: "TST-002", Title: "Two"},
+	}}
+	svc := New(db, nil, "", nil, provider)
+	svc.background = func(fn func()) { fn() }
+	enableWorksSources(t, svc, true, false)
+
+	inLibrary, err := svc.WorksFiltered(ctx, pid, 1, 8, WorksFilterInLibrary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inLibrary.Total != 1 || inLibrary.InLibraryTotal != 1 || inLibrary.NotInLibraryTotal != 2 || len(inLibrary.Works) != 1 || inLibrary.Works[0].Code != "TST-010" || !inLibrary.Works[0].InLibrary {
+		t.Fatalf("in-library works = %+v", inLibrary)
+	}
+	notInLibrary, err := svc.WorksFiltered(ctx, pid, 1, 8, WorksFilterNotInLibrary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if notInLibrary.Total != 2 || notInLibrary.InLibraryTotal != 1 || notInLibrary.NotInLibraryTotal != 2 || len(notInLibrary.Works) != 2 || notInLibrary.Works[0].Code != "TST-001" || notInLibrary.Works[1].Code != "TST-002" {
+		t.Fatalf("not-in-library works = %+v", notInLibrary)
+	}
+	all, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil || all.Total != 3 || all.InLibraryTotal != 1 || all.NotInLibraryTotal != 2 {
+		t.Fatalf("all works = %+v, err=%v", all, err)
+	}
+}
+
 func TestWorksAmateurFallsBackToLibrary(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)

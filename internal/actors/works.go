@@ -40,12 +40,27 @@ const (
 	filmographySyncConcurrency = 2
 )
 
+// WorksFilter narrows a filmography page by library membership.
+type WorksFilter string
+
+const (
+	WorksFilterAll          WorksFilter = ""
+	WorksFilterInLibrary    WorksFilter = "in_library"
+	WorksFilterNotInLibrary WorksFilter = "not_in_library"
+)
+
 // Works returns one page of the actor's filmography. External works are read
 // from the persisted filmography, merged with visible library movies, and
 // sorted with in-library works first. A missing or stale filmography starts a
 // background sync while the current persisted or library fallback data is
 // served immediately.
 func (s *Service) Works(ctx context.Context, id, page, limit int) (WorksPage, error) {
+	return s.WorksFiltered(ctx, id, page, limit, WorksFilterAll)
+}
+
+// WorksFiltered is Works narrowed by library membership while still reporting
+// the unfiltered in-library and out-of-library counts.
+func (s *Service) WorksFiltered(ctx context.Context, id, page, limit int, filter WorksFilter) (WorksPage, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -69,13 +84,13 @@ func (s *Service) Works(ctx context.Context, id, page, limit int) (WorksPage, er
 	if err != nil {
 		return WorksPage{}, err
 	}
-	return s.worksForProfile(ctx, p, scope, page, limit, false)
+	return s.worksForProfile(ctx, p, scope, page, limit, filter, false)
 }
 
 // worksForProfile serves persisted external works merged with library works.
 // If a concurrent profile merge removes p mid-request, it retries once with
 // the surviving profile just like Detail does.
-func (s *Service) worksForProfile(ctx context.Context, p *ent.ActorProfile, scope predicate.Movie, page, limit int, retried bool) (WorksPage, error) {
+func (s *Service) worksForProfile(ctx context.Context, p *ent.ActorProfile, scope predicate.Movie, page, limit int, filter WorksFilter, retried bool) (WorksPage, error) {
 	req := worksRequestFor(p)
 	if s.filmographyNeedsSync(p) && s.hasEnabledWorksProvider(ctx) {
 		s.startFilmographySync(p.ID, req)
@@ -96,13 +111,29 @@ func (s *Service) worksForProfile(ctx context.Context, p *ent.ActorProfile, scop
 	}
 	if !exists && !retried {
 		if survivor, resolveErr := s.profileByNames(ctx, p.Name, sourceNames(p)); resolveErr == nil {
-			return s.worksForProfile(ctx, survivor, scope, page, limit, true)
+			return s.worksForProfile(ctx, survivor, scope, page, limit, filter, true)
 		}
 	}
 	if provider == "" && len(library) > 0 {
 		provider = "library"
 	}
 	merged := mergeFilmography(external, library)
+	inLibraryTotal := 0
+	for _, work := range merged {
+		if work.InLibrary {
+			inLibraryTotal++
+		}
+	}
+	notInLibraryTotal := len(merged) - inLibraryTotal
+	if filter == WorksFilterInLibrary || filter == WorksFilterNotInLibrary {
+		filtered := make([]Work, 0, len(merged))
+		for _, work := range merged {
+			if work.InLibrary == (filter == WorksFilterInLibrary) {
+				filtered = append(filtered, work)
+			}
+		}
+		merged = filtered
+	}
 	total := len(merged)
 	start := (page - 1) * limit
 	works := []Work{}
@@ -111,12 +142,14 @@ func (s *Service) worksForProfile(ctx context.Context, p *ent.ActorProfile, scop
 		works = append(works, merged[start:end]...)
 	}
 	return WorksPage{
-		Works:    works,
-		Total:    total,
-		Page:     page,
-		Limit:    limit,
-		Provider: provider,
-		Syncing:  syncing,
+		Works:             works,
+		Total:             total,
+		InLibraryTotal:    inLibraryTotal,
+		NotInLibraryTotal: notInLibraryTotal,
+		Page:              page,
+		Limit:             limit,
+		Provider:          provider,
+		Syncing:           syncing,
 	}, nil
 }
 

@@ -94,6 +94,10 @@ func actorDetailHandler(manager ActorManager) gin.HandlerFunc {
 	}
 }
 
+type filteredActorWorks interface {
+	WorksFiltered(context.Context, int, int, int, actors.WorksFilter) (actors.WorksPage, error)
+}
+
 func actorWorksHandler(manager ActorManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uri, ok := bindURI[actorURI](c)
@@ -101,13 +105,25 @@ func actorWorksHandler(manager ActorManager) gin.HandlerFunc {
 			return
 		}
 		query, ok := bindQuery[struct {
-			Page  int `form:"page,default=1" binding:"min=1,max=100000000"`
-			Limit int `form:"limit,default=8" binding:"min=1,max=50"`
+			Page   int    `form:"page,default=1" binding:"min=1,max=100000000"`
+			Limit  int    `form:"limit,default=8" binding:"min=1,max=50"`
+			Filter string `form:"filter" binding:"omitempty,oneof=in_library not_in_library"`
 		}](c)
 		if !ok {
 			return
 		}
-		result, err := manager.Works(c.Request.Context(), uri.ID, query.Page, query.Limit)
+		filter := actors.WorksFilter(query.Filter)
+		var result actors.WorksPage
+		var err error
+		if filter != actors.WorksFilterAll {
+			if filtered, ok := manager.(filteredActorWorks); ok {
+				result, err = filtered.WorksFiltered(c.Request.Context(), uri.ID, query.Page, query.Limit, filter)
+			} else {
+				result, err = manager.Works(c.Request.Context(), uri.ID, query.Page, query.Limit)
+			}
+		} else {
+			result, err = manager.Works(c.Request.Context(), uri.ID, query.Page, query.Limit)
+		}
 		respond(c, result, err)
 	}
 }

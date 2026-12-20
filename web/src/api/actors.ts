@@ -35,6 +35,7 @@ export const ACTOR_PAGE_SIZE = 40
 export const ACTOR_WORKS_PAGE_SIZE = 8
 
 export type ActorFollowFilter = 'followed' | 'unfollowed'
+export type ActorWorksFilter = 'all' | 'in_library' | 'not_in_library'
 
 export type ActorWork = {
   code: string
@@ -48,6 +49,8 @@ export type ActorWork = {
 export type ActorWorksPage = {
   works: ActorWork[]
   total: number
+  in_library_total?: number
+  not_in_library_total?: number
   page: number
   limit: number
   provider?: string
@@ -70,6 +73,7 @@ export type ActorDetail = ActorSummary & {
   debut_date?: string
   source_url?: string
   enriching?: boolean
+  enriched?: boolean
   source_links?: { provider: string; url: string }[]
 }
 
@@ -134,16 +138,19 @@ export function useActorDetail(key: string) {
   return useQuery(actorDetailOptions(key))
 }
 
-export function actorWorksOptions(key: string, page = 1) {
+export function actorWorksOptions(key: string, page = 1, filter: ActorWorksFilter = 'all') {
   return queryOptions({
-    queryKey: actorKeys.works(key, page),
-    // Keep the previous page for the same actor; never show another actor's works.
+    queryKey: actorKeys.works(key, page, filter),
+    // Keep the previous page for the same actor and filter; never show another
+    // actor's works or a previous filter's total with the new filter.
     placeholderData: (previousData: ActorWorksPage | undefined, previousQuery) =>
-      previousQuery?.queryKey[2] === key ? previousData : undefined,
+      previousQuery?.queryKey[2] === key && previousQuery?.queryKey[4] === filter
+        ? previousData
+        : undefined,
     queryFn: ({ signal }) =>
       apiGet<ActorWorksPage>(
         `/api/actors/${key}/works`,
-        { page, limit: ACTOR_WORKS_PAGE_SIZE },
+        { page, limit: ACTOR_WORKS_PAGE_SIZE, ...(filter === 'all' ? {} : { filter }) },
         signal
       ),
     // A full filmography sync runs in the background; poll until it settles.
@@ -151,6 +158,6 @@ export function actorWorksOptions(key: string, page = 1) {
   })
 }
 
-export function useActorWorks(key: string, page = 1) {
-  return useQuery(actorWorksOptions(key, page))
+export function useActorWorks(key: string, page = 1, filter: ActorWorksFilter = 'all') {
+  return useQuery(actorWorksOptions(key, page, filter))
 }

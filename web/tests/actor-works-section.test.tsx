@@ -7,6 +7,8 @@ import { actorKeys } from '@/api/keys'
 type WorksState = {
   data?: {
     total: number
+    in_library_total?: number
+    not_in_library_total?: number
     page: number
     limit: number
     syncing?: boolean
@@ -27,19 +29,35 @@ type WorksState = {
   error?: unknown
 }
 
-const state = vi.hoisted(() => ({ current: null as WorksState | null }))
+const state = vi.hoisted(() => ({
+  current: null as WorksState | null,
+  calls: [] as Array<{ actorKey: string; page: number; filter: string }>
+}))
 
 vi.mock('@/api/actors', () => ({
   ACTOR_WORKS_PAGE_SIZE: 8,
-  useActorWorks: () => state.current
+  useActorWorks: (actorKey: string, page: number, filter: string) => {
+    state.calls.push({ actorKey, page, filter })
+    return state.current
+  }
 }))
 
 import { ActorWorksSection } from '@/features/actors/works-section'
 
-function renderSection(actorKey: string, page: number) {
+function renderSection(
+  actorKey: string,
+  page: number,
+  filter?: 'all' | 'in_library' | 'not_in_library'
+) {
   return renderToStaticMarkup(
     <MovieDetailDialogContext value={() => undefined}>
-      <ActorWorksSection actorKey={actorKey} page={page} onPageChange={() => undefined} />
+      <ActorWorksSection
+        actorKey={actorKey}
+        page={page}
+        filter={filter ?? 'all'}
+        onPageChange={() => undefined}
+        onFilterChange={() => undefined}
+      />
     </MovieDetailDialogContext>
   )
 }
@@ -93,6 +111,14 @@ test('shows a syncing skeleton instead of empty state while the filmography sync
 test('filmography cache keys share the actor detail prefix', () => {
   const key = actorKeys.works('7', 2)
   expect(key.slice(0, actorKeys.details.length)).toEqual([...actorKeys.details])
+  expect(actorKeys.works('7', 2, 'in_library')).toEqual([
+    'actors',
+    'detail',
+    '7',
+    'works',
+    'in_library',
+    2
+  ])
 })
 
 test('renders an inline empty state when the actor has no filmography', () => {
@@ -122,4 +148,43 @@ test('keeps pagination visible when an out-of-range page has no works', () => {
   expect(html).toContain('共 45 部')
   expect(html).not.toContain('暂无出演作品')
   expect(html).toContain('上一页')
+})
+
+test('renders work filter tabs with library counts and sends the filter to the query', () => {
+  const worksState = (title: string): WorksState => ({
+    data: {
+      total: 1,
+      in_library_total: 1,
+      not_in_library_total: 7,
+      page: 1,
+      limit: 8,
+      works: [{ code: 'IN-001', title, in_library: title === 'Library Work' }]
+    },
+    isPending: false,
+    isError: false,
+    isFetching: false,
+    isPlaceholderData: false,
+    refetch: vi.fn()
+  })
+
+  state.current = worksState('Library Work')
+  const all = renderSection('7', 1, 'all')
+  expect(all).toContain('全部')
+  expect(all).toContain('已入库')
+  expect(all).toContain('未入库')
+  expect(all).toMatch(/已入库<span[^>]*>1<\/span>/)
+  expect(all).toMatch(/未入库<span[^>]*>7<\/span>/)
+  expect(all).toContain('共 1 部')
+  expect(all).toContain('Library Work')
+  expect(state.calls.at(-1)).toEqual({ actorKey: '7', page: 1, filter: 'all' })
+
+  state.current = worksState('Library Work')
+  const inLibrary = renderSection('7', 1, 'in_library')
+  expect(state.calls.at(-1)).toEqual({ actorKey: '7', page: 1, filter: 'in_library' })
+  expect(inLibrary).toContain('Library Work')
+
+  state.current = worksState('External Work')
+  const notInLibrary = renderSection('7', 1, 'not_in_library')
+  expect(state.calls.at(-1)).toEqual({ actorKey: '7', page: 1, filter: 'not_in_library' })
+  expect(notInLibrary).toContain('External Work')
 })

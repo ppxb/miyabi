@@ -23,3 +23,14 @@ test('actor detail keeps only the filmography page in the URL search', () => {
   })
   expect(validateActorDetailSearch({ page: 2, works_page: 0 })).toStrictEqual({})
 })
+
+test('actor detail round-trips the filmography library filter', () => {
+  expect(validateActorDetailSearch({ works_filter: 'in_library', works_page: 2 })).toStrictEqual({
+    works_page: 2,
+    works_filter: 'in_library'
+  })
+  expect(validateActorDetailSearch({ works_filter: 'not_in_library' })).toStrictEqual({
+    works_filter: 'not_in_library'
+  })
+  expect(validateActorDetailSearch({ works_filter: 'all' })).toStrictEqual({})
+})

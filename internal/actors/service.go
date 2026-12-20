@@ -57,6 +57,9 @@ type Detail struct {
 	// Enriching reports that provider lookups were still running when the
 	// request stopped waiting; the page can poll until they finish.
 	Enriching bool `json:"enriching,omitempty"`
+	// Enriched reports that every enabled actor provider was consulted and no
+	// enrichment round is pending.
+	Enriched bool `json:"enriched"`
 	// SourceLinks are the provider pages that supplied the profile.
 	SourceLinks []SourceLink `json:"source_links,omitempty"`
 }

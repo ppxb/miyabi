@@ -9,7 +9,8 @@ export const actorKeys = {
   detail: (key: string) => ['actors', 'detail', key] as const,
   // Filmography queries live under the detail prefix so card-badge refreshes
   // (viewed state, subtitles, library admission) invalidate them too.
-  works: (key: string, page = 1) => ['actors', 'detail', key, 'works', page] as const,
+  works: (key: string, page = 1, filter: 'all' | 'in_library' | 'not_in_library' = 'all') =>
+    ['actors', 'detail', key, 'works', filter, page] as const,
   // Actor pages embed library cards, so playback and subtitle changes refresh them.
   details: ['actors', 'detail'] as const
 }

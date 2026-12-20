@@ -496,6 +496,7 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 	if isRetiredActorSource("", sourceURL) {
 		sourceURL = ""
 	}
+	enriching := s.profileEnriching(ctx, p)
 	return Detail{
 		Summary:      summaryOf(p, movies),
 		Names:        names,
@@ -512,7 +513,8 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 		Skill:        deref(p.Skill),
 		DebutDate:    deref(p.DebutDate),
 		SourceURL:    sourceURL,
-		Enriching:    s.profileEnriching(ctx, p),
+		Enriching:    enriching,
+		Enriched:     !enriching && p.EnrichedAt != nil,
 		SourceLinks:  s.sourceLinks(p),
 	}, nil
 }

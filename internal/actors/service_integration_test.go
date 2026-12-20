@@ -499,8 +499,8 @@ func TestDetailDoesNotCallProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !detail.Enriching || provider.calls != 0 {
-		t.Fatalf("detail enriching=%v provider calls=%d", detail.Enriching, provider.calls)
+	if !detail.Enriching || detail.Enriched || provider.calls != 0 {
+		t.Fatalf("detail enriching=%v enriched=%v provider calls=%d", detail.Enriching, detail.Enriched, provider.calls)
 	}
 }
 
@@ -1113,8 +1113,8 @@ func TestEnrichPendingConsultsNewProviderOnEnrichedProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !detail.Enriching {
-		t.Fatal("profile missing a newly enabled provider is not marked enriching")
+	if !detail.Enriching || detail.Enriched {
+		t.Fatalf("profile missing a newly enabled provider: enriching=%v enriched=%v", detail.Enriching, detail.Enriched)
 	}
 	if err := svc.EnrichPending(ctx); err != nil {
 		t.Fatal(err)
@@ -1127,8 +1127,8 @@ func TestEnrichPendingConsultsNewProviderOnEnrichedProfile(t *testing.T) {
 		t.Fatalf("backfilled profile = providers:%q birthday:%q enriched:%v", p.EnrichedProviders, deref(p.Birthday), p.EnrichedAt != nil)
 	}
 	detail, err = svc.Detail(ctx, pid)
-	if err != nil || detail.Enriching {
-		t.Fatalf("detail after backfill enriching=%v err=%v", detail.Enriching, err)
+	if err != nil || detail.Enriching || !detail.Enriched {
+		t.Fatalf("detail after backfill enriching=%v enriched=%v err=%v", detail.Enriching, detail.Enriched, err)
 	}
 	if err := svc.EnrichPending(ctx); err != nil {
 		t.Fatal(err)

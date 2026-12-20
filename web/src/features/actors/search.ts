@@ -1,4 +1,4 @@
-import type { ActorFollowFilter } from '@/api/actors'
+import type { ActorFollowFilter, ActorWorksFilter } from '@/api/actors'
 import { parseSearchPage, parseSearchText } from '@/lib/search-schema'
 
 export type ActorsSearch = { q?: string; follow?: ActorFollowFilter; page?: number }
@@ -12,9 +12,20 @@ export function validateActorsSearch(search: Record<string, unknown>): ActorsSea
   }
 }
 
-export type ActorDetailSearch = { works_page?: number }
+export type ActorDetailSearch = {
+  works_page?: number
+  works_filter?: Exclude<ActorWorksFilter, 'all'>
+}
+
+export function parseActorWorksFilter(value: unknown): ActorWorksFilter {
+  return value === 'in_library' || value === 'not_in_library' ? value : 'all'
+}
 
 export function validateActorDetailSearch(search: Record<string, unknown>): ActorDetailSearch {
   const worksPage = parseSearchPage(search.works_page)
-  return worksPage ? { works_page: worksPage } : {}
+  const worksFilter = parseActorWorksFilter(search.works_filter)
+  return {
+    ...(worksPage ? { works_page: worksPage } : {}),
+    ...(worksFilter !== 'all' ? { works_filter: worksFilter } : {})
+  }
 }
