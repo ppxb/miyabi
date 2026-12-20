@@ -70,7 +70,7 @@ All settings are configured through environment variables. Defaults are used whe
 If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` to the IP used by the proxy to connect to Miyabi so client IPs are identified correctly.
 
 > [!NOTE]
-> Emby and Jellyfin settings (STRM/metadata output directory, server address, API key, library path, etc.) and the Miyabi external service address are configured in the Web UI under Settings → Output Targets after startup; when the external address is left empty it is inferred from the listen port and LAN IP. The default output directory is `/app/data/emby` (host: `/path/to/data/emby`); mount it into the Emby and Jellyfin containers as a media library.
+> Emby and Jellyfin settings (STRM/metadata output directory, server address, API key, library path, etc.) and the Miyabi external service address are configured in the Web UI under Settings → Output Targets after startup; when the external address is left empty it is inferred from the listen port and LAN IP. The default output directory is `/app/data/emby` (host: `/path/to/data/emby`); mount it into the Emby and Jellyfin containers as a media library. The Emby/Jellyfin **Preload media info** switch is off by default; enable it when server deployments fetch raw media slowly.
 
 ## FAQ
 
@@ -86,9 +86,19 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
 3. **Playing a Guangya movie fails, or SenPlayer reports it cannot get the playback stream?**
 
-   Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and downloads by source IP. On a server, proxy the URL-generation API and Emby/Jellyfin media fetching, or use a 302 redirect proxy (e.g. fntv-proxy) so the client downloads the direct link.
+   Guangya does not support transcoding (HTTP 502 from `/api/play/qualities` is expected) and rate-limits URL generation and CDN downloads by source IP:
+   - Do not call `api.guangyapan.com` directly from the server IP (it returns throttled links); route both `api.guangyapan.com` and `*.guangyacdn.com` through a proxy node by domain.
+   - Emby runs ffprobe synchronously during the first PlaybackInfo and can exceed SenPlayer's 30-second timeout; enable **Preload media info** (`warm_media`, off by default) so Miyabi warms missing `.strm` media info in the background.
+   - Use MediaInfoKeeper for direct playback (see below); older fntv-proxy builds drop `PlaySessionId`, which breaks progress sync.
 
-4. **Actor filmography does not load, or logs show `resolved to private/loopback IP 198.18.0.x`?**
+4. **How should MediaInfoKeeper be used with Miyabi?**
+
+   Use MediaInfoKeeper only to make Emby return 302 for `.strm` streams (it leaves PlaybackInfo and `PlaySessionId` intact):
+   - Enable only `Enhance` → **Video Strm direct redirect** (`EnableStrmVideoDirectRedirect`); disable **Follow 302** (`StrmVideoDirectRedirectFollow302`), which can add about 3 seconds to a slow cold link resolution.
+   - Keep preloading in Miyabi; disable the plugin's `EnableMediaInfoPrefetch`, `ExtractMediaInfoOnItemDetail`, and the item-added media-info extraction/refresh tasks on the main page.
+   - Disable enhancements that may conflict with Miyabi's metadata/NFO export/refresh notifications: `EnableNfoMetadataEnhance`, `EnableNotificationEnhance`, `TakeOverRefreshQueue`, `EnableEpisodeImageAspectRatioOptimize`, `EnableEpisodeBackdropFallback`, `EnableAudioAlbumPrimaryFallback`, `EnableIntroMarkerCards`, `EnableDetailedNetworkRequestLogging`, and under `MetaData` the title/TVDB fallbacks, episode group, and missing-episodes enhancement.
+
+5. **Actor filmography does not load, or logs show `resolved to private/loopback IP 198.18.0.x`?**
 
    When Clash / mihomo on the server runs TUN with DNS in `fake-ip` mode, source domains (such as `avactress.net` and `minnano-av.com`) resolve to Fake-IP addresses in `198.18.0.0/15`. Miyabi's SSRF protection rejects private/loopback addresses, so the actor filmography endpoint returns 500; avatars, scraping, and actor enrichment may also fail. Change mihomo's `dns.enhanced-mode` to `redir-host` (or exclude the affected domains in `fake-ip-filter`) so domains resolve to real public IPs, then reload mihomo and refresh the page.
 

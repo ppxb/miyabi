@@ -70,7 +70,7 @@ docker compose pull && docker compose up -d
 部署在 nginx 等反向代理后面时，需将反向代理连接 Miyabi 时使用的 IP 填入 `MIYABI_TRUSTED_PROXIES`，以便正确识别客户端 IP。
 
 > [!NOTE]
-> Emby 与 Jellyfin 相关配置（STRM/元数据输出目录、服务器地址、API Key、媒体库路径等）及「Miyabi 对外服务地址」均在服务启动后通过 Web 界面「设置」→「输出目标」配置；对外服务地址留空时默认根据监听端口和局域网 IP 自动推导。默认输出目录为 `/app/data/emby`（宿主机 `/path/to/data/emby`），可同时挂载至 Emby 与 Jellyfin 容器作为媒体库。
+> Emby 与 Jellyfin 相关配置（STRM/元数据输出目录、服务器地址、API Key、媒体库路径等）及「Miyabi 对外服务地址」均在服务启动后通过 Web 界面「设置」→「输出目标」配置；对外服务地址留空时默认根据监听端口和局域网 IP 自动推导。默认输出目录为 `/app/data/emby`（宿主机 `/path/to/data/emby`），可同时挂载至 Emby 与 Jellyfin 容器作为媒体库。Emby / Jellyfin 设置中的「预热媒体信息」默认关闭，服务器部署拉取原始数据较慢时开启即可。
 
 ## 常见问题
 
@@ -86,9 +86,19 @@ docker compose pull && docker compose up -d
 
 3. **播放光鸭影片失败，或 SenPlayer 提示「获取播放流失败」？**
 
-   光鸭不支持转码（`/api/play/qualities` 返回 502 属正常），且会按来源 IP 对取链和下载限速：服务器场景需为取链配置代理并让 Emby / Jellyfin 等拉流流量走代理，或通过 302 反代（如 fntv-proxy）让客户端直接下载直链。
+   光鸭不支持转码（`/api/play/qualities` 返回 502 属正常），并按来源 IP 对取链 API 和 CDN 下载限速：
+   - `api.guangyapan.com` 不要从服务器 IP 直连（会返回限速直链）；代理需按域名同时覆盖 `api.guangyapan.com` 和 `*.guangyacdn.com`。
+   - Emby 首次 PlaybackInfo 会同步 ffprobe，出口慢时易超过 SenPlayer 30 秒超时；建议开启「预热媒体信息」（`warm_media`，默认关闭），由 Miyabi 后台预热缺失 MediaStreams 的 `.strm`。
+   - 播放直连可用 MediaInfoKeeper（见下条）；如用 fntv-proxy，注意旧版会丢失 `PlaySessionId` 导致进度不同步。
 
-4. **演员出演作品不显示，或日志出现 `resolved to private/loopback IP 198.18.0.x`？**
+4. **MediaInfoKeeper 怎么配合 Miyabi 使用？**
+
+   MediaInfoKeeper 只用来让 Emby 的 `.strm` 取流返回 302（不改写 PlaybackInfo，能保留 `PlaySessionId`）：
+   - 仅开启 `Enhance` 的「视频 Strm 直连」（`EnableStrmVideoDirectRedirect`），关闭「跟踪 302」（`StrmVideoDirectRedirectFollow302`），避免冷取链额外等待约 3 秒。
+   - 预热交给 Miyabi，关闭插件的 `EnableMediaInfoPrefetch`、`ExtractMediaInfoOnItemDetail` 及主页面的入库媒体信息提取/刷新任务。
+   - 建议关闭可能与 Miyabi 元数据/NFO/刷新通知冲突的增强：`EnableNfoMetadataEnhance`、`EnableNotificationEnhance`、`TakeOverRefreshQueue`、`EnableEpisodeImageAspectRatioOptimize`、`EnableEpisodeBackdropFallback`、`EnableAudioAlbumPrimaryFallback`、`EnableIntroMarkerCards`、`EnableDetailedNetworkRequestLogging`，以及 `MetaData` 中的标题/TVDB 回退、剧集组、缺失剧集增强。
+
+5. **演员出演作品不显示，或日志出现 `resolved to private/loopback IP 198.18.0.x`？**
 
    服务器上的 Clash / mihomo 开启 TUN 且 DNS 为 `fake-ip` 模式时，来源站域名（如 `avactress.net`、`minnano-av.com` 等）会被解析到 `198.18.0.0/15` 的 Fake-IP。Miyabi 的 SSRF 防护会拒绝访问私有/回环地址，导致演员出演作品接口返回 500，头像、刮削和演员资料补全也可能失败。将 mihomo 的 `dns.enhanced-mode` 改为 `redir-host`（或在 `fake-ip-filter` 中排除相关域名），使域名解析为真实公网 IP，重载 mihomo 后刷新页面即可。
 
