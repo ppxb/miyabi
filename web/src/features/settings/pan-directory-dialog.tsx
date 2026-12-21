@@ -36,7 +36,7 @@ export function PanDirectoryDialog({
         <DialogHeader>
           <DialogTitle>管理挂载目录</DialogTitle>
           <DialogDescription>
-            可同时挂载多个子目录，每个目录作为独立媒体源分别扫描入库。
+            可同时挂载多个子目录，每个目录作为独立媒体源分别扫描入库
           </DialogDescription>
         </DialogHeader>
         {/* Keep the picker mounted through DialogContent's exit animation. */}
@@ -108,8 +108,8 @@ function DirectoryPicker({
 
   return (
     <div className="min-w-0 space-y-4">
-      <div className="space-y-2">
-        <span className="text-xs font-medium text-muted-foreground">
+      <div className="flex flex-col space-y-2">
+        <span className="text-muted-foreground">
           已挂载 {directories.length > 0 ? directories.length : 0} 个目录
         </span>
         {directories.length > 0 ? (
