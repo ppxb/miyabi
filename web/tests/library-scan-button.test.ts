@@ -62,7 +62,7 @@ test('library page header shows the multi-source description without scan contro
     createElement(LibraryPlayerDialogProvider, null, createElement(LibraryPage))
   )
   expect(useRecentMovies).toHaveBeenCalledTimes(1)
-  expect(html).toContain('去源管理')
+  expect(html).toContain('去存储源')
   expect(html).toContain('最近加入、正在观看与高分影片')
   expect(html).not.toContain('扫描并修复')
 })

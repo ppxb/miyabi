@@ -102,7 +102,7 @@ export function DownloadSection() {
     }
     const target = selectedTarget ?? targets[0]
     if (!target) {
-      toast.error('请先在「设置 → 源管理」挂载网盘媒体目录')
+      toast.error('请先在「设置 → 存储源」挂载网盘媒体目录')
       return
     }
     updateFields({
@@ -117,7 +117,7 @@ export function DownloadSection() {
     if (form.autoMode !== 'off' && !selectedTarget) {
       toast.error(
         targets.length === 0
-          ? '请先在「设置 → 源管理」挂载网盘媒体目录'
+          ? '请先在「设置 → 存储源」挂载网盘媒体目录'
           : '请选择自动下载使用的网盘目录'
       )
       return
@@ -183,7 +183,7 @@ export function DownloadSection() {
                       to="/settings/sources"
                       className="text-foreground underline underline-offset-4"
                     >
-                      设置 → 源管理
+                      设置 → 存储源
                     </Link>{' '}
                     挂载网盘媒体目录
                   </>

@@ -186,7 +186,7 @@ func (s *Service) StartScan(ctx context.Context) (domain.TaskInfo, error) {
 		return domain.TaskInfo{}, err
 	}
 	if !queued {
-		return domain.TaskInfo{}, domain.E(domain.KindInvalid, "没有可扫描的存储源，请先在设置 → 源管理中添加", nil)
+		return domain.TaskInfo{}, domain.E(domain.KindInvalid, "没有可扫描的存储源，请先在设置 → 存储源中添加", nil)
 	}
 	return info, nil
 }
@@ -198,7 +198,7 @@ func (s *Service) StartRebuild(ctx context.Context) (domain.TaskInfo, error) {
 		return domain.TaskInfo{}, err
 	}
 	if !queued {
-		return domain.TaskInfo{}, domain.E(domain.KindInvalid, "没有可扫描的存储源，请先在设置 → 源管理中添加", nil)
+		return domain.TaskInfo{}, domain.E(domain.KindInvalid, "没有可扫描的存储源，请先在设置 → 存储源中添加", nil)
 	}
 	return info, nil
 }

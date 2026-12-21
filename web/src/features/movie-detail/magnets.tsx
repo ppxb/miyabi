@@ -166,7 +166,7 @@ export function MovieMagnets({
         <p className="text-sm text-muted-foreground">
           请先到{' '}
           <Link to="/settings/sources" className="text-foreground underline underline-offset-4">
-            设置 → 源管理
+            设置 → 存储源
           </Link>{' '}
           为网盘账号挂载媒体目录，再一键加入网盘。
         </p>

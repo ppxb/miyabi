@@ -195,13 +195,13 @@ test('save submits the whole draft once', () => {
 test('save is blocked without a mounted account when auto download is enabled', () => {
   state.draft = { autoMode: 'new', accountID: '', directoryID: '' }
   submitForm()
-  expect(state.toastError).toHaveBeenCalledWith('请先在「设置 → 源管理」挂载网盘媒体目录')
+  expect(state.toastError).toHaveBeenCalledWith('请先在「设置 → 存储源」挂载网盘媒体目录')
   expect(state.mutate).not.toHaveBeenCalled()
 })
 
 test('auto download cannot be enabled without a mounted account', () => {
   changeSelect(autoDownloadSelect(), 'new')
-  expect(state.toastError).toHaveBeenCalledWith('请先在「设置 → 源管理」挂载网盘媒体目录')
+  expect(state.toastError).toHaveBeenCalledWith('请先在「设置 → 存储源」挂载网盘媒体目录')
   expect(state.updateFields).not.toHaveBeenCalled()
 })
 

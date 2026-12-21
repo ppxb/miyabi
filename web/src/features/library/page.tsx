@@ -85,7 +85,7 @@ function LibraryEmptyState({ source }: { source?: LibrarySource }) {
     <EmptyState
       title={
         !source
-          ? '在设置 → 源管理中添加并登录存储源后，扫描入库'
+          ? '在设置 → 存储源中添加并登录存储源后，扫描入库'
           : scanning
             ? connection.status === 'connected'
               ? `${latestScan?.rebuild ? '正在重建' : '正在同步'}，识别到的影片会陆续显示`
@@ -100,7 +100,7 @@ function LibraryEmptyState({ source }: { source?: LibrarySource }) {
             nativeButton={false}
             render={<Link to="/settings/sources" />}
           >
-            去源管理
+            去存储源
           </Button>
         ) : undefined
       }

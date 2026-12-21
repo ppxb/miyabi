@@ -17,7 +17,7 @@ import { PageHeader } from '@/components/page-header'
 
 const SETTINGS_NAV = [
   { to: '/settings', label: '常规', icon: SlidersHorizontalIcon },
-  { to: '/settings/sources', label: '源管理', icon: HardDriveIcon },
+  { to: '/settings/sources', label: '存储源', icon: HardDriveIcon },
   { to: '/settings/metadata', label: '元数据', icon: TagsIcon },
   { to: '/settings/data', label: '数据和任务', icon: DatabaseIcon },
   { to: '/settings/diagnostics', label: '日志与磁盘', icon: ScrollTextIcon },
@@ -36,7 +36,7 @@ function SettingsLayout() {
 
   return (
     <AppPage>
-      <PageHeader title="设置" description="管理应用选项、存储源与元数据" />
+      <PageHeader title="设置" description="管理应用相关配置" />
       <div className="flex flex-col gap-6 md:flex-row md:gap-8">
         <nav
           aria-label="设置导航"
@@ -56,7 +56,7 @@ function SettingsLayout() {
                 className={cn(
                   'flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm whitespace-nowrap transition-colors',
                   active
-                    ? 'bg-muted font-medium text-foreground'
+                    ? 'bg-muted'
                     : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
                 )}
               >
