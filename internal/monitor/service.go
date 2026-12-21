@@ -53,14 +53,17 @@ type ActorIDResolver interface {
 	ResolveActorID(ctx context.Context, names []string) (string, bool, error)
 }
 
-// ActressSource lists an actress's works on FANZA, the primary source.
+// ActressSource resolves an actress name to her FANZA id. The works themselves
+// come from ActorFilmography, the same persisted list the actor page shows.
 type ActressSource interface {
 	ResolveActress(ctx context.Context, names []string) (string, error)
-	ActressWorks(ctx context.Context, actressID string) ([]domain.Movie, error)
-	// ActressWorksPage lists one page of an actress's works and reports
-	// whether another page follows.
-	ActressWorksPage(ctx context.Context, actressID string, offset int) ([]domain.Movie, bool, error)
 }
+
+// ActorFilmography returns an actor's complete external works from the shared
+// actor filmography, refreshing it when it was last synced at or before since.
+// fanzaID is a source id resolved for the subscription; it is used as a lookup
+// fallback when the actor profile has none.
+type ActorFilmography func(ctx context.Context, key, fanzaID string, since time.Time) ([]domain.Movie, error)
 
 // ActorIdentity is a library actor as following needs it.
 type ActorIdentity struct {
@@ -82,13 +85,14 @@ type Service struct {
 	discover        Discoverer
 	fanza           ActressSource
 	actors          ActorLookup
+	filmography     ActorFilmography
 	actorIDResolver ActorIDResolver
 	tasks           *tasks.Service
 	cleanupDone     atomic.Bool
 }
 
-func New(database *ent.Client, discover Discoverer, fanza ActressSource, actors ActorLookup, taskSvc *tasks.Service) *Service {
-	return &Service{database: database, discover: discover, fanza: fanza, actors: actors, tasks: taskSvc}
+func New(database *ent.Client, discover Discoverer, fanza ActressSource, actors ActorLookup, filmography ActorFilmography, taskSvc *tasks.Service) *Service {
+	return &Service{database: database, discover: discover, fanza: fanza, actors: actors, filmography: filmography, tasks: taskSvc}
 }
 
 // SetActorIDResolver wires the optional JavDB account used to resolve an

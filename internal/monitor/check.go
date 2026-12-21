@@ -176,7 +176,14 @@ func (service *Service) checkActor(ctx context.Context, record *ent.Subscription
 			slog.WarnContext(ctx, "update actor subscription sources failed", "subscription", record.ID, "error", err)
 		}
 	}
-	movies, err := service.actorWorks(ctx, fanzaID, javdbID)
+	// The first check may reuse a filmography the actor page synced within the
+	// regular TTL. Later checks require a refresh synced after now so works
+	// announced since the previous check are observed.
+	var since time.Time
+	if cursor.Initialized {
+		since = time.Now()
+	}
+	movies, err := service.actorWorks(ctx, record, fanzaID, javdbID, since)
 	if err != nil {
 		return service.deferCheck(ctx, record, now, domain.E(domain.KindUpstream, "查询演员新作失败："+domain.PublicMessage(err), err))
 	}

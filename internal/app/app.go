@@ -241,7 +241,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	)
 	// Actors without a movie in the visible library sources stay out of the catalog.
 	actorsSvc.SetFileScope(libSvc.FileScope)
-	monitorSvc := monitor.New(store.Client, catalogueSvc, fanza, followedActor(actorsSvc), taskSvc)
+	monitorSvc := monitor.New(store.Client, catalogueSvc, fanza, followedActor(actorsSvc), followedFilmography(actorsSvc), taskSvc)
 	monitorSvc.SetActorIDResolver(catalogueSvc)
 	if err := monitorSvc.MigrateWorkKeys(ctx); err != nil {
 		return nil, fmt.Errorf("migrate subscription work keys: %w", err)

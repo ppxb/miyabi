@@ -191,7 +191,13 @@ func newFixture(t *testing.T) fixture {
 		}
 		return ActorIdentity{Key: key, Name: key, Names: []string{key}, JavdbID: key}, nil
 	}
-	f.service = New(store.Client, f.discover, f.fanza, lookup, f.tasks)
+	filmography := func(ctx context.Context, _ string, fanzaID string, _ time.Time) ([]domain.Movie, error) {
+		if fanzaID == "" {
+			return nil, nil
+		}
+		return f.fanza.ActressWorks(ctx, fanzaID)
+	}
+	f.service = New(store.Client, f.discover, f.fanza, lookup, filmography, f.tasks)
 	f.service.SetActorIDResolver(f.resolver)
 	return f
 }

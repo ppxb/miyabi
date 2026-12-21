@@ -23,12 +23,13 @@ const (
 )
 
 // Backfill imports one page of a followed actor's back catalogue per call.
-// FANZA is imported first; once it is complete, the JavDB public actor pages
-// fill works FANZA does not list. The worker runs separately from the daily
-// check so the import stays low priority: each run records at most one page,
-// and updated_at advances on every handled page so the queue rotates between
-// actors. A failed page advances no offset and is retried on the next tick;
-// rotation keeps one failing actor from blocking the others.
+// The FANZA catalogue is read from the persisted actor filmography shared with
+// the actor page, so it is not fetched from upstream a second time; JavDB
+// public actor pages fill works FANZA does not list. The worker runs separately
+// from the daily check so the import stays low priority: each run records at
+// most one page, and updated_at advances on every handled page so the queue
+// rotates between actors. A failed page advances no offset and is retried on
+// the next tick; rotation keeps one failing actor from blocking the others.
 func (service *Service) Backfill(ctx context.Context) error {
 	record, err := service.nextBackfill(ctx)
 	if err != nil || record == nil {
@@ -42,12 +43,18 @@ func (service *Service) Backfill(ctx context.Context) error {
 
 func (service *Service) backfillFanza(ctx context.Context, record *ent.Subscription) error {
 	page := record.BackfillPage
-	movies, hasMore, err := service.fanza.ActressWorksPage(ctx, record.FanzaID, page*actorFeedPageSize)
+	works, err := service.filmography(ctx, record.TargetID, record.FanzaID, time.Time{})
 	if err != nil {
 		service.deferBackfill(ctx, record)
 		return fmt.Errorf("backfill actor %s page %d: %w", subscriptionLabel(record), page, err)
 	}
-	return service.recordBackfillPage(ctx, record, movies, "fanza", hasMore)
+	start := page * actorFeedPageSize
+	end := min(len(works), start+actorFeedPageSize)
+	var movies []domain.Movie
+	if start < end {
+		movies = works[start:end]
+	}
+	return service.recordBackfillPage(ctx, record, movies, "fanza", end < len(works))
 }
 
 func (service *Service) backfillJavdb(ctx context.Context, record *ent.Subscription) error {

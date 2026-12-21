@@ -60,10 +60,12 @@ func (service *Service) AddActor(ctx context.Context, actorKey string) (Item, er
 	return subscriptionItem(record), nil
 }
 
-// actorWorks lists FANZA and JavDB pages, merges them with FANZA priority, and
-// treats one successful source as a successful check. JavDB is skipped unless
-// its optional account is logged in.
-func (service *Service) actorWorks(ctx context.Context, fanzaID, javdbID string) ([]domain.Movie, error) {
+// actorWorks merges the actor's persisted filmography with JavDB pages, with
+// FANZA priority, and treats one successful source as a successful check. The
+// filmography is the catalogue the actor page already shows, so FANZA works are
+// not fetched a second time. JavDB is skipped unless its optional account is
+// logged in.
+func (service *Service) actorWorks(ctx context.Context, record *ent.Subscription, fanzaID, javdbID string, since time.Time) ([]domain.Movie, error) {
 	if fanzaID == "" && javdbID == "" {
 		return nil, domain.E(domain.KindInvalid, "没有可用的影片来源", nil)
 	}
@@ -72,9 +74,9 @@ func (service *Service) actorWorks(ctx context.Context, fanzaID, javdbID string)
 	sources, successes := 0, 0
 	if fanzaID != "" {
 		sources++
-		movies, err := service.fanza.ActressWorks(ctx, fanzaID)
+		movies, err := service.filmography(ctx, record.TargetID, fanzaID, since)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("list FANZA actress %s works: %w", fanzaID, err))
+			errs = append(errs, fmt.Errorf("list FANZA works for actor %s: %w", record.TargetID, err))
 		} else {
 			fanzaMovies, successes = movies, successes+1
 		}

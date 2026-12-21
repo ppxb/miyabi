@@ -109,10 +109,11 @@ type Service struct {
 	settings       []domain.SourceToggle
 	settingsLoaded bool
 	// filmSyncMu guards filmSyncInFlight, filmSyncRetry, and filmSyncSlots. The
-	// in-flight set deduplicates per-profile jobs, the retry map backs off after
-	// failures, and the slot channel bounds concurrent full syncs.
+	// in-flight jobs deduplicate per-profile syncs and wake callers waiting for
+	// one, the retry map backs off after failures, and the slot channel bounds
+	// concurrent full syncs.
 	filmSyncMu       sync.Mutex
-	filmSyncInFlight map[int]bool
+	filmSyncInFlight map[int]*filmographyJob
 	filmSyncRetry    map[int]time.Time
 	filmSyncSlots    chan struct{}
 	// background runs filmography sync jobs; tests replace it to control timing.
@@ -127,7 +128,7 @@ func New(db *ent.Client, g *gfriends.Client, dataDir string, imageHTTP *netx.Cli
 		imageHTTP:        imageHTTP,
 		providers:        providers,
 		enrichInFlight:   make(map[int]struct{}),
-		filmSyncInFlight: make(map[int]bool),
+		filmSyncInFlight: make(map[int]*filmographyJob),
 		filmSyncRetry:    make(map[int]time.Time),
 		filmSyncSlots:    make(chan struct{}, filmographySyncConcurrency),
 		background:       func(fn func()) { go fn() },
