@@ -10,6 +10,8 @@ import { FollowButton } from './follow-button'
 
 export function ActorCard({ actor }: { actor: ActorSummary }) {
   const providers = [...new Set(actor.sources.map(source => source.provider))]
+  const visibleProviders = providers.slice(0, 2)
+  const extraProviders = providers.length - visibleProviders.length
 
   return (
     <SpotlightCard>
@@ -32,11 +34,16 @@ export function ActorCard({ actor }: { actor: ActorSummary }) {
           <div className="text-[15px] text-muted-foreground">库内 {actor.movie_count} 部作品</div>
         </div>
         <div className="flex flex-wrap gap-1">
-          {providers.map(provider => (
+          {visibleProviders.map(provider => (
             <Badge key={provider} variant="secondary" className="max-w-full">
               {actorSourceName(provider)}
             </Badge>
           ))}
+          {extraProviders > 0 ? (
+            <Badge variant="secondary" className="tabular-nums">
+              +{extraProviders}
+            </Badge>
+          ) : null}
         </div>
       </div>
     </SpotlightCard>

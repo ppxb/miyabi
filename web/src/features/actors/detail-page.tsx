@@ -110,6 +110,8 @@ export function ActorDetailPage({
     ...actor.sources.map(source => source.provider),
     ...sourceLinks.map(link => link.provider)
   ])
+  const visibleSources = actor.sources.slice(0, 2)
+  const extraSources = actor.sources.length - visibleSources.length
   const profileComplete =
     !actor.enriching &&
     (actor.enriched ?? true) &&
@@ -135,11 +137,14 @@ export function ActorDetailPage({
             <p className="text-sm text-muted-foreground">{actor.aliases.join(' / ')}</p>
           ) : null}
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-            {actor.sources.map(source => (
+            {visibleSources.map(source => (
               <Badge key={`${source.provider}:${source.source_id}`}>
                 {actorSourceName(source.provider)}
               </Badge>
             ))}
+            {extraSources > 0 ? (
+              <Badge className="tabular-nums">+{extraSources}</Badge>
+            ) : null}
             {sourceLinks.map(link => (
               <Button
                 key={`${link.provider}:${link.url}`}
