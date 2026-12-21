@@ -18,7 +18,7 @@ export function MagnetSourcesSection() {
     <SettingsSection
       icon={<MagnetIcon />}
       title="磁力链来源"
-      description="以下来源补充影片磁力链接（需要代理）。"
+      description="以下来源补充影片磁力链接（需要代理）"
     >
       <SourceToggleList
         query={query}

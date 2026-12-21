@@ -1,4 +1,4 @@
-import { DownloadIcon, ExternalLinkIcon, PlayIcon } from 'lucide-react'
+import { ArrowUpRightIcon, DownloadIcon, PlayIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { SettingRow, SettingsSection } from './shared'
@@ -32,7 +32,7 @@ export function MpvSection() {
             render={<a href="https://mpv.io/installation/" target="_blank" rel="noreferrer" />}
           >
             下载 MPV 播放器
-            <ExternalLinkIcon data-icon="inline-end" />
+            <ArrowUpRightIcon data-icon="inline-end" />
           </Button>
           <Button
             type="button"

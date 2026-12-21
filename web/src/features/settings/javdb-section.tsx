@@ -44,7 +44,7 @@ export function JavDBSection() {
   return (
     <SettingsSection
       icon={<KeyRoundIcon />}
-      title="JavDB 账号"
+      title="JavDB"
       description="用于「探索 → 分类浏览」获取分类与影片列表"
     >
       {query.isError ? (
@@ -195,7 +195,12 @@ function JavDBForm({ config }: { config: JavDBConfig }) {
 
         <SettingsActions>
           {config.username || authenticated ? (
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmClear(true)}>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setConfirmClear(true)}
+            >
               清除账号
             </Button>
           ) : null}
@@ -280,7 +285,9 @@ function JavDBForm({ config }: { config: JavDBConfig }) {
                 aria-invalid={Boolean(captchaError)}
                 aria-describedby={captchaError ? `${captchaId}-error` : undefined}
               />
-              {captchaError ? <FieldError id={`${captchaId}-error`}>{captchaError}</FieldError> : null}
+              {captchaError ? (
+                <FieldError id={`${captchaId}-error`}>{captchaError}</FieldError>
+              ) : null}
             </Field>
             <DialogFooter>
               <Button

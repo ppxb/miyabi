@@ -24,7 +24,7 @@ const SETTINGS_NAV = [
   { to: '/settings/outputs', label: '输出目标', icon: Share2Icon },
   { to: '/settings/network', label: '网络', icon: NetworkIcon },
   { to: '/settings/download', label: '下载', icon: DownloadIcon },
-  { to: '/settings/javdb', label: 'JavDB 账号', icon: KeyRoundIcon }
+  { to: '/settings/javdb', label: 'JavDB', icon: KeyRoundIcon }
 ] as const
 
 export const Route = createFileRoute('/settings')({

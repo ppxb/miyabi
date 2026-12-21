@@ -141,14 +141,15 @@ export function ActorDetailPage({
               </Badge>
             ))}
             {sourceLinks.map(link => (
-              <Badge
+              <Button
                 key={`${link.provider}:${link.url}`}
                 variant="link"
+                nativeButton={false}
                 render={<a href={link.url} target="_blank" rel="noreferrer" />}
               >
                 {actorSourceName(link.provider) || '资料来源'}
                 <ArrowUpRightIcon data-icon="inline-end" />
-              </Badge>
+              </Button>
             ))}
           </div>
         </div>
