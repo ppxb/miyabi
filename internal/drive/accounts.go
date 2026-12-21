@@ -275,7 +275,11 @@ func (d *Drive) saveAccountMount(ctx context.Context, accountID string, mount mo
 		if err := tx.Commit(); err != nil {
 			return err
 		}
-		d.invalidateAccountStatus(accountID)
+		var mounts []mountRecord
+		if mount.ID != "" {
+			mounts = append(mounts, mount)
+		}
+		d.syncCachedAccountDirectories(accountID, mounts)
 		// Bump after the write completes so a session created while the mount was
 		// changing cannot pair the new version with the old directory snapshot.
 		d.bumpAccountAuthorization(accountID)
@@ -348,7 +352,7 @@ func (d *Drive) replaceAccountMounts(ctx context.Context, accountID, provider st
 		if err := tx.Commit(); err != nil {
 			return err
 		}
-		d.invalidateAccountStatus(accountID)
+		d.syncCachedAccountDirectories(accountID, mounts)
 		d.bumpAccountAuthorization(accountID)
 		d.bumpMountsVersion()
 		return nil

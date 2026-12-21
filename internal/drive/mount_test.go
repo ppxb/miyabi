@@ -3,7 +3,9 @@ package drive
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/pan"
@@ -121,6 +123,52 @@ func TestSetMountsForAccountMountsMultipleDirectories(t *testing.T) {
 	}
 	if directories, err := d.SetMountsForAccount(ctx, "A", []string{movies.ID}); err != nil || len(directories) != 1 || directories[0] != movies {
 		t.Fatalf("unchanged directory = %+v err=%v", directories, err)
+	}
+}
+
+type resolverStub struct {
+	*stubClient
+	mu       sync.Mutex
+	resolved []string
+}
+
+func (c *resolverStub) ResolveDirectory(_ context.Context, _, directoryID string) (pan.DirectoryInfo, error) {
+	if directoryID == "10" {
+		time.Sleep(20 * time.Millisecond)
+	}
+	c.mu.Lock()
+	c.resolved = append(c.resolved, directoryID)
+	c.mu.Unlock()
+	name := "Resolved" + directoryID
+	return pan.DirectoryInfo{Name: name, Path: []pan.Directory{{ID: directoryID, Name: name}}}, nil
+}
+
+func TestSetMountsForAccountResolvesDirectoriesWithoutListing(t *testing.T) {
+	ctx := t.Context()
+	base := &stubClient{}
+	base.list = func(context.Context, string, string, int, int) (pan.FilePage, error) {
+		t.Error("mount resolution listed directory contents")
+		return pan.FilePage{}, nil
+	}
+	client := &resolverStub{stubClient: base}
+	d := newTestDrive(t, client)
+	if err := d.saveAccountTokens(ctx, "A", testTokens("account")); err != nil {
+		t.Fatal(err)
+	}
+	directories, err := d.SetMountsForAccount(ctx, "A", []string{"20", "10"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(directories) != 2 || directories[0].ID != "20" || directories[1].ID != "10" {
+		t.Fatalf("directories = %+v", directories)
+	}
+	if directories[0].Path != "/Resolved20" || directories[1].Name != "Resolved10" {
+		t.Fatalf("resolved metadata = %+v", directories)
+	}
+	client.mu.Lock()
+	defer client.mu.Unlock()
+	if len(client.resolved) != 2 {
+		t.Fatalf("resolved directory IDs = %v", client.resolved)
 	}
 }
 

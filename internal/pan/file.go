@@ -16,6 +16,13 @@ type Directory struct {
 	Name string `json:"name"`
 }
 
+// DirectoryInfo is the metadata needed to mount a directory without listing
+// its contents: its canonical name and its path from the provider root.
+type DirectoryInfo struct {
+	Name string
+	Path []Directory
+}
+
 type File struct {
 	ID          string `json:"id"`
 	ParentID    string `json:"parent_id"`
@@ -105,6 +112,20 @@ func (client *Client) List(ctx context.Context, accessToken, directoryID string,
 		page.Path[index] = Directory{ID: directory.ID.String(), Name: directory.Name}
 	}
 	return page, nil
+}
+
+// ResolveDirectory returns a directory's name and path from one listing
+// request. 115 includes the ancestry chain with every file list response, so
+// no extra detail lookups are needed.
+func (client *Client) ResolveDirectory(ctx context.Context, accessToken, directoryID string) (DirectoryInfo, error) {
+	page, err := client.List(ctx, accessToken, directoryID, 0, 1)
+	if err != nil {
+		return DirectoryInfo{}, err
+	}
+	if len(page.Path) == 0 {
+		return DirectoryInfo{}, ErrNotFound
+	}
+	return DirectoryInfo{Name: page.Path[len(page.Path)-1].Name, Path: page.Path}, nil
 }
 
 // SHA1 computes the uppercase hexadecimal SHA-1 digest for a byte slice.

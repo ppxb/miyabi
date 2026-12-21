@@ -65,6 +65,7 @@ type nameCacheEntry struct {
 	name         string
 	parents      string
 	parentsKnown bool
+	directory    bool
 	expiresAt    time.Time
 }
 
@@ -518,6 +519,60 @@ func (c *Client) List(ctx context.Context, accessToken, directoryID string, offs
 	return result, nil
 }
 
+// ResolveDirectory returns a directory's name and path. Cached metadata answers
+// repeated mounts without upstream requests; otherwise only the target detail
+// and any missing ancestors are fetched, concurrently.
+func (c *Client) ResolveDirectory(ctx context.Context, accessToken, directoryID string) (pan.DirectoryInfo, error) {
+	if directoryID == "" || directoryID == "0" {
+		return pan.DirectoryInfo{
+			Name: "光鸭根目录",
+			Path: []pan.Directory{{ID: "0", Name: "光鸭根目录"}},
+		}, nil
+	}
+	scope := directoryScope(accessToken)
+	if info, ok := c.cachedPath(scope, directoryID); ok {
+		return info, nil
+	}
+	entry, err := c.lookupDirectory(ctx, accessToken, scope, directoryID, true)
+	if err != nil {
+		return pan.DirectoryInfo{}, err
+	}
+	if !entry.directory {
+		return pan.DirectoryInfo{}, domain.E(domain.KindInvalid, "目标不是目录", nil)
+	}
+	path, err := c.strictPathFromIDs(ctx, accessToken, scope, withDirectoryID(splitIDs(entry.parents), directoryID))
+	if err != nil {
+		return pan.DirectoryInfo{}, err
+	}
+	name := entry.name
+	if last := path[len(path)-1]; last.ID == directoryID && last.Name != "" {
+		name = last.Name
+	}
+	return pan.DirectoryInfo{Name: name, Path: path}, nil
+}
+
+// cachedPath assembles a directory path from cached metadata without any
+// upstream request.
+func (c *Client) cachedPath(scope, directoryID string) (pan.DirectoryInfo, bool) {
+	entry := c.cachedDirectory(scope + directoryID)
+	if !entry.directory || entry.name == "" || !entry.parentsKnown {
+		return pan.DirectoryInfo{}, false
+	}
+	ids := withDirectoryID(splitIDs(entry.parents), directoryID)
+	path := make([]pan.Directory, 0, len(ids))
+	for _, id := range ids {
+		name := entry.name
+		if id != directoryID {
+			name = c.cachedDirectory(scope + id).name
+		}
+		if name == "" {
+			return pan.DirectoryInfo{}, false
+		}
+		path = append(path, pan.Directory{ID: id, Name: name})
+	}
+	return pan.DirectoryInfo{Name: entry.name, Path: path}, true
+}
+
 func (c *Client) Info(ctx context.Context, accessToken, fileID string) (pan.FileInfo, error) {
 	item, err := c.detail(ctx, accessToken, fileID)
 	if err != nil {
@@ -948,7 +1003,8 @@ func (c *Client) rememberDirectory(scope string, item fileItem, parentsKnown boo
 	key := scope + item.FileID
 	entry := nameCacheEntry{
 		key: key, name: item.Name, parents: item.FullParentID,
-		parentsKnown: parentsKnown, expiresAt: time.Now().Add(nameCacheTTL),
+		parentsKnown: parentsKnown, directory: item.directory(),
+		expiresAt: time.Now().Add(nameCacheTTL),
 	}
 	if item.FileID == "" || item.Name == "" {
 		return entry
@@ -1066,6 +1122,19 @@ func fatalPathError(ctx context.Context, err error) error {
 // failures which reach the caller. A failed ordinary lookup leaves the ID
 // visible and can be retried by a later listing.
 func (c *Client) directory(ctx context.Context, accessToken, scope, id string, needParents bool) (nameCacheEntry, error) {
+	entry, err := c.lookupDirectory(ctx, accessToken, scope, id, needParents)
+	if err != nil {
+		if fatal := fatalPathError(ctx, err); fatal != nil {
+			return entry, fatal
+		}
+		return entry, nil
+	}
+	return entry, nil
+}
+
+// lookupDirectory resolves one directory's metadata through the cache and
+// singleflight detail lookup, reporting failures unchanged to strict callers.
+func (c *Client) lookupDirectory(ctx context.Context, accessToken, scope, id string, needParents bool) (nameCacheEntry, error) {
 	key := scope + id
 	entry := c.cachedDirectory(key)
 	if err := ctx.Err(); err != nil {
@@ -1092,10 +1161,7 @@ func (c *Client) directory(ctx context.Context, accessToken, scope, id string, n
 		return entry, ctx.Err()
 	case lookup := <-result:
 		if lookup.Err != nil {
-			if fatal := fatalPathError(ctx, lookup.Err); fatal != nil {
-				return entry, fatal
-			}
-			return entry, nil
+			return entry, lookup.Err
 		}
 		return lookup.Val.(nameCacheEntry), nil
 	}
@@ -1130,18 +1196,59 @@ func (c *Client) pathFor(ctx context.Context, accessToken, scope, directoryID st
 }
 
 func (c *Client) pathFromIDs(ctx context.Context, accessToken, scope string, ids []string) ([]pan.Directory, error) {
-	result := make([]pan.Directory, 0, len(ids))
-	for _, id := range ids {
+	return c.resolvePathIDs(ctx, accessToken, scope, ids, false)
+}
+
+// strictPathFromIDs resolves every segment and fails when any name cannot be
+// loaded, so a mount never stores a truncated path.
+func (c *Client) strictPathFromIDs(ctx context.Context, accessToken, scope string, ids []string) ([]pan.Directory, error) {
+	return c.resolvePathIDs(ctx, accessToken, scope, ids, true)
+}
+
+func (c *Client) resolvePathIDs(ctx context.Context, accessToken, scope string, ids []string, strict bool) ([]pan.Directory, error) {
+	names := make([]string, len(ids))
+	errs := make([]error, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
 		if id == "" {
 			continue
 		}
-		entry, err := c.directory(ctx, accessToken, scope, id, false)
-		if err != nil {
-			return nil, err
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var entry nameCacheEntry
+			var err error
+			if strict {
+				entry, err = c.lookupDirectory(ctx, accessToken, scope, id, false)
+			} else {
+				entry, err = c.directory(ctx, accessToken, scope, id, false)
+			}
+			names[i] = entry.name
+			errs[i] = err
+		}()
+	}
+	wg.Wait()
+	result := make([]pan.Directory, 0, len(ids))
+	for i, id := range ids {
+		if errs[i] != nil {
+			return nil, errs[i]
 		}
-		result = append(result, pan.Directory{ID: id, Name: entry.name})
+		if id == "" {
+			continue
+		}
+		if strict && names[i] == "" {
+			return nil, domain.E(domain.KindUpstream, "光鸭目录路径解析失败", nil)
+		}
+		result = append(result, pan.Directory{ID: id, Name: names[i]})
 	}
 	return result, nil
+}
+
+func withDirectoryID(ids []string, directoryID string) []string {
+	if len(ids) == 0 || ids[len(ids)-1] != directoryID {
+		return append(ids, directoryID)
+	}
+	return ids
 }
 
 func splitIDs(value string) []string {

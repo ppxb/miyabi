@@ -349,6 +349,46 @@ func TestListResolvesNestedDirectoryAfterRestart(t *testing.T) {
 	}
 }
 
+func TestResolveDirectoryUsesCachedMetadataWithoutRequest(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected upstream request %s", r.URL.Path)
+	})
+	acctKey := accountCacheKey("token")
+	client.rememberDirectory(acctKey, "folder-1", "", "Media")
+	client.rememberDirectory(acctKey, "folder-2", "folder-1", "Child")
+	info, err := client.ResolveDirectory(context.Background(), "token", "folder-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Name != "Child" || len(info.Path) != 3 ||
+		info.Path[1].ID != "folder-1" || info.Path[1].Name != "Media" ||
+		info.Path[2].ID != "folder-2" || info.Path[2].Name != "Child" {
+		t.Fatalf("resolved directory = %+v", info)
+	}
+}
+
+func TestResolveDirectoryFetchesMetadataWithoutListing(t *testing.T) {
+	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/drive/v1/files/folder-2":
+			fmt.Fprint(w, `{"id":"folder-2","parent_id":"folder-1","name":"Child","kind":"drive#folder"}`)
+		case "/drive/v1/files/folder-1":
+			fmt.Fprint(w, `{"id":"folder-1","parent_id":"","name":"Media","kind":"drive#folder"}`)
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+		}
+	})
+	info, err := client.ResolveDirectory(context.Background(), "token", "folder-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Name != "Child" || len(info.Path) != 3 ||
+		info.Path[1].ID != "folder-1" || info.Path[1].Name != "Media" ||
+		info.Path[2].ID != "folder-2" || info.Path[2].Name != "Child" {
+		t.Fatalf("resolved directory = %+v", info)
+	}
+}
+
 func TestInfoResolvesFileParentPath(t *testing.T) {
 	client := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

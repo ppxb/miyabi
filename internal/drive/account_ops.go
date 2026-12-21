@@ -9,6 +9,7 @@ import (
 
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/pan"
+	"golang.org/x/sync/errgroup"
 )
 
 // accountStatusTTL bounds how long an account profile may be reused. The
@@ -159,6 +160,27 @@ func (d *Drive) invalidateAccountStatus(accountID string) {
 	d.statusMu.Unlock()
 }
 
+// syncCachedAccountDirectories replaces the mount list stored with a cached
+// profile. Mount changes do not affect the account identity or space usage, so
+// the cached profile stays valid and no provider Account call is needed. The
+// generation bump makes an older in-flight lookup discard its stale snapshot.
+func (d *Drive) syncCachedAccountDirectories(accountID string, mounts []mountRecord) {
+	var directories []domain.LibraryDirectory
+	if len(mounts) > 0 {
+		directories = make([]domain.LibraryDirectory, len(mounts))
+		for i, mount := range mounts {
+			directories[i] = mount.LibraryDirectory
+		}
+	}
+	d.statusMu.Lock()
+	defer d.statusMu.Unlock()
+	d.accountStatusGenerations[accountID]++
+	if entry, ok := d.accountStatuses[accountID]; ok {
+		entry.status.Directories = directories
+		d.accountStatuses[accountID] = entry
+	}
+}
+
 // FilesPageSize is the page size of a stored account's file listing.
 const FilesPageSize = 100
 
@@ -200,24 +222,35 @@ func (d *Drive) SetMountsForAccount(ctx context.Context, accountID string, direc
 	for _, mount := range record.Mounts {
 		existing[mount.ID] = mount.LibraryDirectory
 	}
-	directories := make([]domain.LibraryDirectory, 0, len(ids))
-	var session *accountSession
-	for _, id := range ids {
+	directories := make([]domain.LibraryDirectory, len(ids))
+	var pending []int
+	for i, id := range ids {
 		if directory, ok := existing[id]; ok {
-			directories = append(directories, directory)
+			directories[i] = directory
 			continue
 		}
-		if session == nil {
-			session, err = d.accountSessionFor(ctx, accountID)
-			if err != nil {
-				return nil, err
-			}
-		}
-		directory, err := d.listMountedDirectory(ctx, session, id)
-		if err != nil {
+		pending = append(pending, i)
+	}
+	if len(pending) > 0 {
+		var session *accountSession
+		if session, err = d.accountSessionFor(ctx, accountID); err != nil {
 			return nil, err
 		}
-		directories = append(directories, directory)
+		var group errgroup.Group
+		group.SetLimit(2)
+		for _, index := range pending {
+			group.Go(func() error {
+				directory, err := d.resolveMountedDirectory(ctx, session, ids[index])
+				if err != nil {
+					return err
+				}
+				directories[index] = directory
+				return nil
+			})
+		}
+		if err := group.Wait(); err != nil {
+			return nil, err
+		}
 	}
 	if err := rejectNestedMounts(directories); err != nil {
 		return nil, err
@@ -243,7 +276,29 @@ func (d *Drive) SetMountsForAccount(ctx context.Context, accountID string, direc
 	return directories, nil
 }
 
-func (d *Drive) listMountedDirectory(ctx context.Context, session *accountSession, directoryID string) (domain.LibraryDirectory, error) {
+// directoryResolver is an optional provider capability for resolving a
+// directory's name and path without listing its contents.
+type directoryResolver interface {
+	ResolveDirectory(context.Context, string, string) (pan.DirectoryInfo, error)
+}
+
+func (d *Drive) resolveMountedDirectory(ctx context.Context, session *accountSession, directoryID string) (domain.LibraryDirectory, error) {
+	if resolver, ok := session.client.(directoryResolver); ok {
+		info, err := accountWithToken(ctx, session, func(token string) (pan.DirectoryInfo, error) {
+			return resolver.ResolveDirectory(ctx, token, directoryID)
+		})
+		if err != nil {
+			return domain.LibraryDirectory{}, fmt.Errorf("get media directory: %w", err)
+		}
+		if len(info.Path) == 0 {
+			return domain.LibraryDirectory{}, domain.E(domain.KindNotFound, "目录不存在或已被移除", nil)
+		}
+		name := info.Name
+		if name == "" {
+			name = info.Path[len(info.Path)-1].Name
+		}
+		return domain.LibraryDirectory{ID: directoryID, Name: name, Path: directoryPath(info.Path)}, nil
+	}
 	files, err := accountWithToken(ctx, session, func(token string) (pan.FilePage, error) {
 		return session.client.List(ctx, token, directoryID, 0, 1)
 	})

@@ -176,6 +176,106 @@ func TestListUsesFileIDAsPickCodeAndBuildsPath(t *testing.T) {
 	}
 }
 
+func TestResolveDirectoryUsesCachedPathWithoutUpstream(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected upstream request %s", r.URL.Path)
+	})
+	scope := directoryScope("token")
+	c.rememberDirectory(scope, fileItem{FileID: "1", Name: "Movies", ResType: 2}, true)
+	c.rememberDirectory(scope, fileItem{FileID: "2", Name: "HD", ResType: 2, FullParentID: "1/"}, true)
+	c.rememberDirectory(scope, fileItem{FileID: "3", Name: "Action", ResType: 2, FullParentID: "1/2/"}, true)
+	info, err := c.ResolveDirectory(t.Context(), "token", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Name != "Action" || len(info.Path) != 3 ||
+		info.Path[0].ID != "1" || info.Path[0].Name != "Movies" ||
+		info.Path[1].ID != "2" || info.Path[1].Name != "HD" ||
+		info.Path[2].ID != "3" || info.Path[2].Name != "Action" {
+		t.Fatalf("resolved directory = %+v", info)
+	}
+}
+
+func TestResolveDirectoryFetchesOnlyMissingDetails(t *testing.T) {
+	var details atomic.Int32
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/nd.bizuserres.s/v1/file/get_file_detail" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+			return
+		}
+		details.Add(1)
+		var body struct {
+			FileID string `json:"fileId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		switch body.FileID {
+		case "3":
+			writeJSON(w, `{"msg":"success","data":{"fileInfo":{"fileId":"3","fileName":"Action","resType":2,"fullParentIds":"1/2/"}}}`)
+		case "2":
+			writeJSON(w, `{"msg":"success","data":{"fileInfo":{"fileId":"2","fileName":"HD","resType":2,"fullParentIds":"1/"}}}`)
+		default:
+			t.Errorf("unexpected detail lookup %q", body.FileID)
+		}
+	})
+	scope := directoryScope("token")
+	c.rememberDirectory(scope, fileItem{FileID: "1", Name: "Movies", ResType: 2}, true)
+	info, err := c.ResolveDirectory(t.Context(), "token", "3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Name != "Action" || len(info.Path) != 3 ||
+		info.Path[0].Name != "Movies" || info.Path[1].Name != "HD" || info.Path[2].ID != "3" {
+		t.Fatalf("resolved directory = %+v", info)
+	}
+	if got := details.Load(); got != 2 {
+		t.Fatalf("detail requests = %d, want 2", got)
+	}
+}
+
+func TestResolveDirectoryFailsWhenAncestorLookupFails(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			FileID string `json:"fileId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		switch body.FileID {
+		case "3":
+			writeJSON(w, `{"msg":"success","data":{"fileInfo":{"fileId":"3","fileName":"Action","resType":2,"fullParentIds":"1/2/"}}}`)
+		default:
+			writeJSON(w, `{"msg":"success","data":{"fileInfo":{}}}`)
+		}
+	})
+	scope := directoryScope("token")
+	c.rememberDirectory(scope, fileItem{FileID: "1", Name: "Movies", ResType: 2}, true)
+	if _, err := c.ResolveDirectory(t.Context(), "token", "3"); !errors.Is(err, pan.ErrNotFound) {
+		t.Fatalf("ancestor lookup error = %v", err)
+	}
+}
+
+func TestResolveDirectoryRejectsFileTarget(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, `{"msg":"success","data":{"fileInfo":{"fileId":"9","fileName":"Movie.mp4","resType":1,"fullParentIds":"1/"}}}`)
+	})
+	if _, err := c.ResolveDirectory(t.Context(), "token", "9"); !domain.IsKind(err, domain.KindInvalid) {
+		t.Fatalf("file target error = %v", err)
+	}
+}
+
+func TestResolveDirectoryReportsMissingDirectory(t *testing.T) {
+	c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, `{"msg":"success","data":{"fileInfo":{}}}`)
+	})
+	if _, err := c.ResolveDirectory(t.Context(), "token", "missing"); !errors.Is(err, pan.ErrNotFound) {
+		t.Fatalf("missing directory error = %v", err)
+	}
+}
+
 func TestInfoIncludesVideoGCID(t *testing.T) {
 	client := testClient(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/nd.bizuserres.s/v1/file/get_file_detail" {

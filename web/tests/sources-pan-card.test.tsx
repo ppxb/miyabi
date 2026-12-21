@@ -117,11 +117,43 @@ test('the connected card exposes labeled actions and directory status', () => {
   }
   const html = renderToStaticMarkup(<SourcesSection />)
   expect(html).toContain('测试账号')
-  expect(html).toContain('/Movies')
-  expect(html).toContain('/Shows')
+  expect(html.replace(/<!-- -->/g, '')).toContain('已挂载 2 个目录')
   expect(html).toContain('aria-label="退出登录"')
-  expect(html).toContain('aria-label="管理媒体目录"')
+  expect(html).toContain('aria-label="管理挂载目录"')
   expect(html).toContain('aria-label="编辑存储源"')
   expect(html).toContain('退出登录')
-  expect(html).toContain('管理媒体目录')
+  expect(html).toContain('管理挂载目录')
+})
+
+test('the card summarizes mounted directories by count', () => {
+  state.status = {
+    isPending: false,
+    isError: false,
+    isFetching: false,
+    data: {
+      account: {
+        id: 'account-1',
+        name: '测试账号',
+        avatar: '',
+        level: '',
+        space: {
+          total: { bytes: 100, formatted: '100 B' },
+          used: { bytes: 40, formatted: '40 B' },
+          remaining: { bytes: 60, formatted: '60 B' }
+        }
+      },
+      directories: [
+        { id: 'dir-1', name: 'Dir1', path: '/Dir1' },
+        { id: 'dir-2', name: 'Dir2', path: '/Dir2' },
+        { id: 'dir-3', name: 'Dir3', path: '/Dir3' },
+        { id: 'dir-4', name: 'Dir4', path: '/Dir4' },
+        { id: 'dir-5', name: 'Dir5', path: '/Dir5' }
+      ]
+    }
+  }
+  const html = renderToStaticMarkup(<SourcesSection />)
+  const text = html.replace(/<!-- -->/g, '')
+  expect(text).toContain('已挂载 5 个目录')
+  expect(html).not.toContain('/Dir1')
+  expect(html).not.toContain('+2')
 })

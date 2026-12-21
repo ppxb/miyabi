@@ -637,6 +637,17 @@ type fileListWire struct {
 	NextPageToken string     `json:"next_page_token"`
 }
 
+// ResolveDirectory returns a directory's name and path from cached metadata,
+// fetching only missing directory details and never listing its contents.
+func (c *Client) ResolveDirectory(ctx context.Context, accessToken, directoryID string) (pan.DirectoryInfo, error) {
+	acctKey := accountCacheKey(accessToken)
+	if err := c.ensureDirectory(ctx, accessToken, acctKey, directoryID); err != nil {
+		return pan.DirectoryInfo{}, err
+	}
+	path := c.pathFor(acctKey, directoryID)
+	return pan.DirectoryInfo{Name: path[len(path)-1].Name, Path: path}, nil
+}
+
 func (c *Client) List(ctx context.Context, accessToken, directoryID string, offset, limit int) (pan.FilePage, error) {
 	if offset < 0 {
 		offset = 0

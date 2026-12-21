@@ -54,13 +54,24 @@ func TestAccountStatusForCachesProfile(t *testing.T) {
 		t.Fatalf("expired status calls = %d err=%v", calls, err)
 	}
 
-	// Clearing the mount must not leave the old directory in the cached profile.
+	// Mount changes patch the cached profile's directories without refetching
+	// the unchanged account identity and space usage from the provider.
 	if err := d.ClearDirectoryForAccount(ctx, testSource.AccountID); err != nil {
 		t.Fatal(err)
 	}
 	status, err := d.AccountStatusFor(ctx, testSource.AccountID)
-	if err != nil || calls != 3 || len(status.Directories) != 0 {
-		t.Fatalf("invalidated status = %+v calls=%d err=%v", status, calls, err)
+	if err != nil || calls != 2 || len(status.Directories) != 0 {
+		t.Fatalf("cleared status = %+v calls=%d err=%v", status, calls, err)
+	}
+	client.list = func(context.Context, string, string, int, int) (pan.FilePage, error) {
+		return directoryPage(testSource.Directory), nil
+	}
+	if _, err := d.SetMountsForAccount(ctx, testSource.AccountID, []string{testSource.Directory.ID}); err != nil {
+		t.Fatal(err)
+	}
+	status, err = d.AccountStatusFor(ctx, testSource.AccountID)
+	if err != nil || calls != 2 || len(status.Directories) != 1 || status.Directories[0] != testSource.Directory {
+		t.Fatalf("remounted status = %+v calls=%d err=%v", status, calls, err)
 	}
 }
 

@@ -157,7 +157,7 @@ func testTokens(prefix string) pan.Tokens {
 	return pan.Tokens{AccessToken: prefix + "-access", RefreshToken: prefix + "-refresh", ExpiresAt: time.Now().Add(time.Hour)}
 }
 
-func newTestDrive(t testing.TB, client *stubClient) *Drive {
+func newTestDrive(t testing.TB, client Client) *Drive {
 	t.Helper()
 	store, err := database.Open(t.Context(), t.TempDir())
 	if err != nil {

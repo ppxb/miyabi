@@ -1,4 +1,4 @@
-import { FolderIcon, XIcon } from 'lucide-react'
+import { XIcon } from 'lucide-react'
 
 import type { PanDirectory } from '@/api/pan'
 import { Badge } from '@/components/ui/badge'
@@ -25,7 +25,6 @@ export function PanDirectoryChip({
       className={onRemove ? 'max-w-full pr-1' : 'max-w-full'}
       title={label}
     >
-      <FolderIcon data-icon="inline-start" />
       <span className="min-w-0 truncate">{label}</span>
       {onRemove ? (
         <button

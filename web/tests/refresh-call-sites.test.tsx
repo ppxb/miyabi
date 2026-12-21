@@ -7,7 +7,9 @@ import {
 } from '@tanstack/react-query'
 import { expect, test, vi } from 'vitest'
 
+import { panKeys } from '@/api/keys'
 import { useStartLibraryScan } from '@/api/library'
+import { useSetPanAccountMounts, type PanDirectory } from '@/api/pan'
 import { useSaveSubtitle } from '@/api/subtitles'
 import { TaskConnectionContext, type TaskConnection } from '@/api/task-stream'
 
@@ -91,4 +93,41 @@ test('subtitle save refreshes only the queries that render the subtitle badge', 
       ['library', 'top-rated']
     ])
   )
+})
+
+test('mount save updates cached directories without refreshing pan accounts', async () => {
+  const client = new QueryClient()
+  const keys = trackInvalidations(client)
+  client.setQueryData(panKeys.accountStatus('account-1'), {
+    account_id: 'account-1',
+    connected: true,
+    directories: []
+  })
+  client.setQueryData(panKeys.accounts, [
+    { account_id: 'account-1', connected: true, directories: [] },
+    {
+      account_id: 'account-2',
+      connected: true,
+      directories: [{ id: 'other', name: 'Other', path: '/Other' }]
+    }
+  ])
+  const options = captureOptions(
+    client,
+    () => useSetPanAccountMounts('account-1'),
+    connected
+  ) as unknown as LooseOptions
+  const directories: PanDirectory[] = [{ id: 'dir-1', name: 'Movies', path: '/Movies' }]
+
+  await options.onSuccess?.(directories)
+
+  expect(client.getQueryData(panKeys.accountStatus('account-1'))).toMatchObject({ directories })
+  expect(client.getQueryData(panKeys.accounts)).toEqual([
+    { account_id: 'account-1', connected: true, directories },
+    {
+      account_id: 'account-2',
+      connected: true,
+      directories: [{ id: 'other', name: 'Other', path: '/Other' }]
+    }
+  ])
+  expect(new Set(keys)).toEqual(new Set([['library'], ['offline']]))
 })

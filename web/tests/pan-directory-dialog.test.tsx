@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { PanDirectoryDialog } from '@/features/settings/pan-directory-dialog'
 
 const state = vi.hoisted(() => ({
-  navigate: vi.fn(),
   toast: { success: vi.fn(), warning: vi.fn() },
   mutate: vi.fn(),
   reset: vi.fn()
@@ -19,7 +18,6 @@ vi.mock('react', async importOriginal => {
   }
 })
 
-vi.mock('@tanstack/react-router', () => ({ useNavigate: () => state.navigate }))
 vi.mock('sonner', () => ({ toast: state.toast }))
 vi.mock('@/api/pan', () => ({
   usePanAccountFiles: () => ({
@@ -73,14 +71,13 @@ function renderPicker(directories: { id: string; name: string; path: string }[])
 }
 
 beforeEach(() => {
-  state.navigate.mockClear()
   state.toast.success.mockClear()
   state.toast.warning.mockClear()
   state.mutate.mockClear()
   state.reset.mockClear()
 })
 
-test('mounting the current directory reports success with a scan shortcut', () => {
+test('mounting the current directory reports success without a navigation action', () => {
   const rendered = renderPicker([])
   const toggle = rendered.filter(element => element.type === Button).at(-1)
   if (!toggle) throw new Error('mount button not rendered')
@@ -90,13 +87,11 @@ test('mounting the current directory reports success with a scan shortcut', () =
   expect(state.toast.success).toHaveBeenCalledOnce()
   const [title, options] = state.toast.success.mock.calls[0] as [
     string,
-    { description: string; action: { label: string; onClick: () => void } }
+    { description: string; action?: unknown }
   ]
   expect(title).toBe('媒体目录已挂载')
   expect(options.description).toContain('/Movies')
-  expect(options.action.label).toBe('查看扫描')
-  options.action.onClick()
-  expect(state.navigate).toHaveBeenCalledWith({ to: '/settings/data' })
+  expect(options.action).toBeUndefined()
 })
 
 test('mounting the root directory is blocked while subdirectories are mounted', () => {

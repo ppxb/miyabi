@@ -162,8 +162,22 @@ export function useSetPanAccountMounts(accountID: string) {
   return useMutation({
     mutationFn: (ids: string[]) =>
       apiPut<PanDirectory[]>(`/api/pan/accounts/${encodeURIComponent(accountID)}/mounts`, { ids }),
-    onSuccess: () =>
-      Promise.all([invalidatePanSource(queryClient), refreshPanAccounts(queryClient)])
+    onSuccess: async directories => {
+      const statusKey = panKeys.accountStatus(accountID)
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: statusKey, exact: true }),
+        queryClient.cancelQueries({ queryKey: panKeys.accounts, exact: true })
+      ])
+      queryClient.setQueryData<PanAccountStatus>(statusKey, current =>
+        current ? { ...current, directories } : current
+      )
+      queryClient.setQueryData<PanAccountStatus[]>(panKeys.accounts, accounts =>
+        accounts?.map(status =>
+          status.account_id === accountID ? { ...status, directories } : status
+        )
+      )
+      return invalidatePanSource(queryClient)
+    }
   })
 }
 

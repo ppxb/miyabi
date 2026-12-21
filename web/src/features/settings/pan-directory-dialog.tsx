@@ -1,4 +1,3 @@
-import { useNavigate } from '@tanstack/react-router'
 import { ChevronLeftIcon, ChevronRightIcon, FolderMinusIcon, FolderPlusIcon } from 'lucide-react'
 import { useState, type ReactElement } from 'react'
 import { toast } from 'sonner'
@@ -35,7 +34,7 @@ export function PanDirectoryDialog({
       <DialogTrigger render={children} />
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-cols-1 overflow-x-hidden overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>管理媒体目录</DialogTitle>
+          <DialogTitle>管理挂载目录</DialogTitle>
           <DialogDescription>
             可同时挂载多个子目录，每个目录作为独立媒体源分别扫描入库。
           </DialogDescription>
@@ -54,7 +53,6 @@ function DirectoryPicker({
   accountID: string
   directories: PanDirectory[]
 }) {
-  const routerNavigate = useNavigate()
   const [location, setLocation] = useState({ id: '0', offsets: [0] })
   const page = location.offsets.length
   const files = usePanAccountFiles(accountID, location.id, page)
@@ -102,11 +100,7 @@ function DirectoryPicker({
         }
         const added = next.find(directory => directory.id === directoryID)
         toast.success('媒体目录已挂载', {
-          description: `${(added && directoryLabel(added)) || label || ''} · 已开始扫描媒体库`,
-          action: {
-            label: '查看扫描',
-            onClick: () => void routerNavigate({ to: '/settings/data' })
-          }
+          description: `${(added && directoryLabel(added)) || label || ''} · 已开始扫描媒体库`
         })
       }
     })
