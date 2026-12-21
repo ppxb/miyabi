@@ -61,6 +61,7 @@ function DirectoryPicker({
   const count = files.data?.files?.length ?? 0
   const received = (location.offsets.at(-1) ?? 0) + count
   const hasNext = count > 0 && received < (files.data?.total ?? 0)
+  const singlePage = page <= 1 && !hasNext
   const mountedIDs = new Set(directories.map(directory => directory.id))
   const currentMounted = mountedIDs.has(location.id)
   const currentPath =
@@ -143,28 +144,30 @@ function DirectoryPicker({
         <span className="text-xs text-muted-foreground">
           第 {page} 页{files.data ? ` · 共 ${files.data.total} 项` : ''}
         </span>
-        <div className="flex items-center gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="上一页"
-            disabled={page === 1 || files.isFetching || pending}
-            onClick={() => navigate(location.id, location.offsets.slice(0, -1))}
-          >
-            <ChevronLeftIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label="下一页"
-            disabled={!hasNext || files.isError || files.isFetching || pending}
-            onClick={() => navigate(location.id, [...location.offsets, received])}
-          >
-            <ChevronRightIcon />
-          </Button>
-        </div>
+        {singlePage ? null : (
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="上一页"
+              disabled={page === 1 || files.isFetching || pending}
+              onClick={() => navigate(location.id, location.offsets.slice(0, -1))}
+            >
+              <ChevronLeftIcon />
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="下一页"
+              disabled={!hasNext || files.isError || files.isFetching || pending}
+              onClick={() => navigate(location.id, [...location.offsets, received])}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </div>
+        )}
       </div>
       {setMounts.isError ? <InlineError>目录挂载未完成，请稍后重试。</InlineError> : null}
       <div className="flex justify-end">
