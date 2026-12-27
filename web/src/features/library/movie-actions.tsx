@@ -1,6 +1,5 @@
-import { CaptionsIcon, InfoIcon, PencilIcon, PlayIcon, RefreshCwIcon } from 'lucide-react'
+import { CaptionsIcon, CopyIcon, InfoIcon, PencilIcon, PlayIcon, RefreshCwIcon } from 'lucide-react'
 import { useContext, useEffect, useId, useState } from 'react'
-import { toast } from 'sonner'
 
 import { describeApiError } from '@/api/client'
 import { useRescrapeLibraryMovie, type LibraryMovie } from '@/api/library'
@@ -24,7 +23,7 @@ import { notifyTaskError, useNotifyScanTask } from '@/features/tasks/task-toast'
 import {
   externalPlayerName,
   externalPlayerPlayLabel,
-  resolveExternalPlayerURL
+  launchExternalPlayer
 } from '@/lib/external-player'
 
 // Renders the context-menu content and its correction dialog. The ContextMenu
@@ -54,10 +53,7 @@ export function LibraryMovieActions({
     if (launchingExternal) return
     setLaunchingExternal(true)
     try {
-      const { url } = await resolveExternalPlayerURL(movie.id, movie.code)
-      window.location.href = url
-    } catch (error) {
-      toast.error(`无法唤起 ${externalPlayerName()}`, { description: describeApiError(error) })
+      await launchExternalPlayer(movie.id, movie.code)
     } finally {
       setLaunchingExternal(false)
     }
@@ -98,7 +94,7 @@ export function LibraryMovieActions({
           字幕下载
         </ContextMenuItem>
         <ContextMenuItem disabled={launchingExternal} onClick={() => void playWithExternalPlayer()}>
-          <PlayIcon />
+          {externalPlayerName() ? <PlayIcon /> : <CopyIcon />}
           {externalPlayerPlayLabel()}
         </ContextMenuItem>
         <ContextMenuItem onClick={() => openMovie?.({ libraryId: movie.id, code: movie.code })}>

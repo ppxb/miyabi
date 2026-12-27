@@ -37,6 +37,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatSize } from '@/lib/format'
+import { writeClipboard } from '@/lib/clipboard'
 import { panProvider, providerLabel, type PanProvider } from '@/lib/source'
 import { beginOfflinePending, endOfflinePending } from '@/features/tasks/pending-offline'
 import { notifyOfflineTask, notifyTaskError } from '@/features/tasks/task-toast'
@@ -75,29 +76,6 @@ export type OfflineAccount = {
   provider: PanProvider
 }
 
-async function writeClipboard(text: string) {
-  if (navigator.clipboard) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return
-    } catch {
-      // 非安全上下文或权限被拒时降级
-    }
-  }
-  const textarea = document.createElement('textarea')
-  textarea.value = text
-  textarea.setAttribute('readonly', '')
-  textarea.style.position = 'fixed'
-  textarea.style.opacity = '0'
-  document.body.appendChild(textarea)
-  textarea.select()
-  const copied = document.execCommand('copy')
-  textarea.remove()
-  if (!copied) {
-    throw new Error('copy failed')
-  }
-}
-
 export function MovieMagnets({
   code,
   query
@@ -130,7 +108,11 @@ export function MovieMagnets({
   const tasks = new Map((offline.data?.tasks ?? []).map(task => [task.hash, task] as const))
   const checkingStatus = offline.isPending
 
-  async function runOperation(hash: string, action: 'add' | 'next', execute: () => Promise<OfflineSubmission>) {
+  async function runOperation(
+    hash: string,
+    action: 'add' | 'next',
+    execute: () => Promise<OfflineSubmission>
+  ) {
     // The ref also closes the gap before React commits the disabled buttons.
     if (operationInFlight.current) return
     operationInFlight.current = true
@@ -201,7 +183,9 @@ export function MovieMagnets({
                   add.mutateAsync({ accountID, directoryID, hash: magnet.hash })
                 )
               }
-              onNext={taskID => void runOperation(magnet.hash, 'next', () => next.mutateAsync(taskID))}
+              onNext={taskID =>
+                void runOperation(magnet.hash, 'next', () => next.mutateAsync(taskID))
+              }
               onCopy={() => void copy(magnet)}
             />
           ))}
@@ -262,7 +246,8 @@ function MagnetCard({
 
   const error = !adding ? task?.error : undefined
   const disabled = busy || statusError || submitted || accounts.length === 0
-  const pendingSubmit = adding || (checkingStatus && !submitted) || (task ? isOfflineTaskActive(task) : false)
+  const pendingSubmit =
+    adding || (checkingStatus && !submitted) || (task ? isOfflineTaskActive(task) : false)
 
   return (
     <Card size="sm">

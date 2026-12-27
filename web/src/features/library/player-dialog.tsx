@@ -32,8 +32,7 @@ import { PlayerSubtitles, subtitleOffsetOptions } from '@/features/library/playe
 import {
   externalPlayerName,
   externalPlayerPlayLabel,
-  isIOSDevice,
-  resolveExternalPlayerURL
+  launchExternalPlayer
 } from '@/lib/external-player'
 import { createPlaybackProgressQueue } from './playback-progress'
 
@@ -66,6 +65,7 @@ export function LibraryPlayerBody({
 }) {
   const detail = useLibraryMovie(movieId)
   const [qualitiesRequested, setQualitiesRequested] = useState(false)
+  const [playerKey, setPlayerKey] = useState(0)
 
   // Saved rendition is restored by deriving the effective label from the resume
   // payload; only a manual pick overrides it. No effect/state sync needed.
@@ -82,6 +82,12 @@ export function LibraryPlayerBody({
     playback.data?.file_id,
     !!playback.data?.file_id && !isLocal && (qualitiesRequested || needsQualities)
   )
+  // Remount the player and refresh playback URLs after a transient read error.
+  const retryPlayback = () => {
+    void playback.refetch()
+    if (needsQualities) void qualities.refetch()
+    setPlayerKey(key => key + 1)
+  }
   const playerRef = useRef<PlayerControls | null>(null)
   // Shared across media remounts and rendition changes within this playback.
   const progressSequenceRef = useRef(0)
@@ -192,7 +198,7 @@ export function LibraryPlayerBody({
       >
         {playerReady ? (
           <I18nProvider locale="zh-CN">
-            <VideoPlayer title={title}>
+            <VideoPlayer key={playerKey} title={title}>
               <VideoSkin
                 data-player-focus=""
                 className="aspect-video max-h-full w-full rounded-none! [font-family:var(--font-sans)] [--media-font-family:var(--font-sans)]"
@@ -201,6 +207,7 @@ export function LibraryPlayerBody({
                 onQualityChange={handleQualityChange}
                 movieId={movieId}
                 movieName={detail.data?.code}
+                onRetry={retryPlayback}
                 onSettingsOpen={() => setQualitiesRequested(true)}
                 subtitleOffsetMenu={
                   subtitleTracks.length > 0
@@ -567,7 +574,7 @@ function MovieInfo({
         {movie.origin_title && movie.origin_title !== movie.title ? (
           <p className="text-sm text-muted-foreground">{movie.origin_title}</p>
         ) : null}
-        {isIOSDevice() ? <ExternalPlayerButton movieId={movieId} code={movie.code} /> : null}
+        <ExternalPlayerButton movieId={movieId} code={movie.code} />
       </div>
 
       <MovieStats movie={movie} />
@@ -623,10 +630,7 @@ function ExternalPlayerButton({ movieId, code }: { movieId: number; code?: strin
     if (launching) return
     setLaunching(true)
     try {
-      const { url } = await resolveExternalPlayerURL(movieId, code)
-      window.location.href = url
-    } catch (error) {
-      toast.error(`无法唤起 ${externalPlayerName()}`, { description: describeApiError(error) })
+      await launchExternalPlayer(movieId, code)
     } finally {
       setLaunching(false)
     }
@@ -634,7 +638,7 @@ function ExternalPlayerButton({ movieId, code }: { movieId: number; code?: strin
 
   return (
     <Button type="button" size="sm" disabled={launching} onClick={() => void launch()}>
-      {launching ? '正在唤起…' : externalPlayerPlayLabel()}
+      {launching ? (externalPlayerName() ? '正在唤起…' : '正在复制…') : externalPlayerPlayLabel()}
     </Button>
   )
 }

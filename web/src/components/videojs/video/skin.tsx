@@ -31,6 +31,8 @@ export interface VideoSkinProps extends Omit<
   movieId?: number
   /** Display name passed to external players such as SenPlayer. */
   movieName?: string
+  /** Restarts playback after a transient read error. */
+  onRetry?: () => void
 }
 
 export function VideoSkin({
@@ -45,6 +47,7 @@ export function VideoSkin({
   subtitleOffsetMenu,
   movieId,
   movieName,
+  onRetry,
   ...props
 }: VideoSkinProps) {
   return (
@@ -57,7 +60,7 @@ export function VideoSkin({
       {children}
       <Poster renderImage={renderPoster} />
       <BufferingIndicator />
-      <ErrorDialog movieId={movieId} movieName={movieName} />
+      <ErrorDialog movieId={movieId} movieName={movieName} onRetry={onRetry} />
       <Title />
 
       <DefaultVideoControls
