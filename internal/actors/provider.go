@@ -47,6 +47,7 @@ type Work struct {
 	ReleaseDate string `json:"release_date,omitempty"`
 	SourceURL   string `json:"source_url,omitempty"`
 	InLibrary   bool   `json:"in_library,omitempty"`
+	LibraryID   int    `json:"library_id,omitempty"`
 }
 
 // WorksRequest identifies the actor whose filmography is requested. Providers

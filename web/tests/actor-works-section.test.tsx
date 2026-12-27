@@ -19,6 +19,7 @@ type WorksState = {
       release_date?: string
       source_url?: string
       in_library?: boolean
+      library_id?: number
     }>
   }
   isPending: boolean
@@ -119,6 +120,30 @@ test('filmography cache keys share the actor detail prefix', () => {
     'in_library',
     2
   ])
+})
+
+test('wraps only in-library works with the library context menu trigger', () => {
+  state.current = {
+    data: {
+      total: 3,
+      page: 1,
+      limit: 8,
+      works: [
+        { code: 'IN-001', title: 'In Library', in_library: true, library_id: 11 },
+        { code: 'IN-002', title: 'Missing ID', in_library: true },
+        { code: 'OUT-001', title: 'Not In Library' }
+      ]
+    },
+    isPending: false,
+    isError: false,
+    isFetching: false,
+    isPlaceholderData: false,
+    refetch: vi.fn()
+  }
+  const html = renderSection('7', 1)
+  expect((html.match(/data-slot="context-menu-trigger"/g) ?? []).length).toBe(1)
+  expect(html).toContain('In Library')
+  expect(html).toContain('Not In Library')
 })
 
 test('renders an inline empty state when the actor has no filmography', () => {

@@ -44,6 +44,7 @@ export type ActorWork = {
   release_date?: string
   source_url?: string
   in_library?: boolean
+  library_id?: number
 }
 
 export type ActorWorksPage = {

@@ -82,9 +82,9 @@ func TestWorksSyncsFallbackProviderAndMergesLibraryFirst(t *testing.T) {
 		}
 		return parsed
 	}
-	db.Movie.Create().SetCode("LIB-001").SetTitle("Library Only").
+	libOnly := db.Movie.Create().SetCode("LIB-001").SetTitle("Library Only").
 		SetReleaseDate(release("2026-03-01")).AddActors(actor).SaveX(ctx)
-	db.Movie.Create().SetCode("TST-002").SetTitle("Library Two").SetCover("https://img.example/lib2.jpg").
+	mergedLib := db.Movie.Create().SetCode("TST-002").SetTitle("Library Two").SetCover("https://img.example/lib2.jpg").
 		SetReleaseDate(release("2026-02-01")).AddActors(actor).SaveX(ctx)
 
 	failing := &fakeWorksProvider{name: "avactress", err: errors.New("403")}
@@ -119,6 +119,10 @@ func TestWorksSyncsFallbackProviderAndMergesLibraryFirst(t *testing.T) {
 	}
 	if !page.Works[0].InLibrary || !page.Works[1].InLibrary || page.Works[2].InLibrary || page.Works[3].InLibrary {
 		t.Fatalf("in-library flags = %+v", page.Works)
+	}
+	if page.Works[0].LibraryID != libOnly.ID || page.Works[1].LibraryID != mergedLib.ID ||
+		page.Works[2].LibraryID != 0 || page.Works[3].LibraryID != 0 {
+		t.Fatalf("library ids = %+v, want %d/%d", page.Works, libOnly.ID, mergedLib.ID)
 	}
 
 	persisted, err := db.ActorFilm.Query().Where(actorfilm.HasActorWith(actorprofile.IDEQ(pid))).
@@ -260,7 +264,7 @@ func TestWorksAmateurFallsBackToLibrary(t *testing.T) {
 	db := openDB(t)
 	actorID, pid := testWorksProfile(t, db)
 	actor := db.Actor.GetX(ctx, actorID)
-	db.Movie.Create().SetCode("LIB-001").SetTitle("Library Only").AddActors(actor).SaveX(ctx)
+	lib := db.Movie.Create().SetCode("LIB-001").SetTitle("Library Only").AddActors(actor).SaveX(ctx)
 
 	provider := &fakeWorksProvider{name: "avactress", notFound: true}
 	svc := New(db, nil, "", nil, provider)
@@ -274,7 +278,7 @@ func TestWorksAmateurFallsBackToLibrary(t *testing.T) {
 	if provider.calls != 1 || page.Total != 1 || len(page.Works) != 1 || page.Provider != "library" || page.Syncing {
 		t.Fatalf("works page = %+v calls=%d", page, provider.calls)
 	}
-	if page.Works[0].Code != "LIB-001" || !page.Works[0].InLibrary {
+	if page.Works[0].Code != "LIB-001" || !page.Works[0].InLibrary || page.Works[0].LibraryID != lib.ID {
 		t.Fatalf("library fallback work = %+v", page.Works[0])
 	}
 	if n := db.ActorFilm.Query().CountX(ctx); n != 0 {

@@ -18,8 +18,10 @@ import {
 } from '@/components/movie'
 import { MovieAdmissionBadge } from '@/components/movie/movie-badges'
 import { Badge } from '@/components/ui/badge'
+import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useListPagination } from '@/hooks/use-list-pagination'
+import { LibraryMovieActions } from '@/features/library/movie-actions'
 import { MovieDetailTrigger } from '@/features/movie-detail/detail-trigger'
 
 const WORK_FILTERS: Array<{
@@ -134,8 +136,9 @@ export function ActorWorksSection({
 }
 
 function ActorWorkCard({ work }: { work: ActorWork }) {
+  const [menu, setMenu] = useState<'open' | 'closed' | null>(null)
   const title = work.title || work.code
-  return (
+  const card = (
     <MovieDetailTrigger
       movie={{ code: work.code }}
       className="block h-full min-w-0 rounded-2xl outline-ring"
@@ -146,5 +149,27 @@ function ActorWorkCard({ work }: { work: ActorWork }) {
         coverOverlay={<MovieCoverCaption title={title} subtitle={work.release_date} />}
       />
     </MovieDetailTrigger>
+  )
+  if (!work.in_library || !work.library_id) return card
+  const libraryMovie = { id: work.library_id, code: work.code }
+  return (
+    <ContextMenu
+      onOpenChange={open => {
+        if (open) setMenu('open')
+      }}
+      onOpenChangeComplete={open => {
+        if (!open) setMenu('closed')
+      }}
+    >
+      <ContextMenuTrigger className="block h-full min-w-0">{card}</ContextMenuTrigger>
+      {menu && (
+        <LibraryMovieActions
+          key={libraryMovie.id}
+          movie={libraryMovie}
+          menuOpen={menu === 'open'}
+          onIdle={() => setMenu(null)}
+        />
+      )}
+    </ContextMenu>
   )
 }
