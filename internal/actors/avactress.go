@@ -65,7 +65,7 @@ var (
 	avActressActorPath = regexp.MustCompile(`^/actress/(\d+)/?$`)
 	avActressWorkPath  = regexp.MustCompile(`^/work/(?:[^/]+/)?([^/]+)/?$`)
 	avActressCup       = regexp.MustCompile(`(\d+)\s*cm.*?([A-Z])\s*カップ`)
-	avActressTotalPage = regexp.MustCompile(`(\d+)\s*件\s*/\s*\d+\s*ページ目`)
+	avActressTotalPage = regexp.MustCompile(`(\d+)\s*件\s*/\s*(\d+)\s*ページ目`)
 	avActressTotalSpec = regexp.MustCompile(`出演作品\s*(\d+)\s*件`)
 )
 
@@ -286,7 +286,7 @@ func (a *AVActress) worksFromID(ctx context.Context, id string, offset, limit in
 		if err != nil {
 			return sourceWorkPage{}, err
 		}
-		parsed, err := parseAVActressWorks(doc, a.base)
+		parsed, err := parseAVActressWorks(doc, a.base, sourcePage)
 		if err != nil {
 			return sourceWorkPage{}, err
 		}
@@ -295,11 +295,13 @@ func (a *AVActress) worksFromID(ctx context.Context, id string, offset, limit in
 	})
 }
 
-func parseAVActressWorks(doc *html.Node, base string) (sourceWorkPage, error) {
+func parseAVActressWorks(doc *html.Node, base string, requestedPage int) (sourceWorkPage, error) {
 	text := htmlx.Text(doc)
 	m := avActressTotalPage.FindStringSubmatch(text)
 	if m == nil {
 		m = avActressTotalSpec.FindStringSubmatch(text)
+	} else if htmlx.Integer(m[2]) != requestedPage {
+		return sourceWorkPage{}, fmt.Errorf("avactress returned page %s instead of %d", m[2], requestedPage)
 	}
 	if m == nil {
 		return sourceWorkPage{}, fmt.Errorf("avactress actress page has no works total")

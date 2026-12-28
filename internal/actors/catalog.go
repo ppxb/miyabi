@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
@@ -351,58 +352,28 @@ func (s *Service) loadProfile(ctx context.Context, id int) (*ent.ActorProfile, e
 }
 
 func (s *Service) loadProfileInScope(ctx context.Context, id int, scope predicate.Movie) (*ent.ActorProfile, error) {
-	where := []predicate.ActorProfile{actorprofile.ID(id)}
+	visible := actor.GenderNEQ(actor.GenderMale)
 	if scope != nil {
-		where = append(where, actorprofile.HasSourcesWith(actor.And(actor.GenderNEQ(actor.GenderMale), actor.HasMoviesWith(scope))))
-	} else {
-		where = append(where, actorprofile.HasSourcesWith(actor.GenderNEQ(actor.GenderMale)))
+		visible = actor.And(visible, actor.HasMoviesWith(scope))
 	}
-	p, err := s.db.ActorProfile.Query().
-		Where(where...).
-		WithSources(withOrderedSources).
-		WithAliases().
-		Only(ctx)
-	if ent.IsNotFound(err) {
-		return nil, ErrNotFound
-	}
-	return p, err
-}
-
-// profileByNames finds the profile that now owns any of the given spellings.
-// A detail view uses it when enrichment merged the requested profile into
-// another one.
-func (s *Service) profileByNames(ctx context.Context, primary string, names []string) (*ent.ActorProfile, error) {
-	norms := make([]string, 0, len(names)+1)
-	for _, name := range append([]string{primary}, names...) {
-		if norm := domain.NormalizeActorName(name); norm != "" {
-			norms = append(norms, norm)
+	for {
+		profile, err := s.db.ActorProfile.Query().
+			Where(actorprofile.ID(id), actorprofile.HasSourcesWith(visible)).
+			WithSources(withOrderedSources).
+			WithAliases().
+			Only(ctx)
+		if !ent.IsNotFound(err) {
+			return profile, err
 		}
+		next, found, err := database.LoadSetting[int](ctx, s.db, profileRedirectPrefix+strconv.Itoa(id))
+		if err != nil {
+			return nil, err
+		}
+		if !found {
+			return nil, ErrNotFound
+		}
+		id = next
 	}
-	if len(norms) == 0 {
-		return nil, ErrNotFound
-	}
-	ids, err := s.db.ActorProfile.Query().
-		Where(
-			actorprofile.Or(
-				actorprofile.MatchKeyIn(norms...),
-				actorprofile.HasAliasesWith(actoralias.NormalizedIn(norms...)),
-			),
-			actorprofile.HasSourcesWith(actor.GenderNEQ(actor.GenderMale)),
-		).
-		Order(ent.Asc(actorprofile.FieldID)).
-		Limit(1).
-		IDs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(ids) == 0 {
-		return nil, ErrNotFound
-	}
-	scope, err := s.moviePredicate(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return s.loadProfileInScope(ctx, ids[0], scope)
 }
 
 // Read both counts against the same profile row. A missing row signals a
@@ -460,25 +431,19 @@ func (s *Service) Detail(ctx context.Context, id int) (Detail, error) {
 	if err != nil {
 		return Detail{}, err
 	}
-	names := sourceNames(p)
-
-	// The enrichment worker can fold this profile into another one while the
-	// request reads it. A missing row means a merge deleted it, so resolve the
-	// surviving profile by the spellings already loaded.
-	movies, images, err := s.detailCounts(ctx, id, scope)
+	movies, images, err := s.detailCounts(ctx, p.ID, scope)
 	if err == ErrNotFound {
-		survivor, resolveErr := s.profileByNames(ctx, p.Name, names)
-		if resolveErr != nil {
-			return Detail{}, resolveErr
+		p, err = s.loadProfileInScope(ctx, p.ID, scope)
+		if err != nil {
+			return Detail{}, err
 		}
-		p = survivor
-		names = sourceNames(p)
 		movies, images, err = s.detailCounts(ctx, p.ID, scope)
 	}
 	if err != nil {
 		return Detail{}, err
 	}
 
+	names := sourceNames(p)
 	aliases := make(map[string]bool)
 	for _, name := range names {
 		aliases[name] = true

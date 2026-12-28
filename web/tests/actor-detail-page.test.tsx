@@ -1,3 +1,4 @@
+import { Navigate } from '@tanstack/react-router'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test, vi } from 'vitest'
 
@@ -13,6 +14,11 @@ type DetailState = {
 }
 
 const state = vi.hoisted(() => ({ current: null as DetailState | null }))
+
+vi.mock('@tanstack/react-router', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  Navigate: vi.fn(() => null)
+}))
 
 vi.mock('@/api/actors', () => ({
   ACTOR_WORKS_PAGE_SIZE: 8,
@@ -52,7 +58,7 @@ function actor(overrides: Partial<ActorDetail> = {}): ActorDetail {
   }
 }
 
-function renderDetail(value: ActorDetail) {
+function renderDetail(value: ActorDetail, actorKey = value.key) {
   state.current = {
     data: value,
     isPending: false,
@@ -61,7 +67,7 @@ function renderDetail(value: ActorDetail) {
     refetch: vi.fn()
   }
   return renderToStaticMarkup(
-    <ActorDetailPage actorKey={value.key} worksPage={1} onWorksPageChange={() => undefined} />
+    <ActorDetailPage actorKey={actorKey} worksPage={1} onWorksPageChange={() => undefined} />
   )
 }
 
@@ -79,7 +85,7 @@ test('shows badge-check and source badge links for an enriched actor with both p
   expect(html).not.toContain('lucide-external-link')
 })
 
-test('hides badge-check until enrichment is complete and both providers exist', () => {
+test('uses enrichment status independently of the number of source links', () => {
   expect(renderDetail(actor({ enriched: false, enriching: false }))).not.toContain(
     'lucide-badge-check'
   )
@@ -93,5 +99,17 @@ test('hides badge-check until enrichment is complete and both providers exist', 
         source_links: [{ provider: 'avactress', url: 'https://avactress.net/actress/1093616/' }]
       })
     )
-  ).not.toContain('lucide-badge-check')
+  ).toContain('lucide-badge-check')
+  expect(renderDetail(actor({ enriched: undefined }))).not.toContain('lucide-badge-check')
+})
+
+test('replaces a merged actor URL without dropping the works search or resetting scroll', () => {
+  renderDetail(actor(), '17')
+  expect(vi.mocked(Navigate).mock.calls.at(-1)?.[0]).toMatchObject({
+    to: '/actors/$key',
+    params: { key: '28' },
+    search: true,
+    replace: true,
+    resetScroll: false
+  })
 })

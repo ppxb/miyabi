@@ -2181,9 +2181,7 @@ func TestReconcileIdentitiesDoesNotTreatSharedIDAsName(t *testing.T) {
 	}
 }
 
-// profileByNames resolves the survivor when the requested profile was merged
-// away while the request was in flight.
-func TestProfileByNamesFindsMergedProfile(t *testing.T) {
+func TestActorDetailAndWorksFollowMergedProfile(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
 	m := db.Movie.Create().SetCode("MERGE-LOOKUP-001").SaveX(ctx)
@@ -2198,12 +2196,24 @@ func TestProfileByNamesFindsMergedProfile(t *testing.T) {
 	if err := svc.mergeProfiles(ctx, matched.ID, viewed.ID); err != nil {
 		t.Fatal(err)
 	}
-	profile, err := svc.profileByNames(ctx, "Kanna Seto", []string{"Kanna Seto"})
-	if err != nil {
+	final := db.ActorProfile.Create().SetMatchKey("final").SetName("Final").SaveX(ctx)
+	if err := svc.mergeProfiles(ctx, final.ID, matched.ID); err != nil {
 		t.Fatal(err)
 	}
-	if profile.ID != matched.ID {
-		t.Fatalf("resolved profile = %d, want %d", profile.ID, matched.ID)
+	svc = New(db, nil, "", nil)
+	detail, err := svc.Detail(ctx, viewed.ID)
+	if err != nil || detail.Key != strconv.Itoa(final.ID) || detail.MovieCount != 1 {
+		t.Fatalf("redirected detail = %+v, err=%v", detail, err)
+	}
+	works, err := svc.Works(ctx, viewed.ID, 1, 8)
+	if err != nil || works.Total != 1 || works.Works[0].LibraryID != m.ID {
+		t.Fatalf("redirected works = %+v, err=%v", works, err)
+	}
+	svc.SetFileScope(func(context.Context) (predicate.File, error) {
+		return database.LibraryFiles(domain.LibrarySource{AccountID: "other", Directory: domain.LibraryDirectory{ID: "other"}}), nil
+	})
+	if _, err := svc.Detail(ctx, viewed.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("out-of-scope redirect err = %v", err)
 	}
 }
 

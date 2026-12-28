@@ -109,6 +109,23 @@ test('shows a syncing skeleton instead of empty state while the filmography sync
   expect(html).not.toContain('暂无出演作品')
 })
 
+test('waits for the requested page instead of clamping to a provisional total', () => {
+  state.current = {
+    data: { total: 9, page: 5, limit: 8, syncing: true, works: [] },
+    isPending: false,
+    isError: false,
+    isFetching: false,
+    isPlaceholderData: false,
+    refetch: vi.fn()
+  }
+  const html = renderSection('7', 5, 'not_in_library')
+  expect(html).toContain('同步中')
+  expect(html).not.toContain('上一页')
+  expect(html).not.toContain('暂无未入库作品')
+  state.current.data!.syncing = false
+  expect(renderSection('7', 5, 'not_in_library')).toContain('上一页')
+})
+
 test('filmography cache keys share the actor detail prefix', () => {
   const key = actorKeys.works('7', 2)
   expect(key.slice(0, actorKeys.details.length)).toEqual([...actorKeys.details])

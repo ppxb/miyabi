@@ -92,11 +92,9 @@ func (s *Service) WorksFiltered(ctx context.Context, id, page, limit int, filter
 // If a concurrent profile merge removes p mid-request, it retries once with
 // the surviving profile just like Detail does.
 func (s *Service) worksForProfile(ctx context.Context, p *ent.ActorProfile, scope predicate.Movie, page, limit int, filter WorksFilter, retried bool) (WorksPage, error) {
-	req := worksRequestFor(p)
-	if s.filmographyNeedsSync(p) && s.hasEnabledWorksProvider(ctx) {
-		s.startFilmographySync(p.ID, req)
-	}
-	syncing := s.filmographySyncing(p.ID)
+	waitingForSlot := s.filmographyNeedsSync(p) && s.hasEnabledWorksProvider(ctx) &&
+		!s.startFilmographySync(p.ID, worksRequestFor(p))
+	syncing := waitingForSlot || s.filmographySyncing(p.ID)
 
 	provider, external, err := s.persistedWorks(ctx, p.ID)
 	if err != nil {
@@ -110,10 +108,15 @@ func (s *Service) worksForProfile(ctx context.Context, p *ent.ActorProfile, scop
 	if err != nil {
 		return WorksPage{}, err
 	}
-	if !exists && !retried {
-		if survivor, resolveErr := s.profileByNames(ctx, p.Name, sourceNames(p)); resolveErr == nil {
-			return s.worksForProfile(ctx, survivor, scope, page, limit, filter, true)
+	if !exists {
+		if retried {
+			return WorksPage{}, ErrNotFound
 		}
+		survivor, err := s.loadProfileInScope(ctx, p.ID, scope)
+		if err != nil {
+			return WorksPage{}, err
+		}
+		return s.worksForProfile(ctx, survivor, scope, page, limit, filter, true)
 	}
 	if provider == "" && len(library) > 0 {
 		provider = "library"
@@ -459,44 +462,46 @@ func (s *Service) syncFilmography(ctx context.Context, pid int, req WorksRequest
 }
 
 func fetchAllWorks(ctx context.Context, source WorksProvider, req WorksRequest) ([]Work, error) {
-	first, err := source.Works(ctx, req, 1, actorWorksMaxLimit)
-	if err != nil {
-		return nil, err
-	}
-	if first == nil {
-		return nil, ErrProviderNotFound
-	}
-	works := make([]Work, 0, max(first.Total, len(first.Works)))
+	var works []Work
 	seen := make(map[string]bool)
-	appendWorks := func(items []Work) {
-		for _, work := range items {
+	total := 0
+	for page := 1; ; page++ {
+		result, err := source.Works(ctx, req, page, actorWorksMaxLimit)
+		if err != nil {
+			if page > 1 && errors.Is(err, ErrProviderNotFound) {
+				return nil, fmt.Errorf("missing filmography page %d of %d works", page, total)
+			}
+			return nil, err
+		}
+		if page == 1 {
+			if result == nil || (result.Total == 0 && len(result.Works) == 0) {
+				return nil, ErrProviderNotFound
+			}
+			total = result.Total
+			if total < 1 || total > filmographyMaxSyncPages*actorWorksMaxLimit {
+				return nil, fmt.Errorf("invalid filmography total %d", total)
+			}
+			works = make([]Work, 0, total)
+		}
+		remaining := total - (page-1)*actorWorksMaxLimit
+		if result == nil || result.Total != total || len(result.Works) != min(remaining, actorWorksMaxLimit) {
+			return nil, fmt.Errorf("incomplete filmography page %d of %d works", page, total)
+		}
+		for _, work := range result.Works {
 			key := filmCodeKey(work.Code)
-			if key == "" || seen[key] {
+			if key == "" {
+				return nil, fmt.Errorf("missing work code on filmography page %d", page)
+			}
+			if seen[key] {
 				continue
 			}
 			seen[key] = true
 			works = append(works, work)
 		}
-	}
-	appendWorks(first.Works)
-	total := first.Total
-	if total > 0 {
-		pages := (total + actorWorksMaxLimit - 1) / actorWorksMaxLimit
-		if pages > filmographyMaxSyncPages {
-			pages = filmographyMaxSyncPages
-		}
-		for page := 2; page <= pages && len(works) < total; page++ {
-			result, err := source.Works(ctx, req, page, actorWorksMaxLimit)
-			if err != nil {
-				return nil, err
-			}
-			if result == nil || len(result.Works) == 0 {
-				break
-			}
-			appendWorks(result.Works)
+		if remaining <= actorWorksMaxLimit {
+			return works, nil
 		}
 	}
-	return works, nil
 }
 
 func (s *Service) replaceActorFilms(ctx context.Context, pid int, provider string, works []Work) error {
@@ -907,8 +912,9 @@ func sliceWorksPage(offset, limit, sourcePageSize int, fetch func(page int) (sou
 			total = page.total
 			firstStart = offset - (sourcePage-1)*sourcePageSize
 		}
-		if len(page.works) == 0 {
-			break
+		expected := min(sourcePageSize, max(0, total-(sourcePage-1)*sourcePageSize))
+		if page.total != total || len(page.works) != expected {
+			return nil, 0, fmt.Errorf("incomplete source page %d: got %d works, expected %d of %d", sourcePage, len(page.works), expected, total)
 		}
 		start := 0
 		if fetched == 0 {

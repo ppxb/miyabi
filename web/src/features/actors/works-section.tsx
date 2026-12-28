@@ -61,8 +61,9 @@ export function ActorWorksSection({
   const controlled = onFilterChange !== undefined
   const activeFilter = controlled ? (filter ?? 'all') : localFilter
   const works = useActorWorks(actorKey, page, activeFilter)
-  const pagination = useListPagination(page, works.data, works, onPageChange)
   const items = works.data?.works ?? []
+  const waitingForPage = works.data?.syncing && items.length === 0
+  const pagination = useListPagination(page, waitingForPage ? undefined : works.data, works, onPageChange)
 
   const changeFilter = (value: string) => {
     const next = parseFilter(value)
@@ -107,18 +108,14 @@ export function ActorWorksSection({
         </Tabs>
       </div>
 
-      {works.isPending ? (
-        <MovieGridSkeleton count={ACTOR_WORKS_PAGE_SIZE} />
-      ) : works.isError ? (
+      {works.isError ? (
         <InlineError onRetry={() => void works.refetch()} retrying={works.isFetching}>
           {describeApiError(works.error)}
         </InlineError>
+      ) : works.isPending || waitingForPage ? (
+        <MovieGridSkeleton count={ACTOR_WORKS_PAGE_SIZE} />
       ) : items.length === 0 && works.data.total === 0 ? (
-        works.data.syncing ? (
-          <MovieGridSkeleton count={ACTOR_WORKS_PAGE_SIZE} />
-        ) : (
-          <EmptyState variant="inline" title={EMPTY_TITLES[activeFilter]} />
-        )
+        <EmptyState variant="inline" title={EMPTY_TITLES[activeFilter]} />
       ) : (
         <>
           {items.length > 0 ? (

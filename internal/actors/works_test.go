@@ -327,6 +327,27 @@ func TestWorksBackgroundSyncPollsThenShowsFullList(t *testing.T) {
 	}
 }
 
+func TestWorksKeepsPollingUntilSyncSlotOpens(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	_, pid := testWorksProfile(t, db)
+	provider := &fakeWorksProvider{name: "avactress", works: []Work{{Code: "TST-001"}}}
+	svc := New(db, nil, "", nil, provider)
+	svc.background = func(run func()) { run() }
+	for range cap(svc.filmSyncSlots) {
+		svc.filmSyncSlots <- struct{}{}
+	}
+	page, err := svc.Works(ctx, pid, 1, 8)
+	if err != nil || !page.Syncing || provider.calls != 0 {
+		t.Fatalf("waiting page = %+v calls=%d err=%v", page, provider.calls, err)
+	}
+	<-svc.filmSyncSlots
+	page, err = svc.Works(ctx, pid, 1, 8)
+	if err != nil || page.Syncing || page.Total != 1 || provider.calls != 1 {
+		t.Fatalf("retried page = %+v calls=%d err=%v", page, provider.calls, err)
+	}
+}
+
 func TestWorksRefreshesStaleFilmography(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
@@ -555,6 +576,45 @@ func TestWorksSyncFailureBacksOffAndPreservesRows(t *testing.T) {
 	}
 }
 
+func TestIncompleteFilmographyPreservesLastSync(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	_, pid := testWorksProfile(t, db)
+	provider := &fakeWorksProvider{name: "avactress"}
+	svc := New(db, nil, "", nil, provider)
+	if err := svc.replaceActorFilms(ctx, pid, provider.name, []Work{{Code: "OLD-001"}}); err != nil {
+		t.Fatal(err)
+	}
+	before := db.ActorProfile.GetX(ctx, pid).FilmographySyncedAt
+	for _, count := range []int{0, 1, actorWorksMaxLimit, actorWorksMaxLimit + 1} {
+		provider.total = actorWorksMaxLimit + 2
+		provider.works = make([]Work, count)
+		for index := range provider.works {
+			provider.works[index].Code = fmt.Sprintf("NEW-%03d", index+1)
+		}
+		if err := svc.syncFilmography(ctx, pid, WorksRequest{}); err == nil || errors.Is(err, ErrProviderNotFound) {
+			t.Fatalf("%d of %d works: expected retryable error, got %v", count, provider.total, err)
+		}
+		_, works, err := svc.persistedWorks(ctx, pid)
+		after := db.ActorProfile.GetX(ctx, pid).FilmographySyncedAt
+		if err != nil || len(works) != 1 || works[0].Code != "OLD-001" || !before.Equal(*after) {
+			t.Fatalf("partial refresh changed previous sync: works=%+v synced=%v err=%v", works, after, err)
+		}
+	}
+}
+
+func TestFetchAllWorksValidatesBeforeDeduplication(t *testing.T) {
+	provider := &fakeWorksProvider{works: make([]Work, actorWorksMaxLimit+1)}
+	for index := range provider.works {
+		provider.works[index].Code = "TST-001"
+	}
+	provider.works[actorWorksMaxLimit].Code = "TST-002"
+	works, err := fetchAllWorks(t.Context(), provider, WorksRequest{})
+	if err != nil || len(works) != 2 || works[1].Code != "TST-002" {
+		t.Fatalf("deduplicated works = %+v, err=%v", works, err)
+	}
+}
+
 func TestWorksNotFoundPreservesExistingRows(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)
@@ -643,6 +703,19 @@ func TestSliceWorksPageOutOfRangeKeepsTotal(t *testing.T) {
 	works, total, err = sliceWorksPage(60, 10, 30, fetch)
 	if err != nil || total != 45 || len(works) != 0 {
 		t.Fatalf("missing-page window = %v, total=%d, err=%v", works, total, err)
+	}
+}
+
+func TestSliceWorksPageRejectsGapBeforeNextPage(t *testing.T) {
+	fetch := func(page int) (sourceWorkPage, error) {
+		count := 30
+		if page == 1 {
+			count--
+		}
+		return sourceWorkPage{works: make([]Work, count), total: 60}, nil
+	}
+	if _, _, err := sliceWorksPage(0, 50, 30, fetch); err == nil {
+		t.Fatal("a short source page must not be filled from the next page")
 	}
 }
 

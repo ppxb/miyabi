@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, Navigate } from '@tanstack/react-router'
 import {
   ArrowUpRightIcon,
   BadgeCheckIcon,
@@ -101,22 +101,25 @@ export function ActorDetailPage({
   }
 
   const actor = detail.data
+  if (actor.key !== actorKey) {
+    return (
+      <Navigate
+        to="/actors/$key"
+        params={{ key: actor.key }}
+        search={true}
+        replace
+        resetScroll={false}
+      />
+    )
+  }
   const sourceLinks = actor.source_links?.length
     ? actor.source_links
     : actor.source_url
       ? [{ provider: '', url: actor.source_url }]
       : []
-  const providers = new Set([
-    ...actor.sources.map(source => source.provider),
-    ...sourceLinks.map(link => link.provider)
-  ])
   const visibleSources = actor.sources.slice(0, 2)
   const extraSources = actor.sources.length - visibleSources.length
-  const profileComplete =
-    !actor.enriching &&
-    (actor.enriched ?? true) &&
-    providers.has('avactress') &&
-    providers.has('minnano-av')
+  const profileComplete = actor.enriched && !actor.enriching
 
   return (
     <AppPage>

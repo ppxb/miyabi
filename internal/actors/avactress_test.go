@@ -186,6 +186,21 @@ func TestAVActressWorksPaginationAndCoverUpgrade(t *testing.T) {
 	}
 }
 
+func TestAVActressWorksRejectsRepeatedPageBeforeCaching(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(avActressWorksHTML(60, 1, 30, 1)))
+	}))
+	defer server.Close()
+	actress := &AVActress{http: newActorSourceTestClient(server.Client(), "avactress"), base: server.URL + "/"}
+	_, _, err := actress.worksFromID(t.Context(), "1044864", 0, 50)
+	if err == nil || errors.Is(err, ErrProviderNotFound) {
+		t.Fatalf("repeated page err = %v, want retryable error", err)
+	}
+	if _, found := actress.pages.get("1044864:2"); found {
+		t.Fatal("repeated page was cached under the requested page number")
+	}
+}
+
 func TestAVActressUnrecognizedSearchPageIsError(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`<html><body>blocked</body></html>`))

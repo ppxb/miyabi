@@ -16,6 +16,7 @@ import (
 	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/actorwork"
 	"github.com/ppxb/miyabi/internal/ent/movie"
+	"github.com/ppxb/miyabi/internal/ent/setting"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 )
 
@@ -115,6 +116,8 @@ func (s *Service) MergeMovieCrossLanguage(ctx context.Context, movieID int, fema
 	}
 	return 1, nil
 }
+
+const profileRedirectPrefix = "metadata.actor.redirect."
 
 // mergeProfiles folds the merged profile into canonical: its actors, aliases
 // and images move over, missing biography fields are copied, and the emptied
@@ -272,6 +275,9 @@ func (s *Service) mergeProfiles(ctx context.Context, canonical, merged int) erro
 		}
 	}
 	if err := tx.ActorProfile.DeleteOneID(merged).Exec(ctx); err != nil {
+		return err
+	}
+	if err := database.SaveSetting(ctx, tx.Client(), profileRedirectPrefix+strconv.Itoa(merged), canonical); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -772,6 +778,9 @@ func (s *Service) clearAndRelinkActors(ctx context.Context, batchSize int) error
 		return err
 	}
 	if _, err := tx.ActorProfile.Delete().Exec(ctx); err != nil {
+		return err
+	}
+	if _, err := tx.Setting.Delete().Where(setting.KeyHasPrefix(profileRedirectPrefix)).Exec(ctx); err != nil {
 		return err
 	}
 
