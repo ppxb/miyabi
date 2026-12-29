@@ -59,6 +59,7 @@ func actorListHandler(manager ActorManager) gin.HandlerFunc {
 			Page   int    `form:"page,default=1" binding:"min=1"`
 			Limit  int    `form:"limit,default=40" binding:"min=1,max=100"`
 			Follow string `form:"follow" binding:"omitempty,oneof=followed unfollowed"`
+			Sort   string `form:"sort" binding:"omitempty,oneof=name movie_count"`
 		}](c)
 		if !ok {
 			return
@@ -71,6 +72,7 @@ func actorListHandler(manager ActorManager) gin.HandlerFunc {
 		result, err := manager.Catalog(c.Request.Context(), actors.CatalogFilter{
 			Query:     query.Query,
 			Following: following,
+			Sort:      query.Sort,
 			Page:      query.Page,
 			Limit:     query.Limit,
 		})

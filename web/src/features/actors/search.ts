@@ -1,13 +1,19 @@
-import type { ActorFollowFilter, ActorWorksFilter } from '@/api/actors'
+import type { ActorFollowFilter, ActorSort, ActorWorksFilter } from '@/api/actors'
 import { parseSearchPage, parseSearchText } from '@/lib/search-schema'
 
-export type ActorsSearch = { q?: string; follow?: ActorFollowFilter; page?: number }
+export type ActorsSearch = {
+  q?: string
+  follow?: ActorFollowFilter
+  sort?: Exclude<ActorSort, 'name'>
+  page?: number
+}
 
 export function validateActorsSearch(search: Record<string, unknown>): ActorsSearch {
   const follow = search.follow
   return {
     q: parseSearchText(search.q),
     follow: follow === 'followed' || follow === 'unfollowed' ? follow : undefined,
+    sort: search.sort === 'movie_count' ? search.sort : undefined,
     page: parseSearchPage(search.page)
   }
 }

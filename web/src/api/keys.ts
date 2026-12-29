@@ -3,8 +3,8 @@
 
 export const actorKeys = {
   all: ['actors'] as const,
-  catalog: (q: string, follow: string, page: number) =>
-    ['actors', 'catalog', q, follow, page] as const,
+  catalog: (q: string, follow: string, page: number, sort = '') =>
+    ['actors', 'catalog', q, follow, page, sort] as const,
   catalogs: ['actors', 'catalog'] as const,
   detail: (key: string) => ['actors', 'detail', key] as const,
   // Filmography queries live under the detail prefix so card-badge refreshes

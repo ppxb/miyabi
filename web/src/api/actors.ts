@@ -35,6 +35,7 @@ export const ACTOR_PAGE_SIZE = 40
 export const ACTOR_WORKS_PAGE_SIZE = 8
 
 export type ActorFollowFilter = 'followed' | 'unfollowed'
+export type ActorSort = 'name' | 'movie_count'
 export type ActorWorksFilter = 'all' | 'in_library' | 'not_in_library'
 
 export type ActorWork = {
@@ -100,10 +101,16 @@ export function useRebuildActorIdentities() {
 export function actorCatalogOptions(params: {
   q?: string
   follow?: ActorFollowFilter
+  sort?: ActorSort
   page: number
 }) {
   return queryOptions({
-    queryKey: actorKeys.catalog(params.q ?? '', params.follow ?? '', params.page),
+    queryKey: actorKeys.catalog(
+      params.q ?? '',
+      params.follow ?? '',
+      params.page,
+      params.sort === 'movie_count' ? params.sort : ''
+    ),
     placeholderData: keepPreviousData,
     queryFn: ({ signal }) =>
       apiGet<ActorPage>(
@@ -111,6 +118,7 @@ export function actorCatalogOptions(params: {
         {
           q: params.q,
           follow: params.follow,
+          sort: params.sort === 'movie_count' ? params.sort : undefined,
           page: params.page
         },
         signal
@@ -118,7 +126,12 @@ export function actorCatalogOptions(params: {
   })
 }
 
-export function useActorCatalog(params: { q?: string; follow?: ActorFollowFilter; page: number }) {
+export function useActorCatalog(params: {
+  q?: string
+  follow?: ActorFollowFilter
+  sort?: ActorSort
+  page: number
+}) {
   return useQuery(actorCatalogOptions(params))
 }
 

@@ -199,6 +199,89 @@ func TestCatalogPagesInSQL(t *testing.T) {
 	}
 }
 
+func TestCatalogSortsByLibraryMovieCount(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	m1 := db.Movie.Create().SetCode("SORT-001").SaveX(ctx)
+	m2 := db.Movie.Create().SetCode("SORT-002").SaveX(ctx)
+	m3 := db.Movie.Create().SetCode("SORT-003").SaveX(ctx)
+	alpha := db.Actor.Create().SetProvider("p").SetSourceID("alpha").SetName("Alpha").AddMovieIDs(m1.ID).SaveX(ctx)
+	bravo := db.Actor.Create().SetProvider("p").SetSourceID("bravo").SetName("Bravo").AddMovieIDs(m1.ID, m2.ID).SaveX(ctx)
+	charlie := db.Actor.Create().SetProvider("p").SetSourceID("charlie").SetName("Charlie").AddMovieIDs(m1.ID, m2.ID).SaveX(ctx)
+	deltaA := db.Actor.Create().SetProvider("p").SetSourceID("delta-a").SetName("Delta").AddMovieIDs(m1.ID).SaveX(ctx)
+	deltaB := db.Actor.Create().SetProvider("q").SetSourceID("delta-b").SetName("Delta").AddMovieIDs(m1.ID).SaveX(ctx)
+	link(t, db, alpha, bravo, charlie, deltaA, deltaB)
+	male := db.Actor.Create().SetProvider("p").SetSourceID("male").SetName("Male Actor").SetGender(actor.GenderMale).AddMovieIDs(m1.ID, m2.ID, m3.ID).SaveX(ctx)
+	link(t, db, male)
+	// A male actor on Alpha's profile must not contribute to Alpha's count.
+	db.Actor.UpdateOneID(male.ID).SetProfileID(pidOf(t, db, alpha.ID)).ExecX(ctx)
+
+	svc := New(db, nil, "", nil)
+	first, err := svc.Catalog(ctx, CatalogFilter{Sort: CatalogSortMovieCount, Page: 1, Limit: 2})
+	if err != nil || first.Total != 4 || len(first.Actors) != 2 ||
+		first.Actors[0].Name != "Bravo" || first.Actors[1].Name != "Charlie" {
+		t.Fatalf("page 1 = %+v, %v", first, err)
+	}
+	if first.Actors[0].MovieCount != 2 || first.Actors[1].MovieCount != 2 {
+		t.Fatalf("page 1 counts = %+v", first.Actors)
+	}
+	second, err := svc.Catalog(ctx, CatalogFilter{Sort: CatalogSortMovieCount, Page: 2, Limit: 2})
+	if err != nil || len(second.Actors) != 2 ||
+		second.Actors[0].Name != "Alpha" || second.Actors[1].Name != "Delta" ||
+		second.Actors[0].MovieCount != 1 || second.Actors[1].MovieCount != 1 {
+		t.Fatalf("page 2 = %+v, %v", second, err)
+	}
+
+	// Sorting combines with the name query and follow filter.
+	for _, actorID := range []int{alpha.ID, bravo.ID, charlie.ID} {
+		db.Subscription.Create().SetKind(subscription.KindActor).
+			SetTargetID(strconv.Itoa(pidOf(t, db, actorID))).ExecX(ctx)
+	}
+	following := true
+	filtered, err := svc.Catalog(ctx, CatalogFilter{
+		Query: "a", Following: &following, Sort: CatalogSortMovieCount, Page: 1, Limit: 10,
+	})
+	if err != nil || filtered.Total != 3 || len(filtered.Actors) != 3 ||
+		filtered.Actors[0].Name != "Bravo" || filtered.Actors[1].Name != "Charlie" ||
+		filtered.Actors[2].Name != "Alpha" {
+		t.Fatalf("filtered sorted catalog = %+v, %v", filtered, err)
+	}
+}
+
+func TestCatalogSortsByScopedMovieCount(t *testing.T) {
+	ctx := t.Context()
+	db := openDB(t)
+	vis1 := db.Movie.Create().SetCode("SCOPE-SORT-1").SaveX(ctx)
+	vis2 := db.Movie.Create().SetCode("SCOPE-SORT-2").SaveX(ctx)
+	hid1 := db.Movie.Create().SetCode("SCOPE-SORT-3").SaveX(ctx)
+	hid2 := db.Movie.Create().SetCode("SCOPE-SORT-4").SaveX(ctx)
+	fast := db.Actor.Create().SetProvider("p").SetSourceID("fast").SetName("Fast").AddMovieIDs(vis1.ID, vis2.ID).SaveX(ctx)
+	slow := db.Actor.Create().SetProvider("p").SetSourceID("slow").SetName("Slow").AddMovieIDs(vis1.ID, hid1.ID, hid2.ID).SaveX(ctx)
+	link(t, db, fast, slow)
+	for i, m := range []*ent.Movie{vis1, vis2} {
+		db.File.Create().SetFileID("visible-" + strconv.Itoa(i)).SetName(m.Code + ".mp4").SetSize(1).
+			SetAccountID("valid").SetRootID("visible-root").SetMovieID(m.ID).ExecX(ctx)
+	}
+	for i, m := range []*ent.Movie{hid1, hid2} {
+		db.File.Create().SetFileID("hidden-" + strconv.Itoa(i)).SetName(m.Code + ".mp4").SetSize(1).
+			SetAccountID("invalid").SetRootID("hidden-root").SetMovieID(m.ID).ExecX(ctx)
+	}
+
+	svc := New(db, nil, "", nil)
+	svc.SetFileScope(func(context.Context) (predicate.File, error) {
+		return database.LibraryFiles(domain.LibrarySource{
+			AccountID: "valid",
+			Directory: domain.LibraryDirectory{ID: "visible-root"},
+		}), nil
+	})
+	page, err := svc.Catalog(ctx, CatalogFilter{Sort: CatalogSortMovieCount, Page: 1, Limit: 10})
+	if err != nil || page.Total != 2 || len(page.Actors) != 2 ||
+		page.Actors[0].Name != "Fast" || page.Actors[0].MovieCount != 2 ||
+		page.Actors[1].Name != "Slow" || page.Actors[1].MovieCount != 1 {
+		t.Fatalf("scoped sorted catalog = %+v, %v", page, err)
+	}
+}
+
 func TestCatalogFiltersFollowing(t *testing.T) {
 	ctx := t.Context()
 	db := openDB(t)

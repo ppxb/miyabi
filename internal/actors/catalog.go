@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"entgo.io/ent/dialect/sql"
+
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -36,11 +38,15 @@ func (s *Service) moviePredicate(ctx context.Context) (predicate.Movie, error) {
 	return movie.HasFilesWith(files), nil
 }
 
+// CatalogSortMovieCount orders the catalog by library work count, descending.
+const CatalogSortMovieCount = "movie_count"
+
 // CatalogFilter controls the actor catalog query. Following is nil for all
 // actors, true for followed actors, and false for actors without a follow.
 type CatalogFilter struct {
 	Query     string
 	Following *bool
+	Sort      string
 	Page      int
 	Limit     int
 }
@@ -89,8 +95,14 @@ func (s *Service) Catalog(ctx context.Context, filter CatalogFilter) (Page, erro
 	if err != nil {
 		return Page{}, err
 	}
+	var order []actorprofile.OrderOption
+	if filter.Sort == CatalogSortMovieCount {
+		order = append(order, orderByMovieCount(scope))
+	} else {
+		order = append(order, ent.Asc(actorprofile.FieldName), ent.Asc(actorprofile.FieldID))
+	}
 	profiles, err := s.db.ActorProfile.Query().Where(where...).
-		Order(ent.Asc(actorprofile.FieldName), ent.Asc(actorprofile.FieldID)).
+		Order(order...).
 		Offset((page - 1) * limit).Limit(limit).
 		WithSources(withOrderedSources).
 		All(ctx)
@@ -259,6 +271,36 @@ func (s *Service) followingActorIDs(ctx context.Context) ([]int, error) {
 		result = append(result, id)
 	}
 	return result, nil
+}
+
+// orderByMovieCount orders profiles by how many distinct visible movies their
+// non-male provider actors appear in, most first, then by name and id.
+func orderByMovieCount(scope predicate.Movie) actorprofile.OrderOption {
+	return func(s *sql.Selector) {
+		builder := sql.Dialect(s.Dialect())
+		movies := builder.Table(movie.Table)
+		links := builder.Table(actor.MoviesTable)
+		actors := builder.Table(actor.Table)
+		counts := builder.Select().From(movies).
+			Join(links).On(links.C("movie_id"), movies.C(movie.FieldID)).
+			Join(actors).On(actors.C(actor.FieldID), links.C("actor_id"))
+		counts.SelectExpr(
+			sql.Expr(actors.C(actor.ProfileColumn)+" AS profile_id"),
+			sql.Expr("COUNT(DISTINCT "+links.C("movie_id")+") AS movie_count"),
+		).
+			Where(sql.And(
+				sql.NEQ(actors.C(actor.FieldGender), string(actor.GenderMale)),
+				sql.NotNull(actors.C(actor.ProfileColumn)),
+			)).
+			GroupBy(actors.C(actor.ProfileColumn))
+		if scope != nil {
+			scope(counts)
+		}
+		counts.As("movie_counts")
+		s.Join(counts).On(counts.C("profile_id"), s.C(actorprofile.FieldID))
+		s.OrderExpr(sql.Expr(counts.C("movie_count") + " DESC"))
+		s.OrderBy(sql.Asc(s.C(actorprofile.FieldName)), sql.Asc(s.C(actorprofile.FieldID)))
+	}
 }
 
 func withOrderedSources(q *ent.ActorQuery) {

@@ -9,6 +9,7 @@ export const Route = createFileRoute('/actors/')({
   loaderDeps: ({ search }) => ({
     q: search.q,
     follow: search.follow,
+    sort: search.sort,
     page: search.page ?? 1
   }),
   loader: ({ context, deps }) => {
@@ -24,6 +25,7 @@ function ActorsRoute() {
     <ActorsCatalogPage
       q={search.q}
       follow={search.follow}
+      sort={search.sort}
       page={search.page ?? 1}
       onSearchChange={(next, options) =>
         void navigate({ search: next, resetScroll: false, replace: options?.replace })

@@ -1,4 +1,9 @@
-import { ACTOR_PAGE_SIZE, useActorCatalog, type ActorFollowFilter } from '@/api/actors'
+import {
+  ACTOR_PAGE_SIZE,
+  useActorCatalog,
+  type ActorFollowFilter,
+  type ActorSort
+} from '@/api/actors'
 import { describeApiError } from '@/api/client'
 import { AppPage } from '@/components/app-page'
 import { EmptyState } from '@/components/empty-state'
@@ -19,25 +24,32 @@ const FOLLOW_OPTIONS = [
   { value: 'unfollowed', label: '未关注' }
 ] as const
 
+const SORT_OPTIONS = [
+  { value: 'name', label: '默认排序' },
+  { value: 'movie_count', label: '库内作品数' }
+] as const
+
 export function ActorsCatalogPage({
   q,
   follow,
+  sort,
   page,
   onSearchChange
 }: {
   q?: string
   follow?: ActorFollowFilter
+  sort?: Exclude<ActorSort, 'name'>
   page: number
   onSearchChange: (next: ActorsSearch, options?: { replace?: boolean }) => void
 }) {
   const [query, setQuery] = useDebouncedSearch(q, next =>
-    onSearchChange({ q: next, follow }, { replace: true })
+    onSearchChange({ q: next, follow, sort }, { replace: true })
   )
 
-  const catalog = useActorCatalog({ q: q ?? '', follow, page })
+  const catalog = useActorCatalog({ q: q ?? '', follow, sort, page })
   const items = catalog.data?.actors ?? []
   const pagination = useListPagination(page, catalog.data, catalog, (next, options) =>
-    onSearchChange({ q, follow, page: next > 1 ? next : undefined }, options)
+    onSearchChange({ q, follow, sort, page: next > 1 ? next : undefined }, options)
   )
 
   return (
@@ -60,6 +72,21 @@ export function ActorsCatalogPage({
             onSearchChange({
               q,
               follow: next === 'all' ? undefined : next,
+              sort,
+              page: undefined
+            })
+          }
+        />
+        <OptionSelect
+          className="w-36"
+          align="start"
+          value={sort ?? 'name'}
+          options={SORT_OPTIONS}
+          onChange={next =>
+            onSearchChange({
+              q,
+              follow,
+              sort: next === 'movie_count' ? next : undefined,
               page: undefined
             })
           }

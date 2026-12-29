@@ -8,10 +8,17 @@ test('actor follow filter round-trips through the URL search', () => {
   expect(validateActorsSearch({}).follow).toBeUndefined()
 })
 
+test('actor sort option round-trips through the URL search', () => {
+  expect(validateActorsSearch({ sort: 'movie_count' }).sort).toBe('movie_count')
+  expect(validateActorsSearch({ sort: 'name' }).sort).toBeUndefined()
+  expect(validateActorsSearch({ sort: 'unknown' }).sort).toBeUndefined()
+})
+
 test('invalid follow filters leave the trimmed actor query and valid page intact', () => {
   expect(validateActorsSearch({ q: ' Alice ', follow: 'all', page: 2 })).toStrictEqual({
     q: 'Alice',
     follow: undefined,
+    sort: undefined,
     page: 2
   })
   expect(validateActorsSearch({ q: '  ' }).q).toBeUndefined()
