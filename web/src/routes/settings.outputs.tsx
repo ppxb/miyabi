@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 
 import { Separator } from '@/components/ui/separator'
 import { EmbySection, JellyfinSection } from '@/features/settings/emby-section'
-import { MpvSection } from '@/features/settings/mpv-section'
+import { ExternalPlayerSection } from '@/features/settings/mpv-section'
 import { ServerAddressSection } from '@/features/settings/server-address-section'
 import { SettingsCard } from '@/features/settings/shared'
 
@@ -19,7 +19,7 @@ function SettingsOutputsPage() {
       <Separator />
       <JellyfinSection />
       <Separator />
-      <MpvSection />
+      <ExternalPlayerSection />
     </SettingsCard>
   )
 }

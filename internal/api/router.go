@@ -141,9 +141,11 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	settingsAPI.GET("/sources", sourceListHandler(deps.Sources))
 	settingsAPI.PUT("/sources", sourceUpdateHandler(deps.Sources))
 
-	// MPV bridge installer scripts, downloaded from the Outputs settings page.
-	protected.GET("/mpv-bridge/install.ps1", mpvBridgeScriptHandler(mpvBridgeInstall, "install-mpv-bridge.ps1"))
-	protected.GET("/mpv-bridge/uninstall.ps1", mpvBridgeScriptHandler(mpvBridgeUninstall, "uninstall-mpv-bridge.ps1"))
+	// External player bridge installer scripts, downloaded from the Outputs settings page.
+	protected.GET("/mpv-bridge/install.ps1", playerBridgeScriptHandler(mpvBridgeInstall, "install-mpv-bridge.ps1"))
+	protected.GET("/mpv-bridge/uninstall.ps1", playerBridgeScriptHandler(mpvBridgeUninstall, "uninstall-mpv-bridge.ps1"))
+	protected.GET("/potplayer-bridge/install.ps1", playerBridgeScriptHandler(potplayerBridgeInstall, "install-potplayer-bridge.ps1"))
+	protected.GET("/potplayer-bridge/uninstall.ps1", playerBridgeScriptHandler(potplayerBridgeUninstall, "uninstall-potplayer-bridge.ps1"))
 
 	browseLibrary := libraryBrowseHandler(deps.Library)
 	protected.GET("/library/movies", browseLibrary)

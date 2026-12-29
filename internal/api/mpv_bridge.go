@@ -16,8 +16,8 @@ var mpvBridgeInstall []byte
 //go:embed mpvbridge/uninstall-mpv-bridge.ps1
 var mpvBridgeUninstall []byte
 
-// mpvBridgeScriptHandler downloads one bridge script as an attachment.
-func mpvBridgeScriptHandler(body []byte, filename string) gin.HandlerFunc {
+// playerBridgeScriptHandler downloads one bridge script as an attachment.
+func playerBridgeScriptHandler(body []byte, filename string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Content-Type", "text/plain; charset=utf-8")
 		c.Header("Content-Disposition", `attachment; filename="`+filename+`"`)
