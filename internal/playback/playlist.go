@@ -18,6 +18,10 @@ func rewritePlaylist(body []byte, base *url.URL, register func(*url.URL, bool) (
 		if err != nil {
 			return "", fmt.Errorf("playback playlist contains an invalid URI")
 		}
+		// Inline media needs no proxy. Child playlists still require URI rewriting.
+		if !playlist && reference.Scheme == "data" {
+			return value, nil
+		}
 		return register(base.ResolveReference(reference), playlist)
 	}
 	lines := strings.Split(string(body), "\n")
