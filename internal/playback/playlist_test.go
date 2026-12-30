@@ -52,6 +52,41 @@ segment-1.ts
 	}
 }
 
+func TestRewritePlaylistPreservesInlineMedia(t *testing.T) {
+	base, _ := url.Parse("https://cdn.example/path/media.m3u8")
+	body := `#EXTM3U
+#EXT-X-MAP:URI="data:video/mp4;base64,AAAAEGZ0eXBpc29tAAAAAA=="
+#EXTINF:4,
+data:video/mp4;base64,AQID
+#EXTINF:4,
+next.m4s
+`
+	const local = "/api/play/session/stream/0"
+	register := func(target *url.URL, playlist bool) (string, error) {
+		if playlist || target.String() != "https://cdn.example/path/next.m4s" {
+			return "", fmt.Errorf("unexpected resource %q (playlist=%t)", target, playlist)
+		}
+		return local, nil
+	}
+	got, err := rewritePlaylist([]byte(body), base, register)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := strings.Replace(body, "next.m4s", local, 1); got != want {
+		t.Fatalf("rewritten playlist = %q, want %q", got, want)
+	}
+}
+
+func TestRewritePlaylistValidatesInlineChildPlaylist(t *testing.T) {
+	base, _ := url.Parse("https://cdn.example/master.m3u8")
+	body := []byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\ndata:application/vnd.apple.mpegurl,%23EXTM3U\n")
+	rejected := fmt.Errorf("unsupported playlist URI")
+	register := func(*url.URL, bool) (string, error) { return "", rejected }
+	if _, err := rewritePlaylist(body, base, register); err != rejected {
+		t.Fatalf("got %v, want registration error %v", err, rejected)
+	}
+}
+
 func TestRewritePlaylistRejectsInvalidURI(t *testing.T) {
 	base, _ := url.Parse("https://cdn.example/master.m3u8")
 	register := func(*url.URL, bool) (string, error) { return "", nil }
