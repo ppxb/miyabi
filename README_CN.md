@@ -104,7 +104,7 @@ docker compose pull && docker compose up -d
 
 感谢 [莫愁](https://github.com/zk020106) 的 token，感谢 [老罗](https://github.com/luoqiz) 的 115 账号。
 
-本项目参考了 [javdb-cli](https://github.com/FlanChanXwO/javdb-cli) 的部分实现，同时感谢社区 [LinuxDO](https://linux.do) 的帮助。
+同时感谢社区 [LinuxDO](https://linux.do) 的帮助。
 
 ## 免责声明
 

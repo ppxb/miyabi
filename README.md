@@ -104,7 +104,7 @@ This software may contain nudity, violence, sexual content, or other offensive m
 
 Thanks to [莫愁](https://github.com/zk020106) for the token and [老罗](https://github.com/luoqiz) for the 115 account.
 
-This project references parts of [javdb-cli](https://github.com/FlanChanXwO/javdb-cli). Thanks also to the [LinuxDO](https://linux.do) community for its support.
+Thanks also to the [LinuxDO](https://linux.do) community for its support.
 
 ## Disclaimer
 
