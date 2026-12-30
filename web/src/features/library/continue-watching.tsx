@@ -1,6 +1,6 @@
 import { memo, useCallback } from 'react'
 
-import { useHistory } from '@/api/history'
+import { useDeleteHistory, useHistory } from '@/api/history'
 import { historyToCard } from '@/features/library/history-card'
 import { EMPTY_MOVIES, LibraryMovieCard } from '@/features/library/movie-card'
 import { MovieShelf } from '@/features/library/movie-shelf'
@@ -12,6 +12,7 @@ export const ContinueWatching = memo(function ContinueWatching({
   onPlay: (movieID: number) => void
 }) {
   const history = useHistory(1)
+  const removeHistory = useDeleteHistory()
   const { refetch } = history
   const retry = useCallback(() => void refetch(), [refetch])
 
@@ -40,7 +41,12 @@ export const ContinueWatching = memo(function ContinueWatching({
         const { movie, progress } = historyToCard(item)
         return (
           <MovieShelfItem key={item.movie_id}>
-            <LibraryMovieCard movie={movie} progress={progress} onPlay={onPlay} />
+            <LibraryMovieCard
+              movie={movie}
+              progress={progress}
+              onPlay={onPlay}
+              onRemoveHistory={removeHistory.mutate}
+            />
           </MovieShelfItem>
         )
       })}

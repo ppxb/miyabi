@@ -222,6 +222,48 @@ func TestWatchHistorySaveResumeAndClear(t *testing.T) {
 	}
 }
 
+func TestWatchHistoryDeletesOneRecord(t *testing.T) {
+	ctx := context.Background()
+	store, err := database.Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+
+	keep := store.Client.Movie.Create().SetCode("ABP-010").SetTitle("Keep").SaveX(ctx)
+	drop := store.Client.Movie.Create().SetCode("ABP-011").SetTitle("Drop").SaveX(ctx)
+	store.Client.File.Create().SetFileID("f1").SetName("ABP-010.mp4").SetSize(1024).
+		SetAccountID("100").SetRootID("10").SetMovieID(keep.ID).ExecX(ctx)
+	store.Client.File.Create().SetFileID("f2").SetName("ABP-011.mp4").SetSize(1024).
+		SetAccountID("100").SetRootID("10").SetMovieID(drop.ID).ExecX(ctx)
+
+	service := &Service{database: store.Client}
+	if err := service.SaveProgress(ctx, keep.ID, "f1", 30, 100, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SaveProgress(ctx, drop.ID, "f2", 40, 100, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	removed, err := service.DeleteHistory(ctx, drop.ID)
+	if err != nil || removed != 1 {
+		t.Fatalf("delete = %d, %v", removed, err)
+	}
+	if removed, err := service.DeleteHistory(ctx, drop.ID); err != nil || removed != 0 {
+		t.Fatalf("repeat delete = %d, %v", removed, err)
+	}
+	if resume, err := service.Resume(ctx, drop.ID); err != nil || resume != nil {
+		t.Fatalf("deleted resume = %+v, %v", resume, err)
+	}
+	page, err := service.History(ctx, 1)
+	if err != nil || page.Total != 1 || len(page.Items) != 1 || page.Items[0].MovieID != keep.ID {
+		t.Fatalf("history after delete = %+v, %v", page, err)
+	}
+	if store.Client.Movie.GetX(ctx, drop.ID).Code != "ABP-011" {
+		t.Fatal("deleting history removed the movie")
+	}
+}
+
 func TestWatchHistoryPaginationReportsTotal(t *testing.T) {
 	ctx := context.Background()
 	store, err := database.Open(ctx, t.TempDir())

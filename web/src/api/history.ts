@@ -58,6 +58,15 @@ export function useHistory(page: number) {
   return useQuery(historyPageOptions(page))
 }
 
+export function useDeleteHistory() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (movieID: number) => apiDelete<{ removed: number }>(`/api/history/${movieID}`),
+    meta: { errorTitle: '删除观看记录失败' },
+    onSuccess: () => refreshCardBadges(queryClient)
+  })
+}
+
 export function useClearHistory() {
   const queryClient = useQueryClient()
   return useMutation({

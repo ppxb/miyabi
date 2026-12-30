@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 
 import { describeApiError } from '@/api/client'
-import { HISTORY_PAGE_SIZE, useClearHistory, useHistory } from '@/api/history'
+import { HISTORY_PAGE_SIZE, useClearHistory, useDeleteHistory, useHistory } from '@/api/history'
 import { AppPage } from '@/components/app-page'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { EmptyState } from '@/components/empty-state'
@@ -27,6 +27,7 @@ export function HistoryPage({
   const history = useHistory(page)
   const pagination = useListPagination(page, history.data, history, onPageChange)
   const clear = useClearHistory()
+  const removeHistory = useDeleteHistory()
   const [confirming, setConfirming] = useState(false)
   const playMovie = usePlayMovie()
   const cards = useMemo(
@@ -68,6 +69,7 @@ export function HistoryPage({
                 movie={card.movie}
                 progress={card.progress}
                 onPlay={playMovie}
+                onRemoveHistory={removeHistory.mutate}
               />
             ))}
           </MovieGridLayout>

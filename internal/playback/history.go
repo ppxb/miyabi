@@ -262,6 +262,17 @@ func (service *Service) History(ctx context.Context, page int) (domain.WatchHist
 	return result, nil
 }
 
+// DeleteHistory deletes the watch history entry of one movie.
+func (service *Service) DeleteHistory(ctx context.Context, movieID int) (int, error) {
+	count, err := service.database.WatchHistory.Delete().
+		Where(watchhistory.MovieIDEQ(movieID)).
+		Exec(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("delete watch history: %w", err)
+	}
+	return count, nil
+}
+
 // ClearHistory deletes all history entries.
 func (service *Service) ClearHistory(ctx context.Context) (int, error) {
 	count, err := service.database.WatchHistory.Delete().Exec(ctx)

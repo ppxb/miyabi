@@ -31,11 +31,13 @@ export const EMPTY_MOVIES: LibraryMovieCardData[] = []
 export function LibraryMovieCardView({
   movie,
   onPlay,
-  progress
+  progress,
+  onRemoveHistory
 }: {
   movie: LibraryMovieCardData
   onPlay?: (movieID: number) => void
   progress?: number
+  onRemoveHistory?: (movieID: number) => void
 }) {
   const [menu, setMenu] = useState<'open' | 'closed' | null>(null)
   const title = movie.title || movie.code
@@ -100,6 +102,7 @@ export function LibraryMovieCardView({
           movie={movie}
           menuOpen={menu === 'open'}
           onIdle={() => setMenu(null)}
+          onRemoveHistory={onRemoveHistory ? () => onRemoveHistory(movie.id) : undefined}
         />
       )}
     </ContextMenu>

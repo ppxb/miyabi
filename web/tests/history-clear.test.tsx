@@ -20,7 +20,8 @@ vi.mock('@/api/history', () => ({
   useClearHistory: () => ({
     isPending: false,
     mutate: (_input: unknown, options?: { onSuccess?: () => void }) => options?.onSuccess?.()
-  })
+  }),
+  useDeleteHistory: () => ({ mutate: vi.fn() })
 }))
 
 vi.mock('@/components/confirm-dialog', () => ({

@@ -23,6 +23,7 @@ type PlayManager interface {
 	PrimaryFile(context.Context, int) (playback.PrimaryFile, error)
 	SaveProgress(context.Context, int, string, float64, float64, *domain.PlaybackSettings, ...domain.PlaybackProgressVersion) error
 	History(context.Context, int) (domain.WatchHistoryPage, error)
+	DeleteHistory(context.Context, int) (int, error)
 	ClearHistory(context.Context) (int, error)
 }
 
@@ -70,6 +71,19 @@ func historyHandler(play PlayManager) gin.HandlerFunc {
 		}
 		page, err := play.History(c.Request.Context(), query.Page)
 		respond(c, page, err)
+	}
+}
+
+func historyDeleteHandler(play PlayManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		uri, ok := bindURI[struct {
+			MovieID int `uri:"movieID" binding:"required,min=1"`
+		}](c)
+		if !ok {
+			return
+		}
+		count, err := play.DeleteHistory(c.Request.Context(), uri.MovieID)
+		respond(c, gin.H{"removed": count}, err)
 	}
 }
 

@@ -31,7 +31,8 @@ vi.mock('@/features/tasks/task-events', () => ({
 }))
 vi.mock('@/api/history', () => ({
   HISTORY_PAGE_SIZE: 20,
-  useHistory: () => ({ data: { items: [] }, isPending: false, isError: false, isFetching: false })
+  useHistory: () => ({ data: { items: [] }, isPending: false, isError: false, isFetching: false }),
+  useDeleteHistory: () => ({ mutate: vi.fn() })
 }))
 vi.mock('@/features/tasks/task-toast', () => {
   const notifyScanTask = vi.fn()

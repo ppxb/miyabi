@@ -192,6 +192,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 
 	protected.GET("/history", historyHandler(deps.Play))
 	protected.DELETE("/history", historyClearHandler(deps.Play))
+	protected.DELETE("/history/:movieID", historyDeleteHandler(deps.Play))
 
 	protected.GET("/tasks", tasksHandler(deps.Tasks))
 	protected.POST("/tasks/:id/retry", taskRetryHandler(deps.Tasks))

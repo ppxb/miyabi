@@ -1,4 +1,4 @@
-import { CaptionsIcon, CopyIcon, InfoIcon, PencilIcon, PlayIcon, RefreshCwIcon } from 'lucide-react'
+import { CaptionsIcon, CopyIcon, InfoIcon, PencilIcon, PlayIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react'
 import { useContext, useEffect, useId, useState } from 'react'
 
 import { describeApiError } from '@/api/client'
@@ -31,11 +31,13 @@ import {
 export function LibraryMovieActions({
   movie,
   menuOpen,
-  onIdle
+  onIdle,
+  onRemoveHistory
 }: {
   movie: Pick<LibraryMovie, 'id' | 'code'>
   menuOpen: boolean
   onIdle: () => void
+  onRemoveHistory?: () => void
 }) {
   const openMovie = useContext(MovieDetailDialogContext)
   const [dialog, setDialog] = useState<'correction' | 'subtitles' | null>(null)
@@ -101,6 +103,12 @@ export function LibraryMovieActions({
           <InfoIcon />
           查看详情
         </ContextMenuItem>
+        {onRemoveHistory ? (
+          <ContextMenuItem onClick={onRemoveHistory}>
+            <Trash2Icon />
+            删除观看记录
+          </ContextMenuItem>
+        ) : null}
       </ContextMenuContent>
       {dialog === 'subtitles' ? (
         <SubtitleDialog movie={movie} onClosed={() => setDialog(null)} />
