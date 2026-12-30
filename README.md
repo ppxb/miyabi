@@ -9,12 +9,6 @@ Miyabi supports direct integration with 115, Guangya, PikPak, and local media fo
 > [!IMPORTANT]
 > We strongly recommend deploying this project with AI. In mainland China, you can use [https://docker.1ms.run](https://docker.1ms.run) for Docker image acceleration.
 
-## Project Preview
-
-![Movies](./screenshots/ScreenShot_2026-09-19_131853_357.png)
-
-![Actors](./screenshots/ScreenShot_2026-12-04_155917_922.png)
-
 ## Quick Start
 
 Create a `docker-compose.yml` file:

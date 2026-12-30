@@ -9,12 +9,6 @@ Miyabi 支持直接对接 115、光鸭、PikPak 和本地影片进行刮削、�
 > [!IMPORTANT]
 > 强烈建议您使用 AI 部署本项目，国内可使用 [https://docker.1ms.run](https://docker.1ms.run) 进行镜像加速。
 
-## 项目预览
-
-![影片](./screenshots/ScreenShot_2026-09-19_131853_357.png)
-
-![演员](./screenshots/ScreenShot_2026-12-04_155917_922.png)
-
 ## 快速开始
 
 创建 `docker-compose.yml` 文件：
