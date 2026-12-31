@@ -38,7 +38,8 @@ import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatSize } from '@/lib/format'
 import { writeClipboard } from '@/lib/clipboard'
-import { panProvider, providerLabel, type PanProvider } from '@/lib/source'
+import { providerLabel } from '@/lib/source'
+import { offlineAccounts, type OfflineAccount } from '@/features/tasks/offline-accounts'
 import { beginOfflinePending, endOfflinePending } from '@/features/tasks/pending-offline'
 import { notifyOfflineTask, notifyTaskError } from '@/features/tasks/task-toast'
 import { MovieMagnetsSkeleton } from './skeleton'
@@ -68,14 +69,6 @@ const phaseLabels: Record<OfflineSubmission['phase'], string> = {
   downloaded: '已下载'
 }
 
-export type OfflineAccount = {
-  id: string
-  directoryID: string
-  name: string
-  directory: string
-  provider: PanProvider
-}
-
 export function MovieMagnets({
   code,
   query
@@ -85,19 +78,7 @@ export function MovieMagnets({
 }) {
   const panAccounts = usePanAccounts()
   const unauthorized = isPanUnauthorized(panAccounts.error)
-  const accounts: OfflineAccount[] = unauthorized
-    ? []
-    : (panAccounts.data ?? []).flatMap(status =>
-        status.connected && status.account
-          ? (status.directories ?? []).map(directory => ({
-              id: status.account!.id,
-              directoryID: directory.id,
-              name: status.account!.name || status.account!.id,
-              directory: directory.path || directory.name,
-              provider: panProvider(status.provider)
-            }))
-          : []
-      )
+  const accounts: OfflineAccount[] = unauthorized ? [] : offlineAccounts(panAccounts.data)
   const hasAccounts = (panAccounts.data?.length ?? 0) > 0
   const connected = useTaskStreamConnected()
   const offline = useMovieOfflineTasks(code, !connected)

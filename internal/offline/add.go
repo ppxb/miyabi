@@ -29,6 +29,20 @@ func (service *Service) AcceptForAccount(ctx context.Context, accountID, directo
 	return service.addForAccount(ctx, accountID, directoryID, movieID, hash, true)
 }
 
+// AcceptLink validates and records an offline download for a user-pasted
+// magnet link that is not tied to a catalogue movie. The completion scan
+// identifies the movie from the downloaded filename.
+func (service *Service) AcceptLink(ctx context.Context, accountID, directoryID, link string) (domain.OfflineSubmission, error) {
+	hash, ok := pan.MagnetHash(link)
+	if !ok {
+		hash, ok = pan.MagnetHash(magnetPrefix + strings.TrimSpace(link))
+	}
+	if !ok {
+		return domain.OfflineSubmission{}, domain.E(domain.KindInvalid, "不是有效的磁力链", nil)
+	}
+	return service.addForAccount(ctx, accountID, directoryID, "", hash, true)
+}
+
 // resolveMagnet confirms the hash belongs to the movie and returns its code.
 func (service *Service) resolveMagnet(ctx context.Context, movieID, hash string) (string, error) {
 	code := codeid.Normalize(movieID)
@@ -76,9 +90,14 @@ func (service *Service) addForAccount(ctx context.Context, accountID, directoryI
 	if parsed, ok := pan.MagnetHash(magnetPrefix + hash); !ok || parsed != hash {
 		return domain.OfflineSubmission{}, submissionRejection{domain.E(domain.KindInvalid, "不是有效的磁力链", nil)}
 	}
-	code, err := service.resolveMagnet(ctx, movieID, hash)
-	if err != nil {
-		return domain.OfflineSubmission{}, err
+	// An empty movieID is a manual link with no catalogue movie to verify.
+	code := ""
+	if movieID != "" {
+		var err error
+		code, err = service.resolveMagnet(ctx, movieID, hash)
+		if err != nil {
+			return domain.OfflineSubmission{}, err
+		}
 	}
 	_, prefs, err := service.config(ctx)
 	if err != nil {

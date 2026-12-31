@@ -215,7 +215,7 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 			continue
 		}
 		item.CanCancel = record.Status == offlinedownload.StatusRunning || record.Status == offlinedownload.StatusFailed
-		item.CanSwitch = item.CanCancel
+		item.CanSwitch = item.CanCancel && record.Code != ""
 		if state := record.Recovery; state != nil {
 			item.AttemptCount, item.SwitchReason = len(state.Attempts), state.Reason
 			item.CanSwitch = item.CanSwitch && state.Action == "" && !state.SubmissionRejected && !state.SubmissionStarted
@@ -267,7 +267,7 @@ func (service *Service) submissions(ctx context.Context, records []*ent.OfflineD
 			if !present {
 				continue
 			}
-			if matched != nil && matched.Code == codeid.Normalize(record.Code) {
+			if matched != nil && (record.Code == "" || matched.Code == codeid.Normalize(record.Code)) {
 				item.Phase = "in_library"
 				item.LibraryID = matched.ID
 				if matched.ScrapeStatus != movie.ScrapeStatusFailed {

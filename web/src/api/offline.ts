@@ -41,6 +41,10 @@ export type OfflineSubmission = {
 
 export type OfflineActivity = { source?: LibrarySource; tasks: OfflineSubmission[] }
 
+export function offlineTaskTitle(task: Pick<OfflineSubmission, 'code' | 'hash'>) {
+  return task.code || task.hash.slice(0, 8)
+}
+
 export { offlineKeys }
 
 const activityOptions = queryOptions({
@@ -132,6 +136,35 @@ export function useAddOffline(movieID: string) {
         mergeSubmission(activity, submission)
       )
       void refreshQueries(queryClient, movieStateKeys.all, offlineKeys.all)
+    }
+  })
+}
+
+export function useAddOfflineLink() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      accountID,
+      directoryID,
+      link
+    }: {
+      accountID: string
+      directoryID: string
+      link: string
+    }) =>
+      apiPost<OfflineSubmission>('/api/offline/tasks', {
+        account_id: accountID,
+        directory_id: directoryID,
+        link
+      }),
+    onMutate: () => ({
+      activity: queryClient.getQueryData<OfflineActivity>(offlineKeys.activity)
+    }),
+    onSuccess: (submission, _vars, previous) => {
+      updateIfCurrent(queryClient, offlineKeys.activity, previous.activity, activity =>
+        mergeSubmission(activity, submission)
+      )
+      void refreshQueries(queryClient, offlineKeys.all)
     }
   })
 }

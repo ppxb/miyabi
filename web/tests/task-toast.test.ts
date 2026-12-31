@@ -69,6 +69,17 @@ test('active offline progress stays silent and completion dismisses quickly', ()
   expect(completed.duration).toBe(3000)
 })
 
+test('manual offline tasks without a catalogue code show the hash prefix', () => {
+  notifyOfflineTask({
+    ...offline,
+    code: '',
+    hash: 'abcdef1234567890',
+    status: 'done',
+    phase: 'downloaded'
+  })
+  expect(toastMocks.warning.mock.calls[0]![0]).toBe('abcdef12')
+})
+
 test('scan success clears the spinner and dismisses in three seconds', () => {
   notifyScanTask(scan)
   const options = optionsAt(toastMocks.success)

@@ -119,10 +119,11 @@ export function useLoginStatus(provider: LoginProvider, id: string) {
   return useQuery(loginStatusOptions(provider, id))
 }
 
-export function usePanAccounts() {
+export function usePanAccounts(enabled = true) {
   return useQuery({
     queryKey: panKeys.accounts,
-    queryFn: ({ signal }) => apiGet<PanAccountStatus[]>('/api/pan/accounts', undefined, signal)
+    queryFn: ({ signal }) => apiGet<PanAccountStatus[]>('/api/pan/accounts', undefined, signal),
+    enabled
   })
 }
 

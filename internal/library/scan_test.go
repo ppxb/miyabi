@@ -151,6 +151,122 @@ func TestMetadataCanonicalizesLegacyAliasBeforeRescan(t *testing.T) {
 	}
 }
 
+func TestOfflineScanWithoutCatalogueCodeIndexesManualDownload(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		file     bool
+		conflict bool
+		entries  func(source domain.LibrarySource, video, nfo pan.File) map[string][]pan.File
+	}{
+		{
+			name: "downloaded folder",
+			entries: func(_ domain.LibrarySource, video, _ pan.File) map[string][]pan.File {
+				return map[string][]pan.File{"download-folder": {video}}
+			},
+		},
+		{
+			name: "single file",
+			file: true,
+			entries: func(source domain.LibrarySource, video, _ pan.File) map[string][]pan.File {
+				return map[string][]pan.File{source.Directory.ID: {video}}
+			},
+		},
+		{
+			name:     "single file with conflicting NFO",
+			file:     true,
+			conflict: true,
+			entries: func(source domain.LibrarySource, video, nfo pan.File) map[string][]pan.File {
+				return map[string][]pan.File{source.Directory.ID: {video, nfo}}
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			lib, queued, _ := libraryFixture(t)
+			ctx := t.Context()
+			source := firstMountedSource(t, lib.drive)
+			client := stubOf(t, lib.drive)
+			offline := lib.database.OfflineDownload.Create().SetHash("fixture-hash").
+				SetAccountID(source.AccountID).SetDirectoryID(source.Directory.ID).SaveX(ctx)
+			video := pan.File{ID: "video", ParentID: source.Directory.ID, Name: "ABP-001.mp4", Size: 1 << 30, SHA1: "video"}
+			nfoFile := pan.File{ID: "nfo", ParentID: source.Directory.ID, Name: "SSIS-001.nfo", PickCode: "nfo-pick", Size: 100}
+			var target pan.FileInfo
+			if test.file {
+				target = pan.FileInfo{File: video, Path: []pan.Directory{{ID: source.Directory.ID, Name: "Movies"}}}
+			} else {
+				video.ParentID = "download-folder"
+				target = pan.FileInfo{
+					File: pan.File{ID: "download-folder", Name: "release", IsDirectory: true},
+					Path: []pan.Directory{{ID: source.Directory.ID, Name: "Movies"}},
+				}
+			}
+			entries := test.entries(source, video, nfoFile)
+			client.info = func(_ context.Context, _, id string) (pan.FileInfo, error) {
+				if id == target.ID {
+					return target, nil
+				}
+				return pan.FileInfo{}, pan.ErrNotFound
+			}
+			client.list = func(_ context.Context, _, id string, offset, _ int) (pan.FilePage, error) {
+				if offset != 0 {
+					return pan.FilePage{}, nil
+				}
+				files := entries[id]
+				return pan.FilePage{
+					Files: files,
+					Total: len(files),
+					Path:  []pan.Directory{{ID: source.Directory.ID, Name: "Movies"}},
+				}, nil
+			}
+			body, err := nfo.Encode(nfo.Movie{Code: "SSIS-001"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.readMetadata = func(_ context.Context, _, pickCode string, _ int64) ([]byte, error) {
+				if pickCode == nfoFile.PickCode {
+					return body, nil
+				}
+				return nil, pan.ErrNotFound
+			}
+			payload := domain.ScanPayload{
+				Source: source, OfflineTaskID: offline.ID, TargetID: target.ID,
+				Scan: domain.ScanProgress{Stage: "queued", CurrentPath: source.Directory.Path},
+			}
+			encoded, err := tasks.EncodePayload(payload)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = lib.Scan(ctx, tasks.Job{ID: queued.ID, Payload: encoded})
+			if test.conflict {
+				if !domain.IsKind(err, domain.KindConflict) {
+					t.Fatalf("conflicting NFO scan error = %v", err)
+				}
+				if other, err := lib.database.Movie.Query().Where(movie.CodeEQ("SSIS-001")).Exist(ctx); err != nil || other {
+					t.Fatalf("conflicting NFO replaced manual download identity: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			record := lib.database.OfflineDownload.GetX(ctx, offline.ID)
+			if !slices.Equal(record.FileIds, []string{"video"}) {
+				t.Fatalf("manual download file tracking = %v", record.FileIds)
+			}
+			film, err := lib.database.Movie.Query().Where(movie.CodeEQ("ABP-001")).Only(ctx)
+			if err != nil {
+				t.Fatalf("manual download movie not indexed: %v", err)
+			}
+			fileRecord := lib.database.File.Query().Where(file.FileIDEQ("video")).OnlyX(ctx)
+			if fileRecord.MovieID == nil || *fileRecord.MovieID != film.ID {
+				t.Fatalf("manual download file movie = %v, want %d", fileRecord.MovieID, film.ID)
+			}
+			if other, err := lib.database.Movie.Query().Where(movie.CodeEQ("SSIS-001")).Exist(ctx); err != nil || other {
+				t.Fatalf("unrelated NFO overrode manual download identity: %v", err)
+			}
+		})
+	}
+}
+
 func TestOfflineScanUsesCatalogueIdentityAndKeepsItOnRescan(t *testing.T) {
 	lib, queued, payload := libraryFixture(t)
 	ctx := t.Context()

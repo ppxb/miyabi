@@ -12,6 +12,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { usePlayMovie } from '@/features/library/player-dialog-lazy'
 import { HeaderTaskProgress } from '@/features/tasks/header-task-progress'
+import { OfflineLinkDialog } from '@/features/tasks/offline-link-dialog'
 import { TaskEventsProvider } from '@/features/tasks/task-events'
 import { TaskNotifications } from '@/features/tasks/task-notifications'
 import { useTheme } from '@/stores/theme'
@@ -95,6 +96,7 @@ function AppHeader({ onOpenSearch }: { onOpenSearch: () => void }) {
       <div className="flex shrink-0 items-center gap-3">
         <HeaderTaskProgress />
         <JavDBStatusBadge />
+        <OfflineLinkDialog />
         <ThemeSwitcher />
       </div>
     </header>

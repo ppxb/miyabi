@@ -166,6 +166,68 @@ func TestAcceptForAccountRejectsUnknownMagnet(t *testing.T) {
 	}
 }
 
+func TestAcceptLinkSubmitsManualMagnetWithoutCatalogueCode(t *testing.T) {
+	r := newRecoveryRig(t)
+	link := "  magnet:?xt=urn:btih:" + strings.ToUpper(offlineHashA) + "&dn=manual  "
+	accepted, err := r.s.AcceptLink(t.Context(), "100", "", link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accepted.Code != "" || accepted.Hash != offlineHashA || accepted.DownloadState != "submitting" || accepted.CanSwitch {
+		t.Fatalf("unexpected accepted link: %+v", accepted)
+	}
+	awaitPending(t, r.s, "accept")
+	r.poll(0)
+	record := r.s.database.OfflineDownload.GetX(t.Context(), accepted.TaskID)
+	if record.Code != "" || record.InfoHash != offlineHashA || record.Status != offlinedownload.StatusRunning ||
+		record.Recovery == nil || record.Recovery.Action != "" {
+		t.Fatalf("manual offline record = %+v recovery=%+v", record, record.Recovery)
+	}
+	if len(r.events) != 1 || r.events[0] != "add:"+offlineHashA {
+		t.Fatalf("remote add events = %v", r.events)
+	}
+	activity, err := r.s.Activity(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(activity.Tasks) != 1 || activity.Tasks[0].Code != "" || activity.Tasks[0].CanSwitch {
+		t.Fatalf("manual activity = %+v", activity.Tasks)
+	}
+	if _, err := r.s.TryNext(t.Context(), accepted.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	record = r.s.database.OfflineDownload.GetX(t.Context(), accepted.TaskID)
+	if len(r.events) != 1 || record.Recovery == nil || !record.Recovery.Exhausted ||
+		record.Recovery.Reason != "手动添加的链接不支持切换磁力" {
+		t.Fatalf("manual switch state = %+v events=%v", record.Recovery, r.events)
+	}
+}
+
+func TestAcceptLinkAcceptsBareInfoHash(t *testing.T) {
+	r := newRecoveryRig(t)
+	accepted, err := r.s.AcceptLink(t.Context(), "100", "", strings.ToUpper(offlineHashB))
+	if err != nil || accepted.Hash != offlineHashB || accepted.Code != "" {
+		t.Fatalf("bare hash accepted = %+v, %v", accepted, err)
+	}
+}
+
+func TestAcceptLinkRejectsInvalidLink(t *testing.T) {
+	service, client := offlineAddFixture(t)
+	adds := 0
+	client.addOffline = func(context.Context, string, string, string) (string, error) {
+		adds++
+		return "", nil
+	}
+	for _, link := range []string{"not-a-magnet", "magnet:?xt=urn:btih:short", strings.Repeat("c", 39)} {
+		if _, err := service.AcceptLink(t.Context(), "100", "", link); !domain.IsKind(err, domain.KindInvalid) || adds != 0 {
+			t.Fatalf("link %q accepted: adds=%d error=%v", link, adds, err)
+		}
+	}
+	if count := service.database.OfflineDownload.Query().CountX(t.Context()); count != 0 {
+		t.Fatalf("offline task count = %d", count)
+	}
+}
+
 func TestAcceptForAccountPermanentRejectionFailsTask(t *testing.T) {
 	r := newRecoveryRig(t)
 	adds := 0

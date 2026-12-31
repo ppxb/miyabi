@@ -78,7 +78,8 @@ func (r *scanRun) processPageTx(ctx context.Context, tx *ent.Tx, directoryPath s
 				}
 			}
 		}
-		if len(codes) > 0 && r.payload.OfflineTaskID != 0 && r.payload.TargetID != "" && !slices.ContainsFunc(videos, func(v Video) bool { return v.Manual }) {
+		if len(codes) > 0 && r.payload.OfflineTaskID != 0 && r.payload.TargetID != "" &&
+			codeid.Normalize(r.payload.Code) != "" && !slices.ContainsFunc(videos, func(v Video) bool { return v.Manual }) {
 			id, err := IndexDownloadedMovie(ctx, tx, *r.payload)
 			if err != nil {
 				return err

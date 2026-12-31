@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent/dialect"
 	entsql "entgo.io/ent/dialect/sql"
 	"github.com/google/uuid"
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
@@ -61,8 +62,8 @@ func (s *Scanner) Run(ctx context.Context, job tasks.Job) error {
 	if err != nil {
 		return err
 	}
-	if payload.OfflineTaskID != 0 && (payload.TargetID == "" || payload.Code == "") {
-		return domain.E(domain.KindInvalid, "离线扫描缺少下载位置或 JavDB 影片信息", nil)
+	if payload.OfflineTaskID != 0 && payload.TargetID == "" {
+		return domain.E(domain.KindInvalid, "离线扫描缺少下载位置", nil)
 	}
 	// The completion commit is durable once Stage is done; a restart only
 	// retries Emby removals whose cleanup failed after that commit.
@@ -216,7 +217,7 @@ func (r *scanRun) runTarget(ctx context.Context, isResume bool) error {
 			return domain.E(domain.KindInvalid, "网盘下载结果不是视频文件", nil)
 		}
 		videos := []Video{IdentifyVideo(info.File)}
-		if r.payload.OfflineTaskID != 0 {
+		if r.payload.OfflineTaskID != 0 && codeid.Normalize(r.payload.Code) != "" {
 			videos[0].Code = r.payload.Code
 		}
 		if err := applyKnownCodes(ctx, r.scanner.db, r.payload.Source.AccountID, videos, r.payload.OfflineTaskID == 0); err != nil {

@@ -50,6 +50,20 @@ func TestOfflineProjectionUsesMovieIdentityAndExposesLibraryID(t *testing.T) {
 	}
 }
 
+func TestOfflineProjectionMatchesManualLinkByFileIndex(t *testing.T) {
+	service, record, _, source := offlineFixture(t)
+	ctx := t.Context()
+	local := service.database.Movie.Create().SetCode("ABP-001").SaveX(ctx)
+	service.database.File.Create().SetFileID("video").SetName("ABP-001.mp4").SetSize(1).
+		SetAccountID(source.AccountID).SetRootID(source.Directory.ID).SetMovie(local).SaveX(ctx)
+	record = service.database.OfflineDownload.UpdateOneID(record.ID).SetCode("").
+		SetFileIds([]string{"video"}).SetStatus(offlinedownload.StatusDone).SaveX(ctx)
+	result, err := service.submission(ctx, record, &source)
+	if err != nil || result.Phase != "in_library" || result.LibraryID != local.ID || result.CanSwitch {
+		t.Fatalf("manual offline projection = %#v, %v", result, err)
+	}
+}
+
 func TestOfflineCompletionAndTargetedScanCommitTogether(t *testing.T) {
 	service, record, _, source := offlineFixture(t)
 	ctx := t.Context()

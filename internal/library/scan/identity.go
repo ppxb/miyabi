@@ -44,7 +44,7 @@ func IdentifyScanVideos(payload domain.ScanPayload, videos []Video, previous map
 			video.Code = ""
 		case old != nil && old.AccountID == payload.Source.AccountID && old.Edges.Movie != nil && old.Edges.Movie.ManualCode != "":
 			video.Code, video.Manual = old.Edges.Movie.Code, true
-		case payload.OfflineTaskID != 0 && payload.TargetID != "":
+		case payload.OfflineTaskID != 0 && payload.TargetID != "" && codeid.Normalize(payload.Code) != "":
 			video.Code = codeid.Normalize(payload.Code)
 		case old != nil && old.AccountID == payload.Source.AccountID &&
 			old.Name == video.Name && old.Size == video.Size && old.Sha1 == video.SHA1 &&

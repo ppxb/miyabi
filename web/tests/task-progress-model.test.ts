@@ -134,6 +134,21 @@ test('active tasks deduplicate an offline workflow and its linked scan', () => {
   assert.equal(groups.scrapes[0]?.percent, 50)
 })
 
+test('manual offline tasks without a catalogue code use the hash as their title', () => {
+  const manual = offlineSubmission({
+    task_id: 7,
+    code: '',
+    hash: 'abcdef1234567890',
+    status: 'running',
+    phase: 'downloading',
+    processing: false,
+    progress: 10,
+    can_cancel: true
+  })
+  const groups = collectActiveTasks({ scans: [], offline: [manual], pending: [] })
+  assert.equal(groups.downloads[0]?.title, 'abcdef12')
+})
+
 test('offline processing without a scan is shown as an indeterminate scrape row', () => {
   const waiting = offlineSubmission({
     task_id: 4,

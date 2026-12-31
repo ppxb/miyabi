@@ -212,6 +212,10 @@ func (s *Service) markStalled(ctx context.Context, id int) error {
 }
 
 func (s *Service) nextCandidate(ctx context.Context, record *ent.OfflineDownload, state *download.Recovery) (string, error) {
+	if record.Code == "" {
+		state.Reason = "手动添加的链接不支持切换磁力"
+		return "", nil
+	}
 	if len(state.Attempts) >= s.policy.maxAttempts {
 		state.Reason = "已达磁力尝试上限"
 		return "", nil

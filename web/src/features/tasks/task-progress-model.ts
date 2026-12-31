@@ -1,4 +1,4 @@
-import { isOfflineTaskActive, type OfflineSubmission } from '@/api/offline'
+import { isOfflineTaskActive, offlineTaskTitle, type OfflineSubmission } from '@/api/offline'
 import { isTaskActive, type ScanTask } from '@/api/tasks'
 import { clamp } from '@/lib/math'
 import { downloadStatus } from './download-status'
@@ -77,7 +77,7 @@ function downloadRow(task: OfflineSubmission): ProgressTask {
     key: `offline:${task.task_id}`,
     progressKey: `offline:${task.task_id}:${task.hash}:${task.attempt_count ?? 0}`,
     kind: 'download',
-    title: task.code,
+    title: offlineTaskTitle(task),
     status: downloadStatus(task),
     percent: finitePercent(task.progress),
     cancelTaskID: task.can_cancel ? task.task_id : undefined
@@ -116,14 +116,14 @@ export function collectActiveTasks({
     }
     const linked = task.scan_task_id ? scansByID.get(task.scan_task_id) : undefined
     if (linked) {
-      if (!claimedScans.has(linked.id)) claimedScans.set(linked.id, task.code)
+      if (!claimedScans.has(linked.id)) claimedScans.set(linked.id, offlineTaskTitle(task))
       continue
     }
     waitingScrapes.push({
       key: `offline:${task.task_id}`,
       progressKey: `offline:${task.task_id}`,
       kind: 'scrape',
-      title: task.code,
+      title: offlineTaskTitle(task),
       status: task.scan_task_id ? '等待扫描' : '已下载，等待网盘返回文件信息',
       percent: null
     })

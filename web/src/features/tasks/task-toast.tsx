@@ -1,8 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import type { OfflineSubmission } from '@/api/offline'
-import { isOfflineTaskActive } from '@/api/offline'
+import { isOfflineTaskActive, offlineTaskTitle, type OfflineSubmission } from '@/api/offline'
 import { isTaskActive, taskKeys, type ScanTask } from '@/api/tasks'
 import { offlineToastID, scanToastID } from './task-notification-diff'
 import { TaskToastActions } from './task-toast-actions'
@@ -93,23 +92,24 @@ export function notifyOfflineTask(
     options.scan?.can_retry ? options.scan.id : undefined,
     task.can_cancel ? task.task_id : undefined
   )
+  const title = offlineTaskTitle(task)
   if (task.status === 'cancelled') {
-    toast.info(task.code, {
+    toast.info(title, {
       ...props,
       duration: completedToastDuration,
       description: '已取消下载'
     })
   } else if (task.phase === 'in_library') {
     const notify = task.error ? toast.warning : toast.success
-    notify(task.code, {
+    notify(title, {
       ...props,
       duration: task.error ? attentionToastDuration : completedToastDuration,
       description: task.error ? `元数据处理失败：${task.error}` : '下载与入库处理已完成'
     })
   } else if (task.error || task.status === 'failed') {
-    toast.error(task.code, { ...props, description: task.error ?? '处理失败，请重试。' })
+    toast.error(title, { ...props, description: task.error ?? '处理失败，请重试。' })
   } else {
-    toast.warning(task.code, {
+    toast.warning(title, {
       ...props,
       description:
         task.phase === 'downloaded'

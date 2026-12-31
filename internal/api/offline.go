@@ -10,6 +10,7 @@ import (
 
 type OfflineManager interface {
 	AcceptForAccount(context.Context, string, string, string, string) (domain.OfflineSubmission, error)
+	AcceptLink(context.Context, string, string, string) (domain.OfflineSubmission, error)
 	ActivityForAccount(context.Context, string) (offline.Activity, error)
 	ActivityForCode(context.Context, string) (offline.Activity, error)
 	Cancel(context.Context, int) (domain.OfflineSubmission, error)
@@ -72,6 +73,23 @@ func offlineAddHandler(offline OfflineManager) gin.HandlerFunc {
 			return
 		}
 		submission, err := offline.AcceptForAccount(c.Request.Context(), input.AccountID, input.DirectoryID, uri.ID, input.Hash)
+		accepted(c, submission, err)
+	}
+}
+
+type offlineLinkInput struct {
+	AccountID   string `json:"account_id" binding:"required"`
+	DirectoryID string `json:"directory_id"`
+	Link        string `json:"link" binding:"required"`
+}
+
+func offlineLinkAddHandler(offline OfflineManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		input, ok := bindJSON[offlineLinkInput](c)
+		if !ok {
+			return
+		}
+		submission, err := offline.AcceptLink(c.Request.Context(), input.AccountID, input.DirectoryID, input.Link)
 		accepted(c, submission, err)
 	}
 }
