@@ -70,7 +70,7 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
 1. **Online playback goes black while audio or progress continues**
 
-   The online player does not support the current video source. Switch the quality or use the local MPV player instead.
+   The online player does not support the current video source. Switch the quality or use the local player instead.
 
 2. **Will Miyabi retry a failed offline download submission? Why can't I always cancel immediately?**
 
