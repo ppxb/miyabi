@@ -104,7 +104,7 @@ export function LibraryMovieActions({
           查看详情
         </ContextMenuItem>
         {onRemoveHistory ? (
-          <ContextMenuItem onClick={onRemoveHistory}>
+          <ContextMenuItem variant="destructive" onClick={onRemoveHistory}>
             <Trash2Icon />
             删除观看记录
           </ContextMenuItem>
