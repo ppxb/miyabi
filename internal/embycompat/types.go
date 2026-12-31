@@ -88,10 +88,11 @@ type NamedItem struct {
 }
 
 type Person struct {
-	Name string `json:"Name"`
-	Id   string `json:"Id,omitempty"`
-	Type string `json:"Type,omitempty"`
-	Role string `json:"Role,omitempty"`
+	Name            string `json:"Name"`
+	Id              string `json:"Id,omitempty"`
+	Type            string `json:"Type,omitempty"`
+	Role            string `json:"Role,omitempty"`
+	PrimaryImageTag string `json:"PrimaryImageTag,omitempty"`
 }
 
 type UserItemData struct {
@@ -175,5 +176,6 @@ type ItemsQuery struct {
 	StartIndex       int
 	Limit            int
 	IncludeItemTypes []string
+	PersonIDs        []string
 	ParentID         string
 }

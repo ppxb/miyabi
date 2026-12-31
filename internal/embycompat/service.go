@@ -20,6 +20,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
+	"github.com/ppxb/miyabi/internal/actors"
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -55,6 +56,12 @@ type Artwork interface {
 	ReadURL(string) ([]byte, error)
 }
 
+// Actors supplies canonical actor profiles and avatar bytes.
+type Actors interface {
+	Detail(context.Context, int) (actors.Detail, error)
+	Avatar(context.Context, int) (domain.Media, bool, error)
+}
+
 var ErrInvalidCredentials = domain.E(domain.KindUnauthorized, "用户名或密码错误", nil)
 
 // storedSettings is the persisted configuration row for the built-in server.
@@ -70,6 +77,7 @@ type Service struct {
 	library  Library
 	playback Playback
 	artwork  Artwork
+	actors   Actors
 	serverID string
 
 	mu           sync.RWMutex
@@ -84,7 +92,7 @@ type Service struct {
 // New builds the Emby compatibility service and loads its saved settings.
 // secretBase is mixed into token signing so leaking the database alone does not
 // reveal the Emby token signing key when the access password is configured.
-func New(ctx context.Context, db *ent.Client, librarySvc Library, play Playback, artwork Artwork, secretBase string) (*Service, error) {
+func New(ctx context.Context, db *ent.Client, librarySvc Library, play Playback, artwork Artwork, actorsSvc Actors, secretBase string) (*Service, error) {
 	stored, found, err := database.LoadSetting[storedSettings](ctx, db, settingsSettingKey)
 	if err != nil {
 		return nil, err
@@ -123,6 +131,7 @@ func New(ctx context.Context, db *ent.Client, librarySvc Library, play Playback,
 		library:      librarySvc,
 		playback:     play,
 		artwork:      artwork,
+		actors:       actorsSvc,
 		serverID:     serverID,
 		enabled:      stored.Enabled,
 		username:     stored.Username,

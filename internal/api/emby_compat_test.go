@@ -79,10 +79,16 @@ func (s *embyCompatStub) Items(context.Context, embycompat.ItemsQuery) (embycomp
 	return s.items, nil
 }
 func (s *embyCompatStub) Item(_ context.Context, id string) (embycompat.Item, error) {
-	if id != "1" {
+	if id != "1" && !strings.HasPrefix(id, "miyabi-actor-") {
 		return embycompat.Item{}, domain.E(domain.KindNotFound, "影片不存在", nil)
 	}
 	return s.item, nil
+}
+func (s *embyCompatStub) Person(_ context.Context, id string) (embycompat.Item, error) {
+	if !strings.HasPrefix(id, "miyabi-actor-") {
+		return embycompat.Item{}, domain.E(domain.KindNotFound, "演员不存在", nil)
+	}
+	return embycompat.Item{Id: id, Name: "Actor", Type: "Person"}, nil
 }
 func (s *embyCompatStub) Latest(context.Context, int) ([]embycompat.Item, error) {
 	return s.items.Items, nil
@@ -90,7 +96,13 @@ func (s *embyCompatStub) Latest(context.Context, int) ([]embycompat.Item, error)
 func (s *embyCompatStub) Resume(context.Context, int, int) (embycompat.ItemQueryResult, error) {
 	return s.items, nil
 }
-func (s *embyCompatStub) Image(context.Context, int, string) ([]byte, error) { return s.image, nil }
+func (s *embyCompatStub) Image(context.Context, string, string) ([]byte, error) { return s.image, nil }
+func (s *embyCompatStub) PersonImage(_ context.Context, id, _ string) ([]byte, error) {
+	if !strings.HasPrefix(id, "miyabi-actor-") {
+		return nil, domain.E(domain.KindNotFound, "演员头像不存在", nil)
+	}
+	return s.image, nil
+}
 func (s *embyCompatStub) PlaybackInfo(_ context.Context, _ int, base, token string) (embycompat.PlaybackInfo, error) {
 	s.lastBase, s.lastToken = base, token
 	return s.playbackInfo, nil
@@ -192,6 +204,8 @@ func TestEmbyCompatRoutesRequireTokenAndServeItems(t *testing.T) {
 		"/Items/Latest?api_key=valid-token",
 		"/Items/1?api_key=valid-token",
 		"/Users/u/Items/1?api_key=valid-token",
+		"/emby/Persons/miyabi-actor-1?api_key=valid-token",
+		"/Items/miyabi-actor-1?api_key=valid-token",
 	} {
 		w := embyRequest(router, http.MethodGet, path, "", "")
 		if w.Code != http.StatusOK {
@@ -201,6 +215,15 @@ func TestEmbyCompatRoutesRequireTokenAndServeItems(t *testing.T) {
 	w := embyRequest(router, http.MethodGet, "/emby/Unsupported/Path", "valid-token", "")
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("unknown emby path = %d %s", w.Code, w.Body.String())
+	}
+	for _, path := range []string{"/emby/Persons/1?api_key=valid-token", "/emby/Persons/miyabi-movies?api_key=valid-token"} {
+		w = embyRequest(router, http.MethodGet, path, "", "")
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("non-person route %s = %d %s", path, w.Code, w.Body.String())
+		}
+	}
+	if w = embyRequest(router, http.MethodGet, "/emby/Persons/1/Images/Primary?api_key=valid-token", "", ""); w.Code != http.StatusNotFound {
+		t.Fatalf("non-person image = %d %s", w.Code, w.Body.String())
 	}
 	for _, path := range []string{"/emby/Users/u/Items/Resume?api_key=valid-token", "/Items/Resume?api_key=valid-token"} {
 		w = embyRequest(router, http.MethodGet, path, "", "")
@@ -288,6 +311,10 @@ func TestEmbyCompatImageAndStreamRoutes(t *testing.T) {
 	w := embyRequest(router, http.MethodGet, "/Items/1/Images/Primary?api_key=valid-token", "", "")
 	if w.Code != http.StatusOK || w.Body.String() != "image-bytes" {
 		t.Fatalf("image = %d %q", w.Code, w.Body.String())
+	}
+	w = embyRequest(router, http.MethodGet, "/emby/Persons/miyabi-actor-1/Images/Primary?api_key=valid-token", "", "")
+	if w.Code != http.StatusOK || w.Body.String() != "image-bytes" {
+		t.Fatalf("person image = %d %q", w.Code, w.Body.String())
 	}
 
 	path := t.TempDir() + "/local.mp4"

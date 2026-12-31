@@ -3,12 +3,14 @@ package embycompat
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/ppxb/miyabi/internal/actors"
 	"github.com/ppxb/miyabi/internal/database"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
@@ -19,11 +21,13 @@ import (
 )
 
 type libraryStub struct {
-	movies []library.Movie
-	detail library.MovieDetail
+	movies     []library.Movie
+	detail     library.MovieDetail
+	lastFilter library.BrowseFilter
 }
 
 func (s *libraryStub) BrowseMovies(_ context.Context, filter library.BrowseFilter) (library.Page, error) {
+	s.lastFilter = filter
 	total := len(s.movies)
 	limit := filter.Limit
 	if limit < 1 {
@@ -90,6 +94,27 @@ func (s artworkStub) ReadURL(url string) ([]byte, error) {
 	return nil, domain.E(domain.KindNotFound, "missing", nil)
 }
 
+type actorsStub struct {
+	details map[int]actors.Detail
+	avatars map[int][]byte
+}
+
+func (s *actorsStub) Detail(_ context.Context, id int) (actors.Detail, error) {
+	detail, ok := s.details[id]
+	if !ok {
+		return actors.Detail{}, actors.ErrNotFound
+	}
+	return detail, nil
+}
+
+func (s *actorsStub) Avatar(_ context.Context, id int) (domain.Media, bool, error) {
+	body, ok := s.avatars[id]
+	if !ok {
+		return domain.Media{}, false, nil
+	}
+	return domain.Media{Body: body, ContentType: "image/jpeg"}, true, nil
+}
+
 func fixture(t *testing.T) (*Service, *libraryStub, *playbackStub, artworkStub, *ent.Client) {
 	t.Helper()
 	store, err := database.Open(t.Context(), t.TempDir())
@@ -115,19 +140,54 @@ func fixture(t *testing.T) (*Service, *libraryStub, *playbackStub, artworkStub, 
 		SetMovieID(created.ID).Save(ctx); err != nil {
 		t.Fatal(err)
 	}
+	actorOne, err := store.Client.ActorProfile.Create().
+		SetMatchKey("actor-one").SetName("演员甲").SetAvatar("https://img.test/actor-one.jpg").
+		SetSummary("演员甲简介").SetBirthday("2000-01-02").Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actorTwo, err := store.Client.ActorProfile.Create().
+		SetMatchKey("actor-two").SetName("演员乙").Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range []struct {
+		sourceID string
+		name     string
+		profile  int
+	}{{"1", "演员甲(provider)", actorOne.ID}, {"2", "演员乙(provider)", actorTwo.ID}} {
+		if _, err := store.Client.Actor.Create().
+			SetProvider("fanza").SetSourceID(row.sourceID).SetName(row.name).
+			SetProfileID(row.profile).AddMovieIDs(created.ID).Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actorSvc := &actorsStub{
+		details: map[int]actors.Detail{
+			actorOne.ID: {Summary: actors.Summary{Key: strconv.Itoa(actorOne.ID), Name: "演员甲"}, SummaryText: "演员甲简介", Birthday: "2000-01-02"},
+			actorTwo.ID: {Summary: actors.Summary{Key: strconv.Itoa(actorTwo.ID), Name: "演员乙"}},
+		},
+		avatars: map[int][]byte{actorOne.ID: []byte("actor-one-avatar")},
+	}
 	cover := created.Cover
 	poster := created.Poster
 	listMovie := library.Movie{
 		ID: created.ID, Code: created.Code, Title: created.Title, Cover: cover, Poster: poster,
 		Fanart: created.Fanarts[0], ReleaseDate: "2026-01-02", Duration: 120, Rating: 8.5,
 		Maker: &library.Entity{Name: "Studio A"}, Series: &library.Entity{Name: "Series B"},
-		Actors: []library.Entity{{Name: "Actor One"}, {Name: "Actor Two"}},
-		Tags:   []library.Tag{{Name: "Drama"}},
+		Actors: []library.Entity{
+			{Provider: "fanza", ID: "1", Name: "演员甲(provider)"},
+			{Provider: "fanza", ID: "2", Name: "演员乙(provider)"},
+		},
+		Tags: []library.Tag{{Name: "Drama"}},
 	}
 	detail := library.MovieDetail{LibraryID: created.ID}
 	detail.Code, detail.Title, detail.Plot, detail.ReleaseDate = "ABP-123", "Fixture Movie", "Plot", "2026-01-02"
 	detail.Duration, detail.Rating = 120, 8.5
-	detail.Actors = []domain.Actor{{Name: "Actor One"}, {Name: "Actor Two"}}
+	detail.Actors = []domain.Actor{
+		{Provider: "fanza", ID: "1", Name: "演员甲(provider)"},
+		{Provider: "fanza", ID: "2", Name: "演员乙(provider)"},
+	}
 	detail.Tags = []domain.Tag{{Name: "Drama"}}
 	detail.Maker = &domain.Maker{Name: "Studio A"}
 	detail.Series = &domain.Series{Name: "Series B"}
@@ -142,7 +202,7 @@ func fixture(t *testing.T) (*Service, *libraryStub, *playbackStub, artworkStub, 
 		"/api/library/artwork/" + strings.Repeat("c", 64): []byte("fanart-bytes"),
 		"/api/library/artwork/" + strings.Repeat("a", 64): []byte("cover-bytes"),
 	}
-	svc, err := New(ctx, store.Client, lib, play, artwork, "")
+	svc, err := New(ctx, store.Client, lib, play, artwork, actorSvc, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +242,7 @@ func TestSettingsValidationPersistenceAndPasswordRotation(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = store.Close() })
 	ctx := t.Context()
-	svc, err := New(ctx, store.Client, nil, nil, nil, "")
+	svc, err := New(ctx, store.Client, nil, nil, nil, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +295,7 @@ func TestSettingsValidationPersistenceAndPasswordRotation(t *testing.T) {
 	if _, err := svc.Authenticate("admin", "second-pass", DeviceInfo{}); err != nil {
 		t.Fatalf("re-enabled password login failed: %v", err)
 	}
-	reloaded, err := New(ctx, store.Client, nil, nil, nil, "")
+	reloaded, err := New(ctx, store.Client, nil, nil, nil, nil, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,6 +333,13 @@ func TestItemsAndItemDetailExposeMetadataImagesAndContinueWatching(t *testing.T)
 	if len(item.People) != 2 || item.People[0].Type != "Actor" || item.SeriesName != "Series B" {
 		t.Fatalf("item people = %+v series=%q", item.People, item.SeriesName)
 	}
+	if !strings.HasPrefix(item.People[0].Id, actorIDPrefix) || item.People[0].Name != "演员甲" ||
+		item.People[0].PrimaryImageTag == "" {
+		t.Fatalf("movie people actor mapping = %+v", item.People)
+	}
+	if item.People[1].Id == "" || item.People[1].Name != "演员乙" || item.People[1].PrimaryImageTag != "" {
+		t.Fatalf("second movie actor mapping = %+v", item.People[1])
+	}
 	if item.UserData.PlaybackPositionTicks != 30*ticksPerSecond || item.UserData.Played {
 		t.Fatalf("user data = %+v", item.UserData)
 	}
@@ -286,15 +353,101 @@ func TestItemsAndItemDetailExposeMetadataImagesAndContinueWatching(t *testing.T)
 		t.Fatalf("resume = %+v err=%v", resume, err)
 	}
 
-	body, err := svc.Image(ctx, 1, "Primary")
+	body, err := svc.Image(ctx, "1", "Primary")
 	if err != nil || string(body) != "poster-bytes" {
 		t.Fatalf("primary image = %q err=%v", body, err)
 	}
-	body, err = svc.Image(ctx, 1, "Backdrop")
+	body, err = svc.Image(ctx, "1", "Backdrop")
 	if err != nil || string(body) != "fanart-bytes" {
 		t.Fatalf("backdrop image = %q err=%v", body, err)
 	}
+
+	if item.People[1].PrimaryImageTag != "" {
+		t.Fatalf("actor without avatar should not expose a tag: %+v", item.People[1])
+	}
+	person, err := svc.Item(ctx, item.People[0].Id)
+	if err != nil || person.Type != "Person" || person.Name != "演员甲" ||
+		person.Overview != "演员甲简介" || person.ProductionYear != 2000 ||
+		person.ImageTags["Primary"] == "" ||
+		person.ImageTags["Primary"] != item.People[0].PrimaryImageTag {
+		t.Fatalf("person item = %+v err=%v", person, err)
+	}
+	avatar, err := svc.Image(ctx, item.People[0].Id, "Primary")
+	if err != nil || string(avatar) != "actor-one-avatar" {
+		t.Fatalf("person avatar = %q err=%v", avatar, err)
+	}
+	avatar, err = svc.PersonImage(ctx, item.People[0].Id, "Primary")
+	if err != nil || string(avatar) != "actor-one-avatar" {
+		t.Fatalf("strict person avatar = %q err=%v", avatar, err)
+	}
+	if _, err := svc.Image(ctx, item.People[1].Id, "Primary"); !domain.IsKind(err, domain.KindNotFound) {
+		t.Fatalf("missing person avatar error = %v", err)
+	}
+	if _, err := svc.Person(ctx, item.People[1].Id); err != nil {
+		t.Fatalf("person without avatar = %v", err)
+	}
+	if person, err := svc.Person(ctx, item.People[1].Id); err != nil || person.ImageTags["Primary"] != "" {
+		t.Fatalf("person without avatar image tag = %+v err=%v", person, err)
+	}
+	if _, err := svc.Person(ctx, "1"); !domain.IsKind(err, domain.KindNotFound) {
+		t.Fatalf("movie id accepted as person: %v", err)
+	}
+	if _, err := svc.PersonImage(ctx, "1", "Primary"); !domain.IsKind(err, domain.KindNotFound) {
+		t.Fatalf("movie id accepted as person image: %v", err)
+	}
 	_ = db
+}
+
+func TestItemsFiltersByActorPersonIDs(t *testing.T) {
+	svc, lib, _, _, _ := fixture(t)
+	page, err := svc.Items(t.Context(), ItemsQuery{PersonIDs: []string{"miyabi-actor-1, miyabi-actor-2"}})
+	if err != nil || len(page.Items) != 1 {
+		t.Fatalf("person items = %+v err=%v", page, err)
+	}
+	if got := lib.lastFilter.ActorProfileIDs; len(got) != 2 || got[0] != 1 || got[1] != 2 {
+		t.Fatalf("actor profile filter = %v", got)
+	}
+	empty, err := svc.Items(t.Context(), ItemsQuery{PersonIDs: []string{"not-an-actor"}})
+	if err != nil || len(empty.Items) != 0 || empty.TotalRecordCount != 0 {
+		t.Fatalf("invalid person filter = %+v err=%v", empty, err)
+	}
+	page, err = svc.Items(t.Context(), ItemsQuery{PersonIDs: []string{""}})
+	if err != nil || len(page.Items) != 1 || lib.lastFilter.ActorProfileIDs != nil {
+		t.Fatalf("blank person filter = %+v filter=%v err=%v", page, lib.lastFilter.ActorProfileIDs, err)
+	}
+}
+
+func TestMergedActorRedirectsCanonicalPersonAndFilterIDs(t *testing.T) {
+	svc, lib, _, _, _ := fixture(t)
+	ctx := t.Context()
+	stub := svc.actors.(*actorsStub)
+	var oldID, canonicalID int
+	for id, detail := range stub.details {
+		if detail.Name == "演员乙" {
+			oldID = id
+		}
+		if detail.Name == "演员甲" {
+			canonicalID = id
+		}
+	}
+	stub.details[oldID] = actors.Detail{
+		Summary:  actors.Summary{Key: strconv.Itoa(canonicalID), Name: "演员甲"},
+		Birthday: "2000-01-02",
+	}
+	person, err := svc.Person(ctx, "miyabi-actor-"+strconv.Itoa(oldID))
+	if err != nil || person.Id != "miyabi-actor-"+strconv.Itoa(canonicalID) || person.Name != "演员甲" {
+		t.Fatalf("redirected person = %+v err=%v", person, err)
+	}
+	avatar, err := svc.PersonImage(ctx, "miyabi-actor-"+strconv.Itoa(oldID), "Primary")
+	if err != nil || string(avatar) != "actor-one-avatar" {
+		t.Fatalf("redirected avatar = %q err=%v", avatar, err)
+	}
+	if _, err := svc.Items(ctx, ItemsQuery{PersonIDs: []string{"miyabi-actor-" + strconv.Itoa(oldID)}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := lib.lastFilter.ActorProfileIDs; len(got) != 1 || got[0] != canonicalID {
+		t.Fatalf("redirected filter ids = %v", got)
+	}
 }
 
 func TestItemsPaginationHandlesOffsetsAndPastEnd(t *testing.T) {

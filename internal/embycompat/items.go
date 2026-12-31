@@ -4,13 +4,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ppxb/miyabi/internal/actors"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/actorimage"
+	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/watchhistory"
 	"github.com/ppxb/miyabi/internal/library"
@@ -79,6 +83,245 @@ func valueOrEmpty(value *string) string {
 		return ""
 	}
 	return *value
+}
+
+const actorIDPrefix = "miyabi-actor-"
+
+func actorPersonID(profileID int) string {
+	return actorIDPrefix + strconv.Itoa(profileID)
+}
+
+func parseActorPersonID(id string) (int, bool) {
+	raw, ok := strings.CutPrefix(strings.TrimSpace(id), actorIDPrefix)
+	if !ok {
+		return 0, false
+	}
+	profileID, err := strconv.Atoi(raw)
+	if err != nil || profileID <= 0 {
+		return 0, false
+	}
+	return profileID, true
+}
+
+func actorAvatarTag(profileID int, updated time.Time, source string) string {
+	return imageTag(fmt.Sprintf("actor:%d:%d:%s", profileID, updated.UnixNano(), source))
+}
+
+type actorProfileInfo struct {
+	id        int
+	name      string
+	avatarTag string
+}
+
+type actorLookup struct {
+	bySource map[[2]string]actorProfileInfo
+	byName   map[string]actorProfileInfo
+}
+
+func (lookup *actorLookup) find(provider, sourceID, name string) (actorProfileInfo, bool) {
+	if lookup == nil {
+		return actorProfileInfo{}, false
+	}
+	if info, ok := lookup.bySource[[2]string{provider, sourceID}]; ok {
+		return info, true
+	}
+	if normalized := domain.NormalizeActorName(name); normalized != "" {
+		info, ok := lookup.byName[normalized]
+		return info, ok
+	}
+	return actorProfileInfo{}, false
+}
+
+type actorRef struct {
+	provider string
+	id       string
+	name     string
+}
+
+type actorAvatarState struct {
+	available bool
+	tag       string
+}
+
+func (s *Service) actorAvatarStates(ctx context.Context, profiles map[int]*ent.ActorProfile) (map[int]actorAvatarState, error) {
+	states := make(map[int]actorAvatarState, len(profiles))
+	var needImages []int
+	for id, profile := range profiles {
+		if avatar := strings.TrimSpace(valueOrEmpty(profile.Avatar)); avatar != "" {
+			states[id] = actorAvatarState{available: true, tag: actorAvatarTag(id, profile.UpdatedAt, avatar)}
+		} else {
+			needImages = append(needImages, id)
+		}
+	}
+	if len(needImages) == 0 {
+		return states, nil
+	}
+	images, err := s.db.ActorImage.Query().
+		Where(
+			actorimage.HasActorWith(actorprofile.IDIn(needImages...)),
+			actorimage.Or(actorimage.ProviderEQ("gfriends"), actorimage.RoleEQ("avatar")),
+		).
+		WithActor(func(query *ent.ActorProfileQuery) {
+			query.Select(actorprofile.FieldID)
+		}).
+		Order(ent.Desc(actorimage.FieldUpdatedAt), ent.Desc(actorimage.FieldID)).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, image := range images {
+		if image.Edges.Actor == nil {
+			continue
+		}
+		id := image.Edges.Actor.ID
+		if _, exists := states[id]; exists {
+			continue
+		}
+		states[id] = actorAvatarState{
+			available: true,
+			tag:       actorAvatarTag(id, image.UpdatedAt, image.URL),
+		}
+	}
+	return states, nil
+}
+
+func (s *Service) movieActorLookups(ctx context.Context, movieIDs []int) (map[int]*actorLookup, error) {
+	result := make(map[int]*actorLookup, len(movieIDs))
+	if len(movieIDs) == 0 {
+		return result, nil
+	}
+	records, err := s.db.Movie.Query().
+		Where(movie.IDIn(movieIDs...)).
+		Select(movie.FieldID).
+		WithActors(func(query *ent.ActorQuery) {
+			query.WithProfile()
+		}).
+		All(ctx)
+	if err != nil {
+		return nil, err
+	}
+	profiles := map[int]*ent.ActorProfile{}
+	for _, record := range records {
+		for _, row := range record.Edges.Actors {
+			if row.Edges.Profile != nil {
+				profiles[row.Edges.Profile.ID] = row.Edges.Profile
+			}
+		}
+	}
+	avatarStates, err := s.actorAvatarStates(ctx, profiles)
+	if err != nil {
+		return nil, err
+	}
+	for _, record := range records {
+		lookup := &actorLookup{
+			bySource: map[[2]string]actorProfileInfo{},
+			byName:   map[string]actorProfileInfo{},
+		}
+		for _, row := range record.Edges.Actors {
+			profile := row.Edges.Profile
+			if profile == nil {
+				continue
+			}
+			info := actorProfileInfo{id: profile.ID, name: profile.Name}
+			if state := avatarStates[profile.ID]; state.available {
+				info.avatarTag = state.tag
+			}
+			lookup.bySource[[2]string{row.Provider, row.SourceID}] = info
+			for _, name := range []string{profile.Name, row.Name} {
+				if normalized := domain.NormalizeActorName(name); normalized != "" {
+					lookup.byName[normalized] = info
+				}
+			}
+		}
+		result[record.ID] = lookup
+	}
+	return result, nil
+}
+
+func buildPeople(director string, actors []actorRef, lookup *actorLookup) []Person {
+	people := make([]Person, 0, len(actors)+1)
+	if name := strings.TrimSpace(director); name != "" {
+		people = append(people, Person{Name: name, Type: "Director"})
+	}
+	seenIDs := map[string]bool{}
+	seenNames := map[string]bool{}
+	for _, actor := range actors {
+		name := strings.TrimSpace(actor.name)
+		info, linked := lookup.find(actor.provider, actor.id, actor.name)
+		if linked {
+			id := actorPersonID(info.id)
+			if seenIDs[id] {
+				continue
+			}
+			seenIDs[id] = true
+			if canonical := strings.TrimSpace(info.name); canonical != "" {
+				name = canonical
+			}
+			if name == "" {
+				continue
+			}
+			person := Person{Id: id, Name: name, Type: "Actor"}
+			if info.avatarTag != "" {
+				person.PrimaryImageTag = info.avatarTag
+			}
+			people = append(people, person)
+			continue
+		}
+		if name == "" {
+			continue
+		}
+		key := domain.NormalizeActorName(name)
+		if key == "" {
+			key = name
+		}
+		if seenNames[key] {
+			continue
+		}
+		seenNames[key] = true
+		people = append(people, Person{Name: name, Type: "Actor"})
+	}
+	return people
+}
+
+func parsePersonIDs(raw []string) (ids []int, provided bool) {
+	seen := map[int]bool{}
+	for _, entry := range raw {
+		for _, part := range strings.Split(entry, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			provided = true
+			profileID, ok := parseActorPersonID(part)
+			if !ok || seen[profileID] {
+				continue
+			}
+			seen[profileID] = true
+			ids = append(ids, profileID)
+		}
+	}
+	return ids, provided
+}
+
+func (s *Service) resolveProfileIDs(ctx context.Context, ids []int) []int {
+	if s.actors == nil {
+		return ids
+	}
+	seen := make(map[int]bool, len(ids))
+	result := make([]int, 0, len(ids))
+	for _, id := range ids {
+		canonical := id
+		if detail, err := s.actors.Detail(ctx, id); err == nil {
+			if parsed, convErr := strconv.Atoi(strings.TrimSpace(detail.Key)); convErr == nil && parsed > 0 {
+				canonical = parsed
+			}
+		}
+		if !seen[canonical] {
+			seen[canonical] = true
+			result = append(result, canonical)
+		}
+	}
+	return result
 }
 
 type watchState struct {
@@ -202,17 +445,17 @@ func (s *Service) buildItem(
 	return item
 }
 
-func (s *Service) listItem(movie library.Movie, state watchState) Item {
+func (s *Service) listItem(movie library.Movie, state watchState, lookup *actorLookup) Item {
 	images := makeImageSet(valueOrEmpty(movie.Cover), valueOrEmpty(movie.Poster), movie.Fanart)
-	people := make([]Person, 0, len(movie.Actors)+1)
-	if movie.Director != nil && strings.TrimSpace(movie.Director.Name) != "" {
-		people = append(people, Person{Name: movie.Director.Name, Type: "Director"})
+	actors := make([]actorRef, 0, len(movie.Actors))
+	for _, person := range movie.Actors {
+		actors = append(actors, actorRef{provider: person.Provider, id: person.ID, name: person.Name})
 	}
-	for _, actor := range movie.Actors {
-		if name := strings.TrimSpace(actor.Name); name != "" {
-			people = append(people, Person{Name: name, Type: "Actor"})
-		}
+	director := ""
+	if movie.Director != nil {
+		director = movie.Director.Name
 	}
+	people := buildPeople(director, actors, lookup)
 	genres := make([]string, 0, len(movie.Tags))
 	for _, tag := range movie.Tags {
 		if name := strings.TrimSpace(tag.Name); name != "" {
@@ -232,16 +475,16 @@ func (s *Service) listItem(movie library.Movie, state watchState) Item {
 	)
 }
 
-func (s *Service) detailItem(detail library.MovieDetail, images imageSet, state watchState) Item {
-	people := make([]Person, 0, len(detail.Actors)+1)
-	if detail.Director != nil && strings.TrimSpace(detail.Director.Name) != "" {
-		people = append(people, Person{Name: detail.Director.Name, Type: "Director"})
+func (s *Service) detailItem(detail library.MovieDetail, images imageSet, state watchState, lookup *actorLookup) Item {
+	actors := make([]actorRef, 0, len(detail.Actors))
+	for _, person := range detail.Actors {
+		actors = append(actors, actorRef{provider: person.Provider, id: person.ID, name: person.Name})
 	}
-	for _, actor := range detail.Actors {
-		if name := strings.TrimSpace(actor.Name); name != "" {
-			people = append(people, Person{Name: name, Type: "Actor"})
-		}
+	director := ""
+	if detail.Director != nil {
+		director = detail.Director.Name
 	}
+	people := buildPeople(director, actors, lookup)
 	genres := make([]string, 0, len(detail.Tags))
 	for _, tag := range detail.Tags {
 		if name := strings.TrimSpace(tag.Name); name != "" {
@@ -408,9 +651,17 @@ func (s *Service) Items(ctx context.Context, query ItemsQuery) (ItemQueryResult,
 	if limit > 100 {
 		limit = 100
 	}
+	var profileIDs []int
+	if ids, provided := parsePersonIDs(query.PersonIDs); provided {
+		profileIDs = s.resolveProfileIDs(ctx, ids)
+		if len(profileIDs) == 0 {
+			return ItemQueryResult{Items: []Item{}, StartIndex: start}, nil
+		}
+	}
 	movies, total, err := s.browseWindow(ctx, library.BrowseFilter{
-		Query: strings.TrimSpace(query.SearchTerm),
-		Sort:  sortFromEmby(query.SortBy),
+		Query:           strings.TrimSpace(query.SearchTerm),
+		Sort:            sortFromEmby(query.SortBy),
+		ActorProfileIDs: profileIDs,
 	}, start, limit)
 	if err != nil {
 		return ItemQueryResult{}, err
@@ -423,9 +674,13 @@ func (s *Service) Items(ctx context.Context, query ItemsQuery) (ItemQueryResult,
 	if err != nil {
 		return ItemQueryResult{}, err
 	}
+	lookups, err := s.movieActorLookups(ctx, ids)
+	if err != nil {
+		return ItemQueryResult{}, err
+	}
 	items := make([]Item, 0, len(movies))
 	for _, entry := range movies {
-		items = append(items, s.listItem(entry, states[entry.ID]))
+		items = append(items, s.listItem(entry, states[entry.ID], lookups[entry.ID]))
 	}
 	return ItemQueryResult{Items: items, TotalRecordCount: total, StartIndex: start}, nil
 }
@@ -449,9 +704,13 @@ func (s *Service) Latest(ctx context.Context, limit int) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	lookups, err := s.movieActorLookups(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]Item, 0, len(result.Movies))
 	for _, entry := range result.Movies {
-		items = append(items, s.listItem(entry, states[entry.ID]))
+		items = append(items, s.listItem(entry, states[entry.ID], lookups[entry.ID]))
 	}
 	return items, nil
 }
@@ -459,6 +718,9 @@ func (s *Service) Latest(ctx context.Context, limit int) ([]Item, error) {
 func (s *Service) Item(ctx context.Context, id string) (Item, error) {
 	if id == LibraryViewID {
 		return s.viewItem(), nil
+	}
+	if _, ok := parseActorPersonID(id); ok {
+		return s.Person(ctx, id)
 	}
 	movieID, err := strconv.Atoi(id)
 	if err != nil || movieID <= 0 {
@@ -476,7 +738,68 @@ func (s *Service) Item(ctx context.Context, id string) (Item, error) {
 	if err != nil {
 		return Item{}, err
 	}
-	return s.detailItem(detail, images, states[movieID]), nil
+	lookups, err := s.movieActorLookups(ctx, []int{movieID})
+	if err != nil {
+		return Item{}, err
+	}
+	return s.detailItem(detail, images, states[movieID], lookups[movieID]), nil
+}
+
+func (s *Service) Person(ctx context.Context, id string) (Item, error) {
+	if _, ok := parseActorPersonID(id); !ok {
+		return Item{}, domain.E(domain.KindNotFound, "演员不存在", nil)
+	}
+	return s.personItem(ctx, id)
+}
+
+func canonicalActorID(detail actors.Detail, fallback int) int {
+	if parsed, err := strconv.Atoi(strings.TrimSpace(detail.Key)); err == nil && parsed > 0 {
+		return parsed
+	}
+	return fallback
+}
+
+func (s *Service) personItem(ctx context.Context, id string) (Item, error) {
+	profileID, ok := parseActorPersonID(id)
+	if !ok {
+		return Item{}, domain.E(domain.KindNotFound, "演员不存在", nil)
+	}
+	detail, err := s.actors.Detail(ctx, profileID)
+	if err != nil {
+		return Item{}, err
+	}
+	profileID = canonicalActorID(detail, profileID)
+	item := Item{
+		Name:              detail.Name,
+		Id:                actorPersonID(profileID),
+		ServerId:          s.serverID,
+		Type:              "Person",
+		SortName:          detail.Name,
+		Overview:          detail.SummaryText,
+		ImageTags:         map[string]string{},
+		BackdropImageTags: []string{},
+	}
+	profile, err := s.db.ActorProfile.Query().
+		Where(actorprofile.IDEQ(profileID)).
+		Select(actorprofile.FieldID, actorprofile.FieldUpdatedAt, actorprofile.FieldAvatar).
+		Only(ctx)
+	if err != nil {
+		if !ent.IsNotFound(err) {
+			return Item{}, err
+		}
+	} else {
+		states, err := s.actorAvatarStates(ctx, map[int]*ent.ActorProfile{profileID: profile})
+		if err != nil {
+			return Item{}, err
+		}
+		if state := states[profileID]; state.available {
+			item.ImageTags["Primary"] = state.tag
+		}
+	}
+	if detail.Birthday != "" {
+		item.PremiereDate, item.ProductionYear = premiereDate(detail.Birthday)
+	}
+	return item, nil
 }
 
 func (s *Service) Resume(ctx context.Context, start, limit int) (ItemQueryResult, error) {
@@ -528,7 +851,14 @@ func (s *Service) Resume(ctx context.Context, start, limit int) (ItemQueryResult
 	return ItemQueryResult{Items: items, TotalRecordCount: total, StartIndex: start}, nil
 }
 
-func (s *Service) Image(ctx context.Context, movieID int, imageType string) ([]byte, error) {
+func (s *Service) Image(ctx context.Context, id, imageType string) ([]byte, error) {
+	if _, ok := parseActorPersonID(id); ok {
+		return s.actorImage(ctx, id)
+	}
+	movieID, err := strconv.Atoi(strings.TrimSpace(id))
+	if err != nil || movieID <= 0 {
+		return nil, domain.E(domain.KindNotFound, "图片不存在", nil)
+	}
 	if err := s.ensureMovieScope(ctx, movieID); err != nil {
 		return nil, err
 	}
@@ -545,4 +875,31 @@ func (s *Service) Image(ctx context.Context, movieID int, imageType string) ([]b
 		return nil, domain.E(domain.KindNotFound, "图片不存在", err)
 	}
 	return body, nil
+}
+
+func (s *Service) PersonImage(ctx context.Context, id, _ string) ([]byte, error) {
+	if _, ok := parseActorPersonID(id); !ok {
+		return nil, domain.E(domain.KindNotFound, "演员头像不存在", nil)
+	}
+	return s.actorImage(ctx, id)
+}
+
+func (s *Service) actorImage(ctx context.Context, id string) ([]byte, error) {
+	profileID, ok := parseActorPersonID(id)
+	if !ok {
+		return nil, domain.E(domain.KindNotFound, "演员头像不存在", nil)
+	}
+	detail, err := s.actors.Detail(ctx, profileID)
+	if err != nil {
+		return nil, err
+	}
+	canonical := canonicalActorID(detail, profileID)
+	media, found, err := s.actors.Avatar(ctx, canonical)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, domain.E(domain.KindNotFound, "演员头像不存在", nil)
+	}
+	return media.Body, nil
 }

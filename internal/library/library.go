@@ -17,6 +17,7 @@ import (
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/ent/actor"
+	"github.com/ppxb/miyabi/internal/ent/actorprofile"
 	"github.com/ppxb/miyabi/internal/ent/file"
 	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/predicate"
@@ -100,16 +101,17 @@ type Page struct {
 
 // BrowseFilter controls a filtered, paginated library browse.
 type BrowseFilter struct {
-	Query        string
-	Sort         string // "recent" (default), "rating", "release"
-	Source       string // "" (all), "115", "guangya", "pikpak", "local"
-	ScrapeStatus string // "" (all), "done", "pending", "failed"
-	HighRated    bool
-	ActorNames   []string
-	MakerNames   []string
-	SeriesNames  []string
-	Page         int
-	Limit        int
+	Query           string
+	Sort            string // "recent" (default), "rating", "release"
+	Source          string // "" (all), "115", "guangya", "pikpak", "local"
+	ScrapeStatus    string // "" (all), "done", "pending", "failed"
+	HighRated       bool
+	ActorNames      []string
+	ActorProfileIDs []int
+	MakerNames      []string
+	SeriesNames     []string
+	Page            int
+	Limit           int
 }
 
 // FilterOption is one selectable value for a browse filter.
@@ -528,9 +530,9 @@ func listingScopeKey(sources []domain.LibrarySource) string {
 }
 
 func browseCountKey(filter BrowseFilter, sources []domain.LibrarySource) string {
-	return fmt.Sprintf("browse\x1d%q\x1d%q\x1d%q\x1d%t\x1d%q\x1d%q\x1d%q\x1d%s",
+	return fmt.Sprintf("browse\x1d%q\x1d%q\x1d%q\x1d%t\x1d%q\x1d%v\x1d%q\x1d%q\x1d%s",
 		filter.Query, filter.Source, filter.ScrapeStatus, filter.HighRated,
-		filter.ActorNames, filter.MakerNames, filter.SeriesNames,
+		filter.ActorNames, filter.ActorProfileIDs, filter.MakerNames, filter.SeriesNames,
 		listingScopeKey(sources))
 }
 
@@ -851,6 +853,9 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 			ids[i] = item.ID
 		}
 		preds = append(preds, movie.HasActorsWith(actor.IDIn(ids...)))
+	}
+	if ids := filter.ActorProfileIDs; len(ids) > 0 {
+		preds = append(preds, movie.HasActorsWith(actor.HasProfileWith(actorprofile.IDIn(ids...))))
 	}
 	if names := nonEmptyStrings(filter.MakerNames); len(names) > 0 {
 		preds = append(preds, movie.MakerNameIn(names...))

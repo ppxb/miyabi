@@ -150,10 +150,6 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	sourceSvc.SetSyncScheduler(libSvc)
 	// Watch history follows the same visible library sources as the browse lists.
 	playSvc.SetFileScope(libSvc.FileScope)
-	embyCompatSvc, err := embycompat.New(ctx, store.Client, libSvc, playSvc, images, cfg.AccessPassword)
-	if err != nil {
-		return nil, fmt.Errorf("initialize emby compatibility service: %w", err)
-	}
 	var pendingMagnets []func()
 	defer func() {
 		if err != nil {
@@ -246,6 +242,10 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	)
 	// Actors without a movie in the visible library sources stay out of the catalog.
 	actorsSvc.SetFileScope(libSvc.FileScope)
+	embyCompatSvc, err := embycompat.New(ctx, store.Client, libSvc, playSvc, images, actorsSvc, cfg.AccessPassword)
+	if err != nil {
+		return nil, fmt.Errorf("initialize emby compatibility service: %w", err)
+	}
 	monitorSvc := monitor.New(store.Client, catalogueSvc, fanza, followedActor(actorsSvc), followedFilmography(actorsSvc), taskSvc)
 	monitorSvc.SetActorIDResolver(catalogueSvc)
 	if err := monitorSvc.MigrateWorkKeys(ctx); err != nil {

@@ -24,9 +24,11 @@ type EmbyCompatManager interface {
 	Views() embycompat.ItemQueryResult
 	Items(context.Context, embycompat.ItemsQuery) (embycompat.ItemQueryResult, error)
 	Item(context.Context, string) (embycompat.Item, error)
+	Person(context.Context, string) (embycompat.Item, error)
 	Latest(context.Context, int) ([]embycompat.Item, error)
 	Resume(context.Context, int, int) (embycompat.ItemQueryResult, error)
-	Image(context.Context, int, string) ([]byte, error)
+	Image(context.Context, string, string) ([]byte, error)
+	PersonImage(context.Context, string, string) ([]byte, error)
 	PlaybackInfo(context.Context, int, string, string) (embycompat.PlaybackInfo, error)
 	StreamFile(context.Context, int, string) (string, bool, error)
 	SaveProgress(context.Context, int, int64, string) error
@@ -189,6 +191,7 @@ func embyViewsHandler(manager EmbyCompatManager) gin.HandlerFunc {
 func embyItemsQuery(c *gin.Context) embycompat.ItemsQuery {
 	start, _ := strconv.Atoi(c.Query("StartIndex"))
 	limit, _ := strconv.Atoi(c.Query("Limit"))
+	personIDs := append(c.QueryArray("PersonIds"), c.QueryArray("PersonId")...)
 	return embycompat.ItemsQuery{
 		SearchTerm:       c.Query("SearchTerm"),
 		SortBy:           c.Query("SortBy"),
@@ -196,6 +199,7 @@ func embyItemsQuery(c *gin.Context) embycompat.ItemsQuery {
 		StartIndex:       max(start, 0),
 		Limit:            limit,
 		IncludeItemTypes: c.QueryArray("IncludeItemTypes"),
+		PersonIDs:        personIDs,
 		ParentID:         c.Query("ParentId"),
 	}
 }
@@ -257,17 +261,38 @@ func embyMovieID(raw string) (int, error) {
 
 func embyItemImageHandler(manager EmbyCompatManager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		movieID, err := embyMovieID(c.Param("itemID"))
+		itemID := strings.TrimSpace(c.Param("itemID"))
+		if itemID == "" {
+			itemID = strings.TrimSpace(c.Param("personID"))
+		}
+		body, err := manager.Image(c.Request.Context(), itemID, c.Param("imageType"))
 		if err != nil {
 			c.Error(err)
 			return
 		}
-		body, err := manager.Image(c.Request.Context(), movieID, c.Param("imageType"))
+		writeCachedImage(c, body, http.DetectContentType(body), 86400)
+	}
+}
+
+func embyPersonHandler(manager EmbyCompatManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		item, err := manager.Person(c.Request.Context(), c.Param("personID"))
 		if err != nil {
 			c.Error(err)
 			return
 		}
-		writeCachedImage(c, body, "image/jpeg", 86400)
+		c.JSON(http.StatusOK, item)
+	}
+}
+
+func embyPersonImageHandler(manager EmbyCompatManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		body, err := manager.PersonImage(c.Request.Context(), c.Param("personID"), c.Param("imageType"))
+		if err != nil {
+			c.Error(err)
+			return
+		}
+		writeCachedImage(c, body, http.DetectContentType(body), 86400)
 	}
 }
 
@@ -429,6 +454,10 @@ func registerEmbyCompatRoutes(router *gin.Engine, deps Dependencies, limiter *lo
 		auth.DELETE("/Users/:userID/PlayingItems/:itemID", embySaveProgress(manager, true))
 		auth.POST("/Users/:userID/PlayedItems/:itemID", embyPlayedHandler(manager, true))
 		auth.DELETE("/Users/:userID/PlayedItems/:itemID", embyPlayedHandler(manager, false))
+
+		auth.GET("/Persons/:personID", embyPersonHandler(manager))
+		auth.GET("/Persons/:personID/Images/:imageType", embyPersonImageHandler(manager))
+		auth.GET("/Persons/:personID/Images/:imageType/:index", embyPersonImageHandler(manager))
 
 		auth.GET("/Items", embyItemsHandler(manager))
 		auth.GET("/Items/Resume", embyResumeHandler(manager))
