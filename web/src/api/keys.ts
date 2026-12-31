@@ -98,6 +98,7 @@ export const settingsKeys = {
   emby: ['settings', 'emby'] as const,
   jellyfin: ['settings', 'jellyfin'] as const,
   server: ['settings', 'server'] as const,
+  builtinEmby: ['settings', 'builtin-emby'] as const,
   network: ['settings', 'network'] as const,
   subscription: ['settings', 'subscription'] as const,
   javdb: ['settings', 'javdb'] as const,

@@ -65,6 +65,8 @@ docker compose pull && docker compose up -d
 
 > [!NOTE]
 > Emby 与 Jellyfin 相关配置（STRM/元数据输出目录、服务器地址、API Key、媒体库路径等）及「Miyabi 对外服务地址」均在服务启动后通过 Web 界面「设置」→「输出目标」配置；对外服务地址留空时默认根据监听端口和局域网 IP 自动推导。默认输出目录为 `/app/data/emby`（宿主机 `/path/to/data/emby`），可同时挂载至 Emby 与 Jellyfin 容器作为媒体库。Emby / Jellyfin 设置中的「预热媒体信息」默认关闭，服务器部署拉取原始数据较慢时开启即可。
+>
+> Miyabi 同时内置了 Emby 兼容服务，可在「设置」→「输出目标」→「内置 Emby」中开启并设置登录用户名和密码，保存后即启用；Emby 协议播放器可直接连接 `http://<host>:<port>`（也支持 `/emby` 前缀），无需部署 Emby/Jellyfin。该服务仅返回直链播放地址、不做转码，并将播放进度同步回 Miyabi 的观看历史。播放直链使用「设置」→「输出目标」中的 Miyabi 对外服务地址，播放器通过其他地址或端口访问时请先配置该地址。
 
 ## 常见问题
 

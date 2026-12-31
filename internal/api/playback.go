@@ -174,29 +174,33 @@ func localStreamHandler(play PlayManager) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		path, target, err := play.LocalStream(c.Request.Context(), uri.FileID)
-		if err != nil {
-			c.Error(err)
-			return
-		}
-		if target != "" {
-			c.Redirect(http.StatusFound, target)
-			return
-		}
-		file, err := os.Open(path)
-		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				err = domain.E(domain.KindNotFound, "本地视频文件不存在，请重新扫描", err)
-			}
-			c.Error(err)
-			return
-		}
-		defer file.Close()
-		info, err := file.Stat()
-		if err != nil {
-			c.Error(err)
-			return
-		}
-		http.ServeContent(c.Writer, c.Request, filepath.Base(path), info.ModTime(), file)
+		serveLocalStream(c, play, uri.FileID)
 	}
+}
+
+func serveLocalStream(c *gin.Context, play PlayManager, fileID string) {
+	path, target, err := play.LocalStream(c.Request.Context(), fileID)
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	if target != "" {
+		c.Redirect(http.StatusFound, target)
+		return
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			err = domain.E(domain.KindNotFound, "本地视频文件不存在，请重新扫描", err)
+		}
+		c.Error(err)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	http.ServeContent(c.Writer, c.Request, filepath.Base(path), info.ModTime(), file)
 }

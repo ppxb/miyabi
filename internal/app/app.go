@@ -20,6 +20,7 @@ import (
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/drive"
 	"github.com/ppxb/miyabi/internal/emby"
+	"github.com/ppxb/miyabi/internal/embycompat"
 	"github.com/ppxb/miyabi/internal/ent"
 	"github.com/ppxb/miyabi/internal/export"
 	"github.com/ppxb/miyabi/internal/freejavbt"
@@ -149,6 +150,10 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 	sourceSvc.SetSyncScheduler(libSvc)
 	// Watch history follows the same visible library sources as the browse lists.
 	playSvc.SetFileScope(libSvc.FileScope)
+	embyCompatSvc, err := embycompat.New(ctx, store.Client, libSvc, playSvc, images, cfg.AccessPassword)
+	if err != nil {
+		return nil, fmt.Errorf("initialize emby compatibility service: %w", err)
+	}
 	var pendingMagnets []func()
 	defer func() {
 		if err != nil {
@@ -312,6 +317,7 @@ func New(ctx context.Context, cfg *config.Config, logger *slog.Logger) (_ *App, 
 		Sources:        sourceSvc,
 		Actors:         actorsSvc,
 		Subtitles:      subtitleSvc,
+		EmbyCompat:     embyCompatSvc,
 		Frontend:       miyabi.Frontend(),
 		STRMToken:      cfg.STRMToken,
 		TrustedProxies: cfg.TrustedProxies,

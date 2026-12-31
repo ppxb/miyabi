@@ -186,3 +186,4 @@ func TestLoadDerivesSTRMTokenForProtectedAccess(t *testing.T) {
 		t.Fatalf("open instance token = %q, want empty", open)
 	}
 }
+

@@ -57,7 +57,6 @@ func Load() (Config, error) {
 	if accessPassword != "" {
 		strmToken = deriveSTRMToken(accessPassword)
 	}
-
 	cfg := Config{
 		Listen:         listen,
 		DataDir:        dataDir,

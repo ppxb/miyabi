@@ -65,6 +65,8 @@ If deployed behind a reverse proxy such as nginx, set `MIYABI_TRUSTED_PROXIES` t
 
 > [!NOTE]
 > Emby and Jellyfin settings (STRM/metadata output directory, server address, API key, library path, etc.) and the Miyabi external service address are configured in the Web UI under Settings → Output Targets after startup; when the external address is left empty it is inferred from the listen port and LAN IP. The default output directory is `/app/data/emby` (host: `/path/to/data/emby`); mount it into the Emby and Jellyfin containers as a media library. The Emby/Jellyfin **Preload media info** switch is off by default; enable it when server deployments fetch raw media slowly.
+>
+> Miyabi also embeds a built-in Emby-compatible server for Emby-protocol players. Enable it and set its username and password in Settings → Output Targets → Built-in Emby; once saved it is reachable at `http://<host>:<port>` (or under `/emby`). It lists the movie library, returns direct-play stream URLs without transcoding, and synchronises playback progress with Miyabi's watch history. The stream URLs use the Miyabi external service address from Settings → Output Targets, so configure it when players connect through a different address or port.
 
 ## FAQ
 
