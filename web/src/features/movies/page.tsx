@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 
 import { describeApiError } from '@/api/client'
 import { LIBRARY_PAGE_SIZE, useBrowseLibraryMovies } from '@/api/library'
@@ -11,6 +11,7 @@ import { MovieGridSkeleton } from '@/components/movie/movie-grid-skeleton'
 import { PageHeader } from '@/components/page-header'
 import { useListPagination } from '@/hooks/use-list-pagination'
 import { LibraryMovieCard } from '@/features/library/movie-card'
+import { LibraryMovieList, LibraryMovieListSkeleton } from '@/features/library/movie-row'
 import { usePlayMovie } from '@/features/library/player-dialog-lazy'
 import { MovieFilterBar } from '@/features/movies/filter-bar'
 import {
@@ -19,6 +20,8 @@ import {
   type MoviesFilter,
   type MoviesSearch
 } from '@/features/movies/search'
+import { readMoviesView, saveMoviesView, type MoviesView } from '@/features/movies/view-mode'
+import { MoviesViewToggle } from '@/features/movies/view-toggle'
 
 export function MoviesPage({
   search,
@@ -28,6 +31,7 @@ export function MoviesPage({
   onSearchChange: (next: MoviesSearch, options?: { replace?: boolean }) => void
 }) {
   const playMovie = usePlayMovie()
+  const [view, setView] = useState<MoviesView>(readMoviesView)
   const filters = useMemo(() => moviesFilterFromSearch(search), [search])
   const page = search.page ?? 1
   const movies = useBrowseLibraryMovies({ ...filters, page })
@@ -40,14 +44,25 @@ export function MoviesPage({
     onSearchChange({ ...moviesSearchFromFilter(next), page: undefined }, options)
   }
 
+  function handleViewChange(next: MoviesView) {
+    setView(next)
+    saveMoviesView(next)
+  }
+
   return (
     <AppPage>
-      <PageHeader title="影片" description="在此聚合了所有来源的全部影片" />
+      <PageHeader title="影片" description="在此聚合了所有来源的全部影片">
+        <MoviesViewToggle value={view} onChange={handleViewChange} />
+      </PageHeader>
 
       <MovieFilterBar value={filters} onChange={handleFiltersChange} />
 
       {movies.isPending ? (
-        <MovieGridSkeleton count={LIBRARY_PAGE_SIZE} />
+        view === 'list' ? (
+          <LibraryMovieListSkeleton count={LIBRARY_PAGE_SIZE} />
+        ) : (
+          <MovieGridSkeleton count={LIBRARY_PAGE_SIZE} />
+        )
       ) : movies.isError ? (
         <ErrorState
           message={describeApiError(movies.error)}
@@ -58,11 +73,15 @@ export function MoviesPage({
         <EmptyState title="没有符合条件的影片" />
       ) : (
         <>
-          <MovieGridLayout>
-            {items.map(movie => (
-              <LibraryMovieCard key={movie.id} movie={movie} onPlay={playMovie} />
-            ))}
-          </MovieGridLayout>
+          {view === 'list' ? (
+            <LibraryMovieList movies={items} onPlay={playMovie} />
+          ) : (
+            <MovieGridLayout>
+              {items.map(movie => (
+                <LibraryMovieCard key={movie.id} movie={movie} onPlay={playMovie} />
+              ))}
+            </MovieGridLayout>
+          )}
           <ListPagination {...pagination} />
         </>
       )}
