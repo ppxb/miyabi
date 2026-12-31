@@ -28,6 +28,7 @@ export type SubscriptionItem = {
   last_checked_at?: string
   checks: number
   error?: string
+  favorite?: boolean
   created_at: string
   updated_at: string
 }

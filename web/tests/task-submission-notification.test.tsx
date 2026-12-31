@@ -13,6 +13,7 @@ import { notifyScanTask } from '@/features/tasks/task-toast'
 
 vi.mock('@/api/library', () => ({
   useRescrapeLibraryMovie: vi.fn(),
+  useSetMovieFavorite: () => ({ mutate: vi.fn(), isPending: false }),
   useStartLibraryScan: vi.fn(),
   useLibraryPending: () => ({ data: { count: 0 } }),
   useFailedRescrapeCount: () => ({ data: { count: 3 }, isPending: false }),

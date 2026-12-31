@@ -14,6 +14,21 @@ import (
 	"github.com/ppxb/miyabi/internal/tasks"
 )
 
+// SetMovieFavorite marks or unmarks a library movie as favorite. Favorites are
+// listed separately and sorted first in followed actor feeds.
+func (s *Service) SetMovieFavorite(ctx context.Context, id int, favorite bool) (bool, error) {
+	if err := s.database.Movie.UpdateOneID(id).SetFavorite(favorite).Exec(ctx); err != nil {
+		if ent.IsNotFound(err) {
+			return false, domain.E(domain.KindNotFound, "影片不存在", err)
+		}
+		return false, fmt.Errorf("update movie favorite: %w", err)
+	}
+	if s.tasks != nil {
+		s.tasks.NotifyLibraryChanged()
+	}
+	return favorite, nil
+}
+
 func (s *Service) RescrapeMovie(ctx context.Context, id int, code string) (domain.TaskInfo, error) {
 	sources, err := s.enabledSources(ctx)
 	if err != nil {

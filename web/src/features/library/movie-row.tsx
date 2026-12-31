@@ -3,7 +3,7 @@ import { memo, useState } from 'react'
 import { cn } from 'cn'
 
 import { MovieCover } from '@/components/movie/movie-cover'
-import { LibraryMovieBadges } from '@/components/movie/movie-badges'
+import { FavoriteBadge, LibraryMovieBadges } from '@/components/movie/movie-badges'
 import { Badge } from '@/components/ui/badge'
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -52,6 +52,7 @@ export function LibraryMovieRowView({
   const duration = movie.duration && movie.duration > 0 ? `${movie.duration} 分钟` : '—'
   const marks = (
     <>
+      {movie.favorite ? <FavoriteBadge /> : null}
       <LibraryMovieBadges movie={movie} />
       {movie.finished ? <Badge variant="success">已看完</Badge> : null}
       {movie.scrape_status === 'failed' ? (

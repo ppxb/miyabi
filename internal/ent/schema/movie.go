@@ -75,6 +75,9 @@ func (Movie) Fields() []ent.Field {
 		field.Enum("scrape_status").
 			Values("pending", "done", "failed").
 			Default("pending"),
+		field.Bool("favorite").
+			Default(false).
+			Comment("User favorite flag; favorited movies are listed separately and promoted in actor feeds."),
 	}
 }
 
@@ -88,6 +91,7 @@ func (Movie) Indexes() []ent.Index {
 		index.Fields("scrape_status"),
 		index.Fields("maker_name"),
 		index.Fields("series_name"),
+		index.Fields("favorite", "created_at", "id"),
 	}
 }
 

@@ -1,8 +1,24 @@
+import { StarIcon } from 'lucide-react'
+
 import { useIsMovieViewed } from '@/api/browse-history'
 import type { MovieIdentity, MovieState } from '@/api/movie-states'
 import { useMovieState } from '@/api/movie-states'
 import { Badge } from '@/components/ui/badge'
 import { isPanProvider, providerLabel } from '@/lib/source'
+
+/** Marks a movie saved to the favorites list with an icon-only gold star. */
+export function FavoriteBadge() {
+  return (
+    <Badge
+      variant="frosted"
+      aria-label="已收藏"
+      title="已收藏"
+      className="px-1.5 text-amber-500 dark:text-amber-400"
+    >
+      <StarIcon className="fill-current" aria-hidden="true" />
+    </Badge>
+  )
+}
 
 export function MovieStateBadge({ movie }: { movie: MovieIdentity }) {
   const { state, isPlaceholderData } = useMovieState(movie)

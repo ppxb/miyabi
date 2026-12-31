@@ -7,9 +7,9 @@ import {
   type QueryClient
 } from '@tanstack/react-query'
 
-import { apiGet, apiPost } from '@/api/client'
+import { apiGet, apiPost, apiPut } from '@/api/client'
 import type { DiscoverMovieDetail } from '@/api/discover'
-import { libraryKeys } from '@/api/keys'
+import { actorKeys, historyKeys, libraryKeys, subscriptionKeys } from '@/api/keys'
 import { movieStateKeys } from '@/api/movie-states'
 import { refreshQueries, updateIfCurrent } from '@/api/query-refresh'
 import { useTaskStreamConnected } from '@/api/task-stream'
@@ -52,6 +52,7 @@ export type LibraryMovie = {
   has_uncensored?: boolean
   has_cracked?: boolean
   finished?: boolean
+  favorite: boolean
 }
 
 export type LibraryPage = {
@@ -75,6 +76,7 @@ export type BrowseLibraryParams = {
   sort?: 'recent' | 'rating' | 'release'
   source?: SourceKind
   status?: ScrapeStatus
+  favorite?: boolean
   actorNames?: string[]
   makerNames?: string[]
   seriesNames?: string[]
@@ -128,6 +130,7 @@ export function browseLibraryMoviesOptions(params: BrowseLibraryParams) {
           sort: params.sort,
           source: params.source,
           status: params.status,
+          favorite: params.favorite ? 'true' : undefined,
           actor: params.actorNames,
           maker: params.makerNames,
           series: params.seriesNames,
@@ -211,6 +214,23 @@ export function useRescrapeLibraryMovie(id: number) {
         movieStateKeys.all
       )
     }
+  })
+}
+
+export function useSetMovieFavorite() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, favorite }: { id: number; favorite: boolean }) =>
+      apiPut<{ favorite: boolean }>(`/api/library/movies/${id}/favorite`, { favorite }),
+    meta: { errorTitle: '更新收藏失败' },
+    onSuccess: () =>
+      refreshQueries(
+        queryClient,
+        libraryKeys.all,
+        subscriptionKeys.feeds,
+        historyKeys.all,
+        actorKeys.details
+      )
   })
 }
 

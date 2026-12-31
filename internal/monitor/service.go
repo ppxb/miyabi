@@ -3,11 +3,16 @@ package monitor
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"time"
 
+	"entgo.io/ent/dialect/sql"
+
+	"github.com/ppxb/miyabi/internal/codeid"
 	"github.com/ppxb/miyabi/internal/domain"
 	"github.com/ppxb/miyabi/internal/ent"
+	"github.com/ppxb/miyabi/internal/ent/movie"
 	"github.com/ppxb/miyabi/internal/ent/subscription"
 	"github.com/ppxb/miyabi/internal/tasks"
 )
@@ -35,8 +40,10 @@ type Item struct {
 	LastCheckedAt *time.Time          `json:"last_checked_at,omitempty"`
 	Checks        int                 `json:"checks"`
 	Error         *string             `json:"error,omitempty"`
-	CreatedAt     time.Time           `json:"created_at"`
-	UpdatedAt     time.Time           `json:"updated_at"`
+	// Favorite marks feed works that match a favorited library movie.
+	Favorite  bool      `json:"favorite,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Discoverer reads an actor's works from JavDB's public web actor pages. The
@@ -162,16 +169,25 @@ func (service *Service) List(ctx context.Context, kind string, page, limit int) 
 }
 
 // ActorFeedPage lists one actor feed page with a total over the same filter.
+// Works matching a favorited library movie are listed before the rest.
 func (service *Service) ActorFeedPage(ctx context.Context, actorSubscriptionID, page, limit int) (ItemPage, error) {
 	page = max(page, 1)
 	query := service.database.Subscription.Query().
-		Where(subscription.KindEQ(subscription.KindMovie)).
-		Order(ent.Desc(subscription.FieldReleaseDate), ent.Desc(subscription.FieldID))
+		Where(subscription.KindEQ(subscription.KindMovie))
 	if actorSubscriptionID > 0 {
 		query = query.Where(subscription.OriginIDEQ(actorSubscriptionID))
 	} else {
 		query = query.Where(subscription.OriginIDNotNil())
 	}
+	order := []subscription.OrderOption{ent.Desc(subscription.FieldReleaseDate), ent.Desc(subscription.FieldID)}
+	keys, codes, err := service.favoriteFeedKeys(ctx)
+	if err != nil {
+		return ItemPage{}, err
+	}
+	if len(keys) > 0 {
+		order = append([]subscription.OrderOption{favoriteFirstOrder(keys, codes)}, order...)
+	}
+	query = query.Order(order...)
 	total, err := query.Clone().Count(ctx)
 	if err != nil {
 		return ItemPage{}, fmt.Errorf("count actor feed: %w", err)
@@ -180,7 +196,86 @@ func (service *Service) ActorFeedPage(ctx context.Context, actorSubscriptionID, 
 	if err != nil {
 		return ItemPage{}, fmt.Errorf("list actor feed: %w", err)
 	}
-	return ItemPage{Items: items(records), Total: total, Page: page, Limit: limit}, nil
+	result := items(records)
+	markFavoriteFeedItems(records, result, keys, codes)
+	return ItemPage{Items: result, Total: total, Page: page, Limit: limit}, nil
+}
+
+// markFavoriteFeedItems flags feed rows matching a favorited library movie,
+// using the same keys as favoriteFirstOrder.
+func markFavoriteFeedItems(records []*ent.Subscription, page []Item, keys, codes []string) {
+	if len(keys) == 0 {
+		return
+	}
+	keySet := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		keySet[key] = true
+	}
+	codeSet := make(map[string]bool, len(codes))
+	for _, code := range codes {
+		codeSet[code] = true
+	}
+	for index, record := range records {
+		if (record.WorkKey != nil && keySet[*record.WorkKey]) || codeSet[record.Code] {
+			page[index].Favorite = true
+		}
+	}
+}
+
+// favoriteFeedKeys collects the catalogue keys and codes of favorited library
+// movies so actor feeds can promote matching subscription rows.
+func (service *Service) favoriteFeedKeys(ctx context.Context) (keys, codes []string, err error) {
+	records, err := service.database.Movie.Query().
+		Where(movie.FavoriteEQ(true)).
+		Select(movie.FieldCode, movie.FieldManualCode).
+		All(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load favorite movies: %w", err)
+	}
+	seenKey := make(map[string]bool, len(records)*3)
+	seenCode := make(map[string]bool, len(records)*2)
+	addCode := func(code string) {
+		code = strings.TrimSpace(code)
+		if code == "" {
+			return
+		}
+		if upper := strings.ToUpper(code); !seenCode[upper] {
+			seenCode[upper] = true
+			codes = append(codes, upper)
+		}
+		for _, key := range []string{codeid.Normalize(code), codeid.MatchKey(code)} {
+			if key != "" && !seenKey[key] {
+				seenKey[key] = true
+				keys = append(keys, key)
+			}
+		}
+	}
+	for _, record := range records {
+		addCode(record.Code)
+		addCode(record.ManualCode)
+	}
+	return keys, codes, nil
+}
+
+// favoriteFirstOrder sorts subscription rows matching a favorited library
+// movie ahead of the rest while preserving the order inside both groups.
+func favoriteFirstOrder(keys, codes []string) subscription.OrderOption {
+	keyArgs := make([]any, len(keys))
+	for index, key := range keys {
+		keyArgs[index] = key
+	}
+	codeArgs := make([]any, len(codes))
+	for index, code := range codes {
+		codeArgs[index] = code
+	}
+	return func(s *sql.Selector) {
+		match := sql.Or(
+			sql.In(s.C(subscription.FieldWorkKey), keyArgs...),
+			sql.In(s.C(subscription.FieldCode), codeArgs...),
+		)
+		condition, args := match.Query()
+		s.OrderExpr(sql.Expr("CASE WHEN "+condition+" THEN 0 ELSE 1 END", args...))
+	}
 }
 
 func items(records []*ent.Subscription) []Item {

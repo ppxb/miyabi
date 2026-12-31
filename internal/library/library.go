@@ -89,6 +89,8 @@ type Movie struct {
 	HasCracked bool `json:"has_cracked,omitempty"`
 	// Finished marks movies whose saved playback position reached the end.
 	Finished bool `json:"finished,omitempty"`
+	// Favorite marks movies the user saved to the favorites list.
+	Favorite bool `json:"favorite"`
 }
 
 type Page struct {
@@ -106,6 +108,7 @@ type BrowseFilter struct {
 	Source          string // "" (all), "115", "guangya", "pikpak", "local"
 	ScrapeStatus    string // "" (all), "done", "pending", "failed"
 	HighRated       bool
+	Favorite        bool
 	ActorNames      []string
 	ActorProfileIDs []int
 	MakerNames      []string
@@ -530,8 +533,8 @@ func listingScopeKey(sources []domain.LibrarySource) string {
 }
 
 func browseCountKey(filter BrowseFilter, sources []domain.LibrarySource) string {
-	return fmt.Sprintf("browse\x1d%q\x1d%q\x1d%q\x1d%t\x1d%q\x1d%v\x1d%q\x1d%q\x1d%s",
-		filter.Query, filter.Source, filter.ScrapeStatus, filter.HighRated,
+	return fmt.Sprintf("browse\x1d%q\x1d%q\x1d%q\x1d%t\x1d%t\x1d%q\x1d%v\x1d%q\x1d%q\x1d%s",
+		filter.Query, filter.Source, filter.ScrapeStatus, filter.HighRated, filter.Favorite,
 		filter.ActorNames, filter.ActorProfileIDs, filter.MakerNames, filter.SeriesNames,
 		listingScopeKey(sources))
 }
@@ -613,6 +616,7 @@ func movieItem(record *ent.Movie) Movie {
 		Maker:    libraryEntity(record.MakerID, record.MakerName), Series: libraryEntity(record.SeriesID, record.SeriesName),
 		Actors: make([]Entity, 0, len(record.Edges.Actors)),
 		Tags:   make([]Tag, 0, len(record.Edges.Tags)), ScrapeStatus: record.ScrapeStatus,
+		Favorite: record.Favorite,
 	}
 	if record.ReleaseDate != nil {
 		item.ReleaseDate = record.ReleaseDate.Format(time.DateOnly)
@@ -780,7 +784,7 @@ var browseScalarFields = []string{
 	movie.FieldCover, movie.FieldPoster, movie.FieldFanarts, movie.FieldReleaseDate,
 	movie.FieldDuration, movie.FieldRating, movie.FieldRating10,
 	movie.FieldDirectorID, movie.FieldDirectorName, movie.FieldMakerID, movie.FieldMakerName,
-	movie.FieldSeriesID, movie.FieldSeriesName, movie.FieldScrapeStatus,
+	movie.FieldSeriesID, movie.FieldSeriesName, movie.FieldScrapeStatus, movie.FieldFavorite,
 }
 
 func normalizeSort(value string) string {
@@ -866,6 +870,9 @@ func (s *Service) BrowseMovies(ctx context.Context, filter BrowseFilter) (Page, 
 
 	if filter.HighRated {
 		preds = append(preds, movie.Rating10GTE(highRatedThreshold))
+	}
+	if filter.Favorite {
+		preds = append(preds, movie.FavoriteEQ(true))
 	}
 
 	total, err := s.cachedListingCount(ctx, browseCountKey(filter, sources.all), listingCountTTL, func(ctx context.Context) (int, error) {

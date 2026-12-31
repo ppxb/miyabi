@@ -26,8 +26,28 @@ type LibraryManager interface {
 	StartRebuild(context.Context) (domain.TaskInfo, error)
 	PendingCount(context.Context) (int, error)
 	RescrapeMovie(context.Context, int, string) (domain.TaskInfo, error)
+	SetMovieFavorite(context.Context, int, bool) (bool, error)
 	RescrapeFailed(context.Context) (created, reused, skipped int, err error)
 	FailedRescrapeCount(context.Context) (int, error)
+}
+
+func libraryMovieFavoriteHandler(library LibraryManager) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		uri, ok := bindURI[struct {
+			ID int `uri:"id" binding:"min=1"`
+		}](c)
+		if !ok {
+			return
+		}
+		input, ok := bindJSON[struct {
+			Favorite bool `json:"favorite"`
+		}](c)
+		if !ok {
+			return
+		}
+		favorite, err := library.SetMovieFavorite(c.Request.Context(), uri.ID, input.Favorite)
+		respond(c, gin.H{"favorite": favorite}, err)
+	}
 }
 
 func libraryMovieScrapeHandler(library LibraryManager) gin.HandlerFunc {
@@ -98,6 +118,7 @@ func libraryBrowseHandler(library LibraryManager) gin.HandlerFunc {
 			Source       string   `form:"source"`
 			ScrapeStatus string   `form:"status"`
 			HighRated    bool     `form:"high"`
+			Favorite     bool     `form:"favorite"`
 			ActorNames   []string `form:"actor"`
 			MakerNames   []string `form:"maker"`
 			SeriesNames  []string `form:"series"`
@@ -113,6 +134,7 @@ func libraryBrowseHandler(library LibraryManager) gin.HandlerFunc {
 			Source:       query.Source,
 			ScrapeStatus: query.ScrapeStatus,
 			HighRated:    query.HighRated,
+			Favorite:     query.Favorite,
 			ActorNames:   query.ActorNames,
 			MakerNames:   query.MakerNames,
 			SeriesNames:  query.SeriesNames,

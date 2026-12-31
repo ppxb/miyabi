@@ -32,6 +32,7 @@ const movie: LibraryMovieRowData = {
   file_sources: ['115'],
   has_subtitle: true,
   finished: true,
+  favorite: true,
   scrape_status: 'done'
 }
 
@@ -59,6 +60,7 @@ test('list view renders headers and the extended movie fields', () => {
   ]) {
     expect(html).toContain(text)
   }
+  expect(html).toContain('aria-label="已收藏"')
   expect(html).not.toContain('片商 / 系列')
   expect(html).not.toContain('操作')
 })

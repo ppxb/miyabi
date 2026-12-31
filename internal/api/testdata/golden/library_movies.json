@@ -45,7 +45,8 @@
         }
       ],
       "scrape_status": "done",
-      "has_subtitle": false
+      "has_subtitle": false,
+      "favorite": false
     },
     {
       "id": 8,
@@ -56,7 +57,8 @@
       "actors": [],
       "tags": [],
       "scrape_status": "failed",
-      "has_subtitle": false
+      "has_subtitle": false,
+      "favorite": false
     }
   ],
   "total": 2,

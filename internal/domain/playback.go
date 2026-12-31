@@ -53,6 +53,7 @@ type WatchHistoryItem struct {
 	Source      string    `json:"source,omitempty"`
 	FileSources []string  `json:"file_sources,omitempty"`
 	HasSubtitle bool      `json:"has_subtitle"`
+	Favorite    bool      `json:"favorite"`
 	WatchedAt   time.Time `json:"watched_at"`
 	Position    float64   `json:"position"`
 	Duration    float64   `json:"duration"`

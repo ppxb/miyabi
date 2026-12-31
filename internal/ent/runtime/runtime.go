@@ -357,6 +357,10 @@ func init() {
 	movieDescFanarts := movieFields[16].Descriptor()
 	// movie.DefaultFanarts holds the default value on creation for the fanarts field.
 	movie.DefaultFanarts = movieDescFanarts.Default.(func() []string)
+	// movieDescFavorite is the schema descriptor for favorite field.
+	movieDescFavorite := movieFields[20].Descriptor()
+	// movie.DefaultFavorite holds the default value on creation for the favorite field.
+	movie.DefaultFavorite = movieDescFavorite.Default.(bool)
 	offlinedownloadMixin := schema.OfflineDownload{}.Mixin()
 	offlinedownloadMixinFields0 := offlinedownloadMixin[0].Fields()
 	_ = offlinedownloadMixinFields0

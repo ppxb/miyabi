@@ -1,7 +1,14 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, test } from 'vitest'
 
-import { LibraryMovieBadges } from '@/components/movie/movie-badges'
+import { FavoriteBadge, LibraryMovieBadges } from '@/components/movie/movie-badges'
+
+test('favorite badge marks a saved movie with an icon and no text', () => {
+  const html = renderToStaticMarkup(<FavoriteBadge />)
+  expect(html).toContain('aria-label="已收藏"')
+  expect(html).toContain('text-amber-500')
+  expect(html.replace(/<[^>]*>/g, '')).toBe('')
+})
 
 test('renders the provider badge for PikPak movies', () => {
   const html = renderToStaticMarkup(<LibraryMovieBadges movie={{ source: 'pikpak' }} />)

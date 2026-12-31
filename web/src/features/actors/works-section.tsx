@@ -16,7 +16,7 @@ import {
   MovieGridLayout,
   MovieGridSkeleton
 } from '@/components/movie'
-import { MovieAdmissionBadge } from '@/components/movie/movie-badges'
+import { FavoriteBadge, MovieAdmissionBadge } from '@/components/movie/movie-badges'
 import { Badge } from '@/components/ui/badge'
 import { ContextMenu, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -142,13 +142,20 @@ function ActorWorkCard({ work }: { work: ActorWork }) {
     >
       <MovieCard
         movie={{ code: work.code, cover: work.cover }}
-        state={work.in_library ? <MovieAdmissionBadge state="in_library" /> : undefined}
+        state={
+          work.in_library ? (
+            <>
+              <MovieAdmissionBadge state="in_library" />
+              {work.favorite ? <FavoriteBadge /> : null}
+            </>
+          ) : undefined
+        }
         coverOverlay={<MovieCoverCaption title={title} subtitle={work.release_date} />}
       />
     </MovieDetailTrigger>
   )
   if (!work.in_library || !work.library_id) return card
-  const libraryMovie = { id: work.library_id, code: work.code }
+  const libraryMovie = { id: work.library_id, code: work.code, favorite: work.favorite }
   return (
     <ContextMenu
       onOpenChange={open => {

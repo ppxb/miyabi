@@ -35,6 +35,31 @@ func movieActionFixture(t *testing.T) (*libraryTestService, *ent.Movie, domain.S
 	return lib, record, payload
 }
 
+func TestSetMovieFavoriteFiltersBrowse(t *testing.T) {
+	lib, record, _ := movieActionFixture(t)
+	if favorite, err := lib.SetMovieFavorite(t.Context(), record.ID, true); err != nil || !favorite {
+		t.Fatalf("set favorite = %v err=%v", favorite, err)
+	}
+	page, err := lib.BrowseMovies(t.Context(), BrowseFilter{Page: 1, Limit: 20, Favorite: true})
+	if err != nil || page.Total != 1 || len(page.Movies) != 1 || page.Movies[0].ID != record.ID || !page.Movies[0].Favorite {
+		t.Fatalf("favorite browse: %+v err=%v", page, err)
+	}
+	all, err := lib.BrowseMovies(t.Context(), BrowseFilter{Page: 1, Limit: 20})
+	if err != nil || all.Total != 1 || !all.Movies[0].Favorite {
+		t.Fatalf("browse favorite flag: %+v err=%v", all, err)
+	}
+	if favorite, err := lib.SetMovieFavorite(t.Context(), record.ID, false); err != nil || favorite {
+		t.Fatalf("unset favorite = %v err=%v", favorite, err)
+	}
+	page, err = lib.BrowseMovies(t.Context(), BrowseFilter{Page: 1, Limit: 20, Favorite: true})
+	if err != nil || page.Total != 0 || len(page.Movies) != 0 {
+		t.Fatalf("favorite browse after unset: %+v err=%v", page, err)
+	}
+	if _, err := lib.SetMovieFavorite(t.Context(), 999999, true); !domain.IsKind(err, domain.KindNotFound) {
+		t.Fatalf("missing movie error = %v, want not found", err)
+	}
+}
+
 func TestMovieRescrapeIsFreshScopedAndDeduplicated(t *testing.T) {
 	lib, record, source := movieActionFixture(t)
 	other := lib.database.Movie.Create().SetCode("IPX-002").SetScrapeStatus(movie.ScrapeStatusDone).SaveX(t.Context())

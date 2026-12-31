@@ -592,14 +592,14 @@ func (s *Service) libraryWorks(ctx context.Context, pid int, scope predicate.Mov
 	}
 	records, err := s.db.Movie.Query().
 		Where(preds...).
-		Select(movie.FieldID, movie.FieldCode, movie.FieldTitle, movie.FieldCover, movie.FieldReleaseDate).
+		Select(movie.FieldID, movie.FieldCode, movie.FieldTitle, movie.FieldCover, movie.FieldReleaseDate, movie.FieldFavorite).
 		All(ctx)
 	if err != nil {
 		return nil, err
 	}
 	works := make([]Work, 0, len(records))
 	for _, record := range records {
-		work := Work{Code: record.Code, Title: record.Title, InLibrary: true, LibraryID: record.ID}
+		work := Work{Code: record.Code, Title: record.Title, InLibrary: true, LibraryID: record.ID, Favorite: record.Favorite}
 		if record.Cover != nil {
 			work.Cover = *record.Cover
 		}
@@ -644,6 +644,7 @@ func mergeFilmography(external, library []Work) []Work {
 		if lib, ok := libByKey[key]; ok {
 			work.InLibrary = true
 			work.LibraryID = lib.LibraryID
+			work.Favorite = lib.Favorite
 			if work.Title == "" {
 				work.Title = lib.Title
 			}

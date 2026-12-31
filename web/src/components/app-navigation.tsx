@@ -7,6 +7,7 @@ import {
   HistoryIcon,
   SearchIcon,
   SettingsIcon,
+  StarIcon,
   UsersIcon,
   type LucideIcon
 } from 'lucide-react'
@@ -24,6 +25,7 @@ type AppNavItem = {
   to:
     | '/'
     | '/movies'
+    | '/favorites'
     | '/actors'
     | '/history'
     | '/discover'
@@ -35,6 +37,7 @@ type AppNavItem = {
 export const APP_NAV_ITEMS: readonly AppNavItem[] = [
   { label: '媒体库', icon: FilmIcon, to: '/' },
   { label: '影片', icon: ClapperboardIcon, to: '/movies' },
+  { label: '收藏', icon: StarIcon, to: '/favorites' },
   { label: '演员', icon: UsersIcon, to: '/actors' },
   { label: '关注', icon: BookmarkIcon, to: '/subscriptions' },
   { label: '探索', icon: CompassIcon, to: '/discover' },

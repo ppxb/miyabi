@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, vi } from 'vitest'
 import { QueryClient } from '@tanstack/react-query'
 import * as api from '@/api/client'
-import { libraryKeys, recentMoviesOptions } from '@/api/library'
+import { browseLibraryMoviesOptions, libraryKeys, recentMoviesOptions } from '@/api/library'
 import { taskKeys, taskRefreshKeys } from '@/api/tasks'
 
 test('recent movies reuse the prefetched browse page with the shelf limit', async () => {
@@ -18,6 +18,22 @@ test('recent movies reuse the prefetched browse page with the shelf limit', asyn
     assert.equal(query?.sort, 'recent')
     assert.equal(query?.page, 1)
     assert.equal(query?.limit, 12)
+  } finally {
+    get.mockRestore()
+  }
+})
+
+test('favorite browse requests the favorite filter', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } })
+  const get = vi
+    .spyOn(api, 'apiGet')
+    .mockResolvedValue({ movies: [], total: 0, page: 1, limit: 20 })
+  try {
+    await client.fetchQuery(browseLibraryMoviesOptions({ favorite: true, sort: 'recent', page: 1 }))
+    const [path, query] = get.mock.calls[0]!
+    assert.equal(path, '/api/library/browse')
+    assert.equal(query?.favorite, 'true')
+    assert.equal(query?.sort, 'recent')
   } finally {
     get.mockRestore()
   }

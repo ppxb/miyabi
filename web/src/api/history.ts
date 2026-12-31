@@ -26,6 +26,7 @@ export type WatchHistoryItem = {
   source?: string
   file_sources?: string[]
   has_subtitle?: boolean
+  favorite?: boolean
   watched_at: string
   position: number
   duration: number

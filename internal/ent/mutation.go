@@ -8224,6 +8224,7 @@ type MovieMutation struct {
 	metadata             **nfo.Movie
 	metadata_snapshot    **domain.MetadataSnapshot
 	scrape_status        *movie.ScrapeStatus
+	favorite             *bool
 	clearedFields        map[string]struct{}
 	actors               map[int]struct{}
 	removedactors        map[int]struct{}
@@ -9380,6 +9381,42 @@ func (m *MovieMutation) ResetScrapeStatus() {
 	m.scrape_status = nil
 }
 
+// SetFavorite sets the "favorite" field.
+func (m *MovieMutation) SetFavorite(b bool) {
+	m.favorite = &b
+}
+
+// Favorite returns the value of the "favorite" field in the mutation.
+func (m *MovieMutation) Favorite() (r bool, exists bool) {
+	v := m.favorite
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFavorite returns the old "favorite" field's value of the Movie entity.
+// If the Movie object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *MovieMutation) OldFavorite(ctx context.Context) (v bool, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFavorite is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFavorite requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFavorite: %w", err)
+	}
+	return oldValue.Favorite, nil
+}
+
+// ResetFavorite resets all changes to the "favorite" field.
+func (m *MovieMutation) ResetFavorite() {
+	m.favorite = nil
+}
+
 // AddActorIDs adds the "actors" edge to the Actor entity by ids.
 func (m *MovieMutation) AddActorIDs(ids ...int) {
 	if m.actors == nil {
@@ -9669,7 +9706,7 @@ func (m *MovieMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *MovieMutation) Fields() []string {
-	fields := make([]string, 0, 22)
+	fields := make([]string, 0, 23)
 	if m.created_at != nil {
 		fields = append(fields, movie.FieldCreatedAt)
 	}
@@ -9736,6 +9773,9 @@ func (m *MovieMutation) Fields() []string {
 	if m.scrape_status != nil {
 		fields = append(fields, movie.FieldScrapeStatus)
 	}
+	if m.favorite != nil {
+		fields = append(fields, movie.FieldFavorite)
+	}
 	return fields
 }
 
@@ -9788,6 +9828,8 @@ func (m *MovieMutation) Field(name string) (ent.Value, bool) {
 		return m.MetadataSnapshot()
 	case movie.FieldScrapeStatus:
 		return m.ScrapeStatus()
+	case movie.FieldFavorite:
+		return m.Favorite()
 	}
 	return nil, false
 }
@@ -9841,6 +9883,8 @@ func (m *MovieMutation) OldField(ctx context.Context, name string) (ent.Value, e
 		return m.OldMetadataSnapshot(ctx)
 	case movie.FieldScrapeStatus:
 		return m.OldScrapeStatus(ctx)
+	case movie.FieldFavorite:
+		return m.OldFavorite(ctx)
 	}
 	return nil, fmt.Errorf("unknown Movie field %s", name)
 }
@@ -10003,6 +10047,13 @@ func (m *MovieMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetScrapeStatus(v)
+		return nil
+	case movie.FieldFavorite:
+		v, ok := value.(bool)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFavorite(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Movie field %s", name)
@@ -10238,6 +10289,9 @@ func (m *MovieMutation) ResetField(name string) error {
 		return nil
 	case movie.FieldScrapeStatus:
 		m.ResetScrapeStatus()
+		return nil
+	case movie.FieldFavorite:
+		m.ResetFavorite()
 		return nil
 	}
 	return fmt.Errorf("unknown Movie field %s", name)

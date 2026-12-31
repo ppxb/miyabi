@@ -1,6 +1,6 @@
 import type { DiscoverMovie } from '@/api/discover'
 import { MovieCard, MovieCoverCaption, MovieGridLayout, MovieRatingPill } from '@/components/movie'
-import { MovieStateBadge } from '@/components/movie/movie-badges'
+import { FavoriteBadge, MovieStateBadge } from '@/components/movie/movie-badges'
 import { MovieDetailTrigger } from '@/features/movie-detail/detail-trigger'
 
 /** The fields the explore card actually renders (no subscription affordance). */
@@ -11,10 +11,12 @@ export type DiscoverMovieCardData = Pick<
 
 export function DiscoverMovieCard({
   movie,
-  hideState = false
+  hideState = false,
+  favorite = false
 }: {
   movie: DiscoverMovieCardData
   hideState?: boolean
+  favorite?: boolean
 }) {
   const title = movie.title || movie.code
   const javdbID = movie.sources?.find(source => source.provider === 'javdb' && source.id)?.id
@@ -25,7 +27,18 @@ export function DiscoverMovieCard({
     >
       <MovieCard
         movie={movie}
-        state={hideState ? undefined : <MovieStateBadge movie={movie} />}
+        state={
+          hideState ? (
+            favorite ? (
+              <FavoriteBadge />
+            ) : undefined
+          ) : (
+            <>
+              {favorite ? <FavoriteBadge /> : null}
+              <MovieStateBadge movie={movie} />
+            </>
+          )
+        }
         coverOverlay={
           <>
             <MovieRatingPill rating={movie.rating ?? 0} />

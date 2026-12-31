@@ -159,6 +159,7 @@ func NewRouter(deps Dependencies) *gin.Engine {
 	protected.GET("/library/top-rated", libraryTopRatedHandler(deps.Library))
 	protected.GET("/library/movies/:id", libraryMovieHandler(deps.Library, deps.Catalogue))
 	protected.POST("/library/movies/:id/scrape", libraryMovieScrapeHandler(deps.Library))
+	protected.PUT("/library/movies/:id/favorite", libraryMovieFavoriteHandler(deps.Library))
 	protected.GET("/library/movies/:id/previews/:index", libraryPreviewHandler(deps.Library, deps.Metadata, deps.Images))
 	subtitlesAPI := protected.Group("/library/movies/:id/subtitles")
 	subtitlesAPI.GET("", subtitleListHandler(deps.Subtitles))

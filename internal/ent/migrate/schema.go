@@ -364,6 +364,7 @@ var (
 		{Name: "metadata", Type: field.TypeJSON, Nullable: true},
 		{Name: "metadata_snapshot", Type: field.TypeJSON, Nullable: true},
 		{Name: "scrape_status", Type: field.TypeEnum, Enums: []string{"pending", "done", "failed"}, Default: "pending"},
+		{Name: "favorite", Type: field.TypeBool, Default: false},
 	}
 	// MoviesTable holds the schema information for the "movies" table.
 	MoviesTable = &schema.Table{
@@ -405,6 +406,11 @@ var (
 				Name:    "movie_series_name",
 				Unique:  false,
 				Columns: []*schema.Column{MoviesColumns[14]},
+			},
+			{
+				Name:    "movie_favorite_created_at_id",
+				Unique:  false,
+				Columns: []*schema.Column{MoviesColumns[23], MoviesColumns[1], MoviesColumns[0]},
 			},
 		},
 	}

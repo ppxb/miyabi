@@ -8,7 +8,7 @@ import {
 import { expect, test, vi } from 'vitest'
 
 import { panKeys } from '@/api/keys'
-import { useStartLibraryScan } from '@/api/library'
+import { useSetMovieFavorite, useStartLibraryScan } from '@/api/library'
 import { useSetPanAccountMounts, type PanDirectory } from '@/api/pan'
 import { useSaveSubtitle } from '@/api/subtitles'
 import { TaskConnectionContext, type TaskConnection } from '@/api/task-stream'
@@ -71,6 +71,17 @@ test('a disconnected scan start falls back to an HTTP task refresh', async () =>
 
   await options.onSuccess?.()
   expect(keys).toEqual([['tasks']])
+})
+
+test('favorite toggle refreshes library, actor feed, history and actor work views', async () => {
+  const client = new QueryClient()
+  const keys = trackInvalidations(client)
+  const options = captureOptions(client, useSetMovieFavorite, connected) as unknown as LooseOptions
+
+  await options.onSuccess?.()
+  expect(new Set(keys)).toEqual(
+    new Set([['library'], ['subscriptions', 'feed'], ['history'], ['actors', 'detail']])
+  )
 })
 
 test('subtitle save refreshes only the queries that render the subtitle badge', async () => {

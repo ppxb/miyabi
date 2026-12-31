@@ -440,6 +440,41 @@ func TestActorFeedPageReportsTotalWithoutOverlappingPages(t *testing.T) {
 	}
 }
 
+func TestActorFeedPageListsFavoritedMoviesFirst(t *testing.T) {
+	f, ctx := newFixture(t), t.Context()
+	f.discover.actorMovies["act1"] = []domain.Movie{
+		{ID: "m-new", Code: "NEW-001", Title: "New", ReleaseDate: "2099-11-02"},
+		{ID: "m-old", Code: "OLD-001", Title: "Old", ReleaseDate: "2099-11-01"},
+	}
+	actor, err := f.service.AddActor(ctx, "act1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.Check(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.client.Movie.Create().SetCode("OLD-001").SetFavorite(true).SaveX(ctx)
+
+	first, err := f.service.ActorFeedPage(ctx, actor.ID, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.service.ActorFeedPage(ctx, actor.ID, 2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Items) != 1 || first.Items[0].TargetID != "m-old" || first.Total != 2 || !first.Items[0].Favorite {
+		t.Fatalf("first page = %#v, want the favorited work first and flagged", first)
+	}
+	if len(second.Items) != 1 || second.Items[0].TargetID != "m-new" || second.Total != 2 || second.Items[0].Favorite {
+		t.Fatalf("second page = %#v, want the remaining work unflagged", second)
+	}
+	all, err := f.service.ActorFeedPage(ctx, 0, 1, 10)
+	if err != nil || len(all.Items) != 2 || all.Items[0].TargetID != "m-old" || !all.Items[0].Favorite || all.Items[1].Favorite {
+		t.Fatalf("all actors feed = %#v err=%v, want the favorited work first and flagged", all, err)
+	}
+}
+
 func TestMovieSubscription_ConstraintErrorRecoversWithoutRecursion(t *testing.T) {
 	f, ctx := newFixture(t), t.Context()
 	var wg sync.WaitGroup
